@@ -275,7 +275,7 @@ The result is one HTML report: a **group summary first** (revenue, gross profit,
 
 All have row level security on with no policies.
 
-**Tests** (`npm --prefix backend test`, Node 22.18+, also run in CI): `mcp-quick`, `mcp-round3`, `mcp-round4`, `mcp-4bc` (write actions and visibility), `mcp-4d` (briefs, alerts, debounce, email escaping, encryption, report builder, schedule, MCP client), `mcp-howto` and `mcp-show-me`, all in `backend/test/`. They use an in-memory store and a fake hub that refuses exactly as the real routes do. No real system's MCP is called.
+**Tests** (`npm --prefix backend test`, Node 22.18+, also run in CI): `mcp-quick`, `mcp-daily-tools`, `mcp-period-tools`, `mcp-write-actions` (write actions and visibility), `mcp-proactive` (briefs, alerts, debounce, email escaping, encryption, report builder, schedule, MCP client), `mcp-howto` and `mcp-show-me`, all in `backend/test/`. They use an in-memory store and a fake hub that refuses exactly as the real routes do. No real system's MCP is called.
 
 ## Not yet tested live
 
