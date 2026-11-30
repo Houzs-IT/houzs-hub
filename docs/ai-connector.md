@@ -1,0 +1,292 @@
+# AI Connector (MCP)
+
+The AI Connector lets IT staff ask **Claude or ChatGPT** questions about the hub ("which tickets are overdue?", "what do I need to look at today?"), signed in as themselves.
+
+- **Connector URL:** `https://support.houzscentury.com/api/mcp`
+- **Admin page:** Admin > **AI Connector** in the portal. Holders of **Manage users** approve people, see every lookup and disconnect anyone.
+- **What it can do:** read almost anything the person can already see in the portal, plus three ticket actions (create, comment, update) that an admin must switch on and the person must confirm.
+
+It also sends **morning brief emails** and **urgent alerts**, builds a **group monthly report** from the other systems, and answers **"how do I...?"** questions about the hub.
+
+## Contents
+
+1. [How it stays safe](#how-it-stays-safe)
+2. [Read tools](#read-tools)
+3. [Write actions](#write-actions)
+4. [Help tools ("how do I...?")](#help-tools-how-do-i)
+5. [Limits, caching and speed](#limits-caching-and-speed)
+6. [Morning briefs and urgent alerts](#morning-briefs-and-urgent-alerts)
+7. [Group monthly report](#group-monthly-report)
+8. [Where the code lives](#where-the-code-lives)
+9. [Not yet tested live](#not-yet-tested-live)
+
+## How it stays safe
+
+**Sign-in.** OAuth 2.1 with dynamic client registration, PKCE S256 and rotating refresh tokens (`backend/src/routes/mcp/connector/`). Discovery is at `/.well-known/oauth-*` (`run_worker_first` in `wrangler.toml`).
+
+**Reads only, by design.** A tool call re-enters the app in-process as a plain GET request. `backend/src/middleware/dev-auth.ts` accepts a connector token (`hbmcp_...`) **only** together with the per-isolate `x-hub-mcp-inner` header, and **only** for GET/HEAD. The route then runs as the real person, with their own roles and permissions. So the AI can never see more than the person could in the portal.
+
+**Never readable:** sign-in, the system-key API (`/api/v1/sys`), attachments and live streams. Fields that look like credentials are removed from replies.
+
+**Permissions.** The connector adds no permission rules of its own. Each part reads as the person; a part they can't read answers "You do not have access to X in the hub." The tool list is also filtered per person (`TOOL_NEEDS` in `mcp/visibility.ts` mirrors the routes' guards):
+
+- Ticket tools need **IT tickets** (`it`).
+- `health_summary` needs `health_view` or `health_edit`.
+- `data_gaps` needs any of `it`, billing view/edit, or accounts view/edit.
+- `daily_brief`, `meetings_today`, `whoami`, `list_modules`, `list_endpoints`, `erp_get` and the help tools are for everyone (their parts refuse on their own).
+
+A hidden tool called directly answers "You do not have access to this in the hub (... needs the "IT tickets" permission)".
+
+## Read tools
+
+Ordered fastest first. "Reads" is the hub endpoint the tool calls as the person, so that route's `need(...)` permission applies.
+
+| Tool | Reads | Answers |
+| --- | --- | --- |
+| `ticket_summary {period?, from?, to?, system?}` | `/dev/tickets/report` + `/dev/tickets/stats` | Open now by status / system / assignee, new vs resolved in the range, median time to resolve, oldest open, every high-priority open ticket |
+| `health_summary` | `/dev/health` | Systems down (since when) or slow (over 2000 ms, as on the System health page), 24 h uptime, systems whose own reports show problems |
+| `search {query}` / `fetch {id}` | `/dev/tickets?q=` / `/dev/tickets/:code` | The shape ChatGPT requires. `id` is the ticket code. `fetch` is also the ticket lookup: status, assignee, whole history |
+| `tickets_overdue {system?}` | `/dev/tickets/report?range=this` | Tickets past SLA by system / assignee / priority, most overdue first; every high-priority ticket nobody is assigned to |
+| `ticket_digest {period?, from?, to?, system?, limit?}` | `/dev/tickets/digest` (this period and the previous one) | Tickets raised in the period, grouped by system: subject, short summary, latest comment (internal ones marked), status, assignee |
+| `data_gaps {system?}` | `/dev/tickets/report`, `/dev/billing`, `/dev/accounts` | Missing data: tickets with no assignee or module; charges with no amount, card, system, account or check date, or not confirmed; accounts with no main owner, IT access or bills-to |
+| `tickets_today {system?, overdueDays?}` | `/dev/tickets/report?range=this` | Opened and resolved today, by system and category, with titles; still open; urgent; open longer than `overdueDays` (default 3) |
+| `open_tickets {status?, priority?, system?, type?, assignee?, olderThanDays?}` | `/dev/tickets` (oldest first, 200) | Counts by status / priority / system / age / assignee, and the 10 oldest |
+| `my_tickets` | `/dev/tickets?assignee=me&status=active` | My active tickets, most urgent first |
+| `meetings_today {date?}` | `/meetings/mine` + `/meetings/calendar` | My meetings that day, and every room booking |
+| `daily_brief` | My tickets, unassigned high-priority tickets, `/meetings/mine`, unread `/dev/notifications` | Everything that is mine today |
+| `export_excel {list: "tickets", status?, priority?, system?, type?, assignee?, q?, from?, to?, fields?}` | `/dev/tickets`, 200 at a time | An `.xlsx` file and a download link valid for 15 minutes. Up to 5,000 rows (`truncated` says if there were more) |
+| `whoami`, `list_modules`, `list_endpoints`, `erp_get {path, query?, fields?}` | Any readable GET | The general-purpose path. `fields` keeps only the named keys; replies are cut at 30,000 characters |
+
+### What "overdue" means
+
+Tickets have **no due date**. Two different rules are used, and every reply says which one:
+
+- **`tickets_overdue`** uses the Reports page's **SLA**: high priority 24 hours, medium 3 days, low 7 days, from submitted to done, not counting time in Waiting Reporter. Imported tickets never count. The targets are `SLA_HOURS` in `frontend/src/lib/labels.ts`; the backend keeps a copy, and a test fails if the two drift apart.
+- **`tickets_today`** and **`open_tickets`** use "open longer than N days".
+
+### The `period` argument
+
+Used by every period-type tool: `today | week | month | last_month | quarter | year | custom`.
+
+- `custom` needs `from` and `to`, at most 366 days apart.
+- Days are Malaysia days, inclusive. Weeks start on Monday.
+- The "previous period" is the same span one unit earlier (yesterday; last week to the same weekday; last month to the same day, capped at month end). For `custom`, it is the same number of days just before.
+- `ticket_summary` ranges inside this or last month are exact by day. Longer ranges (up to 12 months back) are counted by whole months, and the reply says so.
+
+### `GET /api/v1/dev/tickets/digest`
+
+Added for `ticket_digest`. Read-only, needs `it` like every `/tickets/*` route. Query: `from`, `to` (ISO times, at most 400 days apart), `system`, `limit`. Returns tickets raised in that window, newest first, up to 200, each with its description and latest non-empty comment cut to 400 characters. Internal comments are included and marked, exactly as on the ticket page.
+
+### Things the connector can't answer
+
+The hub has **no asset or device register** and stores **no expiry or renewal dates** for domains, licences, SSL or subscriptions (System billing only has a monthly / yearly cycle). So there is no "what expires soon" tool, and `data_gaps` says it can't check for missing expiry dates.
+
+### Ready-made prompts
+
+The AI app shows these as suggested questions (`prompts/list`). A prompt only shows when the person can use its first tool.
+
+`daily-brief` ("What do I need to look at today?"), `it_morning_triage {system?}`, `my_tickets_review`, `it_manager_weekly`, `how_do_i`, `explain_this_error`, `my_first_week`, plus three more general ones.
+
+### Structured output and links
+
+- The ten summary tools (`ticket_summary`, `tickets_today`, `daily_brief`, `open_tickets`, `my_tickets`, `meetings_today`, `health_summary`, `tickets_overdue`, `ticket_digest`, `data_gaps`) also return `structuredContent` (the same JSON as the text) and declare an `outputSchema`.
+- Every summary answer has a `hubLink` to its portal page, and every row with a ticket `code` gets a `url` to `/tickets/:code`.
+
+### Common questions and the tool that answers them
+
+| Question | Tool |
+| --- | --- |
+| What problems came in today, and from which system? | `tickets_today` |
+| Which tickets are overdue or urgent? Which are mine? | `tickets_overdue`, `tickets_today`, `open_tickets {olderThanDays}`, `my_tickets` |
+| What meetings or room bookings are there today? | `meetings_today` |
+| What do I need to look at today? | `daily_brief` |
+| Export tickets to Excel | `export_excel {list: "tickets", ...}` |
+| What have recent IT tickets been about? | `ticket_digest {period: "week"}` |
+| Where does ticket HC-0042 stand, and who has it? | `fetch {id: "HC-0042"}` |
+| Which domains / licences / SSL expire soon? | Not available (no expiry dates stored) |
+| What data is missing? | `data_gaps` |
+| How many tickets this quarter vs last? | `ticket_summary {period: "quarter"}`, `ticket_digest {period: "quarter"}` |
+
+## Write actions
+
+The AI can do exactly three things, each through an existing portal route:
+
+| Tool | Calls | Sends | Admin switch |
+| --- | --- | --- | --- |
+| `propose_ticket {system, title, description?, priority?, type?, reporterName?}` | `POST /api/v1/dev/tickets` (the New ticket dialog) | `system_code, title, description, type, priority, reporter_name` (reporter defaults to the person) | `action_ticket` |
+| `propose_ticket_comment {code, body, visibility?}` | `POST /api/v1/dev/tickets/:code/comments` | `body, visibility`. **Internal by default**; a public comment (the reporter sees it) is flagged in the summary. No files, no status change | `action_ticket_comment` |
+| `propose_ticket_update {code, status?, assignee?}` | `PATCH /api/v1/dev/tickets/:code` | `assignee_id` (me / none / name / id) and/or `status` (including `closed`). Never priority, type or module | `action_ticket_update` |
+
+All three need the **IT tickets** permission, checked by the route itself.
+
+### How an action runs
+
+1. **Propose.** `propose_*` checks the input and stores **one** pending action (single use, valid 10 minutes, tied to the same token and person). Nothing else is written.
+2. **Show.** The AI shows the person a summary.
+3. **Confirm.** `confirm_action` then checks, in order: the main switch, the daily cap (30 confirmed actions per person per Malaysia day), the action's own switch, a single-use claim on the pending action (`UPDATE ... RETURNING`), a stale check (updates only), and the write fence. Then it makes **one** in-process call to the hub's own route, as the person.
+4. `cancel_action` drops a pending action.
+
+### The write fence
+
+`devAuth.ts` lets a connector token make a non-GET request **only** when `takeConfirmedAction` allows it. `confirm_action` arms exactly one method and path for that token, for 30 seconds, one use. The path must match `ACTION_ALLOWLIST` (the three routes above), and the body is checked against `BODY_KEYS` before arming. Deleting tickets or comments, pickup, reorder, billing, accounts, users, roles and health all stay unreachable.
+
+### Stale check
+
+`propose_ticket_update` remembers the status and assignee shown in the summary. On confirm, it re-reads the ticket and refuses (`409`) if either changed in between.
+
+### Switches
+
+Admin > AI Connector > **AI actions**: "Allow AI actions" (the main switch, `actions_enabled`) plus one switch per action. **All are off until an admin turns them on.** A missing row or unreadable table counts as off. Only holders of **Manage users** can change them (`POST /api/v1/ai-connector/admin/actions {key, enabled}`); a connector token can never reach that route.
+
+Write tools only appear in the AI app while the main switch and their own switch are on and the person has `it`. A switched-off action answers "... is switched off by your admin".
+
+### Audit trail
+
+- Every propose, confirm and cancel is a row in `mcp_calls`. It records the action and ticket code, never the comment or description text. Confirms note `done` or `refused <status>`. These show in the admin lookups list.
+- The ticket route writes the ticket's own timeline (`ticket_events`: created / comment / assign / status, by the person), the same as a portal action.
+- The pending row keeps the outcome; its content is blanked once it ran or was cancelled.
+
+## Help tools ("how do I...?")
+
+These answer questions about **using the hub**, without reading any hub data. Same design as the Houzs and Hookka connectors.
+
+| Tool | What it does |
+| --- | --- |
+| `how_to {question \| topic}` | Step-by-step guide for a task |
+| `module_overview {module?}` | What a part of the hub is for |
+| `glossary {term?}` | Meaning of a hub term |
+| `explain_error {text}` | What an error message means and what to do |
+| `onboarding {role?}` | First-week guide for `it-staff`, `it-manager`, `admin` or `finance` |
+| `explain_screen {path \| labels}` | What is on a page: its parts, buttons and tabs |
+| `where_is {thing}` | Which page and button to use |
+| `show_me {guide_id + step \| path + label \| label}` | A screenshot of the page with the button to press boxed in red |
+
+Everyone can use them. Each answer's `canDo` / `canOpen` / `canUse` follows the person's own permissions (`PAGE_GATES` in `mcp/howto/types.ts`, which mirrors `Layout.tsx` and each route's `need(...)`).
+
+**Guides** (`mcp/howto/guides-tickets.ts`, `mcp/howto/guides-hub.ts`) cover each task fully: purpose, who can do it, fields, click-by-click steps, checks, result, warnings, undo, common mistakes, an example and what to do next. There are also two end-to-end flows: a ticket from report to closed, and a new IT staff member's setup. Every business rule cites the code that enforces it.
+
+**Screen map** (`mcp/howto/screens.ts`): every portal page with its parts, buttons, tabs and the permission each button needs.
+
+**`?highlight=<label>` links.** Guides link to portal pages with `?highlight=`. `frontend/src/components/HighlightFromUrl.tsx` (with `lib/highlight-match.ts`, mounted in `Layout.tsx`) finds the visible element with that label (retrying for about 3 s), scrolls to it, outlines it in gold for about 6 s, then removes the parameter. It never clicks or edits anything.
+
+**Unanswered questions.** A question no guide, term, screen or error can answer is logged in `mcp_calls` with note `no-guide`, with emails and long numbers removed and cut to 80 characters. Admin > AI Connector lists them under "Questions with no guide yet", most asked first. No names are kept.
+
+**`show_me`** (`services/mcp/show-me.ts`) returns the captured screenshot as a plain WebP image (never SVG), the box coordinates of the button, the live `?highlight=` link, and a 15-minute link (`/api/mcp/shot/<token>`) to an annotated page with the red box and caption. A page or button the person can't use gets a no-permission note and no picture.
+
+### Updating the help screenshots
+
+Screenshots are in `frontend/public/help-shots/*.webp`, and the button boxes are in `backend/src/services/mcp/howto/help-shots-data.ts` (generated). Re-capture after a UI change:
+
+```bash
+npm --prefix frontend run dev    # Vite only. Never start the backend for this: local dev may be the live database.
+PLAYWRIGHT_CORE=<folder of playwright-core> node scripts/capture-help-shots.mjs
+```
+
+The script answers every `/api` call itself with made-up data from `scripts/help-shots-demo.mjs`, blocks every other host, closes the live WebSocket and never signs in.
+
+The tests fail when a boxed label no longer exists in `frontend/src`, a box goes outside its picture, a screen has no picture, or fewer than 80% of guide buttons have a box. Other tests check that every guide path exists in `frontend/src/main.tsx`, every quoted label exists in `frontend/src`, every `explain_error` message still appears in the backend, and every related guide id exists.
+
+## Limits, caching and speed
+
+**Rate limit:** 30 tool calls a minute and 600 a day per person, counted from `mcp_calls`. Over the limit, the call returns a normal answer marked `isError` ("Too many requests, wait a minute" / "Daily limit reached"). Refused calls are logged but not counted. `initialize`, `tools/list` and prompts are not counted. The admin leak check reads through `readEndpoint`, so it is never limited.
+
+**Cache:** 60 seconds per isolate, keyed by person + permissions + tool + arguments, for `ticket_summary`, `tickets_today`, `tickets_overdue`, `ticket_digest`, `data_gaps` and `daily_brief`. Logged as `cached`. A person's cache is cleared when they confirm an action.
+
+**One token check per lookup:** the entry point (`POST /api/mcp`) checks the token, account and access once. The tool's inner GETs reuse that result for up to 15 seconds (`rememberVerified` / `recallVerified` in `services/mcp/inner.ts`, cleared on Disconnect / Remove). The inner GETs also share the entry point's database connection (`lendDb` / `borrowDb`), so a lookup opens one connection instead of six.
+
+**Excel download links** are capability links: a random 24-byte token in the URL, whose SHA-256 names the file in R2 (`mcp-exports/`), valid for 15 minutes. Anyone holding the link can download it in that time, like a signed URL. Files older than a day are deleted on the next export.
+
+**Side effect to know about:** `meetings_today` and `daily_brief` read `/api/v1/meetings/mine` and `/calendar`, which refresh the person's row in `meeting_people` on every read. That is the existing Meetings page behaviour, not something the connector adds.
+
+## Morning briefs and urgent alerts
+
+Set up on the AI Connector page, under "Emails from the AI Connector". Needs `RESEND_API_KEY`; emails are sent from `BRIEF_MAIL_FROM` through `services/mailer.ts`.
+
+**Morning brief** (opt-in, off by default). Pick a time on the half hour (default 08:00 Malaysia time), and weekdays or every day. The brief is the person's own `daily_brief`. On Mondays it also includes their `data_gaps` as counts with links (areas they can't read are left out). The page has a Preview and a "Send me a test brief" button (to your own hub email, once per 10 minutes).
+
+**Urgent alerts** (opt-in, 08:00 to 20:00 Malaysia time, about every 30 minutes):
+
+- An urgent ticket unassigned for over 1 hour.
+- A ticket that has just gone past SLA.
+- A system failing its health check (only for people with `health_view`).
+
+**Built as the person, not a service account.** `routes/mcp/brief.ts` gives the person a short-lived connector token of their own (client `mcpc_morning_brief`, hidden from the connected-apps list) and revokes it afterwards. The tools run through `runToolAs` in `routes/mcp/connector/`, so the same permission checks apply as for a question from Claude. Alert reads are quiet: no `mcp_calls` row and no use of the daily limit, but hidden tools are still refused.
+
+**Each alert is sent at most once a day.** `mcp_proactive_keys` (person + key + Malaysia day) is claimed before sending. The brief uses a key too, so it is never sent twice.
+
+**The tick.** The cron calls `POST /api/v1/ai-brief/tick` in-process on the :00 and :30 runs, with the isolate's inner secret (anyone else gets 404). Each tick handles at most 15 briefs and 15 alert checks, within 20 seconds, one person at a time. A failed brief is retried on the next tick, until 4 hours after its time.
+
+**Unsubscribe.** Every email has a link with a random token. Opening it shows one button; only pressing it (POST) unsubscribes, so mail scanners can't unsubscribe anyone. The send log `mcp_proactive_sends` never stores the email body.
+
+All thresholds are in `PROACTIVE_CONFIG` in `backend/src/services/mcp/proactive.ts`. The page shows them read-only.
+
+## Group monthly report
+
+Admin > **Group report** (`/group-report`, for holders of **Manage roles**).
+
+**How it gets the numbers.** The hub is an MCP **client** of each system's own connector (`GROUP_SYSTEMS` in `services/mcp/group-report.ts`):
+
+| System | Connector |
+| --- | --- |
+| Hookka | `https://erp.hookka.com/api/mcp` |
+| Houzs | `https://erp.houzscentury.com/api/mcp` |
+| The Conts | `https://erp.theconts.com/api/mcp` |
+| HRIS | `https://api.hris.houzscentury.com/mcp` |
+
+"Connect" runs that system's normal OAuth sign-in (`services/mcp/client.ts`), registering as "Houzs IT Hub group report", and returns to `/api/v1/group-report/callback`. So every figure comes through **the admin's own sign-in and permissions in that system**. The hub never reads another system's database.
+
+**Tokens** are encrypted (AES-GCM) with `GROUP_REPORT_KEY` (`services/mcp/group-crypto.ts`), refreshed when under a minute is left or on a 401, and never logged or sent to the browser.
+
+**Building the report.** The hub calls `company_report` on each connected system for the month:
+
+| System | Arguments |
+| --- | --- |
+| Hookka | `{period: "month", month}` |
+| Houzs | `{period: "YYYY-MM"}`, and again with `company: "2990"` for the 2990s |
+| The Conts | `{period: "month", month}`, and again with `company: "Dream Crafter"` |
+| HRIS | `{period: "YYYY-MM"}` (every company the login can see) |
+
+The result is one HTML report: a **group summary first** (revenue, gross profit, net profit, net cash flow, AR, AP and headcount, each compared with the previous month), then one section per company. Headcount is not added up across systems. A system that isn't connected, or answers "no access", says so plainly. Definitions are printed at the bottom.
+
+**Schedule.** On the 1st of each month from 09:00 Malaysia time, last month's report is built and emailed to the admin(s) who connected the systems. Each month is claimed once; a failed build is retried on the next tick. "Build report now" (any month up to the current one) saves a copy without emailing. Reports are rows in `group_reports`, with the HTML in R2 at `group-reports/<id>.html`, viewable on the page in a sandbox with no scripts.
+
+## Where the code lives
+
+| What | Where |
+| --- | --- |
+| OAuth and the MCP endpoint | `backend/src/routes/mcp/connector/` |
+| Token check and write fence | `backend/src/middleware/dev-auth.ts` |
+| Read tool summaries | `backend/src/services/mcp/quick.ts`, `daily-tools.ts`, `period-tools.ts` |
+| Write actions | `backend/src/services/mcp/write-actions.ts` |
+| Tool visibility per person | `backend/src/services/mcp/visibility.ts` |
+| Help tools | `backend/src/services/mcp/howto/*.ts`, `mcp/show-me.ts`, `mcp/howto/help-shots-data.ts` |
+| Briefs and alerts | `backend/src/routes/mcp/brief.ts`, `backend/src/services/mcp/proactive.ts`, `mailer.ts` |
+| Group report | `backend/src/services/mcp/group-report.ts`, `mcp/group-crypto.ts`, `mcp/client.ts` |
+| Excel export | `backend/src/services/xlsx.ts` (no dependency) |
+
+**Database tables** come from these migrations (applied automatically on merge to `main`):
+
+| Migration | Tables |
+| --- | --- |
+| `023_mcp_connector.sql` | `mcp_access`, `mcp_access_requests`, `mcp_oauth_clients`, `mcp_auth_requests`, `mcp_oauth_codes`, `mcp_tokens`, `mcp_calls` |
+| `024_mcp_calls_rate_limit.sql` | Index `mcp_calls_user_created_idx` for the rate limit |
+| `025_mcp_write_actions.sql` | `mcp_settings`, `mcp_pending_actions` |
+| `026_mcp_proactive_group_report.sql` | `mcp_brief_subscriptions`, `mcp_proactive_keys`, `mcp_proactive_sends`, `group_report_connections`, `group_report_pending`, `group_reports` |
+
+All have row level security on with no policies.
+
+**Tests** (`npm --prefix backend test`, Node 22.18+, also run in CI): `mcp-quick`, `mcp-round3`, `mcp-round4`, `mcp-4bc` (write actions and visibility), `mcp-4d` (briefs, alerts, debounce, email escaping, encryption, report builder, schedule, MCP client), `mcp-howto` and `mcp-show-me`, all in `backend/test/`. They use an in-memory store and a fake hub that refuses exactly as the real routes do. No real system's MCP is called.
+
+## Not yet tested live
+
+These parts are unit-tested but have **not** been seen working end to end on production:
+
+- Any tool, action or help answer through a real Claude / ChatGPT client on prod.
+- `structuredContent` against the AI clients' validators.
+- The write fence against the real database (it was checked against the real middleware only), and the admin switches card rendering in a browser.
+- The brief and alert tick firing from the real cron, a real email arriving, and how it looks in a mail client.
+- A real OAuth round trip with any other system, and real `company_report` answers (the builder was checked against shapes read from each system's source code).
+- The group report viewer's sandboxed frame rendering (the same HTML renders fine on its own).
+- `show_me`'s Worker-only route (`/api/mcp/shot`, R2 write); its pieces are unit-tested and the annotated page was checked in a browser.
+
+Why: local dev runs against the live database, so these weren't exercised locally.
