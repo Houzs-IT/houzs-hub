@@ -190,13 +190,15 @@ test("permissions: data_gaps shows only the parts the role may open", async () =
 });
 
 test("permissions: the endpoints the tools read are guarded as the table says", () => {
-  const dev = src("../src/routes/portal/dev.ts");
-  assert.match(dev, /dev\.use\("\/tickets\/\*", need\("it"\)\)/);
-  const digest = dev.indexOf('dev.get("/tickets/digest"');
-  const report = dev.indexOf('dev.get("/tickets/report"');
+  const dev = src("../src/routes/portal/dev/index.ts");
+  const ticketGuard = dev.indexOf('dev.use("/tickets/*", need("it"))');
+  assert.ok(ticketGuard > 0 && ticketGuard < dev.indexOf('dev.route("/", ticketsRouter)'));
+  const tickets = src("../src/routes/portal/dev/tickets.ts");
+  const digest = tickets.indexOf('tickets.get("/tickets/digest"');
+  const report = tickets.indexOf('tickets.get("/tickets/report"');
   assert.ok(digest > 0 && report > 0);
   // Registered before /tickets/:code, or ":code" would swallow "digest".
-  assert.ok(digest < dev.indexOf('dev.get("/tickets/:code"'));
+  assert.ok(digest < tickets.indexOf('tickets.get("/tickets/:code"'));
   assert.match(src("../src/routes/billing/index.ts"), /billing\.get\("\/", need\("billing_view", "billing_edit"\)/);
   assert.match(src("../src/routes/billing/accounts.ts"), /accounts\.get\("\/", need\("accounts_view", "accounts_edit"\)/);
   for (const paths of Object.values(ROUND4_ENDPOINTS)) for (const endpointPath of paths) assert.ok(GATES[endpointPath], endpointPath);

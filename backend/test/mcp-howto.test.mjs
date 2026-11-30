@@ -252,15 +252,15 @@ test("explain_error, glossary, module_overview, onboarding answer", () => {
   assert.equal(whereIs("Pick up")[0].action.label, "Pick up");
 });
 
-test("tools: listed for everyone, read-only, wired into routes/mcp/connector.ts and the admin gap log", () => {
+test("tools: listed for everyone, read-only, wired into routes/mcp/connector/ and the admin gap log", () => {
   for (const toolName of HOWTO_TOOLS) {
     assert.ok(Object.hasOwn(TOOL_NEEDS, toolName.name) && TOOL_NEEDS[toolName.name] === null, toolName.name);
     assert.equal(toolName.annotations.readOnlyHint, true);
   }
-  const mcp = readFileSync(join(BACK, "routes/mcp/connector.ts"), "utf8");
+  const mcp = readdirSync(join(BACK, "routes/mcp/connector")).map((part) => readFileSync(join(BACK, "routes/mcp/connector", part), "utf8")).join("\n");
   assert.match(mcp, /\.\.\.HOWTO_TOOLS/);
   assert.match(mcp, /isHowtoTool\(name\)\) return runHowtoTool/);
   assert.match(mcp, /\$\{HOWTO_INSTRUCTIONS\}/);
-  assert.match(readFileSync(join(BACK, "routes/mcp/admin.ts"), "utf8"), /WHERE note = \?[\s\S]*NO_GUIDE_NOTE/);
+  assert.match(readFileSync(join(BACK, "routes/mcp/admin-dashboard.ts"), "utf8"), /WHERE note = \?[\s\S]*NO_GUIDE_NOTE/);
   assert.ok(labelInFrontend("Questions with no guide yet"));
 });

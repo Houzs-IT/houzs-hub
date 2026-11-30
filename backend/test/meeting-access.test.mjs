@@ -48,14 +48,14 @@ test("B2: person locks are deduped and in one fixed order", () => {
 });
 
 test("the routes use these rules (source pins)", () => {
-  const src = fs.readFileSync(new URL("../src/routes/sys/meetings.ts", import.meta.url), "utf8");
-  const dl = src.slice(src.indexOf('app.get("/meetings/:id{[0-9]+}/files/:fid{[0-9]+}"'));
+  const src = fs.readFileSync(new URL("../src/routes/sys/meetings/bookings.ts", import.meta.url), "utf8");
+  const dl = src.slice(src.indexOf('router.get("/meetings/:id{[0-9]+}/files/:fid{[0-9]+}"'));
   assert.match(dl.slice(0, dl.indexOf("\n});")), /inMeetingSql\(key\)/, "the file download needs a person in the meeting");
   assert.doesNotMatch(dl.slice(0, dl.indexOf("\n});")), /visibleTo\(key\)/, "not merely someone who can see the room booking");
-  const detail = src.slice(src.indexOf('app.get("/meetings/:id{[0-9]+}", '));
+  const detail = src.slice(src.indexOf('router.get("/meetings/:id{[0-9]+}", '));
   assert.match(detail.slice(0, detail.indexOf("\n});")), /mayReadMeetingContent\(meeting, actor\)/, "the detail hides files, notes and history from outsiders");
-  const post = src.slice(src.indexOf('app.post("/meetings", '));
+  const post = src.slice(src.indexOf('router.post("/meetings", '));
   assert.match(post.slice(0, post.indexOf("\n});")), /lockRoom\(tx, meetingDraft\.roomId\);\s*await lockPeople\(tx, people\);/, "a new booking locks its room, then its people");
-  const patch = src.slice(src.indexOf('app.patch("/meetings/:id{[0-9]+}"'));
+  const patch = src.slice(src.indexOf('router.patch("/meetings/:id{[0-9]+}"'));
   assert.match(patch.slice(0, patch.indexOf("\n});")), /await lockPeople\(tx, people\);/, "a change locks its people");
 });

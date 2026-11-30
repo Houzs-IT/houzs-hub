@@ -72,7 +72,7 @@ export const devAuth = createMiddleware<DevApp>(async (c, next) => {
     const actionId = c.req.header(MCP_ACTION_HEADER);
     if (isWrite && !actionId) return c.json({ error: "The AI Connector is read-only" }, 403);
     const db = borrowDb<DB>(c.req.raw) ?? getDb(c.env);
-    // Verified at this tool call's door (routes/mcp/connector.ts rememberVerified): reuse it; anything else is checked in full.
+    // Verified at this tool call's door (routes/mcp/connector/ rememberVerified): reuse it; anything else is checked in full.
     const recalled = recallVerified<{ tokenId: string; user: DevUser }>(bearer);
     let user = recalled?.user ?? null;
     let tokenId = recalled?.tokenId ?? "";

@@ -33,6 +33,7 @@ import {
 
 const O = "https://support.example";
 const src = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+const connectorSource = () => ["index", "oauth", "shared", "tools"].map((part) => src(`../src/routes/mcp/connector/${part}.ts`)).join("\n");
 const NOW = Date.parse("2026-11-27T02:00:00Z"); // 10:00 Malaysia
 
 function memStore(on = {}) {
@@ -349,7 +350,7 @@ test("fence: devAuth lets an hbmcp_ token write only through takeConfirmedAction
   const auth = src("../src/middleware/dev-auth.ts");
   assert.match(auth, /if \(isWrite && !actionId\) return c\.json\(\{ error: "The AI Connector is read-only" \}, 403\)/);
   assert.match(auth, /if \(isWrite && !takeConfirmedAction\(actionId, tokenId, c\.req\.method, c\.req\.path\)\)/);
-  const mcp = src("../src/routes/mcp/connector.ts");
+  const mcp = connectorSource();
   assert.equal((mcp.match(/armConfirmedAction\(/g) ?? []).length, 1, "armed in exactly one place (innerAction)");
 });
 
@@ -392,12 +393,12 @@ test("P1: tools follow the hub permissions; write tools only while switched on",
   assert.ok(!listFor([], ALL_ON).includes("confirm_action"));
 });
 
-test("P1: every listed tool in routes/mcp/connector.ts has a visibility rule", () => {
-  const mcp = src("../src/routes/mcp/connector.ts") + src("../src/services/mcp/period-tools.ts");
+test("P1: every listed tool in routes/mcp/connector/ has a visibility rule", () => {
+  const mcp = connectorSource() + src("../src/services/mcp/period-tools.ts");
   const names = [...mcp.matchAll(/\bname: "([a-z_]+)",\s*\n?\s*title:/g)].map((m) => m[1]);
   assert.ok(names.length >= 15, String(names.length));
   for (const toolName of names) assert.ok(toolName in TOOL_NEEDS || toolName in TOOL_ACTION || toolName === "confirm_action" || toolName === "cancel_action", `no rule for ${toolName}`);
-  assert.match(src("../src/routes/mcp/connector.ts"), /You do not have access to this in the hub/);
+  assert.match(connectorSource(), /You do not have access to this in the hub/);
 });
 
 test("P2: role prompts exist, use listed tools, and render", () => {
@@ -420,7 +421,7 @@ test("P3/P5: hub link on the answer and a url on every ticket row", () => {
   assert.equal(v.overdue[1].url, "x");
   assert.deepEqual(v.bySystem, { HC: 1 });
   assert.equal(withHubLinks("health_summary", {}, O).hubLink, `${O}/health`);
-  const mcp = src("../src/routes/mcp/connector.ts");
+  const mcp = connectorSource();
   assert.match(mcp, /outputSchema: QUICK_OUTPUT_SCHEMA/);
   assert.match(mcp, /structuredContent: value/);
 });

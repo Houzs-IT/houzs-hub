@@ -1,101 +1,19 @@
-// A tool call re-enters the app as a GET with the person's hbmcp_ token; devAuth honours it only on that in-process call.
-import { Hono } from "hono";
 import type { Context } from "hono";
-import type { Env } from "../../types";
-import { getDb, type DB } from "../../db/client";
-import { loadUser } from "../../middleware/dev-auth";
-import { mcpDbOf, type McpDb } from "../../services/mcp/db";
-import type { DevUser } from "../../types";
-import { borrowDb, lendDb, MCP_INNER_HEADER, mcpInnerSecret, rememberVerified } from "../../services/mcp/inner";
-import {
-  myToday,
-  pickFields,
-  promptText,
-  PROMPTS,
-  summariseHealth,
-  summariseTickets,
-  TICKET_CODE,
-  ticketDocument,
-  ticketSearchResults,
-  ticketWindow,
-} from "../../services/mcp/quick";
-import {
-  buildDailyBrief,
-  cleanList,
-  cleanSystems,
-  DAILY_BRIEF_PROMPT,
-  DAILY_BRIEF_TEXT,
-  dayCount,
-  EXPORT_ROW_CAP,
-  exportFileName,
-  inCreatedRange,
-  OVERDUE_DAYS_DEFAULT,
-  pickColumns,
-  RATE_LIMITS,
-  rateLimitMessage,
-  summariseMeetingsDay,
-  summariseMyTickets,
-  summariseTicketList,
-  summariseTicketsToday,
-  TICKET_EXPORT_COLUMNS,
-  TICKET_PRIORITY_FILTERS,
-  TICKET_STATUS_FILTERS,
-  TICKET_TYPE_FILTERS,
-  myDayRange,
-  type BriefPart,
-} from "../../services/mcp/daily-tools";
-import { periodWindow, PERIODS, ROUND4_TOOLS, runRound4Tool } from "../../services/mcp/period-tools";
-import { buildXlsx, XLSX_TYPE } from "../../services/xlsx";
-import { HOWTO_INSTRUCTIONS, HOWTO_PROMPTS, HOWTO_TOOLS, howtoPromptText, isHowtoTool, redactQuestion, runHowtoTool, NO_GUIDE_NOTE } from "../../services/mcp/howto";
-import { ANNOTATED_CSP, annotatedHtml, mayUse, noPermissionText, resolveShot, SHOW_ME_TOOL, showMeContent, showMeText } from "../../services/mcp/show-me";
-import {
-  ACTION_PERMISSION,
-  ACTION_TOOLS,
-  ACTIONS_PER_DAY,
-  armConfirmedAction,
-  cancelAction,
-  confirmAction,
-  MCP_ACTION_HEADER,
-  mcpActionStore,
-  proposeAction,
-  TOOL_ACTION,
-  WRITE_ACTIONS,
-  type ActionDeps,
-} from "../../services/mcp/write-actions";
-import {
-  AnswerCache,
-  CACHEABLE_TOOLS,
-  needLabel,
-  PROMPT_TOOLS,
-  QUICK_OUTPUT_SCHEMA,
-  ROLE_PROMPTS,
-  rolePromptText,
-  STRUCTURED_TOOLS,
-  toolAllowed,
-  withHubLinks,
-  type Switches,
-} from "../../services/mcp/visibility";
-import { classifyPath, moduleCatalog, readablePaths, redactSecrets, type RouteInfo } from "../../services/mcp/access";
-import {
-  consumeCode,
-  countRecentCalls,
-  createAuthRequest,
-  getClient,
-  hasMcpAccess,
-  issueTokens,
-  logCall,
-  MCP_ADMIN_PERMISSION,
-  pkceS256,
-  refreshTokens,
-  randomToken,
-  registerClient,
-  resolveAccessToken,
-  sha256Hex,
-  validRedirectUri,
-} from "../../services/mcp/store";
-
-type HonoEnv = { Bindings: Env };
-const app = new Hono<HonoEnv>();
+import type { Env } from "../../../types";
+import { type McpDb } from "../../../services/mcp/db";
+import type { DevUser } from "../../../types";
+import { borrowDb, lendDb, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
+import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchResults, ticketWindow } from "../../../services/mcp/quick";
+import { buildDailyBrief, cleanList, cleanSystems, DAILY_BRIEF_PROMPT, dayCount, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, rateLimitMessage, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, TICKET_PRIORITY_FILTERS, TICKET_STATUS_FILTERS, TICKET_TYPE_FILTERS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
+import { periodWindow, PERIODS, ROUND4_TOOLS, runRound4Tool } from "../../../services/mcp/period-tools";
+import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
+import { HOWTO_PROMPTS, HOWTO_TOOLS, isHowtoTool, redactQuestion, runHowtoTool, NO_GUIDE_NOTE } from "../../../services/mcp/howto";
+import { annotatedHtml, mayUse, noPermissionText, resolveShot, SHOW_ME_TOOL, showMeContent, showMeText } from "../../../services/mcp/show-me";
+import { ACTION_PERMISSION, ACTION_TOOLS, armConfirmedAction, cancelAction, confirmAction, MCP_ACTION_HEADER, mcpActionStore, proposeAction, TOOL_ACTION, WRITE_ACTIONS, type ActionDeps } from "../../../services/mcp/write-actions";
+import { AnswerCache, CACHEABLE_TOOLS, needLabel, PROMPT_TOOLS, QUICK_OUTPUT_SCHEMA, ROLE_PROMPTS, STRUCTURED_TOOLS, toolAllowed, withHubLinks, type Switches } from "../../../services/mcp/visibility";
+import { classifyPath, moduleCatalog, readablePaths, redactSecrets, type RouteInfo } from "../../../services/mcp/access";
+import { countRecentCalls, logCall, randomToken, sha256Hex } from "../../../services/mcp/store";
+import { originOf, text, firstText, EXPORT_TTL_MS, EXPORT_PREFIX, SHOT_PREFIX, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
 
 // The whole app, for in-process tool calls; set by index.ts (importing it here would be circular).
 type FetchApp = { fetch: (req: Request, env: Env, ctx?: unknown) => Response | Promise<Response>; routes: RouteInfo[] };
@@ -107,161 +25,12 @@ export function mcpAppRoutes(): RouteInfo[] {
   return appRef?.routes ?? [];
 }
 
-export const MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 export const MAX_RESULT_CHARS = 30_000;
-const SERVER_INFO = { name: "houzs-it-hub", title: "Houzs IT Hub", version: "1.0.0" };
-
-const originOf = (c: Context<HonoEnv>): string => new URL(c.req.url).origin;
-
-export const isMcpAdmin = (user: DevUser): boolean => user.perms.includes(MCP_ADMIN_PERMISSION);
-
-export function protectedResourceMetadata(origin: string) {
-  return { resource: `${origin}/api/mcp`, authorization_servers: [origin], bearer_methods_supported: ["header"], scopes_supported: ["erp.read"], resource_name: "Houzs IT Hub" };
-}
-
-export function authorizationServerMetadata(origin: string) {
-  return {
-    issuer: origin,
-    authorization_endpoint: `${origin}/api/mcp/oauth/authorize`,
-    token_endpoint: `${origin}/api/mcp/oauth/token`,
-    registration_endpoint: `${origin}/api/mcp/oauth/register`,
-    response_types_supported: ["code"],
-    grant_types_supported: ["authorization_code", "refresh_token"],
-    code_challenge_methods_supported: ["S256"],
-    token_endpoint_auth_methods_supported: ["none"],
-    scopes_supported: ["erp.read"],
-  };
-}
-
-export const mcpWellKnown = new Hono<HonoEnv>();
-mcpWellKnown.get("/oauth-protected-resource", (c) => c.json(protectedResourceMetadata(originOf(c))));
-mcpWellKnown.get("/oauth-protected-resource/*", (c) => c.json(protectedResourceMetadata(originOf(c))));
-mcpWellKnown.get("/oauth-authorization-server", (c) => c.json(authorizationServerMetadata(originOf(c))));
-mcpWellKnown.get("/oauth-authorization-server/*", (c) => c.json(authorizationServerMetadata(originOf(c))));
-
-app.post("/oauth/register", async (c) => {
-  let body: { client_name?: unknown; redirect_uris?: unknown };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "invalid_client_metadata", error_description: "JSON body required" }, 400);
-  }
-  const uris = Array.isArray(body.redirect_uris) ? body.redirect_uris.map(String) : [];
-  if (uris.length === 0 || uris.length > 5 || uris.some((redirectUri) => redirectUri.length > 500 || !validRedirectUri(redirectUri))) {
-    return c.json({ error: "invalid_redirect_uri", error_description: "1-5 https redirect URIs required" }, 400);
-  }
-  const oauthClient = await registerClient(mcpDbOf(getDb(c.env)), typeof body.client_name === "string" ? body.client_name : "AI app", uris);
-  return c.json(
-    {
-      client_id: oauthClient.clientId,
-      client_name: oauthClient.clientName,
-      redirect_uris: oauthClient.redirectUris,
-      token_endpoint_auth_method: "none",
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-      client_id_issued_at: Math.floor(Date.now() / 1000),
-    },
-    201,
-  );
-});
-
-const plain = (message: string, status: 400 | 403 = 400) =>
-  new Response(`${message}\n`, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
-
-app.get("/oauth/authorize", async (c) => {
-  const readQuery = (paramName: string) => c.req.query(paramName) ?? "";
-  const clientId = readQuery("client_id");
-  const redirectUri = readQuery("redirect_uri");
-  if (!clientId || !redirectUri) return plain("Invalid request: missing client or redirect address.");
-  const store = mcpDbOf(getDb(c.env));
-  const oauthClient = await getClient(store, clientId);
-  if (!oauthClient) return plain("This AI app is not registered. Remove the connector and add it again.");
-  if (!oauthClient.redirectUris.includes(redirectUri)) return plain("Invalid request: the return address does not match this app.");
-  if (readQuery("response_type") !== "code") return plain("Only response_type=code is supported.");
-  if (!readQuery("code_challenge") || readQuery("code_challenge_method") !== "S256") return plain("This app must use PKCE (S256).");
-  const id = await createAuthRequest(store, { clientId, redirectUri, state: readQuery("state"), codeChallenge: readQuery("code_challenge") });
-  return c.redirect(`${originOf(c)}/ai-connect?request=${encodeURIComponent(id)}`, 302);
-});
-
-app.post("/oauth/token", async (c) => {
-  const contentType = c.req.header("content-type") ?? "";
-  let form: Record<string, string | undefined> = {};
-  try {
-    const parsedBody = contentType.includes("application/json") ? ((await c.req.json()) as Record<string, unknown>) : await c.req.parseBody();
-    for (const [key, value] of Object.entries(parsedBody)) if (typeof value === "string") form[key] = value;
-  } catch {
-    form = {};
-  }
-  const oauthError = (error: string, description: string, status: 400 | 401 = 400) => c.json({ error, error_description: description }, status, { "Cache-Control": "no-store" });
-  const clientId = form.client_id || "";
-  const orm = getDb(c.env);
-  const store = mcpDbOf(orm);
-  if (!clientId || !(await getClient(store, clientId))) return oauthError("invalid_client", "Unknown client", 401);
-
-  let userId: number;
-  let issued: Awaited<ReturnType<typeof issueTokens>>;
-  if (form.grant_type === "authorization_code") {
-    if (!form.code || !form.code_verifier) return oauthError("invalid_request", "code and code_verifier are required");
-    const authCode = await consumeCode(store, form.code);
-    if (!authCode || authCode.clientId !== clientId) return oauthError("invalid_grant", "Code is invalid, used or expired");
-    if (form.redirect_uri && form.redirect_uri !== authCode.redirectUri) return oauthError("invalid_grant", "redirect_uri mismatch");
-    if ((await pkceS256(form.code_verifier)) !== authCode.codeChallenge) return oauthError("invalid_grant", "PKCE check failed");
-    userId = authCode.userId;
-    issued = await issueTokens(store, userId, clientId);
-  } else if (form.grant_type === "refresh_token") {
-    if (!form.refresh_token) return oauthError("invalid_request", "refresh_token is required");
-    const refreshed = await refreshTokens(store, form.refresh_token, clientId);
-    if (!refreshed) return oauthError("invalid_grant", "Refresh token is invalid, revoked or expired");
-    userId = refreshed.userId;
-    issued = refreshed;
-  } else {
-    return oauthError("unsupported_grant_type", "Use authorization_code or refresh_token");
-  }
-  const user = await loadUser(orm, userId);
-  if (!user || !user.active || !(await hasMcpAccess(store, userId, isMcpAdmin(user)))) {
-    return oauthError("invalid_grant", "This account may not use the AI connector");
-  }
-  return c.json(
-    { access_token: issued.accessToken, token_type: "Bearer", expires_in: issued.expiresIn, refresh_token: issued.refreshToken, scope: "erp.read" },
-    200,
-    { "Cache-Control": "no-store", Pragma: "no-cache" },
-  );
-});
-
-type Identity = { tokenId: string; clientId: string; user: DevUser };
-type RpcReq = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
-// show_me adds an image item after the JSON text (never SVG); every other tool answers text only.
-type ImageItem = { type: "image"; data: string; mimeType: string };
-type ToolResult = { content: ({ type: "text"; text: string } | ImageItem)[]; isError?: boolean; structuredContent?: Record<string, unknown> };
-const firstText = (result: ToolResult): string => result.content.find((x): x is { type: "text"; text: string } => x.type === "text")?.text ?? "";
-const text = (textContent: string, isError = false): ToolResult => ({ content: [{ type: "text", text: textContent }], ...(isError ? { isError: true } : {}) });
-
-const INSTRUCTIONS = `You are connected to the Houzs IT Hub (the group's IT desk: IT tickets from Hookka, Houzs Century, 2990s, Conts, Houzs Connect and Carres; reports; system health; account ownership and system billing; meeting rooms) as the signed-in IT staff member.
-Everything is limited to what this person may see and do in the hub. Reading is free; changes are only the actions below, each confirmed by the person. Never guess figures a call did not return.
-ANSWER FAST - use a quick answer first; each is ONE call and already summarised:
-- Tickets (how many open / in progress / waiting on the reporter, by system or person; new vs resolved; oldest; high priority): ticket_summary {from?, to?, system?} (default: this month to today, all systems).
-- Today at the desk (opened / resolved today by system and category, still open, urgent, overdue): tickets_today {system?, overdueDays?}.
-- What do I need to look at today (my tickets, unassigned high priority, my meetings, unread notifications): daily_brief.
-- Open tickets filtered by status / priority / system / type / assignee / age: open_tickets. Tickets assigned to me: my_tickets.
-- Today's meetings and room bookings: meetings_today {date?}.
-- A ticket list as an Excel file: export_excel {list: "tickets", filters...} returns a download link valid 15 minutes.
-- Systems down or slow right now, since when, problems the systems report: health_summary.
-- Overdue (past SLA, the Reports page's rule) and urgent tickets nobody is assigned to, by system and assignee: tickets_overdue {system?}.
-- What the recent tickets are about, short, grouped by system (subject, summary, latest comment): ticket_digest {period?, system?}.
-- Records missing something (tickets with no assignee / module, billing charges or accounts with blanks): data_gaps.
-- One ticket by code (e.g. HC-0042): fetch {id} directly (status, assignee, the whole history). By words from its title / reporter: search {query} first.
-Only when no quick answer fits (billing register, accounts, meeting rooms, ticket lists with filters): list_modules → list_endpoints → erp_get. With erp_get pass "fields" (only the keys you need) and query filters (e.g. /api/v1/dev/tickets with status, system, priority, assignee, q, page_size) to keep replies small.
-Periods: tools with "period" take today | week (Monday to today) | month | last_month | quarter | year | custom (with from / to), Malaysia days, and compare with the previous period where cheap.
-Dates are Malaysia time (UTC+8). Tickets have no due date. The Reports page's SLA (high 24 h, medium 3 d, low 7 d, not counting time waiting on the reporter) is what tickets_overdue uses; tickets_today / open_tickets "overdue" means open longer than a number of days.
-Each person may make ${RATE_LIMITS.perMinute} tool calls a minute and ${RATE_LIMITS.perDay} a day; over that a call says so - wait instead of retrying at once.
-If a call says "You do not have permission" or "not available to your role", tell the person they do not have permission for that data.
-ACTIONS (only those the admin switched on appear in your tool list): propose_ticket (log a new IT ticket), propose_ticket_comment (comment on a ticket, internal by default), propose_ticket_update (assign and / or change status, including close). They change NOTHING yet - they return a summary and a confirmationId. Show the person that summary word for word and ask them to confirm. Only call confirm_action after they explicitly say yes; if they say no or want changes, call cancel_action (and propose again). Never confirm on your own. Nothing can be deleted, and billing, accounts, users and roles cannot be changed. At most ${ACTIONS_PER_DAY} confirmed actions per person a day.
-${HOWTO_INSTRUCTIONS}`;
 
 const NO_ARGS = { type: "object", properties: {}, additionalProperties: false };
 const RO = { readOnlyHint: true, openWorldHint: false };
 
-const TOOLS = [
+export const TOOLS = [
   {
     name: "ticket_summary",
     title: "Ticket summary (quick answer)",
@@ -504,7 +273,6 @@ export async function readEndpoint(
   return { result: text((notes.length ? notes.join(" ") + "\n" : "") + replyText), status: readResult.status, note: "", target: readResult.target, body: readResult.value, removed: [...readResult.removed] };
 }
 
-type Outcome = { result: ToolResult; status: number; note: string; target: string };
 const failed = (read: Extract<ReadValue, { ok: false }>, target: string): Outcome => ({ result: text(read.message, true), status: read.status, note: read.note, target });
 
 const part = (read: ReadValue, what: string): BriefPart =>
@@ -521,11 +289,6 @@ const cleanQ = (rawValue: unknown): string => String(rawValue ?? "").trim().slic
 const qsOf = (params: Record<string, unknown>): string =>
   new URLSearchParams(Object.entries(params).filter(([, rawValue]) => rawValue !== "" && rawValue !== undefined && rawValue !== null).map(([k, rawValue]) => [k, String(rawValue)])).toString();
 const dropEmpty = (params: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(params).filter(([, rawValue]) => rawValue !== "" && rawValue !== undefined));
-
-// Stored under mcp-exports/<sha256 of the link token>.xlsx so a bucket listing never reveals a link.
-export const EXPORT_TTL_MS = 15 * 60 * 1000;
-const EXPORT_PREFIX = "mcp-exports/";
-const EXPORT_TOKEN = /^[A-Za-z0-9_-]{32}$/;
 
 async function storeExport(c: Context<HonoEnv>, bytes: Uint8Array, fileName: string, userId: number): Promise<{ url: string; expiresAt: string }> {
   const token = randomToken(24);
@@ -547,8 +310,6 @@ async function storeExport(c: Context<HonoEnv>, bytes: Uint8Array, fileName: str
   }
   return { url: `${originOf(c)}/api/mcp/export/${token}`, expiresAt };
 }
-
-const SHOT_PREFIX = "mcp-exports/shot-";
 
 const toBase64 = (bytes: Uint8Array): string => {
   let binary = "";
@@ -599,7 +360,7 @@ function actionDeps(c: Context<HonoEnv>, store: McpDb, id: Identity, token: stri
 
 const NEXT_STEP = "Nothing has been changed yet. Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes; otherwise call cancel_action.";
 
-async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<Outcome> {
+export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<Outcome> {
   const ok = (body: unknown, target: string): Outcome => ({ result: text(JSON.stringify(body)), status: 200, note: "", target });
   const bad = (message: string, target = ""): Outcome => ({ result: text(message, true), status: 400, note: "", target });
 
@@ -829,18 +590,18 @@ async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, token: s
   }
 }
 
-const NO_SWITCHES: Switches = { main: false };
+export const NO_SWITCHES: Switches = { main: false };
 const WRITE_META = { toolAction: TOOL_ACTION, permission: ACTION_PERMISSION, actions: WRITE_ACTIONS };
-const allowedFor = (user: DevUser, switches: Switches) => (name: string) => toolAllowed(name, user.perms, switches, WRITE_META);
+export const allowedFor = (user: DevUser, switches: Switches) => (name: string) => toolAllowed(name, user.perms, switches, WRITE_META);
 
-async function visibleTools(store: McpDb, user: DevUser): Promise<Record<string, unknown>[]> {
+export async function visibleTools(store: McpDb, user: DevUser): Promise<Record<string, unknown>[]> {
   const ok = allowedFor(user, await mcpActionStore(store).switches());
   return TOOLS.filter((t) => ok(t.name)).map((t) => (STRUCTURED_TOOLS.has(t.name) ? { ...t, outputSchema: QUICK_OUTPUT_SCHEMA } : t));
 }
 
-const ALL_PROMPTS = [DAILY_BRIEF_PROMPT, ...PROMPTS, ...ROLE_PROMPTS, ...HOWTO_PROMPTS];
+export const ALL_PROMPTS = [DAILY_BRIEF_PROMPT, ...PROMPTS, ...ROLE_PROMPTS, ...HOWTO_PROMPTS];
 
-function visiblePrompts(user: DevUser): typeof ALL_PROMPTS {
+export function visiblePrompts(user: DevUser): typeof ALL_PROMPTS {
   const ok = allowedFor(user, NO_SWITCHES);
   return ALL_PROMPTS.filter((p) => ok((PROMPT_TOOLS[p.name] ?? [""])[0]));
 }
@@ -859,7 +620,7 @@ function structured(name: string, r: ToolResult, origin: string): ToolResult {
 
 const answerCache = new AnswerCache<Outcome>();
 
-async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+export async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
   const startedAtMs = Date.now();
   let outcome: Outcome;
   try {
@@ -899,138 +660,3 @@ async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, token: 
   }
   return outcome.result;
 }
-
-async function handleRpc(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string, rpcRequest: RpcReq): Promise<unknown> {
-  const reply = (result: unknown) => ({ jsonrpc: "2.0", id: rpcRequest.id ?? null, result });
-  switch (rpcRequest.method) {
-    case "initialize": {
-      const asked = String(rpcRequest.params?.protocolVersion ?? "");
-      const protocolVersion = MCP_PROTOCOL_VERSIONS.includes(asked) ? asked : MCP_PROTOCOL_VERSIONS[0];
-      return reply({ protocolVersion, capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS });
-    }
-    case "ping":
-      return reply({});
-    case "tools/list":
-      return reply({ tools: await visibleTools(store, id.user) });
-    case "tools/call":
-      return reply(await callTool(c, store, id, token, String(rpcRequest.params?.name ?? ""), (rpcRequest.params?.arguments as Record<string, unknown> | undefined) ?? {}));
-    case "resources/list":
-      return reply({ resources: [] });
-    case "prompts/list":
-      return reply({ prompts: visiblePrompts(id.user) });
-    case "prompts/get": {
-      const promptName = String(rpcRequest.params?.name ?? "");
-      const promptArgs = (rpcRequest.params?.arguments as Record<string, unknown> | undefined) ?? {};
-      const visible = visiblePrompts(id.user).some((x) => x.name === promptName);
-      const promptBody = !visible ? null : promptName === DAILY_BRIEF_PROMPT.name ? DAILY_BRIEF_TEXT : (promptText(promptName, promptArgs) ?? rolePromptText(promptName, promptArgs) ?? howtoPromptText(promptName, promptArgs));
-      if (promptBody === null) return { jsonrpc: "2.0", id: rpcRequest.id ?? null, error: { code: -32602, message: `Unknown prompt: ${promptName}` } };
-      return reply({ description: ALL_PROMPTS.find((x) => x.name === promptName)?.description ?? "", messages: [{ role: "user", content: { type: "text", text: promptBody } }] });
-    }
-    default:
-      if (rpcRequest.id === undefined || rpcRequest.id === null || (rpcRequest.method ?? "").startsWith("notifications/")) return null;
-      return { jsonrpc: "2.0", id: rpcRequest.id, error: { code: -32601, message: `Method not found: ${rpcRequest.method ?? ""}` } };
-  }
-}
-
-export async function mcpIdentity(orm: DB, token: string): Promise<Identity | null> {
-  const store = mcpDbOf(orm);
-  const row = await resolveAccessToken(store, token);
-  if (!row) return null;
-  const user = await loadUser(orm, row.userId);
-  if (!user || !user.active || user.mustChangePassword) return null;
-  if (!(await hasMcpAccess(store, user.id, isMcpAdmin(user)))) return null;
-  return { tokenId: row.tokenId, clientId: row.clientId, user };
-}
-
-export type McpIdentity = Identity;
-export type McpCtx = Context<HonoEnv>;
-export type ToolAnswer = { ok: true; value: unknown } | { ok: false; status: number; message: string };
-
-// log = through callTool (rate limit + mcp_calls); otherwise quiet, so the alert check never eats the daily limit.
-export async function runToolAs(c: McpCtx, orm: DB, id: Identity, token: string, name: string, args: Record<string, unknown>, opts: { log: boolean }): Promise<ToolAnswer> {
-  rememberVerified(token, id);
-  lendDb(c.req.raw, orm);
-  const store = mcpDbOf(orm);
-  let result: ToolResult;
-  let status = 200;
-  if (opts.log) {
-    result = await callTool(c, store, id, token, name, args);
-  } else {
-    if (!allowedFor(id.user, NO_SWITCHES)(name)) return { ok: false, status: 403, message: `You do not have access to ${name} in the hub.` };
-    const outcome = await runTool(c, store, id, token, name, args);
-    result = outcome.result;
-    status = outcome.status;
-  }
-  const answerText = firstText(result);
-  if (result.isError) return { ok: false, status: status === 200 ? 400 : status, message: answerText.slice(0, 300) };
-  if (result.structuredContent && result.structuredContent.truncated !== true) return { ok: true, value: result.structuredContent };
-  try {
-    return { ok: true, value: JSON.parse(answerText) };
-  } catch {
-    return { ok: false, status: 500, message: "The answer could not be read." };
-  }
-}
-
-app.post("/", async (c) => {
-  const token = (c.req.header("authorization") ?? "").match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
-  const orm = getDb(c.env);
-  const id = token ? await mcpIdentity(orm, token) : null;
-  if (!id) {
-    return c.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unauthorized" } }, 401, {
-      "WWW-Authenticate": `Bearer realm="houzs-it-hub", resource_metadata="${originOf(c)}/.well-known/oauth-protected-resource/api/mcp"${token ? ', error="invalid_token"' : ""}`,
-    });
-  }
-  // Inner reads reuse this check (dev-auth.ts recallVerified): one token check per lookup.
-  rememberVerified(token, id);
-  lendDb(c.req.raw, orm);
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
-  }
-  const store = mcpDbOf(orm);
-  const messages = Array.isArray(body) ? (body as RpcReq[]) : [body as RpcReq];
-  const responses: unknown[] = [];
-  for (const rpcRequest of messages) {
-    const rpcResponse = await handleRpc(c, store, id, token, rpcRequest);
-    if (rpcResponse) responses.push(rpcResponse);
-  }
-  if (responses.length === 0) return c.body(null, 202);
-  return c.json(Array.isArray(body) ? responses : responses[0]);
-});
-
-// The random token in the path is the only key (its SHA-256 names the R2 object).
-app.get("/export/:token", async (c) => {
-  const linkToken = c.req.param("token");
-  const gone = () => plain("This download link has expired. Ask the AI for the export again.", 400);
-  if (!EXPORT_TOKEN.test(linkToken)) return gone();
-  const storedFile = await c.env.FILES.get(`${EXPORT_PREFIX}${await sha256Hex(linkToken)}.xlsx`);
-  if (!storedFile) return gone();
-  const expiresAtMs = Date.parse(storedFile.customMetadata?.expiresAt ?? "");
-  if (!Number.isFinite(expiresAtMs) || expiresAtMs < Date.now()) return gone();
-  const name = (storedFile.customMetadata?.fileName ?? "export.xlsx").replace(/[^A-Za-z0-9._-]/g, "");
-  return new Response(storedFile.body, {
-    headers: { "Content-Type": XLSX_TYPE, "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
-  });
-});
-
-// Inline with a CSP allowing only inline styles and data: images; the page is the screenshot plus an escaped caption.
-app.get("/shot/:token", async (c) => {
-  const linkToken = c.req.param("token");
-  const gone = () => plain("This picture link has expired. Ask the AI to show it again.", 400);
-  if (!EXPORT_TOKEN.test(linkToken)) return gone();
-  const storedFile = await c.env.FILES.get(`${SHOT_PREFIX}${await sha256Hex(linkToken)}.html`);
-  if (!storedFile) return gone();
-  const expiresAtMs = Date.parse(storedFile.customMetadata?.expiresAt ?? "");
-  if (!Number.isFinite(expiresAtMs) || expiresAtMs < Date.now()) return gone();
-  return new Response(storedFile.body, {
-    headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": ANNOTATED_CSP, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" },
-  });
-});
-
-// Stateless server: no server-initiated stream.
-app.get("/", (c) => c.json({ error: "Use POST (MCP Streamable HTTP)." }, 405, { Allow: "POST" }));
-app.delete("/", (c) => c.body(null, 405, { Allow: "POST" }));
-
-export default app;

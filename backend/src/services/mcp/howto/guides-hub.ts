@@ -22,16 +22,16 @@ export const HUB_GUIDES: HowtoGuide[] = [
     sidebar: "Meetings",
     fields: [
       { label: "Title", required: false, format: "Free text", validation: "", example: "Weekly IT stand-up" },
-      // routes/sys/meetings.ts readDraft: "The meeting must end after it starts." / "A meeting can be at most one day long."
+      // routes/sys/meetings/meetings-shared.ts readDraft: "The meeting must end after it starts." / "A meeting can be at most one day long."
       { label: "Start", required: true, format: "Date and time", validation: "Must end after it starts; at most one day long; a room booking must start and end on the same day.", example: "Mon 10:00" },
       { label: "End", required: true, format: "Time", validation: "After the start.", example: "10:30" },
       { label: "Where", required: false, format: "\"In person\" with a room, or \"Online\"", validation: "The room's rules apply: open days and hours, closed dates, longest booking, how far ahead (services/meetings/index.ts roomRules / inHours).", example: "Boardroom" },
-      // routes/sys/meetings.ts: "A repeat can create at most 120 meetings."
+      // routes/sys/meetings/: "A repeat can create at most 120 meetings."
       { label: "Repeat", required: false, format: "Does not repeat, Every day, weekly...", validation: "A repeat can create at most 120 meetings.", example: "Every week until 2026-12-31" },
       { label: "People", required: false, format: "Names from the staff list (any company)", validation: "", example: "Lim, Ravi" },
-      // routes/sys/meetings.ts: "... is not an email address." / "At most 50 outside guests."
+      // routes/sys/meetings/meetings-shared.ts: "... is not an email address." / "At most 50 outside guests."
       { label: "Outside guests (email)", required: false, format: "Email addresses", validation: "Valid emails, at most 50.", example: "supplier@gmail.com" },
-      // routes/sys/meetings.ts: "A video link must start with https://"
+      // routes/sys/meetings/meetings-shared.ts: "A video link must start with https://"
       { label: "Video link", required: false, format: "https:// link, or \"Create Meet link\"", validation: "Must start with https://.", example: "https://meet.google.com/abc-defg-hij" },
     ],
     steps: [
@@ -41,7 +41,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
       { do: "Under \"Where\", choose \"In person\" and pick the room (\"Pick a room\"), or choose \"Online\".", check: "A room marked busy or against its rules cannot be booked at that time." },
       { do: "Under \"People\", type names in \"Add people by name\". In the full editor (\"More options\" from a quick booking), add \"Outside guests (email)\", a video link (\"Create Meet link\" or \"Paste a link\"), \"Notes\" and reminders, or use \"Find a time\" to see when everyone is free." },
       { do: "Click \"Save\".", then: "The meeting is on the calendar and invitations go out." },
-      // routes/sys/meetings.ts conflictReply: 409 "conflict" with suggestTime and suggestRooms
+      // routes/sys/meetings/ conflictReply: 409 "conflict" with suggestTime and suggestRooms
       { do: "If the room or a person is taken, the hub shows the clash with \"Free at the same time\" rooms and the \"Best fit\" time: pick one, or click \"Back to editing\"." },
     ],
     checkBefore: ["The room has enough seats for everyone.", "Times are Malaysia time."],
@@ -71,9 +71,9 @@ export const HUB_GUIDES: HowtoGuide[] = [
     keywords: ["change meeting", "move meeting", "cancel meeting", "reschedule", "edit booking", "start meeting", "end meeting", "改会议", "取消会议", "batal mesyuarat"],
     purpose: "Move, edit or cancel a meeting you organise, or mark it started / ended so the room frees up.",
     prerequisites: [
-      // routes/sys/meetings.ts: "Only the organiser can change this meeting." / "...cancel..." / "...start or end..."
+      // routes/sys/meetings/bookings.ts: "Only the organiser can change this meeting." / "...cancel..." / "...start or end..."
       "You are the meeting's organiser (only the organiser can change, cancel, start or end it).",
-      // routes/sys/meetings.ts: "This meeting has ended." / "A guest booking is changed by the guest, or cancelled."
+      // routes/sys/meetings/bookings.ts: "This meeting has ended." / "A guest booking is changed by the guest, or cancelled."
       "The meeting has not ended. A guest booking made through a link is changed by the guest, or cancelled.",
     ],
     who: "The organiser.",
@@ -114,7 +114,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     sidebar: "Meetings → Guest links",
     fields: [
       { label: "Link name (optional, only staff see it)", required: false, format: "Free text", validation: "", example: "Supplier visits" },
-      // routes/sys/meetings.ts: "Check the length and the hours." (15 to 480 minutes; hours within the day)
+      // routes/sys/meetings/rooms.ts: "Check the length and the hours." (15 to 480 minutes; hours within the day)
       { label: "Length", required: true, format: "Minutes", validation: "15 to 480 minutes; the hours must close after they open.", example: "30" },
       { label: "Works until", required: false, format: "\"No end date\" or a date", validation: "", example: "2026-12-31" },
     ],
@@ -127,7 +127,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     checkBefore: ["The hours fit the room's opening hours."],
     result: ["Guests open /book/... (no sign-in), pick a time and the meeting appears on your calendar, confirmed."],
     warnings: [
-      // routes/sys/meetings.ts: only the creator, its hosts or a room manager can change a link
+      // routes/sys/meetings/: only the creator, its hosts or a room manager can change a link
       "Only the person who made the link, its hosts or a room manager can change it.",
     ],
     undo: "Turn the link off on the \"Guest links\" tab; bookings already made stay.",
@@ -147,7 +147,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     keywords: ["add room", "new meeting room", "room rules", "close room", "room hours", "seats", "加会议室", "会议室设置", "tambah bilik"],
     purpose: "Set up the rooms every company books: seats, opening hours, rules and closed dates.",
     prerequisites: [
-      // routes/portal/meetings.ts X-Can-Manage-Rooms = perms.includes("meeting_rooms"); routes/sys/meetings.ts "You need Manage meeting rooms to add a room."
+      // routes/portal/meetings.ts X-Can-Manage-Rooms = perms.includes("meeting_rooms"); routes/sys/meetings/rooms.ts "You need Manage meeting rooms to add a room."
       "The Manage meeting rooms permission.",
     ],
     who: "Room managers.",
@@ -156,11 +156,11 @@ export const HUB_GUIDES: HowtoGuide[] = [
     page: "/meetings",
     sidebar: "Meetings → Rooms",
     fields: [
-      // routes/sys/meetings.ts readRoom: "Give the room a name."
+      // routes/sys/meetings/meetings-shared.ts readRoom: "Give the room a name."
       { label: "Room name", required: true, format: "Free text", validation: "Required.", example: "Boardroom" },
-      // routes/sys/meetings.ts: "Seats must be between 1 and 500."
+      // routes/sys/meetings/meetings-shared.ts: "Seats must be between 1 and 500."
       { label: "How many people", required: true, format: "Whole number", validation: "1 to 500.", example: "12" },
-      // routes/sys/meetings.ts: "Opening hours must close after they open."
+      // routes/sys/meetings/meetings-shared.ts: "Opening hours must close after they open."
       { label: "Opens", required: true, format: "Hour", validation: "Before Closes.", example: "08:00" },
       { label: "Closes", required: true, format: "Hour", validation: "After Opens.", example: "19:00" },
       { label: "Open days", required: true, format: "Tick days", validation: "", example: "Mon to Sat" },
@@ -317,7 +317,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     page: "/billing?tab=register",
     sidebar: "Finance → System billing → Register",
     fields: [
-      // routes/billing/index.ts readCharge: "Give the vendor"
+      // routes/billing/charges.ts readCharge: "Give the vendor"
       { label: "Vendor", required: true, format: "Free text, up to 200 characters", validation: "Required.", example: "Supabase" },
       { label: "Sheet ID", required: false, format: "Code such as C01, H03", validation: "Statement lines are matched by it.", example: "H03" },
       { label: "System", required: false, format: "A hub system", validation: "", example: "Houzs Century" },
@@ -338,7 +338,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     checkBefore: ["No secret values in any field: key names only."],
     result: ["Totals and the per-system Overview include the charge."],
     warnings: [
-      // routes/billing/index.ts: "A card with that nickname already exists" / "N charge(s) still use this card. Move them to another card first."
+      // routes/billing/cards.ts: "A card with that nickname already exists" / "N charge(s) still use this card. Move them to another card first."
       "Card nicknames are unique, and a card still used by charges cannot be removed until those charges move to another card.",
     ],
     undo: "Edit the charge, or remove it from its edit window.",
@@ -365,7 +365,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     sidebar: "Finance → System billing → Statements / Invoices",
     fields: [
       { label: "Card these lines are on", required: true, format: "A card", validation: "", example: "Maybank Visa" },
-      // routes/billing/index.ts POST /lines/bulk: "No lines to add" / "500 lines at most at a time"
+      // routes/billing/charges.ts POST /lines/bulk: "No lines to add" / "500 lines at most at a time"
       { label: "Amount charged (RM)", required: true, format: "Ringgit", validation: "1 to 500 lines at a time.", example: "84.20" },
     ],
     steps: [
@@ -437,7 +437,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     keywords: ["ai connector", "connect claude", "connect chatgpt", "mcp", "request access", "connector address", "disconnect ai", "连接claude", "AI助手", "sambung claude"],
     purpose: "Ask Claude or ChatGPT about the hub with only what your own login can see.",
     prerequisites: [
-      // routes/mcp/admin.ts: access is granted by the connector admin (holder of Manage users, services/mcp/store.ts MCP_ADMIN_PERMISSION)
+      // routes/mcp/: access is granted by the connector admin (holder of Manage users, services/mcp/store.ts MCP_ADMIN_PERMISSION)
       "AI Connector turned on for your account by an admin (press \"Request access\" if not).",
       "A Claude or ChatGPT account that supports custom connectors.",
     ],
@@ -521,7 +521,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     keywords: ["approve ai access", "ai connector admin", "turn on connector", "ai actions", "leak check", "disconnect user", "recent lookups", "questions with no guide", "批准AI", "AI权限"],
     purpose: "Decide who may connect an AI app, whether AI may make ticket changes, and check what a person's AI can read.",
     prerequisites: [
-      // services/mcp/store.ts MCP_ADMIN_PERMISSION = "users"; routes/mcp/admin.ts denyUnlessAdmin
+      // services/mcp/store.ts MCP_ADMIN_PERMISSION = "users"; routes/mcp/ denyUnlessAdmin
       "Manage users permission (the AI Connector admin).",
     ],
     who: "The AI Connector admin.",
@@ -542,7 +542,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     checkBefore: ["Approve only staff who need it; the AI sees what their login sees."],
     result: ["Approved people can connect; switches take effect at once."],
     warnings: [
-      // routes/mcp/admin.ts: "Admins see everything - pick a staff account." (leak check)
+      // routes/mcp/admin-dashboard.ts: "Admins see everything - pick a staff account." (leak check)
       "The leak check refuses admin accounts (admins see everything): pick a staff account.",
       "AI can never delete anything, and cannot change billing, accounts, users or roles.",
     ],
@@ -608,9 +608,9 @@ export const HUB_GUIDES: HowtoGuide[] = [
     keywords: ["add user", "new user", "create account", "new staff", "give access", "onboard user", "加用户", "开账号", "tambah pengguna"],
     purpose: "Create a hub account for a new IT staff member and hand them a first password.",
     prerequisites: [
-      // routes/portal/admin.ts POST /users need("users")
+      // routes/portal/admin/users.ts POST /users need("users")
       "Manage users permission.",
-      // routes/portal/admin.ts: "Only someone who can manage roles can give a new user a role other than Developer"
+      // routes/portal/admin/users.ts: "Only someone who can manage roles can give a new user a role other than Developer"
       "Manage roles as well, to give any role other than Developer.",
     ],
     who: "Admins with Manage users.",
@@ -619,12 +619,12 @@ export const HUB_GUIDES: HowtoGuide[] = [
     page: "/users",
     sidebar: "Admin → Users",
     fields: [
-      // routes/portal/admin.ts: "Enter a valid email address or leave it empty"
+      // routes/portal/admin/users.ts: "Enter a valid email address or leave it empty"
       { label: "Email (optional)", required: false, format: "Email", validation: "Valid email or empty; must be unique.", example: "ravi@example.com" },
-      // routes/portal/admin.ts USERNAME_RE: "Username: 2 to 32 of a-z, 0-9, dot, dash, underscore"
+      // routes/portal/admin/users.ts USERNAME_RE: "Username: 2 to 32 of a-z, 0-9, dot, dash, underscore"
       { label: "Username", required: true, format: "2 to 32 of a-z, 0-9, dot, dash, underscore", validation: "Unique; stored lower case.", example: "ravi" },
       { label: "Display name", required: false, format: "Up to 60 characters", validation: "Defaults to the username.", example: "Ravi Kumar" },
-      // routes/portal/admin.ts parseRoles: "Pick at least one role, and only roles that exist"
+      // routes/portal/admin/admin-shared.ts parseRoles: "Pick at least one role, and only roles that exist"
       { label: "Roles", required: true, format: "Tick one or more", validation: "At least one existing role.", example: "Developer" },
     ],
     steps: [
@@ -634,7 +634,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     ],
     checkBefore: ["The username is not already used (\"That email or username is already in use\")."],
     result: [
-      // routes/portal/admin.ts: mustChangePassword: 1
+      // routes/portal/admin/: mustChangePassword: 1
       "The account exists; on first sign-in the person must choose their own password (at least 10 characters).",
     ],
     warnings: ["The password is shown only once; if it is lost, use Reset password.", "Never post the password in a group chat."],
@@ -655,7 +655,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     keywords: ["change role", "reset password", "deactivate user", "delete user", "permission override", "lock out", "forgot password", "locked account", "重置密码", "停用账号", "改权限", "set semula kata laluan"],
     purpose: "Keep each person's access right: roles, one-off allows / denies, password resets and switching accounts off.",
     prerequisites: [
-      // routes/portal/admin.ts PATCH /users/:id: roles and overrides need "roles"; active / name need "users"
+      // routes/portal/admin/ PATCH /users/:id: roles and overrides need "roles"; active / name need "users"
       "Manage roles to change roles and permissions; Manage users to reset passwords, deactivate and delete.",
     ],
     who: "Admins.",
@@ -674,14 +674,14 @@ export const HUB_GUIDES: HowtoGuide[] = [
     checkBefore: ["Deactivate rather than delete if you may need the account again."],
     result: [
       "Deactivated users are signed out within a minute.",
-      // routes/portal/admin.ts DELETE /users/:id: tickets become unassigned, names stay in history
+      // routes/portal/admin/ DELETE /users/:id: tickets become unassigned, names stay in history
       "Deleted users' tickets become unassigned; their name stays in ticket history.",
     ],
     warnings: [
-      // routes/portal/admin.ts: "You cannot change your own roles, permissions or switch yourself off" / LOCKOUT
+      // routes/portal/admin/users.ts: "You cannot change your own roles, permissions or switch yourself off" / LOCKOUT
       "You cannot change your own roles or permissions, switch yourself off or delete yourself.",
       "No change may leave the hub without an active person who can manage roles (\"Someone active must still be able to manage roles\").",
-      // routes/portal/admin.ts reset-password: sessions are stateless; a reset does not sign them out
+      // routes/portal/admin/ reset-password: sessions are stateless; a reset does not sign them out
       "A password reset does not sign the person out of browsers they are already in; deactivate if the account is compromised.",
     ],
     undo: "Reactivate, set roles back, or \"Reset to\" the role. Delete cannot be undone.",
@@ -709,7 +709,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     page: "/roles",
     sidebar: "Admin → Roles",
     fields: [
-      // routes/portal/admin.ts: "Give the role a name" / "A role with that name already exists"; RolesPage maxLength 40
+      // routes/portal/admin/roles.ts: "Give the role a name" / "A role with that name already exists"; RolesPage maxLength 40
       { label: "New role name", required: true, format: "Up to 40 characters", validation: "Unique.", example: "Support lead" },
     ],
     steps: [
@@ -721,7 +721,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     checkBefore: ["Who has the role: changes apply to all of them at once."],
     result: ["Everyone with the role gets the new permissions on their next page load."],
     warnings: [
-      // routes/portal/admin.ts: "Admin and Developer are built in and cannot be deleted" / "Move its N user(s) to another role first"
+      // routes/portal/admin/roles.ts: "Admin and Developer are built in and cannot be deleted" / "Move its N user(s) to another role first"
       "Admin and Developer are built in: they can be renamed but not deleted. A role still held by users cannot be deleted.",
       "No change may leave the hub without someone active who can manage roles.",
     ],
@@ -747,9 +747,9 @@ export const HUB_GUIDES: HowtoGuide[] = [
     page: "/account",
     sidebar: "Menu under your name → My account",
     fields: [
-      // routes/portal/dev.ts PATCH /me: "Display name must be 1 to 60 characters"
+      // routes/portal/dev/index.ts PATCH /me: "Display name must be 1 to 60 characters"
       { label: "Display name", required: true, format: "1 to 60 characters", validation: "Shown on tickets, comments and the assignee list.", example: "Ravi Kumar" },
-      // routes/portal/dev.ts: "Enter a valid email address or leave it empty"; "You have no username, so your email cannot be removed"
+      // routes/portal/dev/index.ts: "Enter a valid email address or leave it empty"; "You have no username, so your email cannot be removed"
       { label: "Email (optional)", required: false, format: "Email", validation: "Valid or empty; unique. You can also sign in with it.", example: "ravi@example.com" },
       { label: "Current password", required: true, format: "Your password", validation: "Must be right (\"Your current password is wrong\").", example: "" },
       // services/crypto.ts MIN_PASSWORD = 10

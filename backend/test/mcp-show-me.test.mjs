@@ -122,7 +122,7 @@ test("annotated page: no SVG, no script, escaped caption, box in percent; strict
 test("wiring: listed for everyone, read-only; the route sends showMeContent and serves the link with the CSP", () => {
   assert.equal(TOOL_NEEDS.show_me, null);
   assert.equal(SHOW_ME_TOOL.annotations.readOnlyHint, true);
-  const mcp = readFileSync(join(here, "../src/routes/mcp/connector.ts"), "utf8");
+  const mcp = readdirSync(join(here, "../src/routes/mcp/connector")).map((part) => readFileSync(join(here, "../src/routes/mcp/connector", part), "utf8")).join("\n");
   const fn = mcp.slice(mcp.indexOf("async function showMeTool"), mcp.indexOf("/** The real I/O for services/mcp/write-actions.ts"));
   assert.match(fn, /showMeContent\(/);
   assert.match(fn, /mayUse\(hit, id\.user\)/);

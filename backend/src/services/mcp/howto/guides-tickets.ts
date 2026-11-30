@@ -14,7 +14,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     prerequisites: [
       // components/Layout.tsx: the "New ticket" button sits inside the IT category, shown only with can("it")
       "Your hub role has the IT tickets permission (the \"New ticket\" button is in the IT part of the sidebar).",
-      // routes/portal/dev.ts POST /tickets: rejects a system that is not active ("No active system ...")
+      // routes/portal/dev/ POST /tickets: rejects a system that is not active ("No active system ...")
       "The system the problem belongs to is active in the hub (only active systems are offered in \"System\").",
       "You know who reported it (their name) and can describe what went wrong.",
     ],
@@ -51,17 +51,17 @@ export const TICKET_GUIDES: HowtoGuide[] = [
       "Priority matches the impact; it drives the SLA.",
     ],
     result: [
-      // routes/portal/dev.ts POST /tickets: status starts Open; announceNewTicket notifies
+      // routes/portal/dev/ POST /tickets: status starts Open; announceNewTicket notifies
       "A ticket with status \"Open\" (not picked up yet) and a code such as HC-0042.",
       "It shows in \"List\", \"Board\" (Open column) and under its system in the sidebar.",
-      // routes/portal/dev.ts WALK_IN_REPORTER_ID "hub:walk-in": the reporter's own app never lists it
+      // routes/portal/dev/tickets.ts WALK_IN_REPORTER_ID "hub:walk-in": the reporter's own app never lists it
       "The reporter does NOT see a ticket logged from the hub in their own system's IT Support page; update them yourself (chat or phone).",
     ],
     warnings: [
       "A ticket logged here is a walk-in ticket: the reporter cannot follow or reply to it from their system. If they want to follow it themselves, ask them to report it from their own IT Support page instead.",
       "Never paste passwords or other secrets into the title, description or files.",
     ],
-    // routes/portal/dev.ts DELETE /tickets/:code needs delete_tickets; any status change is allowed (applyChanges)
+    // routes/portal/dev/tickets.ts DELETE /tickets/:code needs delete_tickets; any status change is allowed (applyChanges)
     undo: "Change the status to \"Rejected\" (will not be done) with an internal note. Only someone with the Delete tickets permission can remove a ticket for good, and that cannot be undone.",
     approvals: ["None. Any IT staff member can log a ticket."],
     deadlines: ["The SLA clock starts when the ticket is submitted: High 24 h, Medium 3 days, Low 7 days to Done, not counting time in Waiting Reporter."],
@@ -129,13 +129,13 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     fields: [
       { label: "Priority", required: true, format: "High, Medium or Low", validation: "Changing it is an internal change: the reporter does not see it.", example: "Medium" },
       { label: "Type", required: true, format: "Bug or Development", validation: "Internal change.", example: "Development" },
-      // routes/portal/dev.ts parseChanges: module trimmed to 60 characters, empty = not set
+      // routes/portal/dev/ parseChanges: module trimmed to 60 characters, empty = not set
       { label: "Module", required: false, format: "Free text, up to 60 characters; modules already used in that system are suggested", validation: "Internal change. Leave empty for \"Not set\".", example: "Delivery orders" },
     ],
     steps: [
       { do: "Open \"Board\" and look at the Open column (new, not picked up yet). Or on \"List\", tick Open under \"Status: Active\".", page: "/board", highlight: "Board" },
       { do: "Click the ticket card to open it beside the board." },
-      // routes/portal/dev.ts POST /tickets/:code/pickup: assigns you; Open moves to On Going; 409 "Already picked up by someone else"
+      // routes/portal/dev/tickets.ts POST /tickets/:code/pickup: assigns you; Open moves to On Going; 409 "Already picked up by someone else"
       { do: "Click \"Pick up\".", check: "The button only shows on an active ticket nobody is assigned to.", then: "You become the assignee and an Open ticket moves to \"On Going\". The reporter sees who is on it." },
       { do: "Under Overview, set \"Priority\" and \"Type\" if the reporter chose wrong.", then: "Saved at once; shows in History as an internal change." },
       { do: "Under Properties, type or pick the \"Module\" (placeholder \"Not set\").", then: "Saved when you pick a suggestion or leave the field." },
@@ -176,7 +176,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     page: "/tickets",
     sidebar: "IT → Workspace → List / Board",
     fields: [
-      // routes/portal/dev.ts applyChanges: "Unknown user" for an id that is not a hub user
+      // routes/portal/dev/tickets.ts applyChanges: "Unknown user" for an id that is not a hub user
       { label: "Assignee", required: false, format: "Pick a person or Unassigned", validation: "Only hub users are listed.", example: "Lim" },
     ],
     steps: [
@@ -188,7 +188,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     checkBefore: ["Tell the current assignee before taking a ticket off them."],
     result: [
       "The new assignee is saved and shown in the ticket history; the reporter sees who is on it.",
-      // routes/portal/dev.ts applyChanges: pickedUpAt set on the first assignment
+      // routes/portal/dev/ applyChanges: pickedUpAt set on the first assignment
       "The first assignment also stamps \"Picked up\" in the Timeline.",
     ],
     warnings: ["Assigning does not change the status; an Open ticket stays Open until someone moves it (\"Pick up\" does both)."],
@@ -215,7 +215,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     sidebar: "IT → Workspace → Board",
     fields: [
       // lib/labels.ts STATUS_LABEL / STATUS_HINT
-      { label: "Status", required: true, format: "Open, On Going, On Hold, Testing, Waiting Reporter, Done, Closed, Rejected", validation: "Any status can be set from any status (routes/portal/dev.ts applyChanges has no transition rule).", example: "Testing" },
+      { label: "Status", required: true, format: "Open, On Going, On Hold, Testing, Waiting Reporter, Done, Closed, Rejected", validation: "Any status can be set from any status (routes/portal/dev/tickets.ts applyChanges has no transition rule).", example: "Testing" },
     ],
     steps: [
       { do: "Open the ticket (from \"Board\" or \"List\").", page: "/board", highlight: "Board" },
@@ -228,7 +228,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
       "Done only when the fix is live; the reporter can then confirm it.",
     ],
     result: [
-      // routes/portal/dev.ts applyChanges: resolvedAt on Done; closedAt on Closed / Rejected; boardRank reset
+      // routes/portal/dev/ applyChanges: resolvedAt on Done; closedAt on Closed / Rejected; boardRank reset
       "Done stamps the resolved time (time to done on Reports). Closed and Rejected stamp the closed time. The card lands at the top of its new column.",
       // routes/sys/tickets.ts POST /tickets/:code/replies: a reporter reply on Waiting Reporter moves it back to On Going
       "If the reporter replies while it is Waiting Reporter, the hub moves it back to \"On Going\" by itself.",
@@ -264,7 +264,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     page: "/tickets",
     sidebar: "IT → Workspace → List",
     fields: [
-      // routes/portal/dev.ts POST /tickets/:code/comments: body up to 10000 characters; "body or files required"
+      // routes/portal/dev/tickets.ts POST /tickets/:code/comments: body up to 10000 characters; "body or files required"
       { label: "Reply to reporter", required: true, format: "Text, up to 10,000 characters", validation: "Text or at least one file.", example: "Can you send a photo of the error screen?" },
       { label: "Internal note", required: true, format: "Text, up to 10,000 characters", validation: "Text or at least one file. Only hub users see it.", example: "Same as HC-0099, printer driver" },
       { label: "Then move to", required: false, format: "A status, or keep the current one", validation: "Applied after the comment is saved.", example: "Waiting Reporter" },
@@ -290,7 +290,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     ],
     warnings: [
       "On a ticket logged from the hub (walk-in), the reporter has no IT Support view of it: a public reply reaches nobody. Contact them directly.",
-      // routes/portal/dev.ts PATCH/DELETE comments: only the author edits; author or Delete tickets deletes
+      // routes/portal/dev/ PATCH/DELETE comments: only the author edits; author or Delete tickets deletes
       "You can edit only your own comments (text only), and delete only your own unless you have Delete tickets.",
     ],
     undo: "Edit your comment (pencil, \"Edit comment\") or delete it. Deleting removes its files too.",
@@ -322,7 +322,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
       { do: "Open the ticket from \"List\".", page: "/tickets", highlight: "List" },
       { do: "Click the status button and pick \"Done\" (fixed), \"Closed\" (no more work needed) or \"Rejected\" (will not be done).", then: "Saved and shown to the reporter." },
       { do: "Explain why with \"Reply to reporter\" (or \"Add internal note\" for a duplicate)." },
-      // routes/portal/dev.ts DELETE /tickets/:code: need("delete_tickets"); comments and files go too
+      // routes/portal/dev/tickets.ts DELETE /tickets/:code: need("delete_tickets"); comments and files go too
       { do: "Only to remove a ticket for good: click \"Delete\" at the top, then \"Delete\" in the \"Delete ticket\" window.", check: "The window says it deletes all comments and files and cannot be undone.", role: "Holder of Delete tickets" },
     ],
     checkBefore: ["Prefer Rejected over Delete: it keeps the history and the reports honest."],
