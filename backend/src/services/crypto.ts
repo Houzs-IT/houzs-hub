@@ -1,10 +1,10 @@
 export async function sha256Hex(input: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return [...new Uint8Array(buf)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-const fromB64 = (s: string) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
-const toB64 = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b)));
+const fromB64 = (encoded: string) => Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
+const toB64 = (binary: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(binary)));
 
 // Workers cap PBKDF2 at 100k iterations. scripts/set-password.mjs uses the same.
 const ITERATIONS = 100000;
@@ -14,8 +14,7 @@ async function pbkdf2(password: string, salt: Uint8Array, iterations: number) {
   return crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256);
 }
 
-// Stored as pbkdf2:<iterations>:<salt base64>:<hash base64>, the same string
-// scripts/set-password.mjs writes with Node's pbkdf2Sync.
+// Stored as pbkdf2:<iterations>:<salt base64>:<hash base64>, same as scripts/set-password.mjs.
 export async function hashPassword(password: string): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   return `pbkdf2:${ITERATIONS}:${toB64(salt)}:${toB64(await pbkdf2(password, salt, ITERATIONS))}`;
@@ -32,7 +31,6 @@ export async function verifyPassword(password: string, stored: string): Promise<
 // Run against unknown usernames so a wrong username takes as long as a wrong password.
 export const DUMMY_HASH = "pbkdf2:100000:AAAAAAAAAAAAAAAAAAAAAA==:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
-// 16 characters, shown once to the admin who creates or resets an account.
 export const randomPassword = () =>
   toB64(crypto.getRandomValues(new Uint8Array(12))).replace(/\+/g, "-").replace(/\//g, "_");
 

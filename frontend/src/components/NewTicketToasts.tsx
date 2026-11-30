@@ -4,9 +4,9 @@ import { useNavigate } from "react-router-dom";
 import { api, type TicketRow } from "../api/client";
 import { PRIORITY_LABEL } from "../lib/labels";
 import { playSound } from "../lib/sound";
-import { usePoll } from "../lib/usePoll";
+import { usePoll } from "../lib/use-poll";
 import { PriorityIcon, SystemTag } from "./Bits";
-import { useHub } from "./Layout";
+import { useHub } from "./hub-context";
 
 const TOAST_DURATION_MS = 8_000;
 const BACKUP_CHECK_MS = 60_000;

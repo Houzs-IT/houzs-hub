@@ -73,7 +73,6 @@ export const roles = pgTable("roles", {
   createdAt: text("created_at"),
 });
 
-// A user's roles. See services/perms.ts for how permissions are worked out.
 export const userRoles = pgTable(
   "user_roles",
   {
@@ -181,7 +180,7 @@ export const CHARGE_STATUSES = ["confirmed", "to_confirm", "to_fill_in", "not_ac
 export type ChargeStatus = (typeof CHARGE_STATUSES)[number];
 export const CHARGE_BILLED = ["", "monthly", "yearly", "credit", "usage"] as const;
 export const CURRENCIES = ["USD", "MYR"] as const;
-// The systems a bill can belong to. Same list as the CHECKs in 017_carres_billing.sql.
+// The systems a bill can belong to. Same list as the CHECK constraints in the database.
 export const BILLING_SYSTEMS = [
   ["CONTS", "Conts ERP"],
   ["HC", "Houzs ERP"],
@@ -193,7 +192,6 @@ export const BILLING_SYSTEMS = [
 ] as const;
 export const BILLING_SYSTEM_CODES: readonly string[] = BILLING_SYSTEMS.map(([code]) => code);
 
-// One bill line per row, like a row of the sheet's Register tab.
 export const charges = pgTable("charges", {
   id: id(),
   registerId: text("register_id").notNull().default(""),
@@ -235,7 +233,6 @@ export const chargeSplits = pgTable(
   (table) => [primaryKey({ columns: [table.chargeId, table.systemCode] })],
 );
 
-// Card statement lines in ringgit, tied to a charge by its sheet ID.
 export const statementLines = pgTable("statement_lines", {
   id: id(),
   txnDate: text("txn_date").notNull(),
@@ -252,7 +249,6 @@ export const statementLines = pgTable("statement_lines", {
 
 export const INVOICE_LINE_KINDS = ["charge", "tax", "discount", "rounding"] as const;
 
-// Vendor invoices: one charge (the account billed), paid by at most one statement line.
 export const invoices = pgTable("invoices", {
   id: id(),
   vendor: text("vendor").notNull(),
@@ -282,7 +278,6 @@ export const invoiceLines = pgTable("invoice_lines", {
   kind: text("kind").$type<(typeof INVOICE_LINE_KINDS)[number]>().notNull().default("charge"),
 });
 
-// Project IDs printed on invoices, and what each one is.
 export const projectRefs = pgTable("project_refs", {
   ref: text("ref").primaryKey(),
   vendor: text("vendor").notNull(),
@@ -307,8 +302,7 @@ export const vendorWorkspaces = pgTable(
   (table) => [primaryKey({ columns: [table.vendor, table.workspaceId] })],
 );
 
-// Cost per workspace per day, from the vendor's own report. `usd` is in `currency`
-// (Meta's WhatsApp charges are ringgit); a month's cost is kept on its first day.
+// `usd` is in `currency` (Meta's WhatsApp is ringgit); a month's cost is kept on its first day.
 export const usageCosts = pgTable(
   "usage_costs",
   {
@@ -321,8 +315,7 @@ export const usageCosts = pgTable(
   (table) => [primaryKey({ columns: [table.day, table.vendor, table.workspaceId] })],
 );
 
-// A system's own estimate of its AI cost per day, per company and module; used as shares
-// of the real workspace cost above, never as money.
+// Used as shares of the real workspace cost, never as money.
 export const moduleUsage = pgTable(
   "module_usage",
   {
@@ -338,7 +331,6 @@ export const moduleUsage = pgTable(
   (table) => [primaryKey({ columns: [table.day, table.vendor, table.sourceSystem, table.systemCode, table.module] })],
 );
 
-// System health: what the hub checks, and the results (7 days kept).
 export const healthTargets = pgTable("health_targets", {
   id: id(),
   name: text("name").notNull(),
@@ -363,7 +355,6 @@ export const healthChecks = pgTable("health_checks", {
   error: text("error"),
 });
 
-// A system's own health report, sent with its hub key (see routes/sysHealth.ts).
 export const healthReports = pgTable("health_reports", {
   id: id(),
   systemCode: text("system_code").notNull(),
@@ -372,7 +363,6 @@ export const healthReports = pgTable("health_reports", {
   report: jsonb("report").$type<HealthReport>().notNull(),
 });
 
-// A problem the hub has emailed about, or is about to (see services/healthAlerts.ts).
 export const healthAlerts = pgTable("health_alerts", {
   key: text("key").primaryKey(),
   system: text("system").notNull(),
@@ -396,5 +386,4 @@ export type HealthReport = {
 
 export type Ticket = typeof tickets.$inferSelect;
 export type TicketEvent = typeof ticketEvents.$inferSelect;
-export type TicketAttachment = typeof ticketAttachments.$inferSelect;
 export type User = typeof users.$inferSelect;

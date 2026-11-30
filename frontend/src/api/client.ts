@@ -2,8 +2,6 @@ export type Status = "open" | "in_progress" | "on_hold" | "testing" | "waiting_r
 export type Priority = "high" | "medium" | "low";
 export type TicketType = "bug" | "development";
 
-// Permission keys come from the server (services/perms.ts); these are the ones
-// the portal checks to show or hide things.
 export type Perm =
   | "it"
   | "notifications"
@@ -109,11 +107,10 @@ export type BillingData = {
   invoiceLines: InvoiceLineRow[];
   projectRefs: ProjectRef[];
   workspaces: VendorWorkspace[];
-  /** `usd` is in `currency`: Meta's WhatsApp charges are ringgit. */
+  // `usd` is in `currency`: Meta's WhatsApp charges are ringgit.
   usage: { month: string; vendor: string; workspaceId: string; usd: number; currency: string }[];
   moduleUsage: ModuleUsage[];
 };
-// A system's own AI cost estimate for one month, company (systemCode) and module; shares only.
 export type ModuleUsage = { month: string; vendor: string; sourceSystem: string; systemCode: string; module: string; usd: number; calls: number; receivedAt: string };
 export type VendorWorkspace = { vendor: string; workspaceId: string; name: string; systemCode: string; updatedAt: string; updatedBy: string | null };
 
@@ -267,10 +264,7 @@ export type TicketFull = {
   updatedAt: string;
 };
 
-// Reports dashboard (GET /tickets/report). Every list covers all systems; the page filters.
-// Keys are days (this / last month) or months. hours is null for tickets imported from
-// the old Sheet (done rows) or not picked up yet (response rows). it_hours / waiting_hours leave
-// out / count the time in Waiting Reporter, which the SLA does not count.
+// hours is null for Sheet-imported or not-yet-picked-up tickets; it_hours excludes and waiting_hours counts Waiting Reporter.
 export type ReportRange = "this" | "last" | 6 | 12;
 export type ReportAge = "d0" | "d7" | "d14" | "d30";
 type Period = "now" | "prev";
@@ -284,7 +278,6 @@ export type Report = {
   end: string;
   prev_start: string;
   active: { sys: string; type: TicketType; status: Status; priority: Priority; unassigned: boolean; age: ReportAge; n: number; oldest: string }[];
-  // Every open ticket; stage_since = last status change, or submission if it never moved.
   open_tickets: {
     code: string;
     title: string;
@@ -300,8 +293,7 @@ export type Report = {
     waiting_hours: number;
     stage_since: string;
   }[];
-  // assignee = who held the ticket when it was done (response: who picked it up).
-  // k = the day (this / last month) or month it was done, Malaysia time.
+  // k is the day (this / last month) or month it was done, Malaysia time.
   done: {
     code: string;
     title: string;
@@ -335,17 +327,16 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(BASE + path, { credentials: "same-origin", ...init });
-  // Every page and poll goes through here, so this is the one place an expired
-  // session sends the user back to the login page.
-  const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-  if (res.status === 401) {
-    const reason = data.code === "account_disabled" ? "&disabled=1" : "";
+  const response = await fetch(BASE + path, { credentials: "same-origin", ...init });
+  // Every call goes through here, so an expired session redirects to login in one place.
+  const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
+  if (response.status === 401) {
+    const reason = body.code === "account_disabled" ? "&disabled=1" : "";
     location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}${reason}`);
     return new Promise<T>(() => {});
   }
-  if (!res.ok) throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`);
-  return data as T;
+  if (!response.ok) throw new ApiError(response.status, body.error ?? `Request failed (${response.status})`);
+  return body as T;
 }
 
 export const json = (method: string, body: unknown): RequestInit => ({

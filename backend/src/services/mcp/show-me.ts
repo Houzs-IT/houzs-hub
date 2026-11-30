@@ -1,0 +1,146 @@
+// Plain WebP only as the image item: Claude does not accept SVG image content, so the annotated page is HTML / CSS.
+// RBAC: a page or button this person may not use gets no picture, only the note.
+import { HELP_SHOTS, HELP_SHOTS_CAPTURED_AT, type Box, type Shot } from "./howto/help-shots-data.ts";
+import { HOWTO_GUIDES, screenForPath, whereIs } from "./howto/index.ts";
+import { SCREENS } from "./howto/screens.ts";
+import { canOpenPage, gatePasses, hubLink, NO_PERMISSION_NOTE, type HowtoUser } from "./howto/types.ts";
+
+export { HELP_SHOTS_CAPTURED_AT };
+export const TEST_DATA_NOTE = "This screenshot uses made-up test data, so names and numbers differ from yours, but the layout and the buttons are the same.";
+
+export type ShotHit = { page: string; label: string; shot: Shot; box: Box };
+
+const norm = (s: string): string => s.replace(/\s+/g, " ").trim().toLowerCase();
+
+export function boxOn(page: string, label: string): ShotHit | null {
+  const shot = Object.prototype.hasOwnProperty.call(HELP_SHOTS, page) ? HELP_SHOTS[page] : null;
+  if (!shot) return null;
+  const key = Object.keys(shot.boxes).find((k) => norm(k) === norm(label));
+  return key ? { page, label: key, shot, box: shot.boxes[key] } : null;
+}
+
+function candidatePages(page: string): string[] {
+  const path = page.split("?")[0];
+  const withQuery = Object.keys(HELP_SHOTS).filter((k) => k.startsWith(`${path}?`) && k !== page);
+  return [...new Set([page, path, ...withQuery])];
+}
+
+export function resolveShot(args: { path?: string; guide_id?: string; step?: number; label?: string }): ShotHit | { error: string } {
+  const label = (args.label ?? "").trim();
+  if (args.guide_id) {
+    const guide = HOWTO_GUIDES.find((x) => x.id === args.guide_id);
+    if (!guide) return { error: `No guide "${args.guide_id}". Use how_to to find the guide id.` };
+    const steps = guide.steps.filter((s) => s.page && s.highlight);
+    const want = args.step && args.step > 0 ? guide.steps[args.step - 1] : steps[0];
+    if (!want?.page || !(label || want.highlight)) return { error: `That step of "${guide.id}" has no button to show. Use its link instead.` };
+    for (const pageKey of candidatePages(want.page)) {
+      const hit = boxOn(pageKey, label || want.highlight!);
+      if (hit) return hit;
+    }
+    return { error: `"${label || want.highlight}" is not on the captured screenshot of ${want.page} (it may be below the fold or need a record open). Use the step's link instead: it outlines the button on the real page.` };
+  }
+  if (args.path) {
+    const raw = args.path.replace(/^https?:\/\/[^/]+/i, "");
+    const screen = screenForPath(raw);
+    const pages = [...new Set([raw, ...(screen ? candidatePages(screen.path) : []), ...candidatePages(raw)])];
+    for (const pageKey of pages) {
+      if (!Object.prototype.hasOwnProperty.call(HELP_SHOTS, pageKey)) continue;
+      const hit = label ? boxOn(pageKey, label) : ((firstLabel) => (firstLabel ? boxOn(pageKey, firstLabel) : null))(Object.keys(HELP_SHOTS[pageKey].boxes)[0]);
+      if (hit) return hit;
+    }
+    return { error: `No screenshot of ${label ? `"${label}" on ` : ""}${raw.split("?")[0]} yet. Use the page link instead.` };
+  }
+  if (!label) return { error: "Give a guide_id (+ step), a path (+ label) or a label." };
+  for (const match of whereIs(label)) {
+    for (const pageKey of candidatePages(match.screen.path)) {
+      const hit = boxOn(pageKey, match.action?.label ?? label);
+      if (hit) return hit;
+    }
+  }
+  for (const pageKey of Object.keys(HELP_SHOTS)) {
+    const hit = boxOn(pageKey, label);
+    if (hit) return hit;
+  }
+  return { error: `"${label}" is not on any captured screenshot. Use where_is for the page and its link.` };
+}
+
+export function mayUse(hit: ShotHit, user: HowtoUser): boolean {
+  if (!canOpenPage(hit.page, user)) return false;
+  const screen = SCREENS.find((s) => s.path === screenForPath(hit.page)?.path);
+  const action = screen?.actions.find((a) => norm(a.label) === norm(hit.label));
+  return !action?.need || gatePasses(action.need, user);
+}
+
+export const redBoxOf = (hit: ShotHit) => ({ x: hit.box[0], y: hit.box[1], width: hit.box[2], height: hit.box[3], screenshotWidth: hit.shot.w, screenshotHeight: hit.shot.h });
+
+const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+// No SVG and no script: the box is positioned in percent so it scales with the picture.
+export function annotatedHtml(hit: ShotHit, webpBase64: string, caption: string): string {
+  const [boxX, boxY, boxWidth, boxHeight] = hit.box;
+  const pad = 6;
+  const pct = (value: number, total: number) => `${((value / total) * 100).toFixed(3)}%`;
+  const left = pct(Math.max(0, boxX - pad), hit.shot.w);
+  const top = pct(Math.max(0, boxY - pad), hit.shot.h);
+  const width = pct(Math.min(hit.shot.w, boxWidth + pad * 2), hit.shot.w);
+  const height = pct(Math.min(hit.shot.h, boxHeight + pad * 2), hit.shot.h);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(caption)}</title>
+<style>body{margin:0;background:#111;color:#fff;font:16px system-ui,Segoe UI,sans-serif;display:flex;flex-direction:column;align-items:center}
+.wrap{position:relative;max-width:100%;width:${hit.shot.w}px}.wrap img{display:block;width:100%;height:auto}
+.box{position:absolute;left:${left};top:${top};width:${width};height:${height};border:4px solid #e11d48;border-radius:8px;box-sizing:border-box;box-shadow:0 0 0 9999px rgba(0,0,0,.25)}
+.cap{width:${hit.shot.w}px;max-width:100%;box-sizing:border-box;padding:12px 16px;background:#1f2937}.note{opacity:.75;font-size:13px;margin-top:4px}</style></head>
+<body><div class="wrap"><img alt="${esc(caption)}" src="data:image/webp;base64,${webpBase64}"><div class="box"></div></div>
+<div class="cap">${esc(caption)}<div class="note">${esc(TEST_DATA_NOTE)}</div></div></body></html>`;
+}
+
+export const ANNOTATED_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+// The screenshot's demo ticket (?selected=) means nothing on the real hub.
+export function livePage(page: string): string {
+  const [path, query = ""] = page.split("?");
+  const queryParams = new URLSearchParams(query);
+  queryParams.delete("selected");
+  const rest = queryParams.toString();
+  return rest ? `${path}?${rest}` : path;
+}
+
+export function showMeText(hit: ShotHit, origin: string, annotatedLink: string | null) {
+  return {
+    caption: `Press "${hit.label}" (inside the red box)`,
+    press: hit.label,
+    page: hit.page,
+    redBox: redBoxOf(hit),
+    redBoxNote: `The button is inside the red box at x ${hit.box[0]}, y ${hit.box[1]} (${hit.box[2]} × ${hit.box[3]} px) on the ${hit.shot.w} × ${hit.shot.h} screenshot. The annotated picture (box and caption drawn on) is at annotatedImage.`,
+    ...(annotatedLink ? { annotatedImage: annotatedLink, expires: "15 minutes" } : {}),
+    openThePage: hubLink(origin, livePage(hit.page), hit.label) ?? hit.page,
+    note: TEST_DATA_NOTE,
+    capturedAt: HELP_SHOTS_CAPTURED_AT,
+  };
+}
+
+export function showMeContent(text: ReturnType<typeof showMeText>, webpBase64: string): [{ type: "text"; text: string }, { type: "image"; data: string; mimeType: "image/webp" }] {
+  return [
+    { type: "text", text: JSON.stringify(text) },
+    { type: "image", data: webpBase64, mimeType: "image/webp" },
+  ];
+}
+
+export const noPermissionText = (hit: ShotHit) => ({ page: hit.page, press: hit.label, canUse: false, note: NO_PERMISSION_NOTE });
+
+export const SHOW_ME_TOOL = {
+  name: "show_me",
+  title: "Show me where to click (screenshot)",
+  description:
+    "A screenshot of the hub page (plain WebP) with the red-box coordinates of the button to press, a 15-minute link to the annotated picture (red box and caption drawn on) and the live-page link that outlines the button. Pass guide_id (+ step) from how_to, or path (+ label) from where_is / explain_screen, or just label. The screenshot uses made-up test data; the layout is the same.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      guide_id: { type: "string", description: "A how_to guide id" },
+      step: { type: "number", description: "Step number in that guide (default: the first step with a button)" },
+      path: { type: "string", description: "Hub page path, e.g. /tickets or /billing?tab=register" },
+      label: { type: "string", description: "The button / tab label, e.g. New ticket" },
+    },
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true, openWorldHint: false },
+} as const;

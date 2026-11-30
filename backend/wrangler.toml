@@ -14,7 +14,7 @@ routes = [{ pattern = "support.houzscentury.com", custom_domain = true }]
 directory = "../frontend/dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-# /.well-known: the AI Connector's OAuth discovery (routes/mcp.ts).
+# /.well-known: the AI Connector's OAuth discovery (routes/mcp/connector.ts).
 run_worker_first = ["/api/*", "/.well-known/*"]
 
 # Secret (not a var): SESSION_SECRET, set with `wrangler secret put SESSION_SECRET`.
@@ -29,19 +29,19 @@ binding = "HYPERDRIVE"
 id = "b69ab87887944295afe3f39134e6434d"
 localConnectionString = "postgres://postgres:postgres@127.0.0.1:54329/postgres"
 
-# Health alert emails (src/services/healthAlerts.ts). They go out once the secret
+# Health alert emails (src/services/health/alerts.ts). They go out once the secret
 # RESEND_API_KEY is set: `wrangler secret put RESEND_API_KEY`.
 [vars]
 HEALTH_ALERT_TO = "it@houzscentury.com"
 HEALTH_ALERT_FROM = "Houzs IT Hub <no-reply@houzscentury.com>"
-# AI Connector round 4d (routes/proactive.ts, routes/groupReport.ts): the hub's public address
+# AI Connector round 4d (routes/mcp/brief.ts, routes/mcp/group-report.ts): the hub's public address
 # (email links, the group report's OAuth return address) and the sender of the morning brief,
 # alert and group report emails. They go out through Resend once RESEND_API_KEY is set.
 # The group report also needs the secret GROUP_REPORT_KEY (any long random string; it encrypts
 # the systems' sign-in tokens): `wrangler secret put GROUP_REPORT_KEY`.
 HUB_ORIGIN = "https://support.houzscentury.com"
 BRIEF_MAIL_FROM = "Houzs IT Hub <no-reply@houzscentury.com>"
-# Meetings: the Houzs account every Google Meet link is created as (services/googleMeet.ts).
+# Meetings: the Houzs account every Google Meet link is created as (services/meetings/google-meet.ts).
 GOOGLE_MEET_OWNER = "hello@houzscentury.com"
 # Meetings: emails go out from this address; the button in each email opens the person's own ERP.
 MEETING_MAIL_FROM = "Houzs Meetings <hello@houzscentury.com>"

@@ -8,27 +8,19 @@ const CLASS = "help-highlight";
 
 type Tip = { top: number; left: number };
 
-/**
- * Centres the element in its own scrolling panel. Not scrollIntoView: that also scrolls the
- * overflow-hidden <main> of Layout.tsx, which leaves the page shifted under the header.
- */
-function scrollToCentre(el: HTMLElement): void {
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    const oy = getComputedStyle(p).overflowY;
-    if ((oy === "auto" || oy === "scroll") && p.scrollHeight > p.clientHeight) {
-      const top = el.getBoundingClientRect().top - p.getBoundingClientRect().top + p.scrollTop - p.clientHeight / 2 + el.offsetHeight / 2;
-      p.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+// Not scrollIntoView: it also scrolls Layout's overflow-hidden <main>, shifting the page under the header.
+function scrollToCentre(element: HTMLElement): void {
+  for (let panel = element.parentElement; panel; panel = panel.parentElement) {
+    const overflowY = getComputedStyle(panel).overflowY;
+    if ((overflowY === "auto" || overflowY === "scroll") && panel.scrollHeight > panel.clientHeight) {
+      const top = element.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop - panel.clientHeight / 2 + element.offsetHeight / 2;
+      panel.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
       return;
     }
   }
 }
 
-/**
- * `?highlight=<label>` (links from the AI Connector's how_to, where_is and explain_screen): waits for
- * the page, finds the visible element with that label (retrying about 3 s while data loads), scrolls
- * to it, outlines it in pulsing gold for about 6 s with a small "Here" tooltip, then drops the
- * parameter with history.replaceState. No parameter = does nothing. It never clicks or edits.
- */
+// Retries ~3 s while data loads, outlines for ~6 s, then drops ?highlight; never clicks or edits.
 export function HighlightFromUrl() {
   const location = useLocation();
   const label = new URLSearchParams(location.search).get("highlight");
@@ -46,8 +38,8 @@ export function HighlightFromUrl() {
     };
     const follow = () => {
       if (!target) return;
-      const r = target.getBoundingClientRect();
-      setTip({ top: Math.max(4, r.top - 30), left: Math.max(4, r.left) });
+      const targetRect = target.getBoundingClientRect();
+      setTip({ top: Math.max(4, targetRect.top - 30), left: Math.max(4, targetRect.left) });
       frame = requestAnimationFrame(follow);
     };
     const seek = () => {

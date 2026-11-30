@@ -23,7 +23,6 @@ function readStorage(key: string): string | null {
   }
 }
 
-// Personal preference per browser, like the theme. No choice saved means the team default.
 export function loadSound(): SoundChoice {
   const saved = readStorage(KEY);
   return isSoundChoice(saved) ? saved : DEFAULT_SOUND;
@@ -52,7 +51,6 @@ export function loadCustomSoundName(): string | null {
   return readStorage(CUSTOM_NAME_KEY);
 }
 
-// Seconds. Only the part from start to end plays.
 export interface SoundTrim {
   start: number;
   end: number;

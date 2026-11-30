@@ -1,0 +1,9 @@
+export type UnknownRecord = Record<string, unknown>;
+
+export const num = (value: unknown): number => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+export const asRecord = (value: unknown): UnknownRecord => (value && typeof value === "object" && !Array.isArray(value) ? (value as UnknownRecord) : {});
+export const asRecordList = (value: unknown): UnknownRecord[] => (Array.isArray(value) ? (value as unknown[]).map(asRecord) : []);
+export const asText = (value: unknown): string => (value === undefined || value === null ? "" : String(value));

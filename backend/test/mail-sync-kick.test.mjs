@@ -1,7 +1,6 @@
-// The hub cron starts each ERP's Mail Sync workflow (src/services/mailSyncKick.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { kickMailSyncs, MAIL_SYNC_TARGETS } from "../src/services/mailSyncKick.ts";
+import { kickMailSyncs, MAIL_SYNC_TARGETS } from "../src/services/mail-sync-kick.ts";
 
 const recorder = (status = 204) => {
   const calls = [];

@@ -65,9 +65,9 @@ export function Avatar({ name, size = 24 }: { name: string | null | undefined; s
     .split(/[\s._-]+/)
     .filter(Boolean)
     .slice(0, 2)
-    .map((p) => p[0]!.toUpperCase())
+    .map((namePart) => namePart[0]!.toUpperCase())
     .join("");
-  const color = AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length];
+  const color = AVATAR_COLORS[[...name].reduce((sum, character) => sum + character.charCodeAt(0), 0) % AVATAR_COLORS.length];
   return (
     <span
       title={name}

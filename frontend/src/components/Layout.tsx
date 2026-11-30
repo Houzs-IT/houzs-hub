@@ -1,40 +1,23 @@
-import { Activity, BarChart3, Bell, Bot, CalendarDays, ChevronDown, CreditCard, FileBarChart, KanbanSquare, List, LogOut, Menu, Moon, Plug, Plus, ShieldCheck, Sun, UserCheck, UserCog, Users } from "lucide-react";
+import { Activity, BarChart3, Bell, Bot, CalendarDays, ChevronDown, CreditCard, FileBarChart, KanbanSquare, List, Menu, Plug, Plus, ShieldCheck, UserCheck, Users } from "lucide-react";
 import { useMeetingsUnread } from "../pages/meetings/kit";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, json, type Perm, type User, type SystemRow } from "../api/client";
-import { useTheme } from "../lib/theme";
-import { useNewVersion } from "../lib/useNewVersion";
-import { usePoll } from "../lib/usePoll";
-import FirstPasswordPage from "../pages/FirstPasswordPage";
-import { Avatar } from "./Bits";
+import { useNewVersion } from "../lib/use-new-version";
+import { usePoll } from "../lib/use-poll";
+import FirstPasswordPage from "../pages/account/FirstPasswordPage";
 import { HighlightFromUrl } from "./HighlightFromUrl";
-import { useOutside } from "./FilterButton";
+import { HubContext, type HubContextValue, type Stats } from "./hub-context";
 import NewTicketDialog from "./NewTicketDialog";
 import NewTicketToasts from "./NewTicketToasts";
 import { NotificationBell } from "./Notifications";
-
-type Stats = { active_by_system: Record<string, number>; my_active: number; unread_notifications: number };
+import ProfileMenu from "./layout/ProfileMenu";
+import TeamActivity from "./layout/TeamActivity";
 
 const IT_PATH = /^\/($|tickets|board|queue|notifications|reports)/;
 
-const PAGE_NAMES: Record<string, string> = {
-  "/tickets": "List",
-  "/board": "Board",
-  "/queue": "My queue",
-  "/notifications": "Notifications",
-  "/reports": "Reports",
-  "/users": "Users",
-  "/account": "My account",
-  "/integrations": "Integrations",
-  "/health": "System health",
-  "/billing": "System billing",
-  "/roles": "Roles",
-  "/ai-connector": "AI Connector",
-  "/group-report": "Group report",
-};
+export { pageLabel } from "./layout/page-label";
 
-// A sidebar category's open or closed state, remembered in this browser.
 function useSectionOpen(key: string): [boolean, () => void] {
   const [open, setOpen] = useState(() => {
     try {
@@ -44,11 +27,11 @@ function useSectionOpen(key: string): [boolean, () => void] {
     }
   });
   const toggle = () =>
-    setOpen((o) => {
+    setOpen((wasOpen) => {
       try {
-        localStorage.setItem(key, o ? "closed" : "open");
+        localStorage.setItem(key, wasOpen ? "closed" : "open");
       } catch {}
-      return !o;
+      return !wasOpen;
     });
   return [open, toggle];
 }
@@ -65,32 +48,6 @@ function SectionToggle({ label, open, onToggle }: { label: string; open: boolean
     </button>
   );
 }
-// "/tickets?system=HK&selected=HK-12" -> "HK-12", "/board?system=HK" -> "Board · HK"
-export function pageLabel(page: string | null) {
-  if (!page) return "";
-  const url = new URL(page, "http://x");
-  const ticket = url.pathname.match(/^\/tickets\/([^/]+)$/)?.[1] ?? url.searchParams.get("selected");
-  if (ticket) return decodeURIComponent(ticket);
-  const name = PAGE_NAMES[url.pathname] ?? url.pathname;
-  const system = url.searchParams.get("system");
-  return system ? `${name} · ${system}` : name;
-}
-type Ctx = {
-  me: User;
-  // After the user renames themselves, so the sidebar and assignee lists follow.
-  setMe: (me: User) => void;
-  users: User[];
-  systems: SystemRow[];
-  stats: Stats;
-  // Bumped after any mutation so every open view refetches.
-  version: number;
-  // The one ticket the last bump was about, or null for "anything may have changed".
-  changedCode: string | null;
-  refresh: (code?: string) => void;
-};
-const HubContext = createContext<Ctx | null>(null);
-export const useHub = () => useContext(HubContext)!;
-
 function NavItem({ to, icon, label, count }: { to: string; icon?: ReactNode; label: string; count?: number }) {
   const { pathname, search } = useLocation();
   const [path, qs] = to.split("?");
@@ -117,163 +74,13 @@ function NavItem({ to, icon, label, count }: { to: string; icon?: ReactNode; lab
   );
 }
 
-// Matches the server: check-ins every 60s, last-seen written at most once a minute.
-const ACTIVE_SECONDS = 150;
-
-type Teammate = User & { page: string | null; idleSeconds: number };
-
-function TeamActivity({ teammates, canManage }: { teammates: Teammate[]; canManage: boolean }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const close = useCallback(() => setIsOpen(false), []);
-  const ref = useOutside<HTMLDivElement>(isOpen, close);
-  const active = teammates.filter((t) => t.idleSeconds < ACTIVE_SECONDS);
-  const away = teammates.filter((t) => t.idleSeconds >= ACTIVE_SECONDS);
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => setIsOpen((open) => !open)}
-        className="relative grid h-10 w-10 place-items-center rounded-md text-ink-subtle transition-colors hover:bg-hover hover:text-ink"
-        aria-label={`Team activity, ${active.length} online`}
-        aria-expanded={isOpen}
-      >
-        <Users className="h-[18px] w-[18px]" />
-        {active.length > 0 && (
-          <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-loz-green-ink px-1 text-[10px] font-bold leading-none text-surface">
-            {active.length}
-          </span>
-        )}
-      </button>
-
-      {isOpen && (
-        <div className="absolute right-0 top-full z-50 mt-1 w-[min(340px,calc(100vw-32px))] overflow-hidden rounded-[10px] border border-transparent bg-overlay text-ink shadow-overlay max-sm:fixed max-sm:inset-x-4 max-sm:bottom-4 max-sm:top-auto max-sm:w-auto">
-          <div className="flex items-center gap-2 bg-primary px-4 py-3 text-primary-on">
-            <span className="flex-1 text-[11px] font-bold uppercase tracking-brand">Team activity</span>
-            <span className="flex items-center gap-1.5 rounded-full bg-loz-green-ink px-2 py-0.5 text-[10px] font-bold uppercase text-surface">
-              <span className="h-1.5 w-1.5 rounded-full bg-surface" />
-              {active.length} online
-            </span>
-            {away.length > 0 && (
-              <span className="flex items-center gap-1.5 rounded-full bg-surface-dim px-2 py-0.5 text-[10px] font-bold uppercase text-ink-subtle">
-                <span className="h-1.5 w-1.5 rounded-full bg-ink-subtle" />
-                {away.length} away
-              </span>
-            )}
-          </div>
-          <div className="max-h-[60vh] overflow-y-auto overscroll-contain">
-            {teammates.length === 0 && <div className="px-4 py-8 text-center text-sm text-ink-subtle">Nobody else is online</div>}
-            {active.length > 0 && <TeammateGroup label="Active now" teammates={active} isActive onPick={close} />}
-            {away.length > 0 && <TeammateGroup label="Away" teammates={away} isActive={false} onPick={close} />}
-          </div>
-          {canManage && (
-            <div className="flex justify-end border-t border-line px-4 py-2.5 text-[11px]">
-              <Link to="/users" onClick={close} className="tap font-bold uppercase tracking-wide text-primary hover:underline">
-                Manage access
-              </Link>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function TeammateGroup({ label, teammates, isActive, onPick }: { label: string; teammates: Teammate[]; isActive: boolean; onPick: () => void }) {
-  return (
-    <div className="border-b border-line py-2 last:border-b-0">
-      <div className="px-4 py-1">
-        <span
-          className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-brand ${
-            isActive ? "bg-loz-green text-loz-green-ink" : "bg-surface-dim text-ink-subtle"
-          }`}
-        >
-          {label}
-        </span>
-      </div>
-      {teammates.map((teammate) => (
-        <Link
-          key={teammate.id}
-          to={teammate.page ?? "/tickets"}
-          onClick={onPick}
-          className="flex min-h-10 items-center gap-3 px-4 py-2 hover:bg-hover"
-          title={`Go to what ${teammate.name} is reading`}
-        >
-          <span className={`relative flex ${isActive ? "" : "opacity-60"}`}>
-            <Avatar name={teammate.name} size={32} />
-            <span
-              className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-overlay ${
-                isActive ? "bg-loz-green-ink" : "border-2 border-ink-subtle bg-overlay"
-              }`}
-            />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px] font-semibold">{teammate.name}</span>
-            <span className="block truncate text-[11.5px] text-ink-subtle">{pageLabel(teammate.page)}</span>
-          </span>
-          <span className={`shrink-0 text-[10.5px] font-bold uppercase tabular-nums ${isActive ? "text-loz-green-ink" : "text-ink-subtle"}`}>
-            {isActive ? "Now" : `${Math.floor(teammate.idleSeconds / 60)}m idle`}
-          </span>
-        </Link>
-      ))}
-    </div>
-  );
-}
-
-function ProfileMenu({ me, onSignOut }: { me: User; onSignOut: () => void }) {
-  const { theme, toggle } = useTheme();
-  const [isOpen, setIsOpen] = useState(false);
-  const close = useCallback(() => setIsOpen(false), []);
-  const ref = useOutside<HTMLDivElement>(isOpen, close);
-  const itemClass = "tap flex min-h-10 w-full items-center gap-2.5 px-4 text-left text-[13px] hover:bg-hover";
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => setIsOpen((open) => !open)}
-        className="flex h-10 items-center gap-2.5 rounded-md px-1.5 transition-colors hover:bg-hover"
-        aria-label="My account menu"
-        aria-expanded={isOpen}
-      >
-        <span className="relative flex">
-          <Avatar name={me.name} size={30} />
-          <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-loz-green-ink ring-2 ring-surface" />
-        </span>
-        <span className="hidden min-w-0 max-w-[160px] text-left sm:block">
-          <span className="block truncate text-[13px] font-bold leading-tight text-ink">{me.name}</span>
-          <span className="block truncate text-[11px] leading-tight text-ink-subtle">{me.roleName ?? me.email ?? me.username}</span>
-        </span>
-      </button>
-
-      {isOpen && (
-        <div role="menu" className="absolute right-0 top-full z-50 mt-1 w-[min(240px,calc(100vw-32px))] rounded-[10px] border border-transparent bg-overlay py-1.5 text-ink shadow-overlay max-sm:fixed max-sm:inset-x-4 max-sm:bottom-4 max-sm:top-auto max-sm:w-auto">
-          <div className="border-b border-line px-4 pb-2 pt-1">
-            <div className="truncate text-[13px] font-semibold">{me.name}</div>
-            <div className="truncate text-[11px] text-ink-subtle">{me.email ?? me.username}</div>
-          </div>
-          <Link to="/account" onClick={close} className={itemClass} role="menuitem">
-            <UserCog className="h-4 w-4 text-ink-subtle" /> My account
-          </Link>
-          <button onClick={toggle} className={itemClass} role="menuitem">
-            {theme === "dark" ? <Sun className="h-4 w-4 text-ink-subtle" /> : <Moon className="h-4 w-4 text-ink-subtle" />}
-            {theme === "dark" ? "Light theme" : "Dark theme"}
-          </button>
-          <button onClick={onSignOut} className={itemClass} role="menuitem">
-            <LogOut className="h-4 w-4 text-ink-subtle" /> Sign out
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function Layout() {
-  const [base, setBase] = useState<Omit<Ctx, "stats" | "version" | "changedCode" | "refresh" | "setMe"> | null>(null);
+  const [base, setBase] = useState<Omit<HubContextValue, "stats" | "version" | "changedCode" | "refresh" | "setMe"> | null>(null);
   const [stats, setStats] = useState<Stats>({ active_by_system: {}, my_active: 0, unread_notifications: 0 });
   const [version, setVersion] = useState(0);
   const meetingsUnread = useMeetingsUnread();
   const [error, setError] = useState<string | null>(null);
-  // Set when the account still has a handed-out password; the server refuses
-  // everything but /me and /me/password until it is replaced.
+  // Set while the handed-out password is unchanged; the server refuses all but /me and /me/password.
   const [firstLogin, setFirstLogin] = useState<string | null>(null);
   const [presence, setPresence] = useState<{ id: number; page: string | null; idleSeconds: number }[]>([]);
   const { pathname, search } = useLocation();
@@ -282,7 +89,7 @@ export default function Layout() {
   useEffect(() => setIsMenuOpen(false), [pathname, search]);
   useEffect(() => {
     if (!isMenuOpen) return;
-    const closeOnEscape = (e: KeyboardEvent) => e.key === "Escape" && setIsMenuOpen(false);
+    const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && setIsMenuOpen(false);
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [isMenuOpen]);
@@ -295,13 +102,13 @@ export default function Layout() {
     api<{ user: User }>("/me")
       .then(async ({ user: me }) => {
         if (me.mustChangePassword) return setFirstLogin(me.name);
-        const [d, s] = await Promise.all([
+        const [usersResponse, systemsResponse] = await Promise.all([
           api<{ users: User[] }>("/users"),
           api<{ systems: SystemRow[] }>("/systems"),
         ]);
-        setBase({ me, users: d.users, systems: s.systems });
+        setBase({ me, users: usersResponse.users, systems: systemsResponse.systems });
       })
-      .catch((e: Error) => setError(e.message));
+      .catch((error: Error) => setError(error.message));
   }, []);
 
   const loadStats = useCallback(() => {
@@ -312,7 +119,7 @@ export default function Layout() {
 
   const checkIn = useCallback(() => {
     if (base) api<{ online: typeof presence }>("/presence", json("POST", { page: pathname + search }))
-      .then((r) => setPresence(r.online))
+      .then((response) => setPresence(response.online))
       .catch(() => {});
   }, [base, pathname, search]);
   useEffect(checkIn, [checkIn]);
@@ -322,20 +129,20 @@ export default function Layout() {
   const [changedCode, setChangedCode] = useState<string | null>(null);
   const refresh = useCallback((code?: string) => {
     setChangedCode(code ?? null);
-    setVersion((v) => v + 1);
+    setVersion((currentVersion) => currentVersion + 1);
   }, []);
   const setMe = useCallback(
     (me: User) =>
-      setBase((b) => b && { ...b, me, users: b.users.map((d) => (d.id === me.id ? { ...d, name: me.name } : d)) }),
+      setBase((previousBase) => previousBase && { ...previousBase, me, users: previousBase.users.map((user) => (user.id === me.id ? { ...user, name: me.name } : user)) }),
     [],
   );
 
-  const online = presence.flatMap((p) => {
-    const u = base?.users.find((d) => d.id === p.id);
-    return u && u.id !== base!.me.id ? [{ ...u, page: p.page, idleSeconds: p.idleSeconds }] : [];
+  const online = presence.flatMap((presenceEntry) => {
+    const teammate = base?.users.find((user) => user.id === presenceEntry.id);
+    return teammate && teammate.id !== base!.me.id ? [{ ...teammate, page: presenceEntry.page, idleSeconds: presenceEntry.idleSeconds }] : [];
   });
 
-  const can = (...p: Perm[]) => p.some((x) => base?.me.perms?.includes(x));
+  const can = (...permissions: Perm[]) => permissions.some((permission) => base?.me.perms?.includes(permission));
   const hasNotifications = can("it") && can("notifications");
   // Without IT, land on the first admin page they may open, else My account.
   const landing = can("users", "roles")
@@ -347,7 +154,7 @@ export default function Layout() {
         : can("accounts_view", "accounts_edit", "billing_view", "billing_edit")
           ? "/billing"
           : "/account";
-  const itActive = Object.values(stats.active_by_system).reduce((a, n) => a + n, 0);
+  const itActive = Object.values(stats.active_by_system).reduce((total, count) => total + count, 0);
 
   const signOut = () => fetch("/api/v1/auth/logout", { method: "POST" }).finally(() => location.assign("/login"));
 
@@ -409,8 +216,7 @@ export default function Layout() {
           {/* Scrolls on short screens so the account row and Sign out below stay reachable. */}
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
           <nav className="space-y-0.5 px-3 py-2">
-            {/* The IT category (workspace views and its systems), shown with the "it"
-                permission. The server refuses ticket routes without it too. */}
+            {/* The "it" permission; the server refuses ticket routes without it too. */}
             {can("it") && (
             <button
               onClick={toggleIt}
@@ -449,29 +255,26 @@ export default function Layout() {
                 <NavItem to="/reports" icon={<BarChart3 className="h-4 w-4" />} label="Reports" />
 
                 <div className="px-2.5 pb-1 pt-3 text-[9px] font-semibold uppercase tracking-brand text-sidebar-ink-muted">Systems</div>
-                {base.systems.map((s) => (
+                {base.systems.map((system) => (
                   <NavItem
-                    key={s.code}
-                    to={`/tickets?system=${s.code}`}
-                    label={s.name}
-                    count={stats.active_by_system[s.code] ?? 0}
+                    key={system.code}
+                    to={`/tickets?system=${system.code}`}
+                    label={system.name}
+                    count={stats.active_by_system[system.code] ?? 0}
                   />
                 ))}
               </>
             )}
 
-            {/* Meetings: every IT Support user books the rooms every company shares. */}
             <NavItem to="/meetings" icon={<CalendarDays className="h-4 w-4" />} label="Meetings" count={meetingsUnread} />
 
-            {/* The Finance category: outside accounts and what the systems cost. Only
-                hides the links; the server checks accounts_* and billing_* itself. */}
+            {/* Only hides the links; the server checks accounts_* and billing_* itself. */}
             {can("accounts_view", "accounts_edit", "billing_view", "billing_edit") && (
               <SectionToggle label="Finance" open={financeOpen} onToggle={toggleFinance} />
             )}
             {/* Only with a Finance permission: BillingPage shows no tab to anyone else. */}
             {financeOpen && can("accounts_view", "accounts_edit", "billing_view", "billing_edit") && (
               <>
-                {/* Account ownership is a tab of System billing. */}
                 <NavItem to="/billing" icon={<CreditCard className="h-4 w-4" />} label="System billing" />
               </>
             )}
@@ -484,11 +287,9 @@ export default function Layout() {
                 {can("roles") && <NavItem to="/roles" icon={<ShieldCheck className="h-4 w-4" />} label="Roles" />}
                 {can("integrations") && <NavItem to="/integrations" icon={<Plug className="h-4 w-4" />} label="Integrations" />}
                 {can("health_view", "health_edit") && <NavItem to="/health" icon={<Activity className="h-4 w-4" />} label="System health" />}
-                {/* Round 4d: the group monthly report across the systems (the API checks Manage roles too). */}
                 {can("roles") && <NavItem to="/group-report" icon={<FileBarChart className="h-4 w-4" />} label="Group report" />}
               </>
             )}
-            {/* Everyone: connect your own Claude / ChatGPT (read-only); admins approve here. */}
             <NavItem to="/ai-connector" icon={<Bot className="h-4 w-4" />} label="AI Connector" />
           </nav>
           </div>
@@ -543,7 +344,6 @@ export default function Layout() {
           </main>
         </div>
       </div>
-      {/* ?highlight=<label> from the AI Connector's how-to links: outlines that button. */}
       <HighlightFromUrl />
       {hasNotifications && <NewTicketToasts />}
       {isCreatingTicket && defaultSystemCode && (
