@@ -21,7 +21,7 @@ HRIS (hello-houzs/Houzs-HRIS), this hub.
 
 | # | What | Done when |
 |---|---|---|
-| 1 | Hub cron starts every ERP's Mail Sync every 5 minutes (`services/mailSyncKick.ts`) | Mail Sync runs at most ~5 minutes apart in all three repos' Actions history |
+| 1 | Hub cron starts every ERP's Mail Sync every 5 minutes (`services/mail-sync-kick.ts`) | Mail Sync runs at most ~5 minutes apart in all three repos' Actions history |
 | 2 | Conts mail: find how its Mail Center receives mail and bring it under the same schedule | A test mail to a Conts address shows in its Mail Center within ~10 minutes |
 | 3 | Shared modules: one source for the Meetings page, then the IT Support button, kept here and copied into each ERP by a script that opens the PRs; CI in each ERP fails if its copy drifts | A change made once reaches all ERPs by those PRs |
 | 4 | AI Connector: one shared core for the tools every system has (search, daily brief, propose email or meeting) | Each system's connector imports the core |

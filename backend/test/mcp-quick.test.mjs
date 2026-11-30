@@ -1,5 +1,3 @@
-// AI Connector quick answers (src/services/mcp-quick.ts) and the one-check-per-lookup
-// memory (src/services/mcp-inner.ts). Run: npm --prefix backend test (Node 22.18+ loads .ts directly).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -14,8 +12,8 @@ import {
   ticketDocument,
   ticketSearchResults,
   ticketWindow,
-} from "../src/services/mcp-quick.ts";
-import { forgetVerified, recallVerified, rememberVerified, VERIFIED_TTL_MS } from "../src/services/mcp-inner.ts";
+} from "../src/services/mcp/quick.ts";
+import { forgetVerified, recallVerified, rememberVerified, VERIFIED_TTL_MS } from "../src/services/mcp/inner.ts";
 
 const NOW = Date.parse("2026-11-25T04:00:00Z"); // 12:00 in Malaysia
 
@@ -34,7 +32,6 @@ test("ticket window picks the smallest report range", () => {
   assert.ok("error" in ticketWindow("2025-10-01", "2025-12-31", today));
   assert.ok("error" in ticketWindow("2026-11-20", "2026-11-01", today));
   assert.ok("error" in ticketWindow("bad", undefined, today));
-  // A future "to" is clamped to today.
   assert.equal(ticketWindow("2026-11-01", "2026-12-31", today).to, today);
 });
 
@@ -60,31 +57,31 @@ const report = {
 
 test("ticket summary: open now, new vs resolved, oldest and high priority", () => {
   const w = ticketWindow(undefined, undefined, "2026-11-25");
-  const s = summariseTickets(report, { my_active: 2 }, w, null, NOW);
-  assert.equal(s.openNow.total, 4);
-  assert.deepEqual(s.openNow.byStatus, { open: 1, inProgress: 2, onHold: 0, testing: 0, waitingReporter: 1 });
-  assert.equal(s.openNow.highPriority, 2);
-  assert.equal(s.openNow.unassigned, 1);
-  assert.equal(s.openNow.assignedToYou, 2);
-  assert.deepEqual(Object.keys(s.openNow.byAssignee).sort(), ["Ali", "Mei", "Unassigned"]);
-  assert.equal(Object.keys(s.openNow.byAssignee)[0], "Ali"); // busiest first
-  assert.equal(s.openNow.bySystem.HC.inProgress, 1);
-  assert.equal(s.inWindow.new, 5); // 30 Oct is outside the window
-  assert.equal(s.inWindow.resolved, 4);
-  assert.equal(s.inWindow.medianHoursToResolve, 20);
-  assert.equal(s.inWindow.medianItHoursToResolve, 14);
-  assert.equal(s.oldestOpen[0].code, "HC-0001");
-  assert.equal(s.oldestOpen[0].ageDays, 85);
-  assert.deepEqual(s.highPriorityOpen.map((t) => t.code), ["HK-0003", "HC-0007"]);
+  const summary = summariseTickets(report, { my_active: 2 }, w, null, NOW);
+  assert.equal(summary.openNow.total, 4);
+  assert.deepEqual(summary.openNow.byStatus, { open: 1, inProgress: 2, onHold: 0, testing: 0, waitingReporter: 1 });
+  assert.equal(summary.openNow.highPriority, 2);
+  assert.equal(summary.openNow.unassigned, 1);
+  assert.equal(summary.openNow.assignedToYou, 2);
+  assert.deepEqual(Object.keys(summary.openNow.byAssignee).sort(), ["Ali", "Mei", "Unassigned"]);
+  assert.equal(Object.keys(summary.openNow.byAssignee)[0], "Ali");
+  assert.equal(summary.openNow.bySystem.HC.inProgress, 1);
+  assert.equal(summary.inWindow.new, 5);
+  assert.equal(summary.inWindow.resolved, 4);
+  assert.equal(summary.inWindow.medianHoursToResolve, 20);
+  assert.equal(summary.inWindow.medianItHoursToResolve, 14);
+  assert.equal(summary.oldestOpen[0].code, "HC-0001");
+  assert.equal(summary.oldestOpen[0].ageDays, 85);
+  assert.deepEqual(summary.highPriorityOpen.map((t) => t.code), ["HK-0003", "HC-0007"]);
 });
 
 test("ticket summary filtered to one system", () => {
   const w = ticketWindow(undefined, undefined, "2026-11-25");
-  const s = summariseTickets(report, { my_active: 2 }, w, "HK", NOW);
-  assert.equal(s.openNow.total, 2);
-  assert.equal(s.inWindow.new, 2);
-  assert.equal(s.inWindow.resolved, 0);
-  assert.equal(s.openNow.assignedToYou, undefined); // "mine" is across systems, so it is left out
+  const summary = summariseTickets(report, { my_active: 2 }, w, "HK", NOW);
+  assert.equal(summary.openNow.total, 2);
+  assert.equal(summary.inWindow.new, 2);
+  assert.equal(summary.inWindow.resolved, 0);
+  assert.equal(summary.openNow.assignedToYou, undefined); // "mine" is across systems, so it is left out
 });
 
 test("health summary: down since, slow, uptime and system reports", () => {
@@ -165,7 +162,7 @@ test("erp_get fields keeps only the named keys", () => {
 
 test("prompts", () => {
   assert.equal(PROMPTS.length, 3);
-  for (const p of PROMPTS) assert.equal(typeof promptText(p.name, { query: "HC-1", system: "HC" }), "string");
+  for (const prompt of PROMPTS) assert.equal(typeof promptText(prompt.name, { query: "HC-1", system: "HC" }), "string");
   assert.equal(promptText("nope", {}), null);
   assert.match(promptText("find_ticket", { query: "HC-0042" }), /search/);
 });

@@ -1,11 +1,4 @@
-// ---------------------------------------------------------------------------
-// Made-up demo data for scripts/capture-help-shots.mjs. Every /api/* request of
-// the portal is answered from here, so the screenshots never touch the live
-// database. Nothing here is real: names are "Demo ...", emails end in
-// example.invalid, ticket titles and money figures are invented.
-// mockApi returns undefined for a call it does not know (the script logs it and
-// answers {}).
-// ---------------------------------------------------------------------------
+// Demo data only: every /api/* call of the portal is answered from here, nothing is real.
 const NOW = Date.parse("2026-11-26T03:00:00Z"); // a Thursday, 11:00 Malaysia time
 const iso = (hoursAgo) => new Date(NOW - hoursAgo * 3_600_000).toISOString();
 const DAY = (d) => new Date(NOW + d * 86_400_000).toISOString().slice(0, 10);
@@ -46,22 +39,22 @@ const TICKETS = [
 ];
 
 function ticketDetail(code) {
-  const r = TICKETS.find((t) => t.code === code) ?? TICKETS[0];
+  const ticket = TICKETS.find((t) => t.code === code) ?? TICKETS[0];
   return {
     ticket: {
       id: 1,
-      code: r.code,
+      code: ticket.code,
       legacyCode: null,
-      systemCode: r.system_code,
-      system_name: SYSTEMS.find((s) => s.code === r.system_code).name,
-      type: r.type,
-      priority: r.priority,
-      status: r.status,
-      title: r.title,
+      systemCode: ticket.system_code,
+      system_name: SYSTEMS.find((s) => s.code === ticket.system_code).name,
+      type: ticket.type,
+      priority: ticket.priority,
+      status: ticket.status,
+      title: ticket.title,
       description: "Demo description: what happened, where and since when. This is made-up demo text.",
       occurredAt: null,
       reporterExternalId: "demo",
-      reporterName: r.reporter_name,
+      reporterName: ticket.reporter_name,
       reporterEmail: null,
       reporterPhone: null,
       reporterDepartment: "Demo department",
@@ -69,17 +62,17 @@ function ticketDetail(code) {
       module: null,
       userAgent: null,
       appVersion: null,
-      assigneeId: r.assignee_id,
+      assigneeId: ticket.assignee_id,
       pickedUpAt: null,
       resolvedAt: null,
       closedAt: null,
-      lastPublicActor: r.last_public_actor,
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
+      lastPublicActor: ticket.last_public_actor,
+      createdAt: ticket.created_at,
+      updatedAt: ticket.updated_at,
     },
     events: [
-      { id: 1, kind: "created", visibility: "public", authorKind: "reporter", authorName: r.reporter_name, userId: null, body: null, fromValue: null, toValue: null, createdAt: r.created_at, editedAt: null, attachments: [] },
-      { id: 2, kind: "comment", visibility: "public", authorKind: "reporter", authorName: r.reporter_name, userId: null, body: "Demo comment from the reporter.", fromValue: null, toValue: null, createdAt: r.updated_at, editedAt: null, attachments: [] },
+      { id: 1, kind: "created", visibility: "public", authorKind: "reporter", authorName: ticket.reporter_name, userId: null, body: null, fromValue: null, toValue: null, createdAt: ticket.created_at, editedAt: null, attachments: [] },
+      { id: 2, kind: "comment", visibility: "public", authorKind: "reporter", authorName: ticket.reporter_name, userId: null, body: "Demo comment from the reporter.", fromValue: null, toValue: null, createdAt: ticket.updated_at, editedAt: null, attachments: [] },
     ],
     modules: ["Demo module"],
   };
@@ -202,11 +195,10 @@ const GROUP = {
   reports: [{ id: 1, month: "2026-10", kind: "manual", builtAt: iso(200), builtBy: "Demo Admin", systems: [{ key: "a", name: "Demo ERP A", status: "ok" }], emailedTo: [] }],
 };
 
-/** The demo answer for one portal API call, or undefined when it is not mocked. */
 export function mockApi(method, u) {
-  const p = u.pathname.replace(/\/+$/, "");
+  const pathname = u.pathname.replace(/\/+$/, "");
   if (method !== "GET") return { ok: true, online: [] };
-  const dev = p.startsWith("/api/v1/dev") ? p.slice("/api/v1/dev".length) : null;
+  const dev = pathname.startsWith("/api/v1/dev") ? pathname.slice("/api/v1/dev".length) : null;
   if (dev !== null) {
     if (dev === "/me") return { user: ME };
     if (dev === "/users") return { users: USERS };
@@ -216,8 +208,8 @@ export function mockApi(method, u) {
     if (dev === "/tickets/report") return report();
     if (dev === "/tickets") {
       const status = u.searchParams.get("status");
-      const list = status && status !== "all" ? TICKETS.filter((t) => status.split(",").includes(t.status) || (status === "active" && t.status !== "resolved")) : TICKETS.filter((t) => t.status !== "resolved");
-      return { tickets: list, total: list.length, page: 1, page_size: 50 };
+      const visibleTickets = status && status !== "all" ? TICKETS.filter((t) => status.split(",").includes(t.status) || (status === "active" && t.status !== "resolved")) : TICKETS.filter((t) => t.status !== "resolved");
+      return { tickets: visibleTickets, total: visibleTickets.length, page: 1, page_size: 50 };
     }
     if (dev.startsWith("/tickets/")) return ticketDetail(decodeURIComponent(dev.slice("/tickets/".length)));
     if (dev === "/notifications") return NOTIFICATIONS;
@@ -229,15 +221,15 @@ export function mockApi(method, u) {
     if (dev === "/admin/systems") return { systems: SYSTEMS.map((s) => ({ ...s, hasKey: true, lastCallAt: iso(1), lastSendError: null, lastSendErrorAt: null })) };
     return undefined;
   }
-  if (p === "/api/v1/meetings/bootstrap") return { me: "IT:1", canManage: true, rooms: ROOMS, people: PEOPLE, unread: 0, meetConnected: false };
-  if (p === "/api/v1/meetings/calendar") return { meetings: MEETINGS };
-  if (p === "/api/v1/meetings/mine") return { meetings: MEETINGS, notifications: [] };
-  if (p === "/api/v1/meetings/links") return { links: [] };
-  if (p === "/api/v1/meetings/log") return { log: [] };
-  if (p === "/api/v1/meetings/unread") return { unread: 0 };
-  if (p === "/api/v1/ai-connector/me") return { allowed: true, isAdmin: true, pendingRequest: null, connectorUrl: CONNECTOR_URL, apps: [{ tokenId: "tok-me", app: "Claude", connectedAt: iso(30), lastUsedAt: iso(1) }] };
-  if (p === "/api/v1/ai-connector/admin/overview") return OVERVIEW;
-  if (p === "/api/v1/ai-brief/me") return BRIEF;
-  if (p === "/api/v1/group-report") return GROUP;
+  if (pathname === "/api/v1/meetings/bootstrap") return { me: "IT:1", canManage: true, rooms: ROOMS, people: PEOPLE, unread: 0, meetConnected: false };
+  if (pathname === "/api/v1/meetings/calendar") return { meetings: MEETINGS };
+  if (pathname === "/api/v1/meetings/mine") return { meetings: MEETINGS, notifications: [] };
+  if (pathname === "/api/v1/meetings/links") return { links: [] };
+  if (pathname === "/api/v1/meetings/log") return { log: [] };
+  if (pathname === "/api/v1/meetings/unread") return { unread: 0 };
+  if (pathname === "/api/v1/ai-connector/me") return { allowed: true, isAdmin: true, pendingRequest: null, connectorUrl: CONNECTOR_URL, apps: [{ tokenId: "tok-me", app: "Claude", connectedAt: iso(30), lastUsedAt: iso(1) }] };
+  if (pathname === "/api/v1/ai-connector/admin/overview") return OVERVIEW;
+  if (pathname === "/api/v1/ai-brief/me") return BRIEF;
+  if (pathname === "/api/v1/group-report") return GROUP;
   return undefined;
 }

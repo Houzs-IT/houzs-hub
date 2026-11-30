@@ -1,28 +1,23 @@
-// AI Connector round 5 show_me (src/services/mcp-show-me.ts + mcp-help-shots-data.ts):
-// the screenshots exist and are WebP, every boxed label still exists in frontend/src
-// (else: re-capture with scripts/capture-help-shots.mjs), boxes lie inside the picture,
-// the answer is a plain WebP (never SVG) + red-box coordinates + a 15-minute link, and
-// a page or button the person may not use gets no picture. Run: npm --prefix backend test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HELP_SHOTS } from "../src/services/mcp-help-shots-data.ts";
-import { annotatedHtml, ANNOTATED_CSP, livePage, mayUse, noPermissionText, resolveShot, SHOW_ME_TOOL, showMeContent, showMeText, TEST_DATA_NOTE } from "../src/services/mcp-show-me.ts";
-import { HOWTO_GUIDES } from "../src/services/mcp-howto.ts";
-import { SCREENS } from "../src/services/mcp-howto-screens.ts";
-import { TOOL_NEEDS } from "../src/services/mcp-visibility.ts";
+import { HELP_SHOTS } from "../src/services/mcp/howto/help-shots-data.ts";
+import { annotatedHtml, ANNOTATED_CSP, livePage, mayUse, noPermissionText, resolveShot, SHOW_ME_TOOL, showMeContent, showMeText, TEST_DATA_NOTE } from "../src/services/mcp/show-me.ts";
+import { HOWTO_GUIDES } from "../src/services/mcp/howto/index.ts";
+import { SCREENS } from "../src/services/mcp/howto/screens.ts";
+import { TOOL_NEEDS } from "../src/services/mcp/visibility.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const SHOTS_DIR = join(here, "../../frontend/public/help-shots");
 const FRONT = join(here, "../../frontend/src");
 const O = "https://support.example";
 const walk = (dir, out = []) => {
-  for (const e of readdirSync(dir)) {
-    const p = join(dir, e);
-    if (statSync(p).isDirectory()) walk(p, out);
-    else if (/\.(tsx?|jsx?)$/.test(e) && !/\.test\./.test(e)) out.push(p);
+  for (const entry of readdirSync(dir)) {
+    const entryPath = join(dir, entry);
+    if (statSync(entryPath).isDirectory()) walk(entryPath, out);
+    else if (/\.(tsx?|jsx?)$/.test(entry) && !/\.test\./.test(entry)) out.push(entryPath);
   }
   return out;
 };
@@ -33,13 +28,13 @@ const pages = Object.keys(HELP_SHOTS);
 
 test("screenshots: every file exists, is WebP, small, and nothing else is in the folder", () => {
   assert.ok(pages.length >= 15, String(pages.length));
-  for (const p of pages) {
-    const f = join(SHOTS_DIR, HELP_SHOTS[p].file);
-    assert.ok(existsSync(f), `missing ${f}`);
-    const b = readFileSync(f);
-    assert.equal(b.subarray(0, 4).toString("ascii"), "RIFF", f);
-    assert.equal(b.subarray(8, 12).toString("ascii"), "WEBP", f);
-    assert.ok(b.length < 200_000, `${f} is ${b.length} bytes`);
+  for (const pagePath of pages) {
+    const shotPath = join(SHOTS_DIR, HELP_SHOTS[pagePath].file);
+    assert.ok(existsSync(shotPath), `missing ${shotPath}`);
+    const shotBytes = readFileSync(shotPath);
+    assert.equal(shotBytes.subarray(0, 4).toString("ascii"), "RIFF", shotPath);
+    assert.equal(shotBytes.subarray(8, 12).toString("ascii"), "WEBP", shotPath);
+    assert.ok(shotBytes.length < 200_000, `${shotPath} is ${shotBytes.length} bytes`);
   }
   const files = new Set(pages.map((p) => HELP_SHOTS[p].file));
   assert.deepEqual(readdirSync(SHOTS_DIR).filter((f) => !files.has(f)), [], "stale screenshot files");
@@ -47,18 +42,18 @@ test("screenshots: every file exists, is WebP, small, and nothing else is in the
 
 test("boxes stay fresh: every boxed label exists in frontend/src and every box lies inside its picture", () => {
   const bad = [];
-  for (const p of pages) {
-    const s = HELP_SHOTS[p];
-    for (const [label, [x, y, w, h]] of Object.entries(s.boxes)) {
-      if (!inFrontend(label)) bad.push(`${p}: "${label}" no longer in frontend/src — re-capture`);
-      if (!(x >= 0 && y >= 0 && w > 1 && h > 1 && x + w <= s.w && y + h <= s.h)) bad.push(`${p}: "${label}" box out of the picture`);
+  for (const pagePath of pages) {
+    const shot = HELP_SHOTS[pagePath];
+    for (const [label, [x, y, w, h]] of Object.entries(shot.boxes)) {
+      if (!inFrontend(label)) bad.push(`${pagePath}: "${label}" no longer in frontend/src - re-capture`);
+      if (!(x >= 0 && y >= 0 && w > 1 && h > 1 && x + w <= shot.w && y + h <= shot.h)) bad.push(`${pagePath}: "${label}" box out of the picture`);
     }
   }
   assert.deepEqual(bad, []);
 });
 
 test("coverage: every portal screen has a picture; most guide steps with a button resolve to a box", () => {
-  for (const s of SCREENS.filter((x) => !x.path.includes(":"))) assert.ok(pages.some((p) => p.split("?")[0] === s.path), `no screenshot of ${s.path}`);
+  for (const screen of SCREENS.filter((x) => !x.path.includes(":"))) assert.ok(pages.some((p) => p.split("?")[0] === screen.path), `no screenshot of ${screen.path}`);
   let ok = 0;
   let all = 0;
   const missing = [];
@@ -98,8 +93,8 @@ test("RBAC: no picture of a page or button the person may not use", () => {
 
 test("answer: the plain WebP image (never SVG), red-box coordinates, the 15-minute link, the live-page link", () => {
   const hit = resolveShot({ label: "Pick up" });
-  const t = showMeText(hit, O, `${O}/api/mcp/shot/abc`);
-  const content = showMeContent(t, "UklGRg==");
+  const text = showMeText(hit, O, `${O}/api/mcp/shot/abc`);
+  const content = showMeContent(text, "UklGRg==");
   assert.equal(content[0].type, "text");
   assert.equal(content[1].type, "image");
   assert.equal(content[1].mimeType, "image/webp");
@@ -127,8 +122,8 @@ test("annotated page: no SVG, no script, escaped caption, box in percent; strict
 test("wiring: listed for everyone, read-only; the route sends showMeContent and serves the link with the CSP", () => {
   assert.equal(TOOL_NEEDS.show_me, null);
   assert.equal(SHOW_ME_TOOL.annotations.readOnlyHint, true);
-  const mcp = readFileSync(join(here, "../src/routes/mcp.ts"), "utf8");
-  const fn = mcp.slice(mcp.indexOf("async function showMeTool"), mcp.indexOf("/** The real I/O for services/mcp-write-actions.ts"));
+  const mcp = readdirSync(join(here, "../src/routes/mcp/connector")).map((part) => readFileSync(join(here, "../src/routes/mcp/connector", part), "utf8")).join("\n");
+  const fn = mcp.slice(mcp.indexOf("async function showMeTool"), mcp.indexOf("/** The real I/O for services/mcp/write-actions.ts"));
   assert.match(fn, /showMeContent\(/);
   assert.match(fn, /mayUse\(hit, id\.user\)/);
   assert.doesNotMatch(fn, /svg/i);

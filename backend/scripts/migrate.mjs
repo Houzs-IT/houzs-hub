@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Applies src/db/migrations/*.sql that are not yet recorded in _migrations,
-// each in its own transaction, against DATABASE_URL.
-//   node scripts/migrate.mjs
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { connect } from "./db.mjs";
@@ -15,26 +12,25 @@ try {
   await sql`ALTER TABLE _migrations ENABLE ROW LEVEL SECURITY`;
 
   const applied = new Set((await sql`SELECT name FROM _migrations`).map((r) => r.name));
-  // 000_baseline.sql is migrations 001 to 019 in one file. A database that ran them
-  // already has all of it, so it is recorded, never run.
+  // 000_baseline.sql is migrations 001-019 in one file: a database that already ran them records it, never runs it.
   if (applied.has("019_board_rank.sql") && !applied.has(BASELINE)) {
     await sql`INSERT INTO _migrations (name) VALUES (${BASELINE})`;
     applied.add(BASELINE);
     console.log(`Recorded ${BASELINE} as applied (the database already had 001 to 019).`);
   }
   const pending = readdirSync(DIR)
-    .filter((f) => f.endsWith(".sql"))
+    .filter((fileName) => fileName.endsWith(".sql"))
     .sort()
-    .filter((f) => !applied.has(f));
+    .filter((fileName) => !applied.has(fileName));
 
   if (pending.length === 0) {
     console.log(`Nothing to apply (${applied.size} tracked, ${target}).`);
   } else {
-    for (const f of pending) {
-      console.log(`> ${f}`);
+    for (const fileName of pending) {
+      console.log(`> ${fileName}`);
       await sql.begin(async (tx) => {
-        await tx.unsafe(readFileSync(join(DIR, f), "utf8"));
-        await tx`INSERT INTO _migrations (name) VALUES (${f})`;
+        await tx.unsafe(readFileSync(join(DIR, fileName), "utf8"));
+        await tx`INSERT INTO _migrations (name) VALUES (${fileName})`;
       });
     }
     console.log(`Applied ${pending.length} migration(s) (${target}).`);

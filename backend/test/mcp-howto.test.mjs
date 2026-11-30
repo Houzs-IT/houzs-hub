@@ -1,28 +1,24 @@
-// AI Connector round 5 (src/services/mcp-howto*.ts): process help. Honesty tests
-// (every page exists in the router, every quoted label in frontend/src, every
-// error text in the backend source) plus behaviour: RBAC canDo, the gap log note,
-// redaction, the screen map. Run: npm --prefix backend test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HOWTO_GUIDES, HOWTO_TOOLS, NO_GUIDE_NOTE, matchErrors, redactQuestion, runHowtoTool, screenForLabels, screenForPath, whereIs } from "../src/services/mcp-howto.ts";
-import { GLOSSARY, MODULES, ONBOARDING } from "../src/services/mcp-howto-reference.ts";
-import { ERRORS } from "../src/services/mcp-howto-errors.ts";
-import { SCREENS } from "../src/services/mcp-howto-screens.ts";
-import { PAGE_GATES, canOpenPage, gateForPage, hubLink } from "../src/services/mcp-howto-types.ts";
-import { TOOL_NEEDS } from "../src/services/mcp-visibility.ts";
+import { HOWTO_GUIDES, HOWTO_TOOLS, NO_GUIDE_NOTE, matchErrors, redactQuestion, runHowtoTool, screenForLabels, screenForPath, whereIs } from "../src/services/mcp/howto/index.ts";
+import { GLOSSARY, MODULES, ONBOARDING } from "../src/services/mcp/howto/reference.ts";
+import { ERRORS } from "../src/services/mcp/howto/errors.ts";
+import { SCREENS } from "../src/services/mcp/howto/screens.ts";
+import { PAGE_GATES, canOpenPage, gateForPage, hubLink } from "../src/services/mcp/howto/types.ts";
+import { TOOL_NEEDS } from "../src/services/mcp/visibility.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const FRONT = join(here, "../../frontend/src");
 const BACK = join(here, "../src");
 
 function walk(dir, out = []) {
-  for (const e of readdirSync(dir)) {
-    const p = join(dir, e);
-    if (statSync(p).isDirectory()) walk(p, out);
-    else if (/\.(tsx?|jsx?)$/.test(e) && !/\.test\./.test(e)) out.push(p);
+  for (const entry of readdirSync(dir)) {
+    const entryPath = join(dir, entry);
+    if (statSync(entryPath).isDirectory()) walk(entryPath, out);
+    else if (/\.(tsx?|jsx?)$/.test(entry) && !/\.test\./.test(entry)) out.push(entryPath);
   }
   return out;
 }
@@ -30,7 +26,7 @@ function walk(dir, out = []) {
 const frontRaw = walk(FRONT).map((f) => readFileSync(f, "utf8")).join("\n");
 const frontCollapsed = frontRaw.replace(/\s+/g, " ");
 const frontJsx = frontCollapsed.replace(/>\s+/g, ">").replace(/\s+</g, "<");
-/** Does a UI label appear in frontend/src (outside tests)? Labels split over JSX lines still match. */
+// Labels split over JSX lines still match.
 const labelInFrontend = (label) => {
   const l = label.replace(/\s+/g, " ").trim();
   return !!l && (frontRaw.includes(l) || frontCollapsed.includes(l) || frontJsx.includes(l));
@@ -43,8 +39,8 @@ const backendCorpus = walk(BACK)
 const ROUTES = [...readFileSync(join(FRONT, "main.tsx"), "utf8").matchAll(/path="([^"]+)"/g)].map((m) => m[1]).filter((p) => p !== "*");
 const routeExists = (page) => {
   const segs = page.split("?")[0].split("/");
-  return ROUTES.some((r) => {
-    const rs = r.split("/");
+  return ROUTES.some((route) => {
+    const rs = route.split("/");
     return rs.length === segs.length && rs.every((s, i) => s.startsWith(":") || segs[i].startsWith(":") || s === segs[i]);
   });
 };
@@ -52,14 +48,12 @@ const quoted = (t) => [...(t ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 const ids = new Set(HOWTO_GUIDES.map((g) => g.id));
 const O = "https://support.example";
 
-// ── honesty ─────────────────────────────────────────────────────────────────
-
 test("guides: unique ids and every SOP field filled", () => {
   assert.equal(ids.size, HOWTO_GUIDES.length);
   assert.ok(HOWTO_GUIDES.length >= 25, String(HOWTO_GUIDES.length));
   for (const g of HOWTO_GUIDES) {
-    for (const k of ["title", "purpose", "who", "permission", "page", "sidebar", "undo", "workedExample", "contact"]) assert.ok(String(g[k]).trim(), `${g.id}.${k}`);
-    for (const k of ["keywords", "prerequisites", "steps", "checkBefore", "result", "warnings", "commonMistakes", "related"]) assert.ok(Array.isArray(g[k]), `${g.id}.${k}`);
+    for (const field of ["title", "purpose", "who", "permission", "page", "sidebar", "undo", "workedExample", "contact"]) assert.ok(String(g[field]).trim(), `${g.id}.${field}`);
+    for (const field of ["keywords", "prerequisites", "steps", "checkBefore", "result", "warnings", "commonMistakes", "related"]) assert.ok(Array.isArray(g[field]), `${g.id}.${field}`);
     assert.ok(g.steps.length >= 2, `${g.id} steps`);
     assert.ok(g.keywords.length >= 3, `${g.id} keywords`);
     assert.ok(g.result.length && g.warnings.length && g.commonMistakes.length && g.prerequisites.length, `${g.id} lists`);
@@ -72,7 +66,7 @@ test("guides: every page path exists in the frontend router", () => {
   const bad = [];
   for (const g of HOWTO_GUIDES) {
     if (!routeExists(g.page)) bad.push(`${g.id}: ${g.page}`);
-    for (const s of g.steps) if (s.page && !routeExists(s.page)) bad.push(`${g.id} step: ${s.page}`);
+    for (const step of g.steps) if (step.page && !routeExists(step.page)) bad.push(`${g.id} step: ${step.page}`);
   }
   assert.deepEqual(bad, []);
 });
@@ -81,9 +75,9 @@ test("guides: every quoted label, highlight and field label exists in frontend/s
   const bad = [];
   for (const g of HOWTO_GUIDES) {
     const labels = [...g.fields.map((f) => f.label)];
-    for (const s of g.steps) {
-      labels.push(...quoted(s.do), ...quoted(s.check), ...quoted(s.then));
-      if (s.highlight) labels.push(s.highlight);
+    for (const step of g.steps) {
+      labels.push(...quoted(step.do), ...quoted(step.check), ...quoted(step.then));
+      if (step.highlight) labels.push(step.highlight);
     }
     for (const l of labels) if (!labelInFrontend(l)) bad.push(`${g.id}: "${l}"`);
   }
@@ -93,7 +87,7 @@ test("guides: every quoted label, highlight and field label exists in frontend/s
 test("guides: related / nextStep point at real guides; flows are click by click with roles", () => {
   const bad = [];
   for (const g of HOWTO_GUIDES) {
-    for (const r of g.related) if (!ids.has(r)) bad.push(`${g.id} related ${r}`);
+    for (const relatedId of g.related) if (!ids.has(relatedId)) bad.push(`${g.id} related ${relatedId}`);
     if (g.nextStep && !ids.has(g.nextStep)) bad.push(`${g.id} nextStep ${g.nextStep}`);
     if (g.kind === "flow") assert.ok(g.steps.length >= 6 && g.steps.every((s) => s.role), `${g.id}: a flow names who does each step`);
   }
@@ -113,11 +107,11 @@ test("guides: the scope asked for is covered", () => {
 
 test("module overview: pages exist, sidebar and page labels exist in frontend/src", () => {
   const bad = [];
-  for (const m of MODULES) {
-    if (!labelInFrontend(m.sidebar)) bad.push(`${m.id}: sidebar "${m.sidebar}"`);
-    for (const p of m.keyPages) {
-      if (!routeExists(p.path)) bad.push(`${m.id}: ${p.path}`);
-      if (!labelInFrontend(p.label)) bad.push(`${m.id}: "${p.label}"`);
+  for (const moduleEntry of MODULES) {
+    if (!labelInFrontend(moduleEntry.sidebar)) bad.push(`${moduleEntry.id}: sidebar "${moduleEntry.sidebar}"`);
+    for (const keyPage of moduleEntry.keyPages) {
+      if (!routeExists(keyPage.path)) bad.push(`${moduleEntry.id}: ${keyPage.path}`);
+      if (!labelInFrontend(keyPage.label)) bad.push(`${moduleEntry.id}: "${keyPage.label}"`);
     }
   }
   assert.deepEqual(bad, []);
@@ -127,45 +121,42 @@ test("module overview: pages exist, sidebar and page labels exist in frontend/sr
 test("glossary: unique terms, pages exist, English definitions, the asked terms are there", () => {
   assert.equal(new Set(GLOSSARY.map((t) => t.term.toLowerCase())).size, GLOSSARY.length);
   assert.deepEqual(GLOSSARY.filter((t) => (t.page && !routeExists(t.page)) || /[㐀-鿿]/.test(t.definition)).map((t) => t.term), []);
-  for (const t of ["SLA", "Priority", "Module", "System"]) assert.ok(GLOSSARY.some((g) => g.term === t), t);
+  for (const term of ["SLA", "Priority", "Module", "System"]) assert.ok(GLOSSARY.some((g) => g.term === term), term);
 });
 
 test("onboarding: every guide id and page exists", () => {
   const bad = [];
-  for (const o of ONBOARDING)
-    for (const d of o.days) {
-      for (const g of d.guides) if (!ids.has(g)) bad.push(`${o.role}: ${g}`);
-      for (const p of d.pages) if (!routeExists(p)) bad.push(`${o.role}: ${p}`);
+  for (const onboarding of ONBOARDING)
+    for (const day of onboarding.days) {
+      for (const g of day.guides) if (!ids.has(g)) bad.push(`${onboarding.role}: ${g}`);
+      for (const page of day.pages) if (!routeExists(page)) bad.push(`${onboarding.role}: ${page}`);
     }
   assert.deepEqual(bad, []);
 });
 
 test("explain_error: every match string is the backend's own text", () => {
   const bad = [];
-  for (const e of ERRORS) for (const m of e.match) if (!backendCorpus.includes(m)) bad.push(`${e.id}: "${m}"`);
+  for (const errorEntry of ERRORS) for (const matchText of errorEntry.match) if (!backendCorpus.includes(matchText)) bad.push(`${errorEntry.id}: "${matchText}"`);
   assert.deepEqual(bad, []);
   assert.equal(new Set(ERRORS.map((e) => e.id)).size, ERRORS.length);
 });
 
 test("screen map: every path is a route, every action / tab label exists, guides are real", () => {
   const bad = [];
-  for (const s of SCREENS) {
-    if (!routeExists(s.path)) bad.push(s.path);
-    for (const a of s.actions) {
-      if (!labelInFrontend(a.label)) bad.push(`${s.path}: "${a.label}"`);
-      if (a.guide && !ids.has(a.guide)) bad.push(`${s.path}: guide ${a.guide}`);
+  for (const screen of SCREENS) {
+    if (!routeExists(screen.path)) bad.push(screen.path);
+    for (const action of screen.actions) {
+      if (!labelInFrontend(action.label)) bad.push(`${screen.path}: "${action.label}"`);
+      if (action.guide && !ids.has(action.guide)) bad.push(`${screen.path}: guide ${action.guide}`);
     }
-    for (const t of s.tabs) if (!labelInFrontend(t)) bad.push(`${s.path}: tab "${t}"`);
+    for (const tab of screen.tabs) if (!labelInFrontend(tab)) bad.push(`${screen.path}: tab "${tab}"`);
   }
   assert.deepEqual(bad, []);
-  // Every routed portal page has a screen and a gate.
-  for (const r of ROUTES.filter((x) => !["/", "/login", "/ai-connect", "/book/:code", "/accounts"].includes(x))) {
-    assert.ok(SCREENS.some((s) => s.path === r), `screen for ${r}`);
-    assert.ok(Object.hasOwn(PAGE_GATES, r), `gate for ${r}`);
+  for (const route of ROUTES.filter((x) => !["/", "/login", "/ai-connect", "/book/:code", "/accounts"].includes(x))) {
+    assert.ok(SCREENS.some((s) => s.path === route), `screen for ${route}`);
+    assert.ok(Object.hasOwn(PAGE_GATES, route), `gate for ${route}`);
   }
 });
-
-// ── RBAC: canDo follows the hub's own permissions ──────────────────────────
 
 const as = (perms) => ({ user: { perms }, origin: O });
 const call = (perms, name, args) => JSON.parse(runHowtoTool(as(perms), name, args).result.content[0].text);
@@ -191,7 +182,6 @@ test("RBAC: how_to says canDo false (with the no-permission note) for a person w
   assert.equal(no.canDo, false);
   assert.match(no.note, /don't have permission/);
   assert.equal(call(["it"], "how_to", { topic: "triage-ticket" }).guides[0].canDo, true);
-  // A guide's extra permission beyond its page: meeting rooms, health edit, billing edit, users.
   assert.equal(call([], "how_to", { topic: "manage-meeting-rooms" }).guides[0].canDo, false);
   assert.equal(call(["meeting_rooms"], "how_to", { topic: "manage-meeting-rooms" }).guides[0].canDo, true);
   assert.equal(call(["health_view"], "how_to", { topic: "add-health-check" }).guides[0].canDo, false);
@@ -201,19 +191,17 @@ test("RBAC: how_to says canDo false (with the no-permission note) for a person w
 });
 
 test("explain_screen / where_is: actions the person cannot use carry no link", () => {
-  const s = call(["it"], "explain_screen", { path: `${O}/tickets?selected=HC-1` }).screen;
-  assert.equal(s.path, "/tickets");
-  const del = s.actions.find((a) => a.label === "Delete");
+  const screen = call(["it"], "explain_screen", { path: `${O}/tickets?selected=HC-1` }).screen;
+  assert.equal(screen.path, "/tickets");
+  const del = screen.actions.find((a) => a.label === "Delete");
   assert.equal(del.canUse, false);
   assert.equal(del.link, undefined);
-  assert.equal(s.actions.find((a) => a.label === "Pick up").link, `${O}/tickets?highlight=Pick%20up`);
+  assert.equal(screen.actions.find((a) => a.label === "Pick up").link, `${O}/tickets?highlight=Pick%20up`);
   const w = call([], "where_is", { thing: "Add charge" }).results[0];
   assert.equal(w.path, "/billing");
   assert.equal(w.canUse, false);
   assert.equal(call(["billing_edit"], "where_is", { thing: "Add charge" }).results[0].link, `${O}/billing?highlight=Add%20charge`);
 });
-
-// ── behaviour ───────────────────────────────────────────────────────────────
 
 test("how_to: finds the right guide from plain words (English, Malay, Chinese)", () => {
   const top = (q) => call(["it"], "how_to", { question: q }).guides[0].id;
@@ -237,10 +225,10 @@ test("how_to: steps carry ?highlight= links and press labels; the id topic retur
 });
 
 test("gap log: an unanswered question is logged as no-guide, redacted", () => {
-  const o = runHowtoTool(as(["it"]), "how_to", { question: "zzqx frobnicate the wibble for ali@example.com 0123456789" });
-  assert.equal(o.note, NO_GUIDE_NOTE);
-  assert.doesNotMatch(o.target, /example\.com|0123456789/);
-  assert.equal(JSON.parse(o.result.content[0].text).matched, false);
+  const result = runHowtoTool(as(["it"]), "how_to", { question: "zzqx frobnicate the wibble for ali@example.com 0123456789" });
+  assert.equal(result.note, NO_GUIDE_NOTE);
+  assert.doesNotMatch(result.target, /example\.com|0123456789/);
+  assert.equal(JSON.parse(result.result.content[0].text).matched, false);
   assert.equal(runHowtoTool(as([]), "glossary", { term: "qwertyuiop" }).note, NO_GUIDE_NOTE);
   assert.equal(runHowtoTool(as([]), "explain_error", { text: "zz yy xx" }).note, NO_GUIDE_NOTE);
   assert.equal(runHowtoTool(as([]), "where_is", { thing: "qqqzzz" }).note, NO_GUIDE_NOTE);
@@ -252,9 +240,9 @@ test("explain_error, glossary, module_overview, onboarding answer", () => {
   assert.equal(matchErrors("Error: Someone active must still be able to manage roles")[0].id, "lockout");
   assert.equal(matchErrors("Boardroom can be booked for at most 4 hours at a time.")[0].id, "room-rules");
   assert.match(call([], "glossary", { term: "sla" }).terms[0].definition, /24 hours/);
-  const m = call([], "module_overview", { module: "Meetings" }).modules[0];
-  assert.equal(m.id, "meetings");
-  assert.equal(m.canOpen, true);
+  const moduleOverview = call([], "module_overview", { module: "Meetings" }).modules[0];
+  assert.equal(moduleOverview.id, "meetings");
+  assert.equal(moduleOverview.canOpen, true);
   assert.equal(call([], "module_overview", { module: "IT" }).modules[0].canOpen, false);
   const ob = call(["it"], "onboarding", { role: "it-staff" });
   assert.equal(ob.days.length, 5);
@@ -264,15 +252,15 @@ test("explain_error, glossary, module_overview, onboarding answer", () => {
   assert.equal(whereIs("Pick up")[0].action.label, "Pick up");
 });
 
-test("tools: listed for everyone, read-only, wired into routes/mcp.ts and the admin gap log", () => {
-  for (const t of HOWTO_TOOLS) {
-    assert.ok(Object.hasOwn(TOOL_NEEDS, t.name) && TOOL_NEEDS[t.name] === null, t.name);
-    assert.equal(t.annotations.readOnlyHint, true);
+test("tools: listed for everyone, read-only, wired into routes/mcp/connector/ and the admin gap log", () => {
+  for (const toolName of HOWTO_TOOLS) {
+    assert.ok(Object.hasOwn(TOOL_NEEDS, toolName.name) && TOOL_NEEDS[toolName.name] === null, toolName.name);
+    assert.equal(toolName.annotations.readOnlyHint, true);
   }
-  const mcp = readFileSync(join(BACK, "routes/mcp.ts"), "utf8");
+  const mcp = readdirSync(join(BACK, "routes/mcp/connector")).map((part) => readFileSync(join(BACK, "routes/mcp/connector", part), "utf8")).join("\n");
   assert.match(mcp, /\.\.\.HOWTO_TOOLS/);
   assert.match(mcp, /isHowtoTool\(name\)\) return runHowtoTool/);
   assert.match(mcp, /\$\{HOWTO_INSTRUCTIONS\}/);
-  assert.match(readFileSync(join(BACK, "routes/mcpAdmin.ts"), "utf8"), /WHERE note = \?[\s\S]*NO_GUIDE_NOTE/);
+  assert.match(readFileSync(join(BACK, "routes/mcp/admin-dashboard.ts"), "utf8"), /WHERE note = \?[\s\S]*NO_GUIDE_NOTE/);
   assert.ok(labelInFrontend("Questions with no guide yet"));
 });

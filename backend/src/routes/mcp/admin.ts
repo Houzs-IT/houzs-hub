@@ -1,0 +1,123 @@
+import { Hono } from "hono";
+import type { Context } from "hono";
+import { mcpDbOf } from "../../services/mcp/db";
+import { forgetVerified } from "../../services/mcp/inner";
+import {
+  appLabel,
+  createCode,
+  getAuthRequest,
+  getClient,
+  hasMcpAccess,
+  randomToken,
+  revokeToken,
+  takeAuthRequest,
+} from "../../services/mcp/store";
+import { isMcpAdmin } from "./connector";
+import dashboardRoute from "./admin-dashboard";
+import { connectorUrl, iso, readText, type HonoEnv } from "./admin-shared";
+
+const app = new Hono<HonoEnv>();
+// The connector's own token never manages the connector.
+app.use("*", async (c, next) => {
+  if (c.get("viaMcp")) return c.json({ error: "Not available through the AI connector" }, 403);
+  await next();
+});
+
+app.get("/me", async (c) => {
+  const user = c.get("user");
+  const db = mcpDbOf(c.get("db"));
+  const admin = isMcpAdmin(user);
+  const allowed = await hasMcpAccess(db, user.id, admin);
+  const pending = await db.prepare("SELECT id, created_at FROM mcp_access_requests WHERE user_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<Record<string, unknown>>();
+  const apps = await db
+    .prepare(
+      `SELECT t.id, t.created_at, t.last_used_at, cl.client_name
+         FROM mcp_tokens t LEFT JOIN mcp_oauth_clients cl ON cl.client_id = t.client_id
+        WHERE t.user_id = ? AND t.revoked_at IS NULL AND t.refresh_expires_at > ? AND t.client_id NOT IN ('mcpc_leak_check', 'mcpc_morning_brief')
+        ORDER BY t.created_at DESC`,
+    )
+    .bind(user.id, new Date().toISOString())
+    .all<Record<string, unknown>>();
+  return c.json({
+    allowed,
+    isAdmin: admin,
+    pendingRequest: pending ? { id: readText(pending, "id"), createdAt: iso(pending.created_at) } : null,
+    connectorUrl: connectorUrl(c),
+    apps: apps.results.map((row) => ({ tokenId: readText(row, "id"), app: appLabel(readText(row, "client_name")), connectedAt: iso(row.created_at), lastUsedAt: iso(row.last_used_at) })),
+  });
+});
+
+app.post("/me/request", async (c) => {
+  const user = c.get("user");
+  const db = mcpDbOf(c.get("db"));
+  if (await hasMcpAccess(db, user.id, isMcpAdmin(user))) return c.json({ ok: true, alreadyAllowed: true });
+  const body = (await c.req.json().catch(() => ({}))) as { reason?: unknown };
+  const existing = await db.prepare("SELECT id FROM mcp_access_requests WHERE user_id = ? AND status = 'pending'").bind(user.id).first();
+  if (existing) return c.json({ ok: true, alreadyRequested: true });
+  const id = `mcpr_${randomToken(12)}`;
+  await db
+    .prepare("INSERT INTO mcp_access_requests (id, user_id, reason, status, created_at) VALUES (?, ?, ?, 'pending', ?)")
+    .bind(id, user.id, typeof body.reason === "string" ? body.reason.slice(0, 300) : null, new Date().toISOString())
+    .run();
+  return c.json({ ok: true, id });
+});
+
+app.post("/me/revoke", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { tokenId?: unknown };
+  if (typeof body.tokenId !== "string") return c.json({ error: "tokenId required" }, 400);
+  const revokedCount = await revokeToken(mcpDbOf(c.get("db")), body.tokenId, c.get("user").id);
+  // End this isolate's remembered door checks now, not after their 15 s cache.
+  forgetVerified();
+  return c.json({ ok: true, revoked: revokedCount });
+});
+
+function ordinarySession(c: Context<HonoEnv>): boolean {
+  return !c.get("viaMcp");
+}
+
+app.get("/consent/:id", async (c) => {
+  if (!ordinarySession(c)) return c.json({ error: "Sign in with your own staff account to connect an AI app." }, 403);
+  const req = await getAuthRequest(mcpDbOf(c.get("db")), c.req.param("id"));
+  if (!req) return c.json({ error: "This connect request has expired. Start again from the AI app." }, 404);
+  const oauthClient = await getClient(mcpDbOf(c.get("db")), req.clientId);
+  const user = c.get("user");
+  return c.json({
+    app: appLabel(oauthClient?.clientName ?? ""),
+    clientName: oauthClient?.clientName ?? "AI app",
+    redirectHost: (() => {
+      try {
+        return new URL(req.redirectUri).host;
+      } catch {
+        return "";
+      }
+    })(),
+    user: { name: user.name, email: user.email },
+    allowed: await hasMcpAccess(mcpDbOf(c.get("db")), user.id, isMcpAdmin(user)),
+  });
+});
+
+app.post("/consent/:id", async (c) => {
+  if (!ordinarySession(c)) return c.json({ error: "Sign in with your own staff account to connect an AI app." }, 403);
+  const body = (await c.req.json().catch(() => ({}))) as { decision?: unknown };
+  const user = c.get("user");
+  const allow = body.decision === "allow";
+  if (allow && !(await hasMcpAccess(mcpDbOf(c.get("db")), user.id, isMcpAdmin(user)))) return c.json({ error: "AI Connector is not turned on for your account yet." }, 403);
+  const req = await takeAuthRequest(mcpDbOf(c.get("db")), c.req.param("id"));
+  if (!req) return c.json({ error: "This connect request has expired. Start again from the AI app." }, 404);
+  const back = new URL(req.redirectUri);
+  if (req.state) back.searchParams.set("state", req.state);
+  if (!allow) {
+    back.searchParams.set("error", "access_denied");
+    return c.json({ redirect: back.toString() });
+  }
+  const code = await createCode(mcpDbOf(c.get("db")), { clientId: req.clientId, userId: user.id, redirectUri: req.redirectUri, codeChallenge: req.codeChallenge });
+  back.searchParams.set("code", code);
+  const cl = await getClient(mcpDbOf(c.get("db")), req.clientId);
+  return c.json({ redirect: back.toString() });
+});
+
+app.route("/", dashboardRoute);
+
+export { analyseBody, type LeakRow } from "./admin-dashboard";
+
+export default app;

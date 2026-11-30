@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-// Issues (or rotates) the API key for one system, against DATABASE_URL. The
-// plain key is printed once; only its SHA-256 is stored. Put the key in that
-// system's secrets as IT_HUB_API_KEY.
-//   node scripts/issue-api-key.mjs HK
+// The plain key is printed once; only its SHA-256 is stored.
 import { createHash, randomBytes } from "node:crypto";
 import { connect } from "./db.mjs";
 

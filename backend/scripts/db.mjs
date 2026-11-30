@@ -1,4 +1,3 @@
-// Shared by the scripts in this folder: one Postgres connection from DATABASE_URL.
 // The value comes from the environment or from backend/.env (gitignored).
 import { existsSync } from "node:fs";
 import postgres from "postgres";

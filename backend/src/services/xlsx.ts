@@ -1,100 +1,80 @@
-// ---------------------------------------------------------------------------
-// xlsx.ts — a minimal .xlsx writer for the AI Connector's export_excel
-// (routes/mcp.ts). Owner 2026-11-26, AI Connector round 3.
-//
-// No dependency: an .xlsx is a zip of a few XML files. One sheet, a bold frozen
-// header row, column widths from the content, numbers as numbers, money with two
-// decimals (RM, never sen). Strings are written inline (no shared-strings table),
-// which every reader (Excel, Numbers, LibreOffice, Google Sheets) opens.
-// The zip is deflated with the runtime's CompressionStream("deflate-raw")
-// (Workers and Node 18+), falling back to stored entries without it.
-//
-// Pure (Web APIs only, no imports), so `node --test` loads it directly
-// (backend/test/mcp-round3.test.mjs).
-// ---------------------------------------------------------------------------
+// No dependency: an .xlsx is a zip of XML; strings are written inline so every reader opens it; deflate-raw with a stored fallback.
 
 export type XlsxColumn = {
   key: string;
   header: string;
-  /** text (default) | number | money (RM, 2 decimals) | date (ISO → Malaysia "YYYY-MM-DD HH:mm") */
   kind?: "text" | "number" | "money" | "date";
   width?: number;
 };
 
 type Row = Record<string, unknown>;
 
-// ── XML ─────────────────────────────────────────────────────────────────────
-
 // XML 1.0 forbids most control characters; a stray one makes Excel refuse the file.
 // eslint-disable-next-line no-control-regex
 const BAD_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g;
 
-export function xmlEscape(v: string): string {
-  return v.replace(BAD_XML, "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+export function xmlEscape(text: string): string {
+  return text.replace(BAD_XML, "").replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char] as string);
 }
 
-/** Column letters for a 0-based index: 0 → A, 25 → Z, 26 → AA. */
-export function colName(i: number): string {
-  let n = i + 1;
-  let s = "";
-  while (n > 0) {
-    const m = (n - 1) % 26;
-    s = String.fromCharCode(65 + m) + s;
-    n = Math.floor((n - 1) / 26);
+export function colName(columnIndex: number): string {
+  let remaining = columnIndex + 1;
+  let letters = "";
+  while (remaining > 0) {
+    const remainder = (remaining - 1) % 26;
+    letters = String.fromCharCode(65 + remainder) + letters;
+    remaining = Math.floor((remaining - 1) / 26);
   }
-  return s;
+  return letters;
 }
 
-/** An ISO timestamp as Malaysia time "YYYY-MM-DD HH:mm"; anything else unchanged. */
-export function myDateTime(v: unknown): string {
-  const raw = v instanceof Date ? v.toISOString() : String(v ?? "");
+export function myDateTime(value: unknown): string {
+  const raw = value instanceof Date ? value.toISOString() : String(value ?? "");
   if (!raw) return "";
-  const t = Date.parse(raw);
-  if (!Number.isFinite(t) || !/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw;
+  const timestampMs = Date.parse(raw);
+  if (!Number.isFinite(timestampMs) || !/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw;
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw; // a plain date stays a date
-  return new Date(t + 8 * 3600_000).toISOString().slice(0, 16).replace("T", " ");
+  return new Date(timestampMs + 8 * 3600_000).toISOString().slice(0, 16).replace("T", " ");
 }
 
-const cellText = (v: unknown): string => {
-  if (v === null || v === undefined) return "";
-  if (Array.isArray(v)) return v.map(cellText).filter(Boolean).join(", ");
-  if (v instanceof Date) return v.toISOString();
-  if (typeof v === "object") return JSON.stringify(v);
-  return String(v);
+const cellText = (value: unknown): string => {
+  if (value === null || value === undefined) return "";
+  if (Array.isArray(value)) return value.map(cellText).filter(Boolean).join(", ");
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
 };
 
-// Style ids in styles.xml below: 0 normal, 1 bold header, 2 money #,##0.00, 3 integer/decimal general.
-function cellXml(ref: string, v: unknown, kind: XlsxColumn["kind"]): string {
-  if (v === null || v === undefined || v === "") return "";
+function cellXml(ref: string, value: unknown, kind: XlsxColumn["kind"]): string {
+  if (value === null || value === undefined || value === "") return "";
   if (kind === "number" || kind === "money") {
-    const n = typeof v === "number" ? v : Number(v);
-    if (Number.isFinite(n)) return `<c r="${ref}"${kind === "money" ? ' s="2"' : ""}><v>${kind === "money" ? Math.round(n * 100) / 100 : n}</v></c>`;
+    const amount = typeof value === "number" ? value : Number(value);
+    if (Number.isFinite(amount)) return `<c r="${ref}"${kind === "money" ? ' s="2"' : ""}><v>${kind === "money" ? Math.round(amount * 100) / 100 : amount}</v></c>`;
   }
-  const text = kind === "date" ? myDateTime(v) : cellText(v);
+  const text = kind === "date" ? myDateTime(value) : cellText(value);
   if (!text) return "";
   // Excel's cell limit is 32,767 characters.
   return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(text.slice(0, 32_000))}</t></is></c>`;
 }
 
-/** Width in characters: header or the longest of the first 300 values, 8..60. */
-export function autoWidth(col: XlsxColumn, rows: Row[]): number {
-  if (col.width) return col.width;
-  let w = col.header.length;
-  for (const r of rows.slice(0, 300)) {
-    const v = r[col.key];
-    const len = col.kind === "money" ? cellText(v).length + 4 : col.kind === "date" ? 16 : cellText(v).length;
-    if (len > w) w = len;
+export function autoWidth(column: XlsxColumn, rows: Row[]): number {
+  if (column.width) return column.width;
+  let width = column.header.length;
+  for (const row of rows.slice(0, 300)) {
+    const cellValue = row[column.key];
+    const length = column.kind === "money" ? cellText(cellValue).length + 4 : column.kind === "date" ? 16 : cellText(cellValue).length;
+    if (length > width) width = length;
   }
-  return Math.max(8, Math.min(60, w + 2));
+  return Math.max(8, Math.min(60, width + 2));
 }
 
 export function sheetXml(columns: XlsxColumn[], rows: Row[]): string {
-  const cols = columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${autoWidth(c, rows)}" customWidth="1"/>`).join("");
-  const head = `<row r="1">${columns.map((c, i) => `<c r="${colName(i)}1" t="inlineStr" s="1"><is><t>${xmlEscape(c.header)}</t></is></c>`).join("")}</row>`;
+  const cols = columns.map((column, i) => `<col min="${i + 1}" max="${i + 1}" width="${autoWidth(column, rows)}" customWidth="1"/>`).join("");
+  const head = `<row r="1">${columns.map((column, i) => `<c r="${colName(i)}1" t="inlineStr" s="1"><is><t>${xmlEscape(column.header)}</t></is></c>`).join("")}</row>`;
   const body: string[] = [];
-  rows.forEach((r, ri) => {
-    const n = ri + 2;
-    body.push(`<row r="${n}">${columns.map((c, ci) => cellXml(`${colName(ci)}${n}`, r[c.key], c.kind)).join("")}</row>`);
+  rows.forEach((row, rowIndex) => {
+    const rowNumber = rowIndex + 2;
+    body.push(`<row r="${rowNumber}">${columns.map((column, columnIndex) => cellXml(`${colName(columnIndex)}${rowNumber}`, row[column.key], column.kind)).join("")}</row>`);
   });
   const last = `${colName(Math.max(0, columns.length - 1))}${rows.length + 1}`;
   return (
@@ -167,100 +147,96 @@ function workbookFiles(sheetName: string, sheet: string): { name: string; data: 
   ];
 }
 
-// ── zip ─────────────────────────────────────────────────────────────────────
-
 let CRC_TABLE: Uint32Array | null = null;
-export function crc32(data: Uint8Array): number {
+export function crc32(bytes: Uint8Array): number {
   if (!CRC_TABLE) {
     CRC_TABLE = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-      CRC_TABLE[n] = c >>> 0;
+    for (let tableIndex = 0; tableIndex < 256; tableIndex++) {
+      let remainder = tableIndex;
+      for (let bit = 0; bit < 8; bit++) remainder = remainder & 1 ? 0xedb88320 ^ (remainder >>> 1) : remainder >>> 1;
+      CRC_TABLE[tableIndex] = remainder >>> 0;
     }
   }
   let crc = 0xffffffff;
-  for (let i = 0; i < data.length; i++) crc = CRC_TABLE[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
+  for (let i = 0; i < bytes.length; i++) crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-async function deflateRaw(data: Uint8Array): Promise<Uint8Array | null> {
+async function deflateRaw(bytes: Uint8Array): Promise<Uint8Array | null> {
   if (typeof CompressionStream === "undefined") return null;
   try {
-    const cs = new CompressionStream("deflate-raw");
-    const out = new Response(new Blob([data]).stream().pipeThrough(cs));
-    return new Uint8Array(await out.arrayBuffer());
+    const compressionStream = new CompressionStream("deflate-raw");
+    const compressed = new Response(new Blob([bytes]).stream().pipeThrough(compressionStream));
+    return new Uint8Array(await compressed.arrayBuffer());
   } catch {
     return null;
   }
 }
 
-/** A zip of the given files (deflated when the runtime can, stored otherwise). */
 export async function zip(files: { name: string; data: Uint8Array }[], compress = true): Promise<Uint8Array> {
-  const enc = new TextEncoder();
+  const textEncoder = new TextEncoder();
   const parts: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
-  // 1980-01-01 00:00 — a fixed stamp keeps the output reproducible.
+  // 1980-01-01 00:00: a fixed stamp keeps the output reproducible.
   const dosTime = 0;
   const dosDate = (0 << 9) | (1 << 5) | 1;
-  for (const f of files) {
-    const name = enc.encode(f.name);
-    const crc = crc32(f.data);
-    const packed = compress ? await deflateRaw(f.data) : null;
-    const method = packed && packed.length < f.data.length ? 8 : 0;
-    const body = method === 8 ? (packed as Uint8Array) : f.data;
-    const local = new DataView(new ArrayBuffer(30));
-    local.setUint32(0, 0x04034b50, true);
-    local.setUint16(4, 20, true);
-    local.setUint16(6, 0x0800, true); // UTF-8 names
-    local.setUint16(8, method, true);
-    local.setUint16(10, dosTime, true);
-    local.setUint16(12, dosDate, true);
-    local.setUint32(14, crc, true);
-    local.setUint32(18, body.length, true);
-    local.setUint32(22, f.data.length, true);
-    local.setUint16(26, name.length, true);
-    local.setUint16(28, 0, true);
-    parts.push(new Uint8Array(local.buffer), name, body);
-    const cd = new DataView(new ArrayBuffer(46));
-    cd.setUint32(0, 0x02014b50, true);
-    cd.setUint16(4, 20, true);
-    cd.setUint16(6, 20, true);
-    cd.setUint16(8, 0x0800, true);
-    cd.setUint16(10, method, true);
-    cd.setUint16(12, dosTime, true);
-    cd.setUint16(14, dosDate, true);
-    cd.setUint32(16, crc, true);
-    cd.setUint32(20, body.length, true);
-    cd.setUint32(24, f.data.length, true);
-    cd.setUint16(28, name.length, true);
-    cd.setUint32(42, offset, true);
-    central.push(new Uint8Array(cd.buffer), name);
+  for (const file of files) {
+    const name = textEncoder.encode(file.name);
+    const crc = crc32(file.data);
+    const packed = compress ? await deflateRaw(file.data) : null;
+    const method = packed && packed.length < file.data.length ? 8 : 0;
+    const body = method === 8 ? (packed as Uint8Array) : file.data;
+    const localHeader = new DataView(new ArrayBuffer(30));
+    localHeader.setUint32(0, 0x04034b50, true);
+    localHeader.setUint16(4, 20, true);
+    localHeader.setUint16(6, 0x0800, true); // UTF-8 names
+    localHeader.setUint16(8, method, true);
+    localHeader.setUint16(10, dosTime, true);
+    localHeader.setUint16(12, dosDate, true);
+    localHeader.setUint32(14, crc, true);
+    localHeader.setUint32(18, body.length, true);
+    localHeader.setUint32(22, file.data.length, true);
+    localHeader.setUint16(26, name.length, true);
+    localHeader.setUint16(28, 0, true);
+    parts.push(new Uint8Array(localHeader.buffer), name, body);
+    const centralHeader = new DataView(new ArrayBuffer(46));
+    centralHeader.setUint32(0, 0x02014b50, true);
+    centralHeader.setUint16(4, 20, true);
+    centralHeader.setUint16(6, 20, true);
+    centralHeader.setUint16(8, 0x0800, true);
+    centralHeader.setUint16(10, method, true);
+    centralHeader.setUint16(12, dosTime, true);
+    centralHeader.setUint16(14, dosDate, true);
+    centralHeader.setUint32(16, crc, true);
+    centralHeader.setUint32(20, body.length, true);
+    centralHeader.setUint32(24, file.data.length, true);
+    centralHeader.setUint16(28, name.length, true);
+    centralHeader.setUint32(42, offset, true);
+    central.push(new Uint8Array(centralHeader.buffer), name);
     offset += 30 + name.length + body.length;
   }
-  const cdSize = central.reduce((n, p) => n + p.length, 0);
+  const centralSize = central.reduce((total, part) => total + part.length, 0);
   const end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true);
   end.setUint16(8, files.length, true);
   end.setUint16(10, files.length, true);
-  end.setUint32(12, cdSize, true);
+  end.setUint32(12, centralSize, true);
   end.setUint32(16, offset, true);
-  const all = [...parts, ...central, new Uint8Array(end.buffer)];
-  const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
-  let at = 0;
-  for (const p of all) {
-    out.set(p, at);
-    at += p.length;
+  const allParts = [...parts, ...central, new Uint8Array(end.buffer)];
+  const archive = new Uint8Array(allParts.reduce((total, part) => total + part.length, 0));
+  let writeOffset = 0;
+  for (const part of allParts) {
+    archive.set(part, writeOffset);
+    writeOffset += part.length;
   }
-  return out;
+  return archive;
 }
 
 export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-/** A one-sheet .xlsx: bold frozen header row, widths from the content. */
 export async function buildXlsx(sheetName: string, columns: XlsxColumn[], rows: Row[], compress = true): Promise<Uint8Array> {
-  const enc = new TextEncoder();
-  const files = workbookFiles(sheetName, sheetXml(columns, rows)).map((f) => ({ name: f.name, data: enc.encode(f.data) }));
+  const textEncoder = new TextEncoder();
+  const files = workbookFiles(sheetName, sheetXml(columns, rows)).map((file) => ({ name: file.name, data: textEncoder.encode(file.data) }));
   return zip(files, compress);
 }

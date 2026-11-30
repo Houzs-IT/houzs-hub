@@ -3,7 +3,7 @@
 // Usage: npx tsx scripts/meetings-reminders-local.mts   (never against production)
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { sendDueReminders } from "../src/services/meetingMail";
+import { sendDueReminders } from "../src/services/meetings/meeting-mail";
 const client = postgres("postgres://postgres:postgres@127.0.0.1:54329/postgres", { fetch_types: false });
 const db = drizzle(client) as never;
 const env = {

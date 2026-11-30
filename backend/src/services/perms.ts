@@ -1,5 +1,3 @@
-// Permissions a role can grant. Adding one here is all it takes to make it a
-// switch on the Roles page; then guard its routes with need("<key>").
 export const PERMISSIONS = [
   { key: "it", label: "IT tickets", hint: "The IT category: List, Board, My queue and every system's tickets" },
   { key: "notifications", label: "Get notifications", hint: "The bell, the unread count and the new ticket pop-ups and sounds. Needs IT tickets too" },
@@ -18,24 +16,21 @@ export const PERMISSIONS = [
 
 export type Perm = (typeof PERMISSIONS)[number]["key"];
 
-const KEYS = new Set<string>(PERMISSIONS.map((p) => p.key));
+const KEYS = new Set<string>(PERMISSIONS.map((permission) => permission.key));
 
-// Stored comma-joined; unknown keys (a permission since removed) are dropped.
-export const parsePerms = (s: string | null | undefined): Perm[] =>
-  (s ?? "").split(",").filter((k): k is Perm => KEYS.has(k));
-export const joinPerms = (list: unknown): string | null =>
-  Array.isArray(list) && list.every((k) => typeof k === "string" && KEYS.has(k)) ? [...new Set(list)].join(",") : null;
+export const parsePerms = (stored: string | null | undefined): Perm[] =>
+  (stored ?? "").split(",").filter((key): key is Perm => KEYS.has(key));
+export const joinPerms = (permissionKeys: unknown): string | null =>
+  Array.isArray(permissionKeys) && permissionKeys.every((key) => typeof key === "string" && KEYS.has(key)) ? [...new Set(permissionKeys)].join(",") : null;
 
-// All the user's roles' permissions, plus the user's allows, minus the user's denies.
 export function effective(rolePermissions: string[], allow: string, deny: string): Perm[] {
   const denied = new Set(parsePerms(deny));
-  return [...new Set([...rolePermissions.flatMap(parsePerms), ...parsePerms(allow)])].filter((p) => !denied.has(p));
+  return [...new Set([...rolePermissions.flatMap(parsePerms), ...parsePerms(allow)])].filter((permission) => !denied.has(permission));
 }
 
 export interface Account { id: number; active: number; roles: string[]; permAllow: string; permDeny: string }
 
-// True if, after the change, no active user could still manage roles: nobody
-// could then fix permissions from inside the hub.
+// True if, after the change, an active user could still manage roles; otherwise nobody could fix permissions from inside the hub.
 export function locksOut(users: Account[], rolePerms: Record<string, string>): boolean {
   return !users.some(
     (user) =>

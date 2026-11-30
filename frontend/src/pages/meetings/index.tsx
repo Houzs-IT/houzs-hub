@@ -8,28 +8,18 @@ import { openLoadedTab } from "./kit";
 import { cn } from "./kit";
 import {
   DAY, MONTH_NAMES, addDays, atHour, draftBody, draftFrom, emptyDraft, fmtDayLong, isMeetingsTab, isoDay, isView, VIEWS, ms, nextStart, peopleOf, readConflict, startOfDay, startOfWeek,
-  companyColor, meetingColor, type Bootstrap, type CalView, type ColorBy, type ConflictReply, type Draft, type GuestLink, type Meeting, type MeetingsTab, type Notice, type Room, bestRoom } from "../../lib/meetings";
+  companyColor, meetingColor, type Bootstrap, type CalView, type ColorBy, type ConflictReply, type Draft, type GuestLink, type Meeting, type MeetingsTab, type Notice, type Room, bestRoom } from "./meetings";
 import { ListView, MiniMonth, MonthView, RoomsTimeline, TimeGrid } from "./MeetingsCalendar";
 import { BTN, ConflictDialog, MeetingDetail, MeetingEditor, PersonSearch, PRI, QuickBook, ScopeQuestion, type MeetingFile } from "./MeetingsDialogs";
 import { EmailPage, LinkDialog, LinksPage, LogPage, MyMeetings, RoomDialog, RoomsPage, roomForm, type LinkForm, type RoomForm } from "./MeetingsAdmin";
 
-/**
- * Meetings — the meeting rooms every company shares, Google Calendar style.
- *
- * The rooms, meetings and guest links live in the Houzs IT Hub (backend
- * routes/meetings.ts relays every call), so a colleague in Hookka ERP sees what is
- * booked here. The hub decides every rule (a person or room already booked, the
- * room's gap, closed dates, longest booking); this page draws its answer, including
- * the conflict dialog it builds from a 409.
- *
- * URL is state: ?tab=calendar|mine|rooms|links|email|log, &view=day|week|month|rooms|list,
- * &date=YYYY-MM-DD. Polling, not WebSockets: the calendar re-reads every minute.
- */
+// The hub decides every rule (conflicts, gaps, closed dates, longest booking); this page draws its answer, incl. the 409 dialog.
+// Polling, not WebSockets: the calendar re-reads every minute.
 
 const POLL_MS = 60_000;
 const COLOR_KEY = "meetings.colorBy";
 const fresh = <T,>(path: string) => api.get<T>(path, { signal: new AbortController().signal });
-const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Please try again.");
+const message = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong. Please try again.");
 
 function rangeFor(view: CalView, anchor: number): [number, number] {
   if (view === "day" || view === "rooms") return [startOfDay(anchor), startOfDay(anchor) + DAY];
@@ -48,14 +38,14 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   const view: CalView = isView(params.get("view")) ? (params.get("view") as CalView) : narrow ? "day" : "week";
   const dateParam = params.get("date");
   const anchor = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? new Date(`${dateParam}T00:00:00`).getTime() : startOfDay(Date.now());
-  const patch = useCallback((p: Record<string, string | null>) => {
+  const patch = useCallback((changes: Record<string, string | null>) => {
     setParams((prev) => {
-      const n = new URLSearchParams(prev);
-      for (const [k, v] of Object.entries(p)) { if (v === null) n.delete(k); else n.set(k, v); }
-      return n;
+      const nextParams = new URLSearchParams(prev);
+      for (const [key, value] of Object.entries(changes)) { if (value === null) nextParams.delete(key); else nextParams.set(key, value); }
+      return nextParams;
     }, { replace: true });
   }, [setParams]);
-  const setAnchor = (t: number) => patch({ date: isoDay(t) });
+  const setAnchor = (timestamp: number) => patch({ date: isoDay(timestamp) });
 
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
@@ -85,16 +75,16 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   const [linkEdit, setLinkEdit] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
 
-  const flash = useCallback((t: string) => setToast(t), []);
-  const showError = useCallback((e: unknown) => setToast(message(e)), []);
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 8000); return () => clearTimeout(t); }, [toast]);
+  const flash = useCallback((text: string) => setToast(text), []);
+  const showError = useCallback((error: unknown) => setToast(message(error)), []);
+  useEffect(() => { if (!toast) return; const timeoutId = setTimeout(() => setToast(null), 8000); return () => clearTimeout(timeoutId); }, [toast]);
   useEffect(() => { try { localStorage.setItem(COLOR_KEY, colorBy); } catch { /* a private window keeps the default */ } }, [colorBy]);
-  useEffect(() => { const t = setInterval(() => { setNow(Date.now()); setTick((n) => n + 1); }, POLL_MS); return () => clearInterval(t); }, []);
+  useEffect(() => { const intervalId = setInterval(() => { setNow(Date.now()); setTick((n) => n + 1); }, POLL_MS); return () => clearInterval(intervalId); }, []);
   const reload = useCallback(() => setTick((n) => n + 1), []);
 
   useEffect(() => {
     let live = true;
-    fresh<Bootstrap>("/api/meetings/bootstrap").then((b) => { if (live) { setBoot(b); setBootError(null); } }).catch((e) => live && setBootError(message(e)));
+    fresh<Bootstrap>("/api/meetings/bootstrap").then((b) => { if (live) { setBoot(b); setBootError(null); } }).catch((error) => live && setBootError(message(error)));
     return () => { live = false; };
   }, [tick]);
 
@@ -102,7 +92,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   useEffect(() => {
     let live = true;
     const qs = `from=${encodeURIComponent(new Date(from).toISOString())}&to=${encodeURIComponent(new Date(to).toISOString())}`;
-    fresh<{ meetings: Meeting[] }>(`/api/meetings/calendar?${qs}`).then((r) => { if (live) { setMeetings(r.meetings); setCalError(null); } }).catch((e) => live && setCalError(message(e)));
+    fresh<{ meetings: Meeting[] }>(`/api/meetings/calendar?${qs}`).then((r) => { if (live) { setMeetings(r.meetings); setCalError(null); } }).catch((error) => live && setCalError(message(error)));
     return () => { live = false; };
   }, [from, to, tick]);
 
@@ -110,17 +100,17 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     if (tab !== "mine") return;
     let live = true;
     fresh<{ meetings: Meeting[]; notifications: Notice[] }>("/api/meetings/mine")
-      .then((r) => { if (!live) return; setMine(r); setMineError(null); if (r.notifications.some((n) => !n.read)) api.post("/api/meetings/notifications/read").then(refreshUnread).catch((e) => console.warn("[meetings] could not mark notifications read", e)); })
-      .catch((e) => live && setMineError(message(e)));
+      .then((r) => { if (!live) return; setMine(r); setMineError(null); if (r.notifications.some((n) => !n.read)) api.post("/api/meetings/notifications/read").then(refreshUnread).catch((error) => console.warn("[meetings] could not mark notifications read", error)); })
+      .catch((error) => live && setMineError(message(error)));
     return () => { live = false; };
   }, [tab, tick, refreshUnread]);
   useEffect(() => {
     if (tab !== "links") return;
-    fresh<{ links: GuestLink[] }>("/api/meetings/links").then((r) => setLinks(r.links)).catch((e) => showError(e));
+    fresh<{ links: GuestLink[] }>("/api/meetings/links").then((r) => setLinks(r.links)).catch((error) => showError(error));
   }, [tab, tick, flash]);
   useEffect(() => {
     if (tab !== "log" || !boot?.canManage) return;
-    fresh<{ log: { at: string; who: string; text: string }[] }>("/api/meetings/log").then((r) => { setLog(r.log); setLogError(null); }).catch((e) => setLogError(message(e)));
+    fresh<{ log: { at: string; who: string; text: string }[] }>("/api/meetings/log").then((r) => { setLog(r.log); setLogError(null); }).catch((error) => setLogError(message(error)));
   }, [tab, tick, boot?.canManage]);
 
   const me = boot?.me ?? "";
@@ -139,38 +129,37 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     return true;
   });
   const busyRoomsFor = (d: Draft) => new Set(meetings.filter((m) => m.id !== d.id && m.roomId && m.status !== "ended" && ms(m.start) < d.end && d.start < ms(m.end)).map((m) => m.roomId as number));
-  const freeRoomFor = (s: number, e: number) =>
-    bestRoom(rooms, 1, new Set(meetings.filter((m) => m.roomId && m.status !== "ended" && ms(m.start) < e && s < ms(m.end)).map((m) => m.roomId as number)))?.id ?? null;
+  const freeRoomFor = (slotStart: number, slotEnd: number) =>
+    bestRoom(rooms, 1, new Set(meetings.filter((m) => m.roomId && m.status !== "ended" && ms(m.start) < slotEnd && slotStart < ms(m.end)).map((m) => m.roomId as number)))?.id ?? null;
 
   const uploadFiles = async (meetingId: number) => {
     if (!pendingFiles.length) return;
     const form = new FormData();
-    for (const f of pendingFiles) form.append("files", f, f.name);
+    for (const file of pendingFiles) form.append("files", file, file.name);
     await api.postForm(`/api/meetings/meetings/${meetingId}/files`, form);
     setPendingFiles([]);
   };
 
-  /** Save a new or changed meeting; a conflict opens its dialog instead. */
-  const save = async (d: Draft, isNew: boolean, scope: "one" | "following" = "one") => {
+  const save = async (draft: Draft, isNew: boolean, scope: "one" | "following" = "one") => {
     setSaving(true);
     try {
       if (isNew) {
-        const r = await api.post<{ ids: number[]; created: number; skipped: number }>("/api/meetings/meetings", draftBody(d));
-        if (r.ids[0]) await uploadFiles(r.ids[0]).catch((e) => flash(`Booked, but the files did not upload: ${message(e)}`));
-        flash(r.created > 1 ? `Booked ${r.created} meetings${r.skipped ? `; ${r.skipped} skipped because a room or person was busy` : ""}` : `Booked ${d.title || "(No title)"}`);
+        const result = await api.post<{ ids: number[]; created: number; skipped: number }>("/api/meetings/meetings", draftBody(draft));
+        if (result.ids[0]) await uploadFiles(result.ids[0]).catch((error) => flash(`Booked, but the files did not upload: ${message(error)}`));
+        flash(result.created > 1 ? `Booked ${result.created} meetings${result.skipped ? `; ${result.skipped} skipped because a room or person was busy` : ""}` : `Booked ${draft.title || "(No title)"}`);
       } else {
-        const r = await api.patch<{ changed: number; skipped: number }>(`/api/meetings/meetings/${d.id}`, { ...draftBody(d), scope });
-        if (d.id) await uploadFiles(d.id).catch((e) => flash(`Saved, but the files did not upload: ${message(e)}`));
-        flash(r.skipped ? `Saved ${r.changed}; ${r.skipped} later meetings kept their time because someone was busy` : `Saved ${d.title}`);
+        const result = await api.patch<{ changed: number; skipped: number }>(`/api/meetings/meetings/${draft.id}`, { ...draftBody(draft), scope });
+        if (draft.id) await uploadFiles(draft.id).catch((error) => flash(`Saved, but the files did not upload: ${message(error)}`));
+        flash(result.skipped ? `Saved ${result.changed}; ${result.skipped} later meetings kept their time because someone was busy` : `Saved ${draft.title}`);
       }
       setQuick(null);
       setEditor(null);
       setConflict(null);
       reload();
-    } catch (e) {
-      const c = readConflict(e);
-      if (c) setConflict({ reply: c, draft: d, isNew });
-      else showError(e);
+    } catch (error) {
+      const conflictReply = readConflict(error);
+      if (conflictReply) setConflict({ reply: conflictReply, draft, isNew });
+      else showError(error);
     } finally {
       setSaving(false);
     }
@@ -183,8 +172,8 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
       flash(what === "start" ? `Started ${m.title}` : what === "end" ? `Ended ${m.title}. The room is free from now.` : `Cancelled ${m.title}. Everyone in it was told.`);
       setDetail(null);
       reload();
-    } catch (e) {
-      showError(e);
+    } catch (error) {
+      showError(error);
     } finally {
       setSaving(false);
     }
@@ -198,32 +187,32 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     } catch { /* the popover still shows what the calendar had */ }
   };
 
-  const newDraft = (s?: number, e?: number, roomId?: number | null) => {
-    const start = s ?? nextStart(Date.now(), anchor);
-    const end = e ?? start + 3_600_000;
+  const newDraft = (startTime?: number, endTime?: number, roomId?: number | null) => {
+    const start = startTime ?? nextStart(Date.now(), anchor);
+    const end = endTime ?? start + 3_600_000;
     return emptyDraft(me, start, end, roomId !== undefined ? roomId : freeRoomFor(start, end));
   };
 
-  const saveRoom = async (f: RoomForm) => {
+  const saveRoom = async (formValues: RoomForm) => {
     setSaving(true);
     setDialogError(null);
     try {
-      const body = { name: f.name, location: f.location, address: f.address, floor: f.floor, seats: f.seats, equipment: f.equipment, days: f.days, openFrom: f.openFrom, openTo: f.openTo, color: f.color, bufferMin: f.bufferMin, maxHours: f.maxHours, advanceDays: f.advanceDays, active: f.active, closures: f.closures };
-      if (f.id) await api.patch(`/api/meetings/rooms/${f.id}`, body); else await api.post("/api/meetings/rooms", body);
-      flash(`Saved room ${f.name}`);
+      const body = { name: formValues.name, location: formValues.location, address: formValues.address, floor: formValues.floor, seats: formValues.seats, equipment: formValues.equipment, days: formValues.days, openFrom: formValues.openFrom, openTo: formValues.openTo, color: formValues.color, bufferMin: formValues.bufferMin, maxHours: formValues.maxHours, advanceDays: formValues.advanceDays, active: formValues.active, closures: formValues.closures };
+      if (formValues.id) await api.patch(`/api/meetings/rooms/${formValues.id}`, body); else await api.post("/api/meetings/rooms", body);
+      flash(`Saved room ${formValues.name}`);
       setRoomEdit(null);
       reload();
-    } catch (e) { setDialogError(message(e)); } finally { setSaving(false); }
+    } catch (error) { setDialogError(message(error)); } finally { setSaving(false); }
   };
-  const saveLink = async (l: LinkForm) => {
+  const saveLink = async (linkForm: LinkForm) => {
     setSaving(true);
     setDialogError(null);
     try {
-      await api.post("/api/meetings/links", l);
+      await api.post("/api/meetings/links", linkForm);
       flash("Link created. Copy it from the list below.");
       setLinkEdit(false);
       reload();
-    } catch (e) { setDialogError(message(e)); } finally { setSaving(false); }
+    } catch (error) { setDialogError(message(error)); } finally { setSaving(false); }
   };
 
   const unread = boot?.unread ?? 0;
@@ -236,7 +225,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     { value: "log" as const, label: "Change log", show: !!boot?.canManage },
   ];
   const step = (dir: number) => {
-    if (view === "month") { const d = new Date(anchor); d.setMonth(d.getMonth() + dir, 1); setAnchor(d.getTime()); }
+    if (view === "month") { const date = new Date(anchor); date.setMonth(date.getMonth() + dir, 1); setAnchor(date.getTime()); }
     else setAnchor(addDays(anchor, dir * (view === "week" ? 7 : view === "list" ? 7 : 1)));
   };
   const title = view === "day" || view === "rooms" ? fmtDayLong(anchor) : `${MONTH_NAMES[new Date(view === "week" ? startOfWeek(anchor) + 3 * DAY : anchor).getMonth()]} ${new Date(anchor).getFullYear()}`;
@@ -263,7 +252,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
             <h2 className="ml-1 whitespace-nowrap text-[18px] font-medium text-ink">{title}</h2>
             <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
               <label className="relative hidden sm:block"><Search size={15} className="absolute left-3 top-2.5 text-ink-muted" />
-                <input aria-label="Search meetings" placeholder="Search meetings, people, rooms" className="h-9 w-56 rounded-full border border-border bg-surface-2 pl-8 pr-3 text-[13px]" value={query} onChange={(e) => { setQuery(e.target.value); if (e.target.value) patch({ view: "list" }); }} />
+                <input aria-label="Search meetings" placeholder="Search meetings, people, rooms" className="h-9 w-56 rounded-full border border-border bg-surface-2 pl-8 pr-3 text-[13px]" value={query} onChange={(event) => { setQuery(event.target.value); if (event.target.value) patch({ view: "list" }); }} />
               </label>
               <div className="flex overflow-hidden rounded-full border border-border" role="group" aria-label="View">
                 {VIEWS.map((v) => (
@@ -286,7 +275,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
                 <div className="mb-1 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">Rooms</div>
                 {rooms.filter((r) => r.active).map((r) => (
                   <label key={r.id} className="flex min-h-[30px] cursor-pointer items-center gap-2.5 text-[13px]">
-                    <input type="checkbox" checked={roomFilter[r.id] !== false} onChange={(e) => setRoomFilter({ ...roomFilter, [r.id]: e.target.checked })} style={{ accentColor: r.color }} />
+                    <input type="checkbox" checked={roomFilter[r.id] !== false} onChange={(event) => setRoomFilter({ ...roomFilter, [r.id]: event.target.checked })} style={{ accentColor: r.color }} />
                     <span className="h-2.5 w-2.5 rounded-full" style={{ background: r.color }} />{r.name} · {r.seats}
                   </label>
                 ))}
@@ -302,7 +291,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
               </div>
               <div>
                 <div className="mb-1 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">Show</div>
-                <label className="flex min-h-[30px] cursor-pointer items-center gap-2.5 text-[13px]"><input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} />Only my meetings</label>
+                <label className="flex min-h-[30px] cursor-pointer items-center gap-2.5 text-[13px]"><input type="checkbox" checked={onlyMine} onChange={(event) => setOnlyMine(event.target.checked)} />Only my meetings</label>
                 {overlay.map((o) => <label key={o} className="flex min-h-[30px] cursor-pointer items-center gap-2.5 text-[13px]"><input type="checkbox" checked onChange={() => setOverlay(overlay.filter((x) => x !== o))} />{people.get(o)?.name ?? o}'s meetings</label>)}
                 <PersonSearch people={boot?.people ?? []} exclude={[me, ...overlay]} placeholder="Add a colleague's calendar" onPick={(k) => { setOverlay([...overlay, k]); setOnlyMine(true); }} />
               </div>
@@ -342,7 +331,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
       {detail && (
         <MeetingDetail m={detail.m} rooms={rooms} people={people} me={me} x={detail.x} y={detail.y} color={colorOf(detail.m)} history={detail.history} files={detail.files}
           canChange={canChange(detail.m)} busy={saving} onClose={() => setDetail(null)}
-          onFile={(f) => { openLoadedTab(() => api.fetchBlobUrl(`/api/meetings/meetings/${detail.m.id}/files/${f.id}`, f.mime_type), 60_000).catch((e) => showError(e)); }}
+          onFile={(f) => { openLoadedTab(() => api.fetchBlobUrl(`/api/meetings/meetings/${detail.m.id}/files/${f.id}`, f.mime_type), 60_000).catch((error) => showError(error)); }}
           onEdit={() => { setPendingFiles([]); setEditor({ draft: draftFrom(detail.m), isNew: false }); setDetail(null); }}
           onCancel={() => (detail.m.seriesId ? setScopeAsk({ act: "cancel", draft: draftFrom(detail.m), m: detail.m }) : void act(detail.m, "cancel"))}
           onStart={() => void act(detail.m, "start")} onEnd={() => void act(detail.m, "end")} />

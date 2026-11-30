@@ -5,7 +5,7 @@ import { api, json, type Notification, type NotificationsResponse, type Status }
 import { fmtAgo } from "../lib/format";
 import { STATUS_LABEL } from "../lib/labels";
 import { useOutside } from "./FilterButton";
-import { useHub } from "./Layout";
+import { useHub } from "./hub-context";
 
 // Neutral and petrol only: the lozenge colours belong to ticket status (DESIGN.md).
 const KIND_STYLE = {
@@ -38,7 +38,6 @@ export function NotificationIcon({ notification }: { notification: Notification 
   );
 }
 
-// One notification with `id`, or all of them without it.
 export function markRead(id?: number) {
   return api("/notifications/read", json("POST", id ? { id } : {}));
 }

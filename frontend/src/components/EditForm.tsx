@@ -2,15 +2,13 @@ import { Trash2 } from "lucide-react";
 import { useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { fmtAgo, fmtDateTime } from "../lib/format";
 
-// Form pieces shared by pages that edit a list in a pop-up (System health, System billing).
-
 
 export function Field(props: { label: string; value: string; onChange: (v: string) => void; required?: boolean; hint?: string; area?: boolean; type?: string }) {
   return (
     <label className={`block text-[12px] font-semibold text-ink-subtle ${props.area ? "sm:col-span-2" : ""}`}>
       {props.label}
       {props.area ? (
-        <textarea className="input mt-1 h-auto min-h-[64px] w-full py-2" rows={2} value={props.value} onChange={(e) => props.onChange(e.target.value)} />
+        <textarea className="input mt-1 h-auto min-h-[64px] w-full py-2" rows={2} value={props.value} onChange={(event) => props.onChange(event.target.value)} />
       ) : (
         <input
           className="input mt-1 w-full"
@@ -18,7 +16,7 @@ export function Field(props: { label: string; value: string; onChange: (v: strin
           step={props.type === "number" ? "any" : undefined}
           required={props.required}
           value={props.value}
-          onChange={(e) => props.onChange(e.target.value)}
+          onChange={(event) => props.onChange(event.target.value)}
         />
       )}
       {props.hint && <span className="mt-1 block text-[11px] font-normal text-ink-subtlest">{props.hint}</span>}
@@ -30,10 +28,10 @@ export function Select({ label, value, onChange, options }: { label: string; val
   return (
     <label className="block text-[12px] font-semibold text-ink-subtle">
       {label}
-      <select className="input mt-1 w-full" value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map(([v, l]) => (
-          <option key={v} value={v}>
-            {l}
+      <select className="input mt-1 w-full" value={value} onChange={(event) => onChange(event.target.value)}>
+        {options.map(([optionValue, optionLabel]) => (
+          <option key={optionValue} value={optionValue}>
+            {optionLabel}
           </option>
         ))}
       </select>
@@ -55,20 +53,20 @@ export function EditDialog(props: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const run = async (fn: () => Promise<void>) => {
+  const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setErr(null);
     try {
-      await fn();
+      await action();
       props.dialogRef.current?.close();
-    } catch (e) {
-      setErr((e as Error).message);
+    } catch (error) {
+      setErr((error as Error).message);
     } finally {
       setBusy(false);
     }
   };
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
     void run(props.onSave);
   };
 
