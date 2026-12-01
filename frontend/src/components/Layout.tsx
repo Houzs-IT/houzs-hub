@@ -320,12 +320,12 @@ export default function Layout() {
             {hasNotifications && (
               <Link
                 to="/notifications"
-                className="tap relative grid place-items-center rounded-md text-ink-subtle lg:hidden"
+                className="relative grid h-10 w-10 place-items-center rounded-md text-ink-subtle lg:hidden"
                 aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
               >
                 <Bell className="h-5 w-5" />
                 {unread > 0 && (
-                  <span className="absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-loz-red-ink px-1 text-[10px] font-bold leading-none text-surface">
+                  <span className="absolute left-1/2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-loz-red-ink px-1 text-[10px] font-bold leading-none text-surface">
                     {unread > 99 ? "99+" : unread}
                   </span>
                 )}
