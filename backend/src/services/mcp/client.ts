@@ -136,7 +136,7 @@ export const refreshAccess = (params: { tokenEndpoint: string; refreshToken: str
 export function parseRpcReply(contentType: string, body: string, id: number): UnknownRecord | null {
   const pick = (value: unknown): UnknownRecord | null => {
     const replyItems = Array.isArray(value) ? value : [value];
-    for (const item of replyItems) if (item && typeof item === "object" && (item as UnknownRecord).id === id) return item as UnknownRecord;
+    for (const replyItem of replyItems) if (replyItem && typeof replyItem === "object" && (replyItem as UnknownRecord).id === id) return replyItem as UnknownRecord;
     return null;
   };
   if (contentType.includes("text/event-stream")) {

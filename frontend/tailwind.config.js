@@ -1,5 +1,5 @@
 /** @type {import('tailwindcss').Config} */
-// Houzs Century "Theme C · Ink & Petrol" — same palette, type and component rhythm
+// Houzs Century "Theme C · Ink & Petrol": same palette, type and component rhythm
 // as Houzs-Century-ERP frontend/tailwind.config.js, so the hub reads as part of the
 // family. Values live as RGB channels in src/index.css (:root = light, .dark = dark).
 const v = (name) => `rgb(var(--${name}) / <alpha-value>)`;
@@ -29,9 +29,9 @@ export default {
         warning: { bg: v("loz-yellow"), text: v("loz-yellow-ink") },
         synced: { DEFAULT: v("loz-green-ink"), bg: v("loz-green") },
         line: { DEFAULT: v("border"), subtle: v("border-subtle"), strong: v("border-strong") },
-        // Petrol — the functional accent: buttons, active, links, selected rows.
+        // Petrol is the functional accent: buttons, active, links, selected rows.
         primary: { DEFAULT: v("primary"), hover: v("primary-hover"), soft: v("primary-soft"), "soft-hover": v("primary-soft-hover"), on: v("primary-on"), ink: v("primary-ink") },
-        // Brass — brand signature only (logo, ticket codes, eyebrows). Never a CTA.
+        // Brass: brand signature only (logo, ticket codes, eyebrows). Never a CTA.
         accent: { DEFAULT: v("accent"), soft: v("accent-soft"), bright: v("accent-bright"), ink: v("accent-ink") },
         sidebar: {
           DEFAULT: v("sidebar"),

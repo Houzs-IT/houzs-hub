@@ -66,14 +66,14 @@ What the 5-minute cron does:
 
 ```
 backend/
-  src/routes/          API endpoints, one file per area (sys*, dev, admin, auth, billing, health, ...)
+  src/routes/          API endpoints in four trees: sys/, portal/, billing/, mcp/ (new routes mount through the tree index.ts)
   src/services/        business rules (tickets, permissions, health, reports, meetings, AI Connector)
   src/middleware/      sign-in checks for the portal and for system API keys
   src/db/migrations/   numbered SQL files that build the database
   scripts/             command-line tools (migrate, issue API keys, set passwords, one-off imports)
   test/                unit tests (node --test)
 frontend/src/
-  pages/               one file per portal page
+  pages/               one folder per feature (tickets, billing, admin, account, ai-connector, meetings)
   components/, lib/    shared UI pieces and helpers
 scripts/dev.mjs        starts backend and frontend together
 docs/                  longer reference docs (see "More docs" at the bottom)
@@ -129,6 +129,7 @@ Run from the repo root unless noted.
 | `npm run install:all` | Installs backend and frontend packages |
 | `npm run dev` | Starts backend and frontend together |
 | `npm run typecheck` | Type-checks backend and frontend |
+| `npm run check:rules` | Checks the rules in docs/code-rules.md (dashes, comments, `any`, file names, folders) |
 | `npm run build` | Builds the portal into `frontend/dist` |
 | `npm --prefix backend test` | Runs the backend unit tests (no database needed) |
 | `npm run db:migrate` | Applies new migrations to `DATABASE_URL` |
@@ -276,3 +277,4 @@ To make the `.tsv` files, copy each spreadsheet tab (with its header row) into a
 | [docs/meeting-rooms.md](docs/meeting-rooms.md) | Work on meeting rooms, bookings, guest links or the staff directory |
 | [docs/ai-connector.md](docs/ai-connector.md) | Work on the AI Connector (Claude / ChatGPT access, briefs, alerts, group report, help guides) |
 | [docs/UNIFY.md](docs/UNIFY.md) | Understand the plan to merge what the group's systems each built separately |
+| [docs/code-rules.md](docs/code-rules.md) | Write or review any code: naming, comments, where files go, what CI checks |

@@ -218,8 +218,8 @@ async function innerAction(c: Context<HonoEnv>, id: Identity, token: string, act
   });
   const db = borrowDb(c.req.raw);
   if (db) lendDb(req, db);
-  const res = await appRef.fetch(req, c.env, ctx);
-  return { status: res.status, body: await res.json().catch(() => null) };
+  const actionResponse = await appRef.fetch(req, c.env, ctx);
+  return { status: actionResponse.status, body: await actionResponse.json().catch(() => null) };
 }
 
 type ReadValue =

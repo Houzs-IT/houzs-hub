@@ -9,6 +9,7 @@ type SystemRow = {
   name: string;
   active: number;
   hasKey: boolean;
+  isHub: boolean;
   lastCallAt: string | null;
   lastSendError: string | null;
   lastSendErrorAt: string | null;
@@ -16,6 +17,7 @@ type SystemRow = {
 
 function Status({ s }: { s: SystemRow }) {
   if (!s.active) return <span className="pill bg-loz-grey text-loz-grey-ink">Off</span>;
+  if (s.isHub) return <span className="pill bg-primary-soft text-primary-ink">Built in</span>;
   if (!s.hasKey) return <span className="pill bg-loz-red text-loz-red-ink">No key</span>;
   if (s.lastSendErrorAt) return <span className="pill bg-loz-red text-loz-red-ink">Send failed</span>;
   if (!s.lastCallAt) return <span className="pill bg-surface-dim text-ink-subtle">Never called</span>;
@@ -24,6 +26,7 @@ function Status({ s }: { s: SystemRow }) {
 
 function Hint({ s }: { s: SystemRow }) {
   if (!s.active) return <>Switched off; its key is refused.</>;
+  if (s.isHub) return <>This hub. Staff sign in here, so it needs no key.</>;
   if (!s.hasKey) {
     return (
       <>
@@ -86,16 +89,18 @@ export default function IntegrationsPage() {
               <span className="min-w-0 flex-1 truncate font-semibold text-ink">{system.name}</span>
               <Status s={system} />
             </div>
-            <div className="mt-2 text-xs text-ink-subtle">
-              Last call{" "}
-              {system.lastCallAt ? (
-                <time dateTime={system.lastCallAt} title={fmtDateTime(system.lastCallAt)}>
-                  {fmtAgo(system.lastCallAt)}
-                </time>
-              ) : (
-                "never"
-              )}
-            </div>
+            {!system.isHub && (
+              <div className="mt-2 text-xs text-ink-subtle">
+                Last call{" "}
+                {system.lastCallAt ? (
+                  <time dateTime={system.lastCallAt} title={fmtDateTime(system.lastCallAt)}>
+                    {fmtAgo(system.lastCallAt)}
+                  </time>
+                ) : (
+                  "never"
+                )}
+              </div>
+            )}
             <div className="mt-3 border-t border-line-subtle pt-3 text-[12.5px] text-ink-subtle">
               <Hint s={system} />
             </div>
