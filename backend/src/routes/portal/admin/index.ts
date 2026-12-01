@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { schema } from "../../../db/client";
 import { need } from "../../../middleware/dev-auth";
 import type { DevApp } from "../../../types";
+import { IT_SYSTEM } from "../meetings";
 import rolesRoute from "./roles";
 import usersRoute from "./users";
 
@@ -26,7 +27,9 @@ admin.get("/systems", need("integrations"), async (c) => {
     })
     .from(systemsTable)
     .orderBy(asc(systemsTable.name));
-  return c.json({ systems: rows.map(({ apiKeyHash, ...systemRow }) => ({ ...systemRow, hasKey: !!apiKeyHash })) });
+  return c.json({
+    systems: rows.map(({ apiKeyHash, ...systemRow }) => ({ ...systemRow, hasKey: !!apiKeyHash, isHub: systemRow.code === IT_SYSTEM })),
+  });
 });
 
 admin.route("/", usersRoute);

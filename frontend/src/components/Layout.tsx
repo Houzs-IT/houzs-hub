@@ -216,6 +216,8 @@ export default function Layout() {
           {/* Scrolls on short screens so the account row and Sign out below stay reachable. */}
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
           <nav className="space-y-0.5 px-3 py-2">
+            <NavItem to="/meetings" icon={<CalendarDays className="h-4 w-4" />} label="Meetings" count={meetingsUnread} />
+
             {/* The "it" permission; the server refuses ticket routes without it too. */}
             {can("it") && (
             <button
@@ -265,8 +267,6 @@ export default function Layout() {
                 ))}
               </>
             )}
-
-            <NavItem to="/meetings" icon={<CalendarDays className="h-4 w-4" />} label="Meetings" count={meetingsUnread} />
 
             {/* Only hides the links; the server checks accounts_* and billing_* itself. */}
             {can("accounts_view", "accounts_edit", "billing_view", "billing_edit") && (
