@@ -24,6 +24,11 @@ const LINE_RULES = [
     waiverOnLineAbove: ANY_WAIVER_WITH_REASON,
   },
   { pattern: /\bconsole\.log\(/, message: "console.log left in app code", appliesTo: isAppSource },
+  {
+    pattern: /\b(const|let|var)\s+(data|item|info|obj|val|temp|tmp|res|ret|arr|list|flag)\b/,
+    message: "vague variable name: name it after what it holds (openTickets, invoiceTotal)",
+    appliesTo: isCodeFile,
+  },
 ];
 
 function isCodeFile(path) {

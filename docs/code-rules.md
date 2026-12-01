@@ -14,6 +14,7 @@ These rules keep the codebase the way the naming, comments and folder refactor l
 | No `@ts-ignore` / `@ts-expect-error` | Fix the type |
 | No `any` | A real type, or `unknown` and a check. If you truly need it, put `// eslint-disable-next-line @typescript-eslint/no-explicit-any -- <reason>` on the line above |
 | No `console.log` in `backend/src` or `frontend/src` | Remove it before you commit |
+| No variables named `data`, `item`, `info`, `obj`, `val`, `temp`, `tmp`, `res`, `ret`, `arr`, `list` or `flag` | A name for what it holds: `openTickets`, `invoiceTotal` |
 | File names are kebab-case (`mail-sync-kick.ts`), except React components (`NewTicketDialog.tsx`) | |
 | No loose files directly in `backend/src/routes/` or `frontend/src/pages/` | Put them in a feature folder |
 
@@ -53,7 +54,7 @@ frontend/src/
 ## Names
 
 - Full, plain words: `ticket`, `reporter`, `attachment`, not `t`, `r`, `a`. Single letters only for tiny scopes (`i` in a loop, `e` for an event, `c` for the Hono context).
-- Never `data`, `item`, `info`, `obj`, `val`, `temp`, `res`, `list` as a name. Name it after what it holds: `openTickets`, `invoiceTotal`.
+- Never `data`, `item`, `info`, `obj`, `val`, `temp`, `res`, `list` as a name (CI checks `const`/`let`/`var`). Name it after what it holds: `openTickets`, `invoiceTotal`.
 - Booleans read as yes/no: `isOpen`, `hasFiles`, `canDelete`.
 - Functions start with a verb: `loadTickets`, `deleteTicket`, `showToast`.
 - Use the words the UI uses: List, Board, My queue, Reporter, Assignee.
