@@ -32,7 +32,7 @@ export function Veil({ onClose, children, label, wide }: { onClose: () => void; 
 function popStyle(anchorX: number, anchorY: number, width = 440, height = 470): CSSProperties {
   const viewportWidth = window.innerWidth;
   const viewportHeight = window.innerHeight;
-  if (viewportWidth < 640) return { left: 12, right: 12, bottom: 12 };
+  if (viewportWidth < 640) return { left: 0, right: 0, bottom: 0 };
   let left = anchorX + 12;
   if (left + width > viewportWidth - 12) left = Math.max(12, anchorX - width - 12);
   return { left: left, top: Math.min(Math.max(12, anchorY - 60), Math.max(12, viewportHeight - height - 12)), width: width };
@@ -57,7 +57,10 @@ export function PersonSearch({ people, exclude, onPick, placeholder }: { people:
   );
 }
 
-export type MeetingFile = { id: number; file_name: string; size_bytes: number; mime_type?: string };
+const personRoleLabel = (isOrganiser: boolean, isMe: boolean): string => [isOrganiser ? "Organiser" : null, isMe ? "You" : null].filter(Boolean).join(" · ");
+const ICON_BTN ="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2";
+
+export type MeetingFile ={ id: number; file_name: string; size_bytes: number; mime_type?: string };
 
 export function MeetingDetail(props: {
   m: Meeting; rooms: Room[]; people: Map<string, Person>; me: string; x: number; y: number; color: string;
@@ -68,6 +71,7 @@ export function MeetingDetail(props: {
   const { m: meeting, people } = props;
   const room = props.rooms.find((z) => z.id === meeting.roomId);
   const org = people.get(meeting.organizer);
+  const canEdit = props.canChange && meeting.status !== "ended" && !meeting.guest;
   useEffect(() => {
     const personKey = (event: KeyboardEvent) => { if (event.key === "Escape") props.onClose(); };
     window.addEventListener("keydown", personKey);
@@ -76,12 +80,13 @@ export function MeetingDetail(props: {
   const row = (icon: ReactNode, body: ReactNode) => (<><span className="mt-0.5 text-ink-secondary">{icon}</span><div className="min-w-0">{body}</div></>);
   return (
     <>
-      <div className="fixed inset-0 z-[39]" onPointerDown={props.onClose} />
-      <div role="dialog" aria-label="Meeting details" className="fixed z-40 max-h-[calc(100vh-24px)] overflow-auto rounded-[20px] bg-surface p-4 pt-3 shadow-2xl" style={popStyle(props.x, props.y)}>
+      <div className="fixed inset-0 z-[39] bg-black/45 sm:bg-transparent" onPointerDown={props.onClose} />
+      <div role="dialog" aria-label="Meeting details" className="fixed z-40 max-h-[85dvh] overflow-auto rounded-[20px] bg-surface p-4 pt-3 shadow-2xl max-sm:rounded-b-none max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-h-[calc(100vh-24px)]" style={popStyle(props.x, props.y)}>
+        <span aria-hidden="true" className="mx-auto mb-2 block h-1 w-9 rounded-full bg-border sm:hidden" />
         <div className="flex justify-end gap-0.5">
-          {props.canChange && meeting.status !== "ended" && !meeting.guest && <button type="button" aria-label="Edit" className="rounded-full p-2 text-ink-secondary hover:bg-surface-2" onClick={props.onEdit}><Pencil size={17} /></button>}
-          {props.canChange && meeting.status !== "ended" && <button type="button" aria-label="Cancel meeting" className="rounded-full p-2 text-ink-secondary hover:bg-surface-2" onClick={props.onCancel}><Trash2 size={17} /></button>}
-          <button type="button" aria-label="Close" className="rounded-full p-2 text-ink-secondary hover:bg-surface-2" onClick={props.onClose}><X size={17} /></button>
+          {canEdit && <button type="button" aria-label="Edit" className={ICON_BTN} onClick={props.onEdit}><Pencil size={17} /></button>}
+          {props.canChange && meeting.status !== "ended" && <button type="button" aria-label="Cancel meeting" className={ICON_BTN} onClick={props.onCancel}><Trash2 size={17} /></button>}
+          <button type="button" aria-label="Close" className={ICON_BTN} onClick={props.onClose}><X size={17} /></button>
         </div>
         <div className="grid grid-cols-[22px_minmax(0,1fr)] gap-x-3.5 gap-y-3 text-[13.5px]">
           <span className="mt-1.5 h-3.5 w-3.5 rounded" style={{ background: props.color }} />
@@ -106,7 +111,7 @@ export function MeetingDetail(props: {
           {row(<Users size={17} />, <>
             <b className="font-medium">{peopleOf(meeting).length} {peopleOf(meeting).length === 1 ? "person" : "people"}</b>
             <div className="mt-1 flex flex-col gap-1 text-[13px]">
-              {peopleOf(meeting).map((personKey) => <div key={personKey}>{personName(personKey, people)}{personKey === meeting.organizer ? " (organiser)" : ""}{personKey === props.me ? " (you)" : ""} <span className="text-ink-muted">· {[people.get(personKey)?.company, people.get(personKey)?.department].filter(Boolean).join(" · ")}</span></div>)}
+              {peopleOf(meeting).map((personKey) => <div key={personKey}>{personName(personKey, people)}{personRoleLabel(personKey === meeting.organizer, personKey === props.me) && <span className="ml-1 rounded-full bg-primary-soft px-1.5 py-0.5 text-[11px] font-semibold text-primary-ink">{personRoleLabel(personKey === meeting.organizer, personKey === props.me)}</span>} <span className="text-ink-muted">· {[people.get(personKey)?.company, people.get(personKey)?.department].filter(Boolean).join(" · ")}</span></div>)}
             </div>
           </>)}
           {meeting.notes && row(<StickyNote size={17} />, <span className="whitespace-pre-wrap text-ink-secondary">{meeting.notes}</span>)}
@@ -128,12 +133,13 @@ export function MeetingDetail(props: {
         </div>
         {meeting.status !== "ended" && (
           <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+            {canEdit && <button type="button" className={cn(BTN, "h-11 sm:hidden")} onClick={props.onEdit}>Edit</button>}
             {props.canChange && <>
-              {meeting.status === "scheduled" && <button type="button" className={PRI} disabled={props.busy} onClick={props.onStart}>Start meeting</button>}
-              <button type="button" className={BTN} disabled={props.busy} onClick={props.onEnd}>End meeting</button>
+              {meeting.status === "scheduled" && <button type="button" className={cn(PRI, "h-11 sm:h-9")} disabled={props.busy} onClick={props.onStart}>Start meeting</button>}
+              {meeting.status === "live" && <button type="button" className={cn(BTN, "h-11 sm:h-9")} disabled={props.busy} onClick={props.onEnd}>End meeting</button>}
             </>}
             <span className="min-w-[160px] flex-1 text-[12px] text-ink-secondary">
-              {props.canChange ? `Not pressed? It starts at ${fmtTime(ms(meeting.start))} and ends at ${fmtTime(ms(meeting.end))} by itself.` : `Only ${org?.name ?? "the organiser"} can start or end it. It starts and ends by itself on time.`}
+              {props.canChange ? (meeting.status === "live" ? `Ends by itself at ${fmtTime(ms(meeting.end))}.` : `Starts by itself at ${fmtTime(ms(meeting.start))} if no one presses it.`) :`Only ${org?.name ?? "the organiser"} can start or end it. It starts and ends by itself on time.`}
             </span>
           </div>
         )}
@@ -162,7 +168,7 @@ function RoomPicker({ rooms, d: draft, busyRooms, onRoom, compact, onOnline }: {
         <div className="text-[12.5px] text-ink-secondary">No room. Only you and the people you add can see this meeting.</div>
       ) : (
         <>
-          <select aria-label="Room" className={CONTROL} value={draft.roomId ?? ""} onChange={(event) => onRoom(event.target.value ? Number(event.target.value) : null)}>
+          <select aria-label="Room" className={cn(CONTROL, "h-11 truncate sm:h-auto")} value={draft.roomId ?? ""} onChange={(event) => onRoom(event.target.value ? Number(event.target.value) : null)}>
             <option value="" disabled>Pick a room</option>
             {rooms.filter((roomOption) => roomOption.active).map((roomOption) => (
               <option key={roomOption.id} value={roomOption.id}>
@@ -462,6 +468,8 @@ export function MeetingEditor(props: {
     }
   };
   const [tab, setTab] = useState<"people" | "find">("people");
+  const [isShowingMoreOptions, setIsShowingMoreOptions] = useState(false);
+  const extraRowsHidden = isShowingMoreOptions ? "" : "max-sm:hidden";
   const fileRef = useRef<HTMLInputElement>(null);
   const set = (x: Partial<Draft>) => setDraft((v) => ({ ...v, ...x }));
   const day = isoDay(draft.start);
@@ -475,15 +483,17 @@ export function MeetingEditor(props: {
         <div className="flex items-center gap-2 border-b border-border px-4 py-3">
           <button type="button" aria-label="Close" className="rounded-full p-2 text-ink-secondary hover:bg-surface-2" onClick={props.onClose}><X size={18} /></button>
           <input className="h-11 flex-1 border-0 border-b-2 border-primary bg-transparent px-0.5 text-[21px] text-ink outline-none" placeholder="Add title" aria-label="Title" value={draft.title} onChange={(event) => set({ title: event.target.value })} />
-          <button className={PRI} disabled={props.saving}>{props.saving ? "Saving..." : "Save"}</button>
+          <button className={cn(PRI, "hidden sm:inline-flex")} disabled={props.saving}>{props.saving ? "Saving..." : "Save"}</button>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,460px)]">
           <div className="flex min-w-0 flex-col gap-3.5 p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <DateField aria-label="Date" value={day} onChange={(v) => { if (!v) return; set({ start: withTime(v, hhmm(draft.start)), end: withTime(v, hhmm(draft.end)) }); }} />
-              <input type="time" step={900} aria-label="Start" className={cn(CONTROL, "w-auto")} value={hhmm(draft.start)} onChange={(event) => { const s = withTime(day, event.target.value); set({ start: s, end: s + (draft.end - draft.start) }); }} />
-              <span>to</span>
-              <input type="time" step={900} aria-label="End" className={cn(CONTROL, "w-auto")} value={hhmm(draft.end)} onChange={(event) => { const en = withTime(day, event.target.value); if (en > draft.start) set({ end: en }); }} />
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+              <div className="col-span-2 min-w-0 sm:w-auto"><DateField fullWidth aria-label="Date" value={day} onChange={(v) => { if (!v) return; set({ start: withTime(v, hhmm(draft.start)), end: withTime(v, hhmm(draft.end)) }); }} /></div>
+              <input type="time" step={900} aria-label="Start" className={cn(CONTROL, "h-11 min-w-0 px-2 sm:h-9 sm:w-auto sm:px-3")} value={hhmm(draft.start)} onChange={(event) => { const s = withTime(day, event.target.value); set({ start: s, end: s + (draft.end - draft.start) }); }} />
+              <span className="hidden sm:inline">to</span>
+              <input type="time" step={900} aria-label="End" className={cn(CONTROL, "h-11 min-w-0 px-2 sm:h-9 sm:w-auto sm:px-3")} value={hhmm(draft.end)} onChange={(event) => { const en = withTime(day, event.target.value); if (en > draft.start) set({ end: en }); }} />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 empty:hidden">
               {props.isNew && (
                 <select aria-label="Repeat" className={cn(CONTROL, "w-auto")} value={draft.repeat} onChange={(event) => set({ repeat: event.target.value as Draft["repeat"], repeatUntil: draft.repeatUntil ?? isoDay(addDays(draft.start, 56)) })}>
                   {REPEAT_OPTIONS(draft.start).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -513,8 +523,8 @@ export function MeetingEditor(props: {
                 {meetError && <div className="text-[12.5px] text-warning-text">{meetError}</div>}
                 {draft.videoType !== "none" && !(draft.videoType === "meet" && props.makeMeet) && <div className="text-[12px] text-ink-muted">Paste the link from {draft.videoType === "meet" ? "Google Meet" : "your video app"}. You can also add it later; everyone in the meeting is told.</div>}
               </div>
-              <span className="mt-1.5 text-ink-secondary"><Bell size={18} /></span>
-              <div className="flex flex-col gap-2">
+              <span className={cn("mt-1.5 text-ink-secondary", extraRowsHidden)}><Bell size={18} /></span>
+              <div className={cn("flex flex-col gap-2", extraRowsHidden)}>
                 {draft.reminders.map((rm, i) => (
                   <div key={i} className="flex flex-wrap items-center gap-1.5">
                     <select aria-label="Reminder time" className={cn(CONTROL, "w-auto")} value={rm.min} onChange={(event) => set({ reminders: draft.reminders.map((x, j) => (j === i ? { ...x, min: Number(event.target.value) } : x)) })}>
@@ -530,10 +540,10 @@ export function MeetingEditor(props: {
                 <button type="button" className="self-start text-[12.5px] font-semibold text-primary" onClick={() => set({ reminders: [...draft.reminders, { min: 1440, ch: ["erp", "email"] }] })}>+ Add reminder</button>
                 <div className="text-[12px] text-ink-muted">ERP reminders show in the ERP. Email reminders go to everyone in the meeting who has an email address, outside guests too.</div>
               </div>
-              <span className="mt-2.5 text-ink-secondary"><StickyNote size={18} /></span>
-              <textarea aria-label="Notes" className={cn(CONTROL, "h-20")} placeholder="Agenda, what to prepare" value={draft.notes} onChange={(event) => set({ notes: event.target.value })} />
-              <span className="mt-1.5 text-ink-secondary"><Paperclip size={18} /></span>
-              <div className="flex flex-col gap-2">
+              <span className={cn("mt-2.5 text-ink-secondary", extraRowsHidden)}><StickyNote size={18} /></span>
+              <textarea aria-label="Notes" className={cn(CONTROL, "h-20", extraRowsHidden)} placeholder="Agenda, what to prepare" value={draft.notes} onChange={(event) => set({ notes: event.target.value })} />
+              <span className={cn("mt-1.5 text-ink-secondary", extraRowsHidden)}><Paperclip size={18} /></span>
+              <div className={cn("flex flex-col gap-2", extraRowsHidden)}>
                 {props.pendingFiles.length > 0 && <div className="flex flex-wrap gap-1.5">{props.pendingFiles.map((f, i) => <span key={i} className="inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-[12.5px] text-primary-ink">{f.name}<button type="button" aria-label={`Remove ${f.name}`} className="rounded-full p-0.5" onClick={() => props.onFiles(props.pendingFiles.filter((_, j) => j !== i))}><X size={13} /></button></span>)}</div>}
                 <input ref={fileRef} type="file" multiple hidden onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = ""; }} />
                 <button type="button" onClick={() => fileRef.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); addFiles(event.dataTransfer.files); }}
@@ -569,6 +579,10 @@ export function MeetingEditor(props: {
               )}
             </div>
           </div>
+        </div>
+        <div className="sticky bottom-0 z-10 grid grid-cols-[1fr_2fr] gap-2 border-t border-border bg-surface px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:hidden">
+          <button type="button" className={cn(BTN, "h-11 justify-center")} onClick={() => setIsShowingMoreOptions((isShowing) => !isShowing)}>{isShowingMoreOptions ? "Fewer options" : "More options"}</button>
+          <button className={cn(PRI, "h-11 justify-center")} disabled={props.saving}>{props.saving ? "Saving..." : props.isNew ? "Book room" : "Save"}</button>
         </div>
       </form>
     </Veil>
