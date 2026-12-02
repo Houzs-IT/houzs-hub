@@ -69,3 +69,6 @@ crons = ["*/5 * * * *"]
 [observability]
 [observability.logs]
 enabled = true
+
+[dev]
+port = 8788
