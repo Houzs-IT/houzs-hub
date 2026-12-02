@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "./kit";
 import {
@@ -236,42 +236,54 @@ export function TimeGrid(props: CalProps & {
 }
 
 
-const LIST_COLUMNS = "md:grid-cols-[110px_4px_minmax(0,2.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_56px_90px]";
 const countLabel = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+const durationLabel = (durationMs: number) => {
+  const minutes = Math.max(1, Math.round(durationMs / MIN));
+  if (minutes < 60) return `${minutes} min`;
+  return minutes % 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes / 60}h`;
+};
 const hourLabel = (hour: number) => `${hour % 12 || 12}${hour < 12 ? "am" : "pm"}`;
 const minuteOfShownDay = (timestamp: number, day: number) => (startOfDay(timestamp) > day ? 24 * 60 : minutesOfDay(timestamp));
 const dayPercent = (timestamp: number, day: number, fromHour: number, rangeMinutes: number) => ((minuteOfShownDay(timestamp, day) - fromHour * 60) / rangeMinutes) * 100;
 
-type ListRowProps = Pick<CalProps, "rooms" | "people" | "colorOf" | "now" | "onOpen"> & { meeting: Meeting; me?: string };
+type ListRowProps = Pick<CalProps, "rooms" | "people" | "colorOf" | "now" | "onOpen"> & { meeting: Meeting; me?: string; isNext?: boolean };
 
-function ListRow({ meeting, rooms, people, colorOf, now, onOpen, me = "" }: ListRowProps) {
-  const roomName = rooms.find((room) => room.id === meeting.roomId)?.name ?? "Online";
+function ListRow({ meeting, rooms, people, colorOf, now, onOpen, me = "", isNext = false }: ListRowProps) {
+  const meetingRoom = rooms.find((room) => room.id === meeting.roomId);
   const startTime = ms(meeting.start);
   const endTime = ms(meeting.end);
   const isOrganiser = meeting.organizer === me || meeting.bookedBy === me;
-  const organiserLabel = isOrganiser ? "You organise" : meeting.guest ? `Guest: ${meeting.guest.name}` : personName(meeting.organizer, people);
-  const peopleLabel = countLabel(peopleOf(meeting).length, "person").replace("persons", "people");
-  const chip = meeting.status === "live" ? { label: "Now", tone: "bg-err-bg text-err" }
-    : meeting.status === "ended" ? { label: "Ended", tone: "bg-surface-2 text-ink-secondary" }
-    : isOrganiser ? { label: "Organiser", tone: "bg-primary-soft text-primary-ink" }
-    : peopleOf(meeting).includes(me) ? { label: "Invited", tone: "bg-surface-2 text-ink" }
-    : null;
+  const isLive = meeting.status === "live";
+  const isEnded = meeting.status === "ended";
+  const attendeeCount = peopleOf(meeting).length;
+  const detailLine = [
+    isOrganiser ? "You organise" : meeting.guest ? `${meeting.guest.name} · Guest` : personName(meeting.organizer, people),
+    !isOrganiser && peopleOf(meeting).includes(me) && "Invited",
+    attendeeCount > 1 && countLabel(attendeeCount, "person").replace("persons", "people"),
+    isEnded && "Ended",
+  ].filter(Boolean).join(" · ");
+  const timing = isLive ? `Now, ${durationLabel(endTime - now)} left` : isNext ? `Next, in ${durationLabel(startTime - now)}` : null;
+  const roomPlate = (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border px-2 py-0.5 font-docno text-[12px] text-ink-secondary">
+      {meetingRoom && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: meetingRoom.color }} />}
+      {meetingRoom?.name ?? "Online"}
+    </span>
+  );
   return (
     <button type="button" onClick={(event) => onOpen(meeting, event.clientX, event.clientY)}
-      className={cn("grid min-h-11 w-full grid-cols-[52px_4px_minmax(0,1fr)] gap-3 border-b border-border/60 py-3 text-left md:items-center", LIST_COLUMNS, meeting.status === "ended" && "opacity-60")}>
-      <span className="text-[13px] tabular-nums">
-        <span className="md:hidden"><b className="block">{fmtTime(startTime)}</b><span className="block text-ink-muted">{fmtTime(endTime)}</span></span>
-        <span className="hidden md:block">{fmtRange(startTime, endTime)}</span>
+      className={cn("grid min-h-11 w-full grid-cols-[3px_minmax(0,1fr)] gap-x-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-surface-2 md:grid-cols-[72px_3px_minmax(0,1fr)_auto]", isLive && "bg-surface-2")}>
+      <span className="hidden text-[13px] leading-snug tabular-nums md:block">
+        <span className="block">{fmtTime(startTime)}</span><span className="block text-ink-secondary">{fmtTime(endTime)}</span>
       </span>
-      <span className="rounded-full md:h-8" style={{ background: colorOf(meeting) }} />
-      <span className="flex min-w-0 flex-col gap-0.5 md:contents">
-        <b className="font-semibold md:truncate">{meeting.title}</b>
-        <span className="text-[12.5px] text-ink-secondary md:hidden">{roomName} · {organiserLabel} · {peopleLabel}</span>
-        <span className="hidden truncate md:block">{roomName}</span>
-        <span className="hidden truncate md:block">{organiserLabel}</span>
-        <span className="hidden tabular-nums md:block">{peopleLabel}</span>
-        {chip && <span className={cn("mt-1 self-start rounded-full px-2 py-0.5 text-[11px] font-medium md:mt-0 md:self-center md:justify-self-start", chip.tone)}>{chip.label}</span>}
+      <span className={cn("rounded-full", isEnded && "opacity-60")} style={{ background: colorOf(meeting) }} />
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-[13px] tabular-nums text-ink-secondary md:hidden">{fmtRange(startTime, endTime)}</span>
+        <span className={cn("leading-snug", isEnded ? "font-normal text-ink-secondary" : "font-medium text-ink")}>{meeting.title}</span>
+        <span className="text-[13px] text-ink-secondary">{detailLine}</span>
+        {timing && <span className={cn("inline-flex items-center gap-1.5 text-[12px]", isLive ? "text-err" : "text-ink-secondary")}>{isLive && <span className="h-1.5 w-1.5 rounded-full bg-err" />}{timing}</span>}
+        <span className="mt-1 md:hidden">{roomPlate}</span>
       </span>
+      <span className="hidden self-start md:block">{roomPlate}</span>
     </button>
   );
 }
@@ -469,32 +481,34 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
 export function ListView(props: CalProps & { query: string; me: string }) {
   const items = [...props.meetings].filter((meeting) => props.query || ms(meeting.end) >= startOfDay(props.now)).sort((a, b) => ms(a.start) - ms(b.start));
   const today = startOfDay(props.now);
-  const nowLineBeforeId = props.query ? undefined : items.find((meeting) => startOfDay(ms(meeting.start)) === today && ms(meeting.start) > props.now)?.id;
-  let last: number | null = null;
+  const nextMeetingId = props.query ? undefined : items.find((meeting) => startOfDay(ms(meeting.start)) === today && ms(meeting.start) > props.now)?.id;
+  const dayGroups: { day: number; dayMeetings: Meeting[] }[] = [];
+  for (const meeting of items) {
+    const day = startOfDay(ms(meeting.start));
+    const lastGroup = dayGroups[dayGroups.length - 1];
+    if (lastGroup?.day === day) lastGroup.dayMeetings.push(meeting);
+    else dayGroups.push({ day, dayMeetings: [meeting] });
+  }
+  const railLabel = (day: number) => (day === today ? "Today" : day === addDays(today, 1) ? "Tmrw" : DAY_NAMES[new Date(day).getDay()]);
   return (
-    <div className="flex-1 overflow-auto px-4 pb-24 pt-2 sm:px-6">
+    <div className="flex-1 overflow-auto px-3 pb-24 pt-2 sm:px-6">
       <div className="max-w-[1100px]">
-      {props.query && <p className="text-ink-secondary">{items.length} result{items.length === 1 ? "" : "s"} for "{props.query}"</p>}
-      {items.length === 0 && <p className="py-8 text-ink-muted">Nothing found.</p>}
-      {items.length > 0 && (
-        <div className={cn("hidden gap-3 border-b border-border py-2 text-[11px] font-semibold uppercase tracking-wide text-ink-muted md:grid", LIST_COLUMNS)}>
-          <span>Time</span><span /><span>Meeting</span><span>Room</span><span>Organiser</span><span>People</span><span>Status</span>
-        </div>
-      )}
-      {items.map((meeting) => {
-        const day = startOfDay(ms(meeting.start));
-        const head = day !== last;
-        last = day;
-        return (
-          <Fragment key={meeting.id}>
-            {head && <div className="sticky top-0 z-[1] bg-surface pb-1.5 pt-4 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">{fmtDayHeading(day, props.now)}</div>}
-            {meeting.id === nowLineBeforeId && (
-              <div className="pointer-events-none relative my-1 h-0.5 bg-[#ea4335]"><span className="absolute -left-1.5 -top-[5px] h-3 w-3 rounded-full bg-[#ea4335]" /></div>
-            )}
-            <ListRow meeting={meeting} rooms={props.rooms} people={props.people} colorOf={props.colorOf} now={props.now} onOpen={props.onOpen} me={props.me} />
-          </Fragment>
-        );
-      })}
+      {props.query && <p className="px-2 text-ink-secondary">{items.length} result{items.length === 1 ? "" : "s"} for "{props.query}"</p>}
+      {items.length === 0 && <p className="px-2 py-8 text-ink-muted">Nothing found.</p>}
+      {dayGroups.map(({ day, dayMeetings }, groupIndex) => (
+        <section key={day} aria-label={fmtDayHeading(day, props.now)}
+          className={cn("grid grid-cols-[36px_minmax(0,1fr)] gap-2 py-3 md:grid-cols-[56px_minmax(0,1fr)] md:gap-4 md:py-4", groupIndex > 0 && "border-t border-border")}>
+          <div className="sticky top-2 self-start pt-2 text-center md:text-left">
+            <div className={cn("text-[22px] font-medium leading-none tabular-nums md:text-[28px]", day === today ? "text-primary" : "text-ink")}>{new Date(day).getDate()}</div>
+            <div className="mt-1 text-[12px] text-ink-secondary md:text-[13px]">{railLabel(day)}</div>
+          </div>
+          <div className="min-w-0">
+            {dayMeetings.map((meeting) => (
+              <ListRow key={meeting.id} meeting={meeting} rooms={props.rooms} people={props.people} colorOf={props.colorOf} now={props.now} onOpen={props.onOpen} me={props.me} isNext={meeting.id === nextMeetingId} />
+            ))}
+          </div>
+        </section>
+      ))}
       </div>
     </div>
   );
