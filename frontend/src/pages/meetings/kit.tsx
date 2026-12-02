@@ -73,7 +73,7 @@ export async function openLoadedTab(load: () => Promise<string>, keepMs: number)
 
 export function TabStrip<T extends string>(props: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; className?: string }) {
   return (
-    <div role="tablist" aria-label="Meetings pages" className={cn("flex gap-1 overflow-x-auto border-b border-line [mask-image:linear-gradient(90deg,black_85%,transparent)] sm:[mask-image:none]", props.className)}>
+    <div role="tablist" aria-label="Meetings pages" className={cn("flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [mask-image:linear-gradient(90deg,black_85%,transparent)] sm:[mask-image:none]", props.className)}>
       {props.options.map((option) => (
         <button key={option.value} type="button" role="tab" aria-selected={option.value === props.value} onClick={() => props.onChange(option.value)}
           className={cn("tap -mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] font-semibold", option.value === props.value ? "border-primary text-primary" : "border-transparent text-ink-subtle hover:text-ink")}>
