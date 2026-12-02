@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 export const cn = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 
@@ -73,7 +73,7 @@ export async function openLoadedTab(load: () => Promise<string>, keepMs: number)
 
 export function TabStrip<T extends string>(props: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; className?: string }) {
   return (
-    <div role="tablist" aria-label="Meetings pages" className={cn("flex gap-1 overflow-x-auto border-b border-line", props.className)}>
+    <div role="tablist" aria-label="Meetings pages" className={cn("flex gap-1 overflow-x-auto border-b border-line [mask-image:linear-gradient(90deg,black_85%,transparent)] sm:[mask-image:none]", props.className)}>
       {props.options.map((option) => (
         <button key={option.value} type="button" role="tab" aria-selected={option.value === props.value} onClick={() => props.onChange(option.value)}
           className={cn("tap -mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] font-semibold", option.value === props.value ? "border-primary text-primary" : "border-transparent text-ink-subtle hover:text-ink")}>
@@ -89,6 +89,15 @@ export function DateField(props: { value: string; onChange: (v: string) => void;
     <input type="date" aria-label={props["aria-label"]} value={props.value} onChange={(event) => props.onChange(event.target.value)}
       className={cn("h-9 rounded-md border border-line bg-surface px-2 text-[13px] text-ink", props.fullWidth && "w-full")} />
   );
+}
+
+export function useMediaQuery(query: string): boolean {
+  const subscribe = useCallback((onChange: () => void) => {
+    const mediaQueryList = window.matchMedia(query);
+    mediaQueryList.addEventListener("change", onChange);
+    return () => mediaQueryList.removeEventListener("change", onChange);
+  }, [query]);
+  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false);
 }
 
 const REFRESH = "meetings:unread-refresh";

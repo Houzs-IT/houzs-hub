@@ -99,6 +99,7 @@ export type Draft = {
 };
 
 export const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export const WEEK_DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export const startOfDay = (timestamp: number) => {
@@ -108,9 +109,16 @@ export const startOfDay = (timestamp: number) => {
 };
 export const startOfWeek = (timestamp: number) => {
   const date = new Date(startOfDay(timestamp));
-  date.setDate(date.getDate() - date.getDay());
+  date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
   return date.getTime();
 };
+export function monthGrid(anchor: number): { first: number; cellCount: number } {
+  const anchorDate = new Date(anchor);
+  const first = startOfWeek(new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1).getTime());
+  const daysInMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth() + 1, 0).getDate();
+  const leadingDays = Math.round((new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1).getTime() - first) / DAY);
+  return { first, cellCount: Math.ceil((leadingDays + daysInMonth) / 7) * 7 };
+}
 export const addDays = (timestamp: number, dayCount: number) => {
   const date = new Date(timestamp);
   date.setDate(date.getDate() + dayCount);
@@ -159,6 +167,11 @@ export function fmtDay(timestamp: number): string {
 export function fmtDayLong(timestamp: number): string {
   const date = new Date(timestamp);
   return `${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][date.getDay()]}, ${date.getDate()} ${MONTH_NAMES[date.getMonth()]}`;
+}
+export function fmtDayHeading(day: number, now: number): string {
+  const today = startOfDay(now);
+  const prefix = day === today ? "Today · " : day === addDays(today, 1) ? "Tomorrow · " : "";
+  return `${prefix}${fmtDayLong(day)}`;
 }
 export const ms = (iso: string) => Date.parse(iso);
 
@@ -325,8 +338,9 @@ export const remLabel = (min: number) => REMINDER_OPTIONS.find(([v]) => v === mi
 export const MEETINGS_TABS = ["calendar", "mine", "rooms", "links", "email", "log"] as const;
 export type MeetingsTab = (typeof MEETINGS_TABS)[number];
 export const isMeetingsTab = (v: string | null): v is MeetingsTab => !!v && (MEETINGS_TABS as readonly string[]).includes(v);
-export const VIEWS = ["day", "week", "month", "rooms", "list"] as const;
+export const VIEWS = ["day", "week", "workweek", "month", "rooms", "list"] as const;
 export type CalView = (typeof VIEWS)[number];
+export const VIEW_LABELS = { day: "Day", week: "Week", workweek: "Work week", month: "Month", rooms: "Rooms", list: "List" } satisfies Record<CalView, string>;
 export const isView = (v: string | null): v is CalView => !!v && (VIEWS as readonly string[]).includes(v);
 
 export function directoryTree(people: Person[]): { company: string; departments: { name: string; people: Person[] }[] }[] {
