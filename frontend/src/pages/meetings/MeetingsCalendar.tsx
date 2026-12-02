@@ -270,7 +270,7 @@ function ListRow({ meeting, rooms, people, colorOf, now, onOpen, me = "" }: List
         <span className="hidden truncate md:block">{roomName}</span>
         <span className="hidden truncate md:block">{organiserLabel}</span>
         <span className="hidden tabular-nums md:block">{peopleLabel}</span>
-        {chip && <span className={cn("mt-1 self-start rounded-full px-2 py-0.5 text-[11px] font-medium md:mt-0 md:justify-self-start", chip.tone)}>{chip.label}</span>}
+        {chip && <span className={cn("mt-1 self-start rounded-full px-2 py-0.5 text-[11px] font-medium md:mt-0 md:self-center md:justify-self-start", chip.tone)}>{chip.label}</span>}
       </span>
     </button>
   );
@@ -472,7 +472,8 @@ export function ListView(props: CalProps & { query: string; me: string }) {
   const nowLineBeforeId = props.query ? undefined : items.find((meeting) => startOfDay(ms(meeting.start)) === today && ms(meeting.start) > props.now)?.id;
   let last: number | null = null;
   return (
-    <div className="mx-auto w-full max-w-[1100px] flex-1 overflow-auto px-4 pb-24 pt-2">
+    <div className="flex-1 overflow-auto px-4 pb-24 pt-2 sm:px-6">
+      <div className="max-w-[1100px]">
       {props.query && <p className="text-ink-secondary">{items.length} result{items.length === 1 ? "" : "s"} for "{props.query}"</p>}
       {items.length === 0 && <p className="py-8 text-ink-muted">Nothing found.</p>}
       {items.length > 0 && (
@@ -494,6 +495,7 @@ export function ListView(props: CalProps & { query: string; me: string }) {
           </Fragment>
         );
       })}
+      </div>
     </div>
   );
 }

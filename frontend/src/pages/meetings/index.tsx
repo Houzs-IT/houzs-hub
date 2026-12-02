@@ -302,7 +302,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
           )}
           {calError && <div className="bg-err-bg px-4 py-2 text-[13px] text-err">The calendar could not be loaded: {calError}</div>}
           <div className="flex min-h-0 flex-1">
-            <aside className={cn("hidden w-[248px] flex-none flex-col gap-3.5 overflow-auto border-r border-border bg-surface p-3.5", isPanelOpen && "lg:flex")}>
+            <aside className={cn("hidden w-[248px] flex-none flex-col gap-3.5 overflow-auto [scrollbar-width:thin] border-r border-border bg-surface p-3.5", isPanelOpen && "lg:flex")}>
               <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className="flex h-[52px] items-center gap-2.5 self-start rounded-2xl bg-primary-soft pl-4 pr-5 font-semibold text-primary-ink shadow-md">
                 <span className="text-[24px] leading-none" aria-hidden="true">+</span>Book a room
               </button>
@@ -318,7 +318,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
                 {rooms.length === 0 && <p className="text-[12.5px] text-ink-muted">No rooms yet.</p>}
               </div>
               <div>
-                <div className="mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">Colours show</div>
+                <div className="mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">Colour by</div>
                 <div className="flex overflow-hidden rounded-full border border-border">
                   {([["room", "Room"], ["company", "Company"], ["me", "Me"]] as const).map(([k, l]) => <button key={k} type="button" onClick={() => setColorBy(k)} className={cn("h-8 flex-1 text-[12.5px]", colorBy === k ? "bg-primary-soft font-semibold text-primary-ink" : "bg-surface")}>{l}</button>)}
                 </div>
