@@ -6,6 +6,7 @@ import {
   DAY, DAY_NAMES, HOUR, MIN, REMINDER_OPTIONS, addDays, atHour, busySentences, directoryTree, fmtDay, fmtDayLong, fmtRange, fmtTime,
   hhmm, inUsualHours, isoDay, minutesOfDay, ms, peopleOf, personLine, personName, remLabel, snapMinutes, startOfDay, withTime,
   type ConflictReply, type Draft, type Meeting, type Person, type Room, bestRoom } from "./meetings";
+import { prefersReducedMotion } from "../tickets/board-motion";
 
 export const CONTROL =
   "w-full rounded-md border border-border bg-surface px-3 py-2 text-[13px] text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none";
@@ -59,6 +60,13 @@ export function PersonSearch({ people, exclude, onPick, placeholder }: { people:
 
 const personRoleLabel = (isOrganiser: boolean, isMe: boolean): string => [isOrganiser ? "Organiser" : null, isMe ? "You" : null].filter(Boolean).join(" · ");
 const ICON_BTN ="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2";
+const SHEET_OUT_MS = 200;
+const SHEET_BREAKPOINT_PX = 640;
+const SHEET_ITEM_IN = {
+  header: "max-sm:animate-[sheet-item-in_260ms_ease-out_80ms_backwards] motion-reduce:animate-none",
+  body: "max-sm:animate-[sheet-item-in_260ms_ease-out_140ms_backwards] motion-reduce:animate-none",
+  footer: "max-sm:animate-[sheet-item-in_260ms_ease-out_200ms_backwards] motion-reduce:animate-none",
+} as const;
 
 export type MeetingFile ={ id: number; file_name: string; size_bytes: number; mime_type?: string };
 
@@ -72,23 +80,35 @@ export function MeetingDetail(props: {
   const room = props.rooms.find((z) => z.id === meeting.roomId);
   const org = people.get(meeting.organizer);
   const canEdit = props.canChange && meeting.status !== "ended" && !meeting.guest;
+  const [isClosing, setIsClosing] = useState(false);
+  const isClosingRef = useRef(false);
+  const closeSheet = (): void => {
+    if (isClosingRef.current) return;
+    if (window.innerWidth >= SHEET_BREAKPOINT_PX || prefersReducedMotion()) { props.onClose(); return; }
+    isClosingRef.current = true;
+    setIsClosing(true);
+    window.setTimeout(props.onClose, SHEET_OUT_MS);
+  };
   useEffect(() => {
-    const personKey = (event: KeyboardEvent) => { if (event.key === "Escape") props.onClose(); };
+    const personKey = (event: KeyboardEvent) => { if (event.key === "Escape") closeSheet(); };
     window.addEventListener("keydown", personKey);
     return () => window.removeEventListener("keydown", personKey);
   }, [props]);
   const row = (icon: ReactNode, body: ReactNode) => (<><span className="mt-0.5 text-ink-secondary">{icon}</span><div className="min-w-0">{body}</div></>);
+  const cardPosition = popStyle(props.x, props.y);
+  // popStyle clamps top for a 470px card, so a taller card must also stop 12px above the viewport bottom.
+  const cardStyle: CSSProperties = typeof cardPosition.top === "number" ? { ...cardPosition, maxHeight: `min(85vh, calc(100vh - ${cardPosition.top + 12}px))` } : cardPosition;
   return (
     <>
-      <div className="fixed inset-0 z-[39] bg-black/45 sm:bg-transparent" onPointerDown={props.onClose} />
-      <div role="dialog" aria-label="Meeting details" className="fixed z-40 max-h-[85dvh] overflow-auto rounded-[20px] bg-surface p-4 pt-3 shadow-2xl max-sm:rounded-b-none max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-h-[calc(100vh-24px)]" style={popStyle(props.x, props.y)}>
-        <span aria-hidden="true" className="mx-auto mb-2 block h-1 w-9 rounded-full bg-border sm:hidden" />
-        <div className="flex justify-end gap-0.5">
+      <div className={cn("fixed inset-0 z-[39] bg-black/45 sm:bg-transparent motion-reduce:animate-none", isClosing ? "max-sm:animate-[sheet-fade-out_200ms_ease-in_forwards]" : "max-sm:animate-[sheet-fade-in_200ms_ease-out]")} onPointerDown={closeSheet} />
+      <div role="dialog" aria-label="Meeting details" className={cn("fixed z-40 flex max-h-[85dvh] flex-col overflow-hidden rounded-[20px] bg-surface p-4 pt-3 shadow-2xl max-sm:rounded-b-none max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))] motion-reduce:animate-none", isClosing ? "pointer-events-none max-sm:animate-[sheet-out_200ms_ease-in_forwards]" : "max-sm:animate-[sheet-in_320ms_cubic-bezier(0.32,0.72,0,1)]")} style={cardStyle}>
+        <span aria-hidden="true" className="mx-auto mb-2 block h-1 w-12 shrink-0 rounded-full bg-border sm:hidden" />
+        <div className="flex shrink-0 justify-end gap-0.5">
           {canEdit && <button type="button" aria-label="Edit" className={ICON_BTN} onClick={props.onEdit}><Pencil size={17} /></button>}
           {props.canChange && meeting.status !== "ended" && <button type="button" aria-label="Cancel meeting" className={ICON_BTN} onClick={props.onCancel}><Trash2 size={17} /></button>}
-          <button type="button" aria-label="Close" className={ICON_BTN} onClick={props.onClose}><X size={17} /></button>
+          <button type="button" aria-label="Close" className={ICON_BTN} onClick={closeSheet}><X size={17} /></button>
         </div>
-        <div className="grid grid-cols-[22px_minmax(0,1fr)] gap-x-3.5 gap-y-3 text-[13.5px]">
+        <div className={cn("grid shrink-0 grid-cols-[22px_minmax(0,1fr)] gap-x-3.5 gap-y-3 text-[13.5px]", SHEET_ITEM_IN.header)}>
           <span className="mt-1.5 h-3.5 w-3.5 rounded" style={{ background: props.color }} />
           <div>
             <div className="text-[20px] leading-7 text-ink">{meeting.title || "(No title)"}</div>
@@ -108,9 +128,11 @@ export function MeetingDetail(props: {
             ? <>Guest booking through a link, confirmed automatically<br /><span className="text-ink-secondary">Host: {personLine(meeting.organizer, people)}</span></>
             : <>Booked by <b>{org?.name ?? meeting.organizer}</b>{meeting.bookedBy !== meeting.organizer ? ` (by ${personName(meeting.bookedBy, people)})` : ""}<br /><span className="text-ink-secondary">{[org?.company, org?.department].filter(Boolean).join(" · ")}</span></>)}
           {meeting.guest && row(<Users size={17} />, <><b>{meeting.guest.name}</b>{meeting.guest.company ? ` · ${meeting.guest.company}` : ""}<br /><span className="text-[13px] text-ink-secondary">{meeting.guest.phone} · {meeting.guest.email}</span></>)}
+        </div>
+        <div className={cn("mt-3 grid min-h-0 flex-1 grid-cols-[22px_minmax(0,1fr)] content-start gap-x-3.5 gap-y-3 overflow-y-auto overscroll-contain pr-2 text-[13.5px]", SHEET_ITEM_IN.body)}>
           {row(<Users size={17} />, <>
             <b className="font-medium">{peopleOf(meeting).length} {peopleOf(meeting).length === 1 ? "person" : "people"}</b>
-            <div className="mt-1 flex flex-col gap-1 text-[13px]">
+            <div className="mt-1 space-y-1.5 text-[13px]">
               {peopleOf(meeting).map((personKey) => <div key={personKey}>{personName(personKey, people)}{personRoleLabel(personKey === meeting.organizer, personKey === props.me) && <span className="ml-1 rounded-full bg-primary-soft px-1.5 py-0.5 text-[11px] font-semibold text-primary-ink">{personRoleLabel(personKey === meeting.organizer, personKey === props.me)}</span>} <span className="text-ink-muted">· {[people.get(personKey)?.company, people.get(personKey)?.department].filter(Boolean).join(" · ")}</span></div>)}
             </div>
           </>)}
@@ -132,7 +154,7 @@ export function MeetingDetail(props: {
           ))}
         </div>
         {meeting.status !== "ended" && (
-          <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          <div className={cn("mt-3.5 flex shrink-0 flex-wrap items-center gap-2 border-t border-border pt-3", SHEET_ITEM_IN.footer)}>
             {canEdit && <button type="button" className={cn(BTN, "h-11 sm:hidden")} onClick={props.onEdit}>Edit</button>}
             {props.canChange && <>
               {meeting.status === "scheduled" && <button type="button" className={cn(PRI, "h-11 sm:h-9")} disabled={props.busy} onClick={props.onStart}>Start meeting</button>}
