@@ -86,4 +86,4 @@ frontend/src/
 - `npm run typecheck`, `npm run check:rules`, `npm --prefix backend test` and `npm run build`, all from the repo root.
 - Read the whole diff once more and remove leftovers: debug logs, unused imports, stray files.
 - Think through the edge cases (empty list, first load, lost connection, missing permission).
-- There is no staging site and local dev uses the production database. Never run deletes or test submits locally. Say in the PR when a change has not been tried in a browser.
+- There is no staging site. Local dev uses the throwaway Docker Postgres from the README, so test submits and deletes are fine there. If `DATABASE_URL` in `backend/.env` is a Supabase address, local dev hits the live database: then never run deletes or test submits. Say in the PR when a change has not been tried in a browser.
