@@ -7,9 +7,15 @@ import { Avatar, Lozenge } from "../../../components/Bits";
 import { Attachments } from "./Attachments";
 import { CommentActions, CommentEditor } from "./Comments";
 
+function assignText(ticketEvent: TicketEvent): ReactNode {
+  if (!ticketEvent.toValue) return ticketEvent.fromValue === ticketEvent.authorName ? <>dropped the ticket</> : <>unassigned {ticketEvent.fromValue}</>;
+  if (ticketEvent.toValue === ticketEvent.authorName) return <>picked up the ticket</>;
+  return <>assigned the ticket to <b className="font-semibold">{ticketEvent.toValue}</b></>;
+}
+
 function historyText(ticketEvent: TicketEvent): ReactNode {
   if (ticketEvent.kind === "created") return <>created the ticket</>;
-  if (ticketEvent.kind === "assign") return ticketEvent.toValue ? <>assigned the ticket to <b className="font-semibold">{ticketEvent.toValue}</b></> : <>unassigned {ticketEvent.fromValue}</>;
+  if (ticketEvent.kind === "assign") return assignText(ticketEvent);
   if (ticketEvent.kind === "status")
     return (
       <span className="inline-flex flex-wrap items-center gap-1.5">
