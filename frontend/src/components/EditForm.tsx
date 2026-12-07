@@ -78,7 +78,7 @@ export function EditDialog(props: {
         setConfirming(false);
         props.onClose();
       }}
-      className="card w-[720px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40"
+      className="card w-[720px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40 animate-[dialog-in_200ms_cubic-bezier(0.2,0,0,1)] backdrop:animate-[backdrop-in_200ms_ease-out] motion-reduce:animate-none motion-reduce:backdrop:animate-none"
     >
       <form onSubmit={submit}>
         <div className="border-b border-line px-5 py-3 text-[15px] font-bold">{props.title}</div>

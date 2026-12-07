@@ -288,17 +288,17 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
   const pct = (t: number) => ((minutesOfDay(t) - GRID_FROM * 60) / span) * 100;
   return (
     <div className="flex-1 overflow-auto">
-      <div className="min-w-[760px]">
-        <div className="grid grid-cols-[110px_1fr] bg-surface-2 text-[11px] text-ink-muted sm:grid-cols-[190px_1fr]">
-          <div className="px-3.5 py-2 font-semibold">ROOM</div>
+      <div className="min-w-[1180px] sm:min-w-[760px]">
+        <div className="grid grid-cols-[120px_1fr] bg-surface-2 text-[11px] text-ink-muted sm:grid-cols-[190px_1fr]">
+          <div className="sticky left-0 z-10 bg-surface-2 px-2.5 py-2 font-semibold sm:px-3.5">ROOM</div>
           <div className="grid" style={{ gridTemplateColumns: `repeat(${GRID_TO - GRID_FROM}, 1fr)` }}>
             {Array.from({ length: GRID_TO - GRID_FROM }, (_, i) => GRID_FROM + i).map((h) => <span key={h} className="border-l border-border/60 px-1 py-2">{h % 12 || 12}{h < 12 ? "am" : "pm"}</span>)}
           </div>
         </div>
         {props.rooms.filter((room) => room.active).map((room) => (
-          <div key={room.id} className="grid grid-cols-[110px_1fr] sm:grid-cols-[190px_1fr]">
-            <div className="border-t border-border/60 px-3.5 py-3">
-              <div className="flex items-center gap-2 font-semibold text-ink"><span className="h-2.5 w-2.5 rounded-full" style={{ background: room.color }} />{room.name}</div>
+          <div key={room.id} className="grid grid-cols-[120px_1fr] sm:grid-cols-[190px_1fr]">
+            <div className="sticky left-0 z-10 border-r border-t border-border/60 bg-surface px-2.5 py-3 sm:border-r-0 sm:px-3.5">
+              <div className="flex items-start gap-2 text-[13px] font-semibold leading-tight text-ink sm:items-center sm:text-[14px]"><span className="mt-1 h-2.5 w-2.5 flex-none rounded-full sm:mt-0" style={{ background: room.color }} /><span className="min-w-0">{room.name}</span></div>
               <div className="mt-0.5 text-[12px] text-ink-muted">{[room.floor, `${room.seats} seats`].filter(Boolean).join(" · ")}</div>
             </div>
             <div className="relative h-[84px] border-t border-border/60" onPointerDown={(event) => begin(event, room)}
@@ -307,7 +307,7 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
                 const org = props.people.get(m.organizer);
                 return (
                   <button key={m.id} type="button" onClick={(event) => props.onOpen(m, event.clientX, event.clientY)}
-                    className={cn("absolute bottom-2.5 top-2.5 overflow-hidden rounded-md px-2 py-1 text-left text-[11.5px] leading-[15px] text-white", m.status === "ended" && "opacity-55")}
+                    className={cn("absolute bottom-2.5 top-2.5 min-w-11 overflow-hidden rounded-md px-2 py-1 text-left text-[11.5px] leading-[15px] text-white", m.status === "ended" && "opacity-55")}
                     style={{ left: `${pct(ms(m.start))}%`, width: `calc(${pct(ms(m.end)) - pct(ms(m.start))}% - 3px)`, background: props.colorOf(m) }}>
                     <b className="block truncate">{m.title}</b>{fmtRange(ms(m.start), ms(m.end))}
                     <span className="block truncate">{m.guest ? "Guest booking" : [org?.company, org?.department].filter(Boolean).join(" · ")}</span>

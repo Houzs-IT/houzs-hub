@@ -87,7 +87,7 @@ export function TabStrip<T extends string>(props: { value: T; onChange: (v: T) =
 export function DateField(props: { value: string; onChange: (v: string) => void; fullWidth?: boolean; "aria-label"?: string }) {
   return (
     <input type="date" aria-label={props["aria-label"]} value={props.value} onChange={(event) => props.onChange(event.target.value)}
-      className={cn("h-9 rounded-md border border-line bg-surface px-2 text-[13px] text-ink", props.fullWidth && "w-full")} />
+      className={cn("h-10 rounded-md border border-line bg-surface px-2 text-[13px] text-ink lg:h-9", props.fullWidth && "w-full")} />
   );
 }
 

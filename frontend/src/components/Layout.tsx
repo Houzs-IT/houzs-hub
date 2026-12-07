@@ -1,9 +1,14 @@
-import { Activity, BarChart3, Bell, Bot, CalendarDays, ChevronDown, CreditCard, FileBarChart, KanbanSquare, List, Menu, Plug, Plus, ShieldCheck, UserCheck, Users } from "lucide-react";
+import { Activity, BarChart3, Bell, Bot, CalendarDays, ChevronDown, CreditCard, FileBarChart, KanbanSquare, List, Menu, Plug, Plus, ShieldCheck, UserCheck, Users, X } from "lucide-react";
 import { useMeetingsUnread } from "../pages/meetings/kit";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, json, type Perm, type User, type SystemRow } from "../api/client";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
+import { BACKDROP_TRANSITION, PANEL_TRANSITION, isDismissDrag } from "../lib/motion-presets";
+import { useIsDesktop } from "../lib/use-is-desktop";
 import { useNewVersion } from "../lib/use-new-version";
+import { useSwipeMenu } from "../lib/use-swipe-menu";
 import { usePoll } from "../lib/use-poll";
 import FirstPasswordPage from "../pages/account/FirstPasswordPage";
 import { HighlightFromUrl } from "./HighlightFromUrl";
@@ -15,6 +20,8 @@ import ProfileMenu from "./layout/ProfileMenu";
 import TeamActivity from "./layout/TeamActivity";
 
 const IT_PATH = /^\/($|tickets|board|queue|notifications|reports)/;
+// Pixels, not "-100%": Motion drag cannot turn a percent x into pixels before it has measured the layout, so the drawer froze under the finger.
+const CLOSED_SIDEBAR_X_PX = -340;
 
 export { pageLabel } from "./layout/page-label";
 
@@ -56,7 +63,7 @@ function NavItem({ to, icon, label, count }: { to: string; icon?: ReactNode; lab
   return (
     <NavLink
       to={to}
-      className={`tap relative flex h-9 items-center gap-3 rounded-md px-2.5 text-[13px] transition-colors ${
+      className={`tap relative flex h-9 items-center gap-3 rounded-md px-2.5 text-[13px] transition-colors max-lg:h-11 max-lg:text-[14px] ${
         active
           ? "bg-[var(--sidebar-active)] font-semibold text-sidebar-ink"
           : "text-sidebar-ink-muted hover:bg-[var(--sidebar-hover)] hover:text-sidebar-ink"
@@ -87,11 +94,20 @@ export default function Layout() {
   const isOutdated = useNewVersion();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   useEffect(() => setIsMenuOpen(false), [pathname, search]);
+  useSwipeMenu(isMenuOpen, setIsMenuOpen);
+  const isDesktop = useIsDesktop();
+  const isMenuShown = isDesktop || isMenuOpen;
   useEffect(() => {
     if (!isMenuOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && setIsMenuOpen(false);
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [isMenuOpen]);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const openMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeMenuButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!isMenuOpen && sidebarRef.current?.contains(document.activeElement)) openMenuButtonRef.current?.focus();
   }, [isMenuOpen]);
   const [isCreatingTicket, setIsCreatingTicket] = useState(false);
   const navigate = useNavigate();
@@ -196,10 +212,33 @@ export default function Layout() {
   return (
     <HubContext.Provider value={{ ...base, stats, version, changedCode, refresh, setMe }}>
       <div className="flex h-full">
-        {isMenuOpen && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setIsMenuOpen(false)} />}
-        <aside
-          className={`fixed inset-y-0 left-0 z-40 flex w-60 shrink-0 flex-col bg-sidebar transition-[transform,visibility] motion-reduce:transition-none lg:relative lg:translate-x-0 ${
-            isMenuOpen ? "translate-x-0" : "-translate-x-full max-lg:invisible"
+        <AnimatePresence>
+          {isMenuOpen && !isDesktop && (
+            <m.div
+              key="menu-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={BACKDROP_TRANSITION}
+              className="fixed inset-0 z-30 bg-black/50"
+              onClick={() => setIsMenuOpen(false)}
+            />
+          )}
+        </AnimatePresence>
+        <m.aside
+          ref={sidebarRef}
+          data-own-swipe
+          initial={false}
+          animate={isMenuShown ? { x: 0, visibility: "visible" } : { x: CLOSED_SIDEBAR_X_PX, transitionEnd: { visibility: "hidden" } }}
+          transition={PANEL_TRANSITION}
+          drag={isMenuShown && !isDesktop ? "x" : false}
+          dragConstraints={{ left: 0, right: 0 }}
+          dragElastic={{ left: 1, right: 0 }}
+          dragMomentum={false}
+          onDragEnd={(_event, drag) => isDismissDrag(-drag.offset.x, -drag.velocity.x) && setIsMenuOpen(false)}
+          onAnimationComplete={() => isMenuOpen && !isDesktop && !sidebarRef.current?.contains(document.activeElement) && closeMenuButtonRef.current?.focus()}
+          className={`fixed inset-y-0 left-0 z-40 flex w-[min(18rem,calc(100vw-3.5rem))] shrink-0 flex-col bg-sidebar max-lg:h-dvh lg:relative lg:w-60 ${
+            isMenuOpen ? "max-lg:shadow-2xl" : ""
           }`}
         >
           <div className="pointer-events-none absolute right-0 top-0 h-full w-px bg-gradient-to-b from-transparent via-accent/35 to-transparent" />
@@ -211,10 +250,19 @@ export default function Layout() {
               <div className="truncate text-[14px] font-bold text-sidebar-ink">Houzs Hub</div>
               <div className="truncate text-[9.5px] font-bold uppercase tracking-brand text-accent-bright">ENTERPRISE PORTAL</div>
             </div>
+            <button
+              ref={closeMenuButtonRef}
+              type="button"
+              onClick={() => setIsMenuOpen(false)}
+              aria-label="Close menu"
+              className="tap ml-auto grid h-10 w-10 shrink-0 place-items-center rounded-md text-sidebar-ink-muted hover:bg-[var(--sidebar-hover)] hover:text-sidebar-ink lg:hidden"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
 
           {/* Scrolls on short screens so the account row and Sign out below stay reachable. */}
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+          <div className="flex min-h-0 flex-1 touch-pan-y flex-col overflow-y-auto overscroll-contain max-lg:pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           <nav className="space-y-0.5 px-3 py-2">
             <NavItem to="/meetings" icon={<CalendarDays className="h-4 w-4" />} label="Meetings" count={meetingsUnread} />
 
@@ -241,7 +289,7 @@ export default function Layout() {
                       setIsMenuOpen(false);
                       setIsCreatingTicket(true);
                     }}
-                    className="tap flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-left text-[13px] text-sidebar-ink-muted transition-colors hover:bg-[var(--sidebar-hover)] hover:text-sidebar-ink"
+                    className="tap flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-left text-[13px] text-sidebar-ink-muted max-lg:h-11 max-lg:text-[14px] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-sidebar-ink"
                   >
                     <Plus className="h-4 w-4" />
                     <span className="flex-1 truncate">New ticket</span>
@@ -293,7 +341,7 @@ export default function Layout() {
             <NavItem to="/ai-connector" icon={<Bot className="h-4 w-4" />} label="AI Connector" />
           </nav>
           </div>
-        </aside>
+        </m.aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
           {isOutdated && (
@@ -305,7 +353,7 @@ export default function Layout() {
             </div>
           )}
           <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-2 md:px-6">
-            <button className="btn-subtle h-10 px-2 lg:hidden" onClick={() => setIsMenuOpen(true)} aria-label="Open menu" aria-expanded={isMenuOpen}>
+            <button ref={openMenuButtonRef} className="btn-subtle h-10 px-2 lg:hidden" onClick={() => setIsMenuOpen(true)} aria-label="Open menu" aria-expanded={isMenuOpen}>
               <Menu className="h-5 w-5" />
             </button>
             <span className="text-[14px] font-bold text-ink lg:hidden">Houzs Hub</span>

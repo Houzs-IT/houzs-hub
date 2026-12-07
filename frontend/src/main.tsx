@@ -19,10 +19,15 @@ import GroupReportPage from "./pages/ai-connector/GroupReportPage";
 import ReportsPage from "./pages/tickets/reports";
 import RolesPage from "./pages/admin/RolesPage";
 import UsersPage from "./pages/admin/UsersPage";
+import { LazyMotion, MotionConfig } from "motion/react";
 import "./index.css";
+
+const loadMotionFeatures = () => import("./lib/motion-features").then((module) => module.default);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
+    <LazyMotion features={loadMotionFeatures} strict>
+    <MotionConfig reducedMotion="user">
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
@@ -52,5 +57,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         </Route>
       </Routes>
     </BrowserRouter>
+    </MotionConfig>
+    </LazyMotion>
   </React.StrictMode>,
 );

@@ -87,11 +87,14 @@ docs/                  longer reference docs (see "More docs" at the bottom)
 > migrations or test submissions there by accident. `npm run dev` prints a warning when
 > this is the case.
 
-The safe way is a throwaway Postgres in Docker. You need Node 22 and Docker.
+The safe way is a throwaway local Postgres. You need Node 22. `npm run db:local` runs
+PostgreSQL 17 from the `embedded-postgres` package (no install or Docker) on port 54329
+and keeps its data in `backend/.local-db/`. Leave it running in its own terminal. Delete
+`backend/.local-db/` to start over. Docker works too: `docker run -d --name hub-pg -e POSTGRES_PASSWORD=postgres -p 54329:5432 postgres:17`.
 
 ```bash
-# 1. Start an empty local database
-docker run -d --name hub-pg -e POSTGRES_PASSWORD=postgres -p 54329:5432 postgres:17
+# 1. Start an empty local database (own terminal, keep it open)
+npm run db:local
 
 # 2. Install packages
 npm run install:all

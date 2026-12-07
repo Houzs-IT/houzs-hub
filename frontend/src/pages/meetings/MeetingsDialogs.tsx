@@ -10,8 +10,8 @@ import {
 export const CONTROL =
   "w-full rounded-md border border-border bg-surface px-3 py-2 text-[13px] text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none";
 export const LABEL = "flex flex-col gap-1 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted";
-const BTN = "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-3.5 text-[13px] font-medium text-ink hover:bg-surface-2 disabled:opacity-50";
-const PRI = "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50";
+const BTN = "inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-3.5 text-[13px] font-medium text-ink hover:bg-surface-2 disabled:opacity-50 lg:h-9";
+const PRI = "inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50 lg:h-9";
 const CHIP = "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium";
 export const chip = (on: boolean) => cn(CHIP, on ? "border-primary bg-primary-soft text-primary-ink" : "border-border bg-surface text-ink");
 export { BTN, PRI };
@@ -23,8 +23,8 @@ export function Veil({ onClose, children, label, wide }: { onClose: () => void; 
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div role="dialog" aria-label={label} className={cn("max-h-full w-full overflow-auto rounded-2xl bg-surface shadow-xl", wide ? "max-w-[1100px]" : "max-w-[540px] p-5")}>{children}</div>
+    <div className="fixed inset-0 z-50 flex animate-[backdrop-in_200ms_ease-out] items-center justify-center bg-black/45 p-3 motion-reduce:animate-none sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div role="dialog" aria-label={label} className={cn("max-h-full w-full animate-[dialog-in_200ms_cubic-bezier(0.2,0,0,1)] overflow-auto rounded-2xl bg-surface shadow-xl motion-reduce:animate-none", wide ? "max-w-[1100px]" : "max-w-[540px] p-5")}>{children}</div>
     </div>
   );
 }
@@ -96,7 +96,7 @@ export function MeetingDetail(props: {
           </div>
           {row(<MapPin size={17} />, room ? [room.name, room.floor, `${room.seats} seats`].filter(Boolean).join(" · ") : "No room")}
           {meeting.video.url && row(<Video size={17} />, <>
-            <a href={meeting.video.url} target="_blank" rel="noopener noreferrer" className={cn(PRI, "h-8 no-underline")}>Join {meeting.video.type === "meet" ? "Google Meet" : meeting.video.type === "zoom" ? "Zoom" : "video call"}</a>
+            <a href={meeting.video.url} target="_blank" rel="noopener noreferrer" className={cn(PRI, "no-underline")}>Join {meeting.video.type === "meet" ? "Google Meet" : meeting.video.type === "zoom" ? "Zoom" : "video call"}</a>
             <div className="mt-1 break-all text-[12px] text-ink-muted">{meeting.video.url}</div>
           </>)}
           {row(<Calendar size={17} />, meeting.guest
@@ -152,6 +152,8 @@ function RoomPicker({ rooms, d: draft, busyRooms, onRoom, compact, onOnline }: {
   const count = 1 + draft.attendees.length;
   const best = bestRoom(rooms, count, busyRooms);
   const room = rooms.find((roomOption) => roomOption.id === draft.roomId);
+  const describeRoom = (roomOption: Room) =>
+    `${roomOption.seats} seats${busyRooms.has(roomOption.id) ? " · taken" : " · free"}${best?.id === roomOption.id ? " · best fit" : ""}${inUsualHours(roomOption, draft.start, draft.end) ? "" : " · after hours"}`;
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap gap-1.5">
@@ -166,10 +168,11 @@ function RoomPicker({ rooms, d: draft, busyRooms, onRoom, compact, onOnline }: {
             <option value="" disabled>Pick a room</option>
             {rooms.filter((roomOption) => roomOption.active).map((roomOption) => (
               <option key={roomOption.id} value={roomOption.id}>
-                {roomOption.name} · {roomOption.seats} seats{busyRooms.has(roomOption.id) ? " · taken" : " · free"}{best?.id === roomOption.id ? " · best fit" : ""}{inUsualHours(roomOption, draft.start, draft.end) ? "" : " · after hours"}
+                {roomOption.name} · {describeRoom(roomOption)}
               </option>
             ))}
           </select>
+          {room && <div className="text-[12.5px] text-ink-secondary sm:hidden">{describeRoom(room)}</div>}
           {!room && <div className="text-[12.5px] text-warning-text">Pick a room, or choose Online.</div>}
           {room && room.seats < count && (
             <div className="text-[12.5px] text-warning-text">
@@ -474,23 +477,23 @@ export function MeetingEditor(props: {
       <form onSubmit={(event) => { event.preventDefault(); props.onSave(draft); }}>
         <div className="flex items-center gap-2 border-b border-border px-4 py-3">
           <button type="button" aria-label="Close" className="rounded-full p-2 text-ink-secondary hover:bg-surface-2" onClick={props.onClose}><X size={18} /></button>
-          <input className="h-11 flex-1 border-0 border-b-2 border-primary bg-transparent px-0.5 text-[21px] text-ink outline-none" placeholder="Add title" aria-label="Title" value={draft.title} onChange={(event) => set({ title: event.target.value })} />
+          <input className="h-11 min-w-0 flex-1 border-0 border-b-2 border-primary bg-transparent px-0.5 text-[21px] text-ink outline-none" placeholder="Add title" aria-label="Title" value={draft.title} onChange={(event) => set({ title: event.target.value })} />
           <button className={PRI} disabled={props.saving}>{props.saving ? "Saving..." : "Save"}</button>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,460px)]">
           <div className="flex min-w-0 flex-col gap-3.5 p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <DateField aria-label="Date" value={day} onChange={(v) => { if (!v) return; set({ start: withTime(v, hhmm(draft.start)), end: withTime(v, hhmm(draft.end)) }); }} />
-              <input type="time" step={900} aria-label="Start" className={cn(CONTROL, "w-auto")} value={hhmm(draft.start)} onChange={(event) => { const s = withTime(day, event.target.value); set({ start: s, end: s + (draft.end - draft.start) }); }} />
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:flex sm:flex-wrap">
+              <div className="col-span-3"><DateField aria-label="Date" fullWidth value={day} onChange={(pickedDay) => { if (!pickedDay) return; set({ start: withTime(pickedDay, hhmm(draft.start)), end: withTime(pickedDay, hhmm(draft.end)) }); }} /></div>
+              <input type="time" step={900} aria-label="Start" className={cn(CONTROL, "sm:w-auto")} value={hhmm(draft.start)} onChange={(event) => { const newStart = withTime(day, event.target.value); set({ start: newStart, end: newStart + (draft.end - draft.start) }); }} />
               <span>to</span>
-              <input type="time" step={900} aria-label="End" className={cn(CONTROL, "w-auto")} value={hhmm(draft.end)} onChange={(event) => { const en = withTime(day, event.target.value); if (en > draft.start) set({ end: en }); }} />
+              <input type="time" step={900} aria-label="End" className={cn(CONTROL, "sm:w-auto")} value={hhmm(draft.end)} onChange={(event) => { const en = withTime(day, event.target.value); if (en > draft.start) set({ end: en }); }} />
               {props.isNew && (
-                <select aria-label="Repeat" className={cn(CONTROL, "w-auto")} value={draft.repeat} onChange={(event) => set({ repeat: event.target.value as Draft["repeat"], repeatUntil: draft.repeatUntil ?? isoDay(addDays(draft.start, 56)) })}>
+                <select aria-label="Repeat" className={cn(CONTROL, "col-span-3 sm:w-auto")} value={draft.repeat} onChange={(event) => set({ repeat: event.target.value as Draft["repeat"], repeatUntil: draft.repeatUntil ?? isoDay(addDays(draft.start, 56)) })}>
                   {REPEAT_OPTIONS(draft.start).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
               )}
-              {props.isNew && draft.repeat !== "none" && <label className="flex items-center gap-1.5 text-[13px]">until<DateField aria-label="Repeat until" value={draft.repeatUntil ?? ""} onChange={(v) => set({ repeatUntil: v || null })} /></label>}
-              {!props.isNew && draft.seriesId && <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[12px] font-semibold">Repeating</span>}
+              {props.isNew && draft.repeat !== "none" && <label className="col-span-3 flex items-center gap-1.5 text-[13px]">until<DateField aria-label="Repeat until" value={draft.repeatUntil ?? ""} onChange={(untilDay) => set({ repeatUntil: untilDay || null })} /></label>}
+              {!props.isNew && draft.seriesId && <span className="col-span-3 justify-self-start rounded-full bg-surface-2 px-2.5 py-1 text-[12px] font-semibold">Repeating</span>}
             </div>
             <div className="grid grid-cols-[22px_minmax(0,1fr)] items-start gap-3">
               <span className="mt-2.5 text-ink-secondary"><MapPin size={18} /></span>
