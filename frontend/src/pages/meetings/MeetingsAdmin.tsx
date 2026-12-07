@@ -103,8 +103,8 @@ export function RoomsPage({ rooms, meetings, now, canManage, onEdit, onAdd, onBo
                       <span>This week <b className="text-ink">{roomOccupancy.percent}%</b> used{roomOccupancy.afterHours ? ` · ${roomOccupancy.afterHours} h after hours` : ""}</span>
                     </div>
                     <div className="flex gap-2">
-                      {canManage && <button type="button" className={BTN} onClick={() => onEdit(room)}>Edit</button>}
-                      {room.active && <button type="button" className={PRI} onClick={() => onBook(room)}>Book this room</button>}
+                      {canManage && <button type="button" className={cn(BTN, "h-8")} onClick={() => onEdit(room)}>Edit</button>}
+                      {room.active && <button type="button" className={cn(PRI, "h-8")} onClick={() => onBook(room)}>Book this room</button>}
                     </div>
                   </div>
                 </article>
@@ -168,7 +168,7 @@ export function RoomDialog({ initial, locations, futureBookings, saving, error, 
             <span className="text-ink">to</span>
             <DateField aria-label="Closed to" value={closureDraft.to} onChange={(v) => setClosureDraft({ ...closureDraft, to: v })} />
             <input aria-label="Reason" className={cn(CONTROL, "w-auto flex-1")} placeholder="Reason" value={closureDraft.reason} onChange={(event) => setClosureDraft({ ...closureDraft, reason: event.target.value })} />
-            <button type="button" className={BTN} disabled={!closureDraft.from} onClick={() => { setRoomDraft({ ...roomDraft, closures: [...roomDraft.closures, { from: closureDraft.from, to: closureDraft.to && closureDraft.to >= closureDraft.from ? closureDraft.to : closureDraft.from, reason: closureDraft.reason }] }); setClosureDraft({ from: "", to: "", reason: "" }); }}>Add</button>
+            <button type="button" className={cn(BTN, "h-8")} disabled={!closureDraft.from} onClick={() => { setRoomDraft({ ...roomDraft, closures: [...roomDraft.closures, { from: closureDraft.from, to: closureDraft.to && closureDraft.to >= closureDraft.from ? closureDraft.to : closureDraft.from, reason: closureDraft.reason }] }); setClosureDraft({ from: "", to: "", reason: "" }); }}>Add</button>
           </div>
         </div>
         <label className="flex items-center gap-2.5"><input type="checkbox" className="accent-[rgb(var(--hz-primary))]" checked={roomDraft.active} onChange={(event) => setRoomDraft({ ...roomDraft, active: event.target.checked })} />Open for booking</label>
@@ -206,9 +206,9 @@ export function LinksPage({ links, rooms, people, origin, onCreate, onToggle, fl
                   <td className="px-3 py-2.5">{link.booked}</td>
                   <td className="px-3 py-2.5"><span className={cn("rounded-full px-2 py-0.5 text-[11.5px] font-semibold", link.active ? "bg-synced-bg text-synced" : "bg-surface-2")}>{link.active ? "Active" : "Off"}</span></td>
                   <td className="whitespace-nowrap px-3 py-2.5">
-                    <button type="button" className={BTN} onClick={async () => flash((await copyText(url)) ? "Link copied" : "Copy is blocked here. Select the link text instead.")}>Copy</button>{" "}
-                    <a className={cn(BTN, "no-underline")} href={url} target="_blank" rel="noopener noreferrer">Open</a>{" "}
-                    <button type="button" className={BTN} onClick={() => onToggle(link)}>{link.active ? "Turn off" : "Turn on"}</button>
+                    <button type="button" className={cn(BTN, "h-8")} onClick={async () => flash((await copyText(url)) ? "Link copied" : "Copy is blocked here. Select the link text instead.")}>Copy</button>{" "}
+                    <a className={cn(BTN, "h-8 no-underline")} href={url} target="_blank" rel="noopener noreferrer">Open</a>{" "}
+                    <button type="button" className={cn(BTN, "h-8")} onClick={() => onToggle(link)}>{link.active ? "Turn off" : "Turn on"}</button>
                   </td>
                 </tr>
               );

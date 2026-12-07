@@ -1,17 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AnimatePresence, useDragControls } from "motion/react";
-import * as m from "motion/react-m";
-import { BACKDROP_TRANSITION, PANEL_TRANSITION, isDismissDrag } from "../../lib/motion-presets";
-import { useIsDesktop } from "../../lib/use-is-desktop";
-import { Bell, ChevronLeft, ChevronRight, Link2, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Link2, PanelLeft, Search, X } from "lucide-react";
 import { api } from "./kit";
 import { TabStrip } from "./kit";
 import { useRefreshMeetingsUnread } from "./kit";
 import { openLoadedTab } from "./kit";
-import { cn } from "./kit";
+import { cn, useMediaQuery } from "./kit";
 import {
-  DAY, MONTH_NAMES, addDays, atHour, draftBody, draftFrom, emptyDraft, fmtDayLong, isMeetingsTab, isoDay, isView, VIEWS, ms, nextStart, peopleOf, readConflict, startOfDay, startOfWeek,
+  DAY, MONTH_NAMES, addDays, atHour, draftBody, draftFrom, emptyDraft, fmtDay, fmtDayLong, isMeetingsTab, isoDay, isView, VIEWS, VIEW_LABELS, monthGrid, ms, nextStart, peopleOf, readConflict, startOfDay, startOfWeek,
   companyColor, meetingColor, type Bootstrap, type CalView, type ColorBy, type ConflictReply, type Draft, type GuestLink, type Meeting, type MeetingsTab, type Notice, type Room, bestRoom } from "./meetings";
 import { ListView, MiniMonth, MonthView, RoomsTimeline, TimeGrid } from "./MeetingsCalendar";
 import { BTN, ConflictDialog, MeetingDetail, MeetingEditor, PersonSearch, PRI, QuickBook, ScopeQuestion, type MeetingFile } from "./MeetingsDialogs";
@@ -22,22 +18,24 @@ import { EmailPage, LinkDialog, LinksPage, LogPage, MyMeetings, RoomDialog, Room
 
 const POLL_MS = 60_000;
 const COLOR_KEY = "meetings.colorBy";
+const PANEL_KEY = "meetings.panel";
 const fresh = <T,>(path: string) => api.get<T>(path, { signal: new AbortController().signal });
 const message = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong. Please try again.");
 
-function rangeFor(view: CalView, anchor: number): [number, number] {
+function rangeFor(view: CalView, anchor: number, isPhone: boolean): [number, number] {
   if (view === "day" || view === "rooms") return [startOfDay(anchor), startOfDay(anchor) + DAY];
-  if (view === "week") return [startOfWeek(anchor), startOfWeek(anchor) + 7 * DAY];
+  if (view === "week" && isPhone) return [startOfDay(anchor), startOfDay(anchor) + 3 * DAY];
+  if (view === "week" || view === "workweek") return [startOfWeek(anchor), startOfWeek(anchor) + (view === "workweek" ? 5 : 7) * DAY];
   if (view === "list") return [startOfDay(anchor) - 7 * DAY, startOfDay(anchor) + 49 * DAY];
-  const a = new Date(anchor);
-  const first = startOfWeek(new Date(a.getFullYear(), a.getMonth(), 1).getTime());
-  return [first, first + 35 * DAY];
+  const { first, cellCount } = monthGrid(anchor);
+  return [first, first + cellCount * DAY];
 }
 
 export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?: string; embedded?: boolean }) {
   const [params, setParams] = useSearchParams();
   const refreshUnread = useRefreshMeetingsUnread();
   const tab: MeetingsTab = isMeetingsTab(params.get("tab")) ? (params.get("tab") as MeetingsTab) : "calendar";
+  const isPhone = useMediaQuery("(max-width: 639px)");
   const narrow = typeof window !== "undefined" && window.innerWidth < 768;
   const view: CalView = isView(params.get("view")) ? (params.get("view") as CalView) : narrow ? "day" : "week";
   const dateParam = params.get("date");
@@ -62,10 +60,6 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   const [onlyMine, setOnlyMine] = useState(false);
   const [overlay, setOverlay] = useState<string[]>([]);
   const [query, setQuery] = useState("");
-  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
-  const isDesktop = useIsDesktop();
-  const isFilterPanelShown = isDesktop || isFiltersOpen;
-  const filterSheetDrag = useDragControls();
   const [toast, setToast] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [detail, setDetail] = useState<{ m: Meeting; x: number; y: number; history: { at: string; who: string; text: string }[] | null; files: MeetingFile[] } | null>(null);
@@ -82,17 +76,21 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   const [roomEdit, setRoomEdit] = useState<{ form: RoomForm; future: number } | null>(null);
   const [linkEdit, setLinkEdit] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isPanelOpen, setIsPanelOpen] = useState(() => { try { const saved = localStorage.getItem(PANEL_KEY); if (saved) return saved === "open"; } catch { /* no stored choice */ } return typeof window !== "undefined" && window.innerWidth >= 1280; });
 
   const flash = useCallback((text: string) => setToast(text), []);
   const showError = useCallback((error: unknown) => setToast(message(error)), []);
   useEffect(() => { if (!toast) return; const timeoutId = setTimeout(() => setToast(null), 8000); return () => clearTimeout(timeoutId); }, [toast]);
-  useEffect(() => {
-    if (!isFiltersOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && setIsFiltersOpen(false);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [isFiltersOpen]);
   useEffect(() => { try { localStorage.setItem(COLOR_KEY, colorBy); } catch { /* a private window keeps the default */ } }, [colorBy]);
+  useEffect(() => { try { localStorage.setItem(PANEL_KEY, isPanelOpen ? "open" : "closed"); } catch { /* a private window keeps the default */ } }, [isPanelOpen]);
+  useEffect(() => {
+    if (!datePickerOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setDatePickerOpen(false); };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [datePickerOpen]);
   useEffect(() => { const intervalId = setInterval(() => { setNow(Date.now()); setTick((n) => n + 1); }, POLL_MS); return () => clearInterval(intervalId); }, []);
   const reload = useCallback(() => setTick((n) => n + 1), []);
 
@@ -102,7 +100,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     return () => { live = false; };
   }, [tick]);
 
-  const [from, to] = rangeFor(view, anchor);
+  const [from, to] = rangeFor(view, anchor, isPhone);
   useEffect(() => {
     let live = true;
     const qs = `from=${encodeURIComponent(new Date(from).toISOString())}&to=${encodeURIComponent(new Date(to).toISOString())}`;
@@ -238,18 +236,16 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     { value: "email" as const, label: "Email and WhatsApp", show: !!boot?.canManage },
     { value: "log" as const, label: "Change log", show: !!boot?.canManage },
   ];
-  const hasActiveFilters = onlyMine || overlay.length > 0 || query !== "" || Object.values(roomFilter).some((isShown) => !isShown);
-  const searchInput = (className: string) => (
-    <label className={cn("relative", className)}><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
-      <input aria-label="Search meetings" placeholder="Search meetings, people, rooms" className="h-10 w-full rounded-full border border-border bg-surface-2 pl-8 pr-3 text-[13px] lg:h-9" value={query} onChange={(event) => { setQuery(event.target.value); if (event.target.value) patch({ view: "list" }); }} />
-    </label>
-  );
   const step = (dir: number) => {
     if (view === "month") { const date = new Date(anchor); date.setMonth(date.getMonth() + dir, 1); setAnchor(date.getTime()); }
-    else setAnchor(addDays(anchor, dir * (view === "week" ? 7 : view === "list" ? 7 : 1)));
+    else setAnchor(addDays(anchor, dir * (view === "week" ? (isPhone ? 3 : 7) : view === "workweek" || view === "list" ? 7 : 1)));
   };
-  const title = view === "day" || view === "rooms" ? fmtDayLong(anchor) : `${MONTH_NAMES[new Date(view === "week" ? startOfWeek(anchor) + 3 * DAY : anchor).getMonth()]} ${new Date(anchor).getFullYear()}`;
-  const days = view === "day" ? [startOfDay(anchor)] : Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(anchor), i));
+  const titleMonth = MONTH_NAMES[new Date(view === "week" || view === "workweek" ? startOfWeek(anchor) + 3 * DAY : anchor).getMonth()];
+  const isDayTitle = view === "day" || view === "rooms";
+  const title = isDayTitle ? (isPhone ? fmtDay(anchor) : fmtDayLong(anchor)) : `${isPhone ? titleMonth.slice(0, 3) : titleMonth} ${new Date(anchor).getFullYear()}`;
+  const days = view === "day" ? [startOfDay(anchor)]
+    : view === "week" && isPhone ? Array.from({ length: 3 }, (_, i) => addDays(startOfDay(anchor), i))
+    : Array.from({ length: view === "workweek" ? 5 : 7 }, (_, i) => addDays(startOfWeek(anchor), i));
   const cal = { meetings: shown, rooms, people, colorOf, now, onOpen: (m: Meeting, x: number, y: number) => void openMeeting(m, x, y) };
 
   if (bootError && !boot) {
@@ -257,70 +253,64 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   }
 
   return (
-    <div className="flex min-h-0 flex-col" style={{ "--meet-mine": "rgb(var(--hz-primary))", height: "100%" } as CSSProperties}>
+    <div className={cn("flex flex-col lg:min-h-0", !embedded && "lg:h-[calc(100dvh-64px)]")} style={{ "--meet-mine": "rgb(var(--hz-primary))", ...(embedded && { height: "100%" }) } as CSSProperties}>
       <div className={cn("px-4 sm:px-6", embedded ? "pt-1" : "pt-4")}>
         {!embedded && <h1 className="text-[22px] font-bold text-ink">Meetings</h1>}
-        {!embedded && <p className="mb-2 text-[13px] text-ink-secondary">Meeting rooms shared by every company. Book anyone from any company; they see it in their own ERP.</p>}
+        {!embedded && <p className="mb-2 hidden text-[13px] text-ink-secondary sm:block">Meeting rooms shared by every company. Book anyone from any company; they see it in their own ERP.</p>}
         <TabStrip value={tab} onChange={(v) => patch({ tab: v === "calendar" ? null : v })} options={tabs} className="mb-0" />
       </div>
       {tab === "calendar" && (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-surface px-3 py-2 sm:px-4">
-            <button type="button" className={BTN} onClick={() => setAnchor(startOfDay(Date.now()))}>Today</button>
-            <button type="button" aria-label="Previous" className="grid h-10 w-10 place-items-center rounded-full text-ink-secondary hover:bg-surface-2 lg:h-9 lg:w-9" onClick={() => step(-1)}><ChevronLeft size={18} /></button>
-            <button type="button" aria-label="Next" className="grid h-10 w-10 place-items-center rounded-full text-ink-secondary hover:bg-surface-2 lg:h-9 lg:w-9" onClick={() => step(1)}><ChevronRight size={18} /></button>
-            <h2 className="ml-1 whitespace-nowrap text-[18px] font-medium text-ink">{title}</h2>
-            <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
-              {searchInput("hidden w-56 sm:block")}
-              <div className="flex overflow-hidden rounded-full border border-border" role="group" aria-label="View">
+          <div className="relative flex items-center gap-1.5 border-b border-border bg-surface px-3 py-2 sm:px-4">
+            <button type="button" aria-label={isPanelOpen ? "Hide panel" : "Show panel"} aria-pressed={isPanelOpen} className="hidden h-9 w-9 flex-none items-center justify-center rounded-lg border border-border text-ink-secondary hover:bg-surface-2 lg:inline-flex" onClick={() => setIsPanelOpen(!isPanelOpen)}><PanelLeft size={16} /></button>
+            {!isPanelOpen && <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "hidden lg:inline-flex")}>+ Book a room</button>}
+            <button type="button" className={cn(BTN, "hidden sm:inline-flex sm:h-9")} onClick={() => setAnchor(startOfDay(Date.now()))}>Today</button>
+            <button type="button" aria-label="Previous" className="inline-flex min-h-11 min-w-11 flex-none items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={() => step(-1)}><ChevronLeft size={18} /></button>
+            <button type="button" aria-label="Next" className="inline-flex min-h-11 min-w-11 flex-none items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={() => step(1)}><ChevronRight size={18} /></button>
+            <button type="button" aria-haspopup="dialog" aria-expanded={datePickerOpen} aria-label="Pick a date" className="ml-1 flex h-11 min-w-0 flex-1 items-center gap-1 sm:flex-none rounded-lg px-1 text-[16px] font-medium text-ink hover:bg-surface-2 sm:h-9 sm:text-[18px]" onClick={() => setDatePickerOpen(!datePickerOpen)}>
+              <span className="min-w-0 truncate">{title}</span><ChevronDown size={14} className="flex-none" />
+            </button>
+            {datePickerOpen && (
+              <>
+                <div className="fixed inset-0 z-[39]" onClick={() => setDatePickerOpen(false)} />
+                <div className="absolute left-2 top-full z-40 mt-1 w-[280px] rounded-2xl border border-border bg-surface p-3 shadow-xl">
+                  <MiniMonth anchor={anchor} week={view === "week" || view === "workweek"} onPick={(day) => { setAnchor(day); setDatePickerOpen(false); }} />
+                  <button type="button" className={cn(BTN, "mt-2 h-11 w-full justify-center sm:hidden")} onClick={() => { setAnchor(startOfDay(Date.now())); setDatePickerOpen(false); }}>Today</button>
+                </div>
+              </>
+            )}
+            <div className="ml-auto flex flex-none items-center gap-2">
+              <label className="relative hidden xl:block"><Search size={15} className="absolute left-3 top-2.5 text-ink-muted" />
+                <input aria-label="Search meetings" placeholder="Search meetings" className="h-9 w-44 rounded-full border border-border bg-surface-2 pl-8 pr-3 text-[13px] xl:w-56" value={query} onChange={(event) => { setQuery(event.target.value); if (event.target.value) patch({ view: "list" }); }} />
+              </label>
+              <button type="button" aria-label="Search meetings" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2 sm:min-h-9 sm:min-w-9 xl:hidden" onClick={() => setIsSearchOpen(true)}><Search size={18} /></button>
+              <select aria-label="View" value={view} onChange={(event) => patch({ view: event.target.value })} className="h-11 w-[5.5rem] rounded-full border border-border bg-primary-soft pl-3 pr-1 text-[13px] font-semibold text-primary-ink sm:hidden">
+                {VIEWS.filter((v) => v !== "workweek").map((v) => <option key={v} value={v}>{VIEW_LABELS[v]}</option>)}
+              </select>
+              <div className="hidden overflow-hidden rounded-full border border-border sm:flex" role="group" aria-label="View">
                 {VIEWS.map((v) => (
-                  <button key={v} type="button" onClick={() => patch({ view: v })} className={cn("h-10 px-3 text-[13px] font-medium capitalize lg:h-9", view === v ? "bg-primary-soft font-semibold text-primary-ink" : "bg-surface text-ink")}>{v}</button>
+                  <button key={v} type="button" onClick={() => patch({ view: v })} className={cn("h-9 px-3 text-[13px] font-medium", view === v ? "bg-primary-soft font-semibold text-primary-ink" : "bg-surface text-ink")}>{VIEW_LABELS[v]}</button>
                 ))}
               </div>
-              <button type="button" aria-label={hasActiveFilters ? "Filters, some on" : "Filters"} aria-expanded={isFiltersOpen} className="relative grid h-10 w-10 place-items-center rounded-full text-ink-secondary hover:bg-surface-2 lg:hidden" onClick={() => setIsFiltersOpen(true)}>
-                <SlidersHorizontal size={18} />{hasActiveFilters && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary" />}
-              </button>
-              <button type="button" aria-label={`My meetings, ${unread} unread`} className="relative hidden rounded-full p-2 text-ink-secondary hover:bg-surface-2 lg:block" onClick={() => patch({ tab: "mine" })}>
-                <Bell size={18} />{unread > 0 && <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ea4335] px-1 text-[10px] font-bold text-white">{unread}</span>}
-              </button>
             </div>
           </div>
+          {isSearchOpen && (
+            <div className="flex items-center gap-1.5 border-b border-border bg-surface px-3 py-2 xl:hidden">
+              <input autoFocus aria-label="Search meetings" placeholder="Search meetings" className="h-11 min-w-0 flex-1 rounded-full border border-border bg-surface-2 px-4 text-[16px]" value={query} onChange={(event) => { setQuery(event.target.value); if (event.target.value) patch({ view: "list" }); }} />
+              <button type="button" aria-label="Close search" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={() => { setQuery(""); setIsSearchOpen(false); }}><X size={18} /></button>
+            </div>
+          )}
           {calError && <div className="bg-err-bg px-4 py-2 text-[13px] text-err">The calendar could not be loaded: {calError}</div>}
           <div className="flex min-h-0 flex-1">
-            <AnimatePresence>
-              {isFiltersOpen && !isDesktop && (
-                <m.div key="filters-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={BACKDROP_TRANSITION}
-                  className="fixed inset-0 z-40 bg-black/40" onClick={() => setIsFiltersOpen(false)} />
-              )}
-            </AnimatePresence>
-            <m.aside aria-label="Calendar filters"
-              initial={false}
-              animate={isFilterPanelShown ? { y: 0, display: "flex" } : { y: "100%", transitionEnd: { display: "none" } }}
-              transition={PANEL_TRANSITION}
-              drag={isFiltersOpen && !isDesktop ? "y" : false}
-              dragListener={false}
-              dragControls={filterSheetDrag}
-              dragConstraints={{ top: 0, bottom: 0 }}
-              dragElastic={{ top: 0, bottom: 1 }}
-              dragMomentum={false}
-              onDragEnd={(_event, drag) => isDismissDrag(drag.offset.y, drag.velocity.y) && setIsFiltersOpen(false)}
-              className="w-[248px] flex-none flex-col gap-3.5 overflow-auto border-r border-border bg-surface p-3.5 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 max-lg:max-h-[85dvh] max-lg:w-full max-lg:rounded-t-2xl max-lg:border-r-0 max-lg:p-4 max-lg:pt-2 max-lg:pb-[max(1rem,env(safe-area-inset-bottom))] max-lg:shadow-2xl">
-              <div className="-mx-4 flex touch-none flex-col px-4 lg:hidden" onPointerDown={(event) => filterSheetDrag.start(event)}>
-                <span className="mx-auto mb-1 h-1 w-10 rounded-full bg-border" aria-hidden="true" />
-                <div className="flex items-center justify-between">
-                <h2 className="text-[16px] font-semibold text-ink">Filters</h2>
-                <button type="button" aria-label="Close filters" className="grid h-10 w-10 place-items-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={() => setIsFiltersOpen(false)}><X size={20} /></button>
-                </div>
-              </div>
-              {searchInput("sm:hidden")}
-              <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className="hidden h-[52px] items-center gap-2.5 self-start rounded-2xl bg-primary-soft pl-4 pr-5 font-semibold text-primary-ink shadow-md lg:flex">
+            <aside className={cn("hidden w-[248px] flex-none flex-col gap-3.5 overflow-auto [scrollbar-width:thin] border-r border-border bg-surface p-3.5", isPanelOpen && "lg:flex")}>
+              <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className="flex h-[52px] items-center gap-2.5 self-start rounded-2xl bg-primary-soft pl-4 pr-5 font-semibold text-primary-ink shadow-md">
                 <span className="text-[24px] leading-none" aria-hidden="true">+</span>Book a room
               </button>
-              <MiniMonth anchor={anchor} week={view === "week"} onPick={setAnchor} />
+              <MiniMonth anchor={anchor} week={view === "week" || view === "workweek"} onPick={setAnchor} />
               <div>
                 <div className="mb-1 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">Rooms</div>
                 {rooms.filter((r) => r.active).map((r) => (
-                  <label key={r.id} className="flex min-h-10 cursor-pointer lg:min-h-[30px] items-center gap-2.5 text-[13px]">
+                  <label key={r.id} className="flex min-h-[30px] cursor-pointer items-center gap-2.5 text-[13px]">
                     <input type="checkbox" checked={roomFilter[r.id] !== false} onChange={(event) => setRoomFilter({ ...roomFilter, [r.id]: event.target.checked })} style={{ accentColor: r.color }} />
                     <span className="h-2.5 w-2.5 rounded-full" style={{ background: r.color }} />{r.name} · {r.seats}
                   </label>
@@ -328,34 +318,34 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
                 {rooms.length === 0 && <p className="text-[12.5px] text-ink-muted">No rooms yet.</p>}
               </div>
               <div>
-                <div className="mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">Colours show</div>
+                <div className="mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">Colour by</div>
                 <div className="flex overflow-hidden rounded-full border border-border">
-                  {([["room", "Room"], ["company", "Company"], ["me", "Me"]] as const).map(([k, l]) => <button key={k} type="button" onClick={() => setColorBy(k)} className={cn("h-10 flex-1 text-[12.5px] lg:h-8", colorBy === k ? "bg-primary-soft font-semibold text-primary-ink" : "bg-surface")}>{l}</button>)}
+                  {([["room", "Room"], ["company", "Company"], ["me", "Me"]] as const).map(([k, l]) => <button key={k} type="button" onClick={() => setColorBy(k)} className={cn("h-8 flex-1 text-[12.5px]", colorBy === k ? "bg-primary-soft font-semibold text-primary-ink" : "bg-surface")}>{l}</button>)}
                 </div>
                 {colorBy === "me" && <div className="mt-1.5 flex flex-col gap-0.5 text-[12.5px]"><span><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full bg-primary" />I organise</span><span><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full bg-[#039be5]" />I'm invited</span><span><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full bg-[#9aa0a6]" />Others (room taken)</span></div>}
                 {colorBy === "company" && <div className="mt-1.5 flex flex-col gap-0.5 text-[12.5px]">{companies.map((c) => <span key={c}><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ background: companyColor(c, companies) }} />{c}</span>)}</div>}
               </div>
               <div>
                 <div className="mb-1 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">Show</div>
-                <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-[13px] lg:min-h-[30px]"><input type="checkbox" checked={onlyMine} onChange={(event) => setOnlyMine(event.target.checked)} />Only my meetings</label>
-                {overlay.map((o) => <label key={o} className="flex min-h-10 cursor-pointer lg:min-h-[30px] items-center gap-2.5 text-[13px]"><input type="checkbox" checked onChange={() => setOverlay(overlay.filter((x) => x !== o))} />{people.get(o)?.name ?? o}'s meetings</label>)}
+                <label className="flex min-h-[30px] cursor-pointer items-center gap-2.5 text-[13px]"><input type="checkbox" checked={onlyMine} onChange={(event) => setOnlyMine(event.target.checked)} />Only my meetings</label>
+                {overlay.map((o) => <label key={o} className="flex min-h-[30px] cursor-pointer items-center gap-2.5 text-[13px]"><input type="checkbox" checked onChange={() => setOverlay(overlay.filter((x) => x !== o))} />{people.get(o)?.name ?? o}'s meetings</label>)}
                 <PersonSearch people={boot?.people ?? []} exclude={[me, ...overlay]} placeholder="Add a colleague's calendar" onPick={(k) => { setOverlay([...overlay, k]); setOnlyMine(true); }} />
               </div>
               <button type="button" className={cn(BTN, "justify-center")} onClick={() => patch({ tab: "links" })}><Link2 size={15} />Make a guest booking link</button>
-              <p className="hidden text-[12px] leading-[17px] text-ink-muted lg:block">Drag across empty time to book. Drag a meeting to move it, drag its bottom edge to change the length.</p>
-            </m.aside>
+              <p className="text-[12px] leading-[17px] text-ink-muted">Drag across empty time to book. Drag a meeting to move it, drag its bottom edge to change the length.</p>
+            </aside>
             <section className="flex min-w-0 flex-1 flex-col bg-surface" aria-label="Calendar">
-              {(view === "day" || view === "week") && (
+              {(view === "day" || view === "week" || view === "workweek") && (
                 <TimeGrid {...cal} days={days} me={me} canChange={canChange}
                   onCreate={(s, e) => setQuick(newDraft(s, e))}
                   onMove={(m, s, e) => void save({ ...draftFrom(m), start: s, end: e }, false)} />
               )}
-              {view === "month" && <MonthView {...cal} anchor={anchor} onDay={(d) => { setAnchor(d); patch({ view: "day" }); }} onCreate={(d) => setEditor({ draft: newDraft(atHour(d, 10), atHour(d, 11)), isNew: true })} />}
-              {view === "rooms" && <RoomsTimeline {...cal} day={startOfDay(anchor)} onCreate={(s, e, rid) => setQuick(newDraft(s, e, rid))} />}
-              {view === "list" && <ListView {...cal} query={query} />}
+              {view === "month" && <MonthView {...cal} me={me} anchor={anchor} compact={isPhone} onDay={(d) => { setAnchor(d); patch({ view: "day" }); }} onCreate={(d) => setEditor({ draft: newDraft(atHour(d, 10), atHour(d, 11)), isNew: true })} />}
+              {view === "rooms" && <RoomsTimeline {...cal} day={startOfDay(anchor)} compact={isPhone} onCreate={(s, e, rid) => setQuick(newDraft(s, e, rid))} />}
+              {view === "list" && <ListView {...cal} query={query} me={me} />}
             </section>
           </div>
-          <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-30 h-12 shadow-lg lg:hidden")}>+ Book a room</button>
+          <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-4 z-30 h-12 shadow-lg lg:hidden")}>+ Book a room</button>
         </div>
       )}
       {tab !== "calendar" && (
