@@ -9,6 +9,7 @@
     "typecheck": "npm --prefix backend run typecheck && npm --prefix frontend run typecheck",
     "deploy": "npm run build && npm --prefix backend run deploy",
     "db:migrate": "npm --prefix backend run db:migrate",
+    "db:local": "npm --prefix backend run db:local",
     "install:all": "npm --prefix backend install && npm --prefix frontend install",
     "check:rules": "node scripts/check-rules.mjs"
   }

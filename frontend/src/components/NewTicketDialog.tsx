@@ -81,7 +81,7 @@ export default function NewTicketDialog({ systems, defaultSystemCode, onCreated,
       ref={dialogRef}
       onClose={onClose}
       aria-labelledby="new-ticket-title"
-      className="card w-[640px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40 max-sm:mb-0 max-sm:mt-auto max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none"
+      className="card w-[640px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40 animate-[dialog-in_200ms_cubic-bezier(0.2,0,0,1)] backdrop:animate-[backdrop-in_200ms_ease-out] motion-reduce:animate-none motion-reduce:backdrop:animate-none max-sm:mb-0 max-sm:mt-auto max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none"
     >
       <form
         onSubmit={submit}
