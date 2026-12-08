@@ -18,7 +18,7 @@ const FIELD_SELECT = cn(FIELD_CONTROL, "field-select");
 const FIELD_HINT = "text-[12px] font-normal text-ink-muted";
 const LABEL_ROW = "inline-flex items-center gap-1.5";
 const BTN = "tap inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-3.5 text-[13px] font-medium text-ink hover:bg-surface-2 disabled:opacity-50";
-const PRI = "tap inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50";
+const PRI = "tap inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-on hover:opacity-90 disabled:opacity-50";
 const CHIP = "tap inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium";
 export const chip = (on: boolean) => cn(CHIP, on ? "border-primary bg-primary-soft text-primary-ink" : "border-border bg-surface text-ink");
 export { BTN, PRI };
@@ -265,7 +265,7 @@ export function QuickBook(props: {
                 {REPEAT_OPTIONS(draft.start).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
-            {draft.repeat !== "none" && <label className={FIELD_LABEL}>Until<DateField aria-label="Repeat until" fullWidth value={draft.repeatUntil ?? ""} onChange={(value) => setDraft({ ...draft, repeatUntil: value || null })} /></label>}
+            {draft.repeat !== "none" && <label className={FIELD_LABEL}>Until<DateField aria-label="Repeat until" fullWidth min={isoDay(draft.start)} value={draft.repeatUntil ?? ""} onChange={(value) => setDraft({ ...draft, repeatUntil: value || null })} /></label>}
           </div>
           <div className={FIELD_LABEL}><span className={LABEL_ROW}><Users size={14} className="text-ink-muted" aria-hidden="true" />People</span>
             {draft.attendees.length > 0 && (
@@ -441,8 +441,8 @@ export function FindTime({ d: draft, rooms, people, meetings, now, onPick }: { d
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-2.5">
-        <label className={FIELD_LABEL}>From<DateField aria-label="From" fullWidth value={from} onChange={(pickedDay) => { if (pickedDay) setFrom(pickedDay); }} /></label>
-        <label className={FIELD_LABEL}>To<DateField aria-label="To" fullWidth value={to} onChange={(pickedDay) => { if (pickedDay) setTo(pickedDay); }} /></label>
+        <label className={FIELD_LABEL}>From<DateField aria-label="From" fullWidth min={isoDay(Date.now())} value={from} onChange={(pickedDay) => { if (pickedDay) setFrom(pickedDay); }} /></label>
+        <label className={FIELD_LABEL}>To<DateField aria-label="To" fullWidth min={from} value={to} onChange={(pickedDay) => { if (pickedDay) setTo(pickedDay); }} /></label>
         <label className={cn(FIELD_LABEL, "col-span-2 items-start")}>Length<select className={cn(FIELD_BOX, "field-select")} value={lengthMin} onChange={(event) => setLengthMin(Number(event.target.value))}>{[30, 45, 60, 90, 120, 180].map((v) => <option key={v} value={v}>{v < 60 ? `${v} min` : `${v / 60} h`}</option>)}</select></label>
       </div>
       <div className="text-[13px] text-ink-secondary">{who.length} {who.length === 1 ? "person" : "people"} · times when everyone is free{draft.roomId === null ? "" : ` and a room with ${who.length}+ seats is open`}.</div>
@@ -535,7 +535,7 @@ export function MeetingEditor(props: {
               <input autoFocus className={FIELD_CONTROL} placeholder="Weekly IT sync" value={draft.title} onChange={(event) => set({ title: event.target.value })} />
             </label>
             <label className={FIELD_LABEL}><span className={LABEL_ROW}><Calendar size={14} className="text-ink-muted" aria-hidden="true" />Date</span>
-              <DateField fullWidth value={day} onChange={(pickedDay) => { if (!pickedDay) return; set({ start: withTime(pickedDay, hhmm(draft.start)), end: withTime(pickedDay, hhmm(draft.end)) }); }} />
+              <DateField fullWidth min={isoDay(Date.now())} value={day} onChange={(pickedDay) => { if (!pickedDay) return; set({ start: withTime(pickedDay, hhmm(draft.start)), end: withTime(pickedDay, hhmm(draft.end)) }); }} />
             </label>
             <div className="grid grid-cols-2 gap-2.5">
               <label className={FIELD_LABEL}>Starts
@@ -552,7 +552,7 @@ export function MeetingEditor(props: {
                     {REPEAT_OPTIONS(draft.start).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
                 </label>
-                {draft.repeat !== "none" && <label className={FIELD_LABEL}>Until<DateField fullWidth value={draft.repeatUntil ?? ""} onChange={(untilDay) => set({ repeatUntil: untilDay || null })} /></label>}
+                {draft.repeat !== "none" && <label className={FIELD_LABEL}>Until<DateField fullWidth min={day} value={draft.repeatUntil ?? ""} onChange={(untilDay) => set({ repeatUntil: untilDay || null })} /></label>}
               </div>
             )}
             {!props.isNew && draft.seriesId && <span className="self-start rounded-full bg-surface-2 px-2.5 py-1 text-[12px] font-semibold">Repeating</span>}

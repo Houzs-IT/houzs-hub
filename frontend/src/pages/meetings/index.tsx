@@ -387,7 +387,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
           {!hasLoadedCalendar && !calError && <div className="px-4 py-1.5 text-[12.5px] text-ink-muted" role="status">Loading meetings...</div>}
           <div className="flex min-h-0 flex-1">
             <aside className={cn("hidden w-[248px] flex-none flex-col gap-3.5 overflow-auto [scrollbar-width:thin] border-r border-border bg-surface p-3.5", isPanelOpen && "lg:flex")}>
-              <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "self-start")}>+ Book a room
+              <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "w-full shrink-0 justify-center")}>+ Book a room
               </button>
               <MiniMonth anchor={anchor} week={view === "week" || view === "workweek"} onPick={setAnchor} />
               {filterSections}
