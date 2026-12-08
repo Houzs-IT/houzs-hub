@@ -85,9 +85,16 @@ export function TabStrip<T extends string>(props: { value: T; onChange: (v: T) =
 }
 
 export function DateField(props: { value: string; onChange: (v: string) => void; fullWidth?: boolean; min?: string; "aria-label"?: string }) {
+  // The native field shows the browser's locale order (mm/dd in en-US), so its text is hidden and dd/mm/yyyy is drawn over it.
   return (
-    <input type="date" aria-label={props["aria-label"]} min={props.min} value={props.value} onChange={(event) => props.onChange(event.target.value)}
-      className={cn("tap rounded-md border border-line bg-surface text-body font-normal text-ink", props.fullWidth ? "h-8 w-full px-3" : "h-9 px-2")} />
+    <span className={cn("relative inline-flex", props.fullWidth && "w-full")}>
+      <input type="date" aria-label={props["aria-label"]} min={props.min} value={props.value} onChange={(event) => props.onChange(event.target.value)}
+        onClick={(event) => event.currentTarget.showPicker?.()}
+        className={cn("tap rounded-md border border-line bg-surface text-body font-normal text-transparent", props.fullWidth ? "h-8 w-full px-3" : "h-9 px-2")} />
+      <span aria-hidden="true" className={cn("pointer-events-none absolute inset-y-0 left-0 flex items-center text-body", props.fullWidth ? "px-3" : "px-2", props.value ? "text-ink" : "text-ink-muted")}>
+        {props.value ? props.value.split("-").reverse().join("/") : "dd/mm/yyyy"}
+      </span>
+    </span>
   );
 }
 
