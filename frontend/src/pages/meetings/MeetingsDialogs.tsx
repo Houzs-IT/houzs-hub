@@ -62,11 +62,16 @@ export function PersonSearch({ people, exclude, onPick, placeholder, isDropdown 
         <div className="absolute inset-x-0 top-full z-30 mt-1 rounded-lg border border-border bg-surface px-3 py-2 text-[13px] text-ink-muted shadow-lg">No one matches "{query}".</div>
       )}
       {hits.length > 0 && (isListOpen || !isDropdown) && (
-        <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-auto rounded-lg border border-border bg-surface py-1 shadow-lg">
-          {hits.map((p) => (
-            <button key={p.key} type="button" className="tap block w-full px-3 py-2 text-left text-[13px] hover:bg-surface-2" onMouseDown={(event) => event.preventDefault()} onClick={() => { onPick(p.key); setQuery(""); }}>
-              <b>{p.name}</b> <span className="text-[12.5px] text-ink-muted">{[p.company, p.department].filter(Boolean).join(" · ")}</span>
-            </button>
+        <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-auto rounded-lg border border-border bg-surface pb-1 shadow-lg">
+          {directoryTree(hits).map(({ company, departments }) => (
+            <div key={company} role="group" aria-label={company}>
+              <div className="sticky top-0 border-b border-border bg-surface-2 px-3 py-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-secondary">{company}</div>
+              {departments.flatMap((department) => department.people).map((p) => (
+                <button key={p.key} type="button" className="tap block w-full px-3 py-2 text-left text-[13px] hover:bg-surface-2" onMouseDown={(event) => event.preventDefault()} onClick={() => { onPick(p.key); setQuery(""); }}>
+                  <b>{p.name}</b> <span className="text-[12.5px] text-ink-muted">{p.department}</span>
+                </button>
+              ))}
+            </div>
           ))}
         </div>
       )}
@@ -447,17 +452,20 @@ export function FindTime({ d: draft, rooms, people, meetings, now, onPick }: { d
           {slots.length ? (
             <div className="flex flex-wrap gap-1.5">
               {slots.slice(0, open === day ? 99 : 6).map((s) => (
-                <button key={s.t} type="button" title={s.rooms.map((r) => r.name).join(", ")} className={chip(s.t === draft.start)}
+                <button key={s.t} type="button" title={s.rooms.map((r) => r.name).join(", ")} className={cn(chip(s.t === draft.start), "whitespace-nowrap")}
                   onClick={() => onPick(s.t, s.t + durationMs, (s.rooms.find((r) => r.id === draft.roomId) ?? s.rooms.at(0))?.id ?? null)}>
-                  {fmtRange(s.t, s.t + durationMs)} <span className="font-normal text-ink-muted">· {s.rooms.length ? `${s.rooms.slice(0, 2).map((r) => r.name).join(", ")}${s.rooms.length > 2 ? ` +${s.rooms.length - 2}` : ""}` : "no room"}</span>
+                  {fmtRange(s.t, s.t + durationMs)}<span className="font-normal text-ink-muted">{s.rooms.length ? `${s.rooms.length} ${s.rooms.length === 1 ? "room" : "rooms"}` : "no room"}</span>
                 </button>
               ))}
-              {slots.length > 6 && open !== day && <button type="button" className="text-[12.5px] font-semibold text-primary" onClick={() => setOpen(day)}>{slots.length - 6} more</button>}
+              {slots.length > 6 && open !== day && <button type="button" className="tap h-8 px-1 text-[12.5px] font-semibold text-primary" onClick={() => setOpen(day)}>{slots.length - 6} more</button>}
             </div>
           ) : <div className="text-[12.5px] text-ink-muted">Someone is busy all day, or no room fits.</div>}
         </div>
       ))}
-      <div className="mt-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">People and rooms on {fmtDay(draft.start)}</div>
+      <div className="mt-1.5 border-t border-border pt-3">
+        <div className="text-[13px] font-semibold text-ink">Who is busy on {fmtDay(draft.start)}</div>
+        <div className={FIELD_HINT}>The outlined box is this meeting. Grey blocks are busy. Tap a room's column to book that room at that time. Scroll sideways for more rooms.</div>
+      </div>
       <DayColumns d={draft} rooms={rooms} people={people} busy={busy} who={who} onPick={onPick} />
     </div>
   );
@@ -476,20 +484,19 @@ function DayColumns({ d: draft, rooms, people, busy, who, onPick }: { d: Draft; 
     <div className="overflow-x-auto">
       <div style={{ minWidth: cols.length * 70 + 44 }}>
         <div className="grid border-b border-border text-[11px] text-ink-secondary" style={{ gridTemplateColumns: `44px repeat(${cols.length}, minmax(64px, 1fr))` }}>
-          <span />{cols.map((c) => <span key={c.key} className={cn("px-0.5 py-1 text-center", c.room && "bg-surface-2")}><b style={{ color: c.room?.color }} className={c.room ? "" : "text-ink"}>{c.label}</b><br />{c.sub}</span>)}
+          <span className="sticky left-0 z-10 bg-surface" />{cols.map((c) =><span key={c.key} className={cn("px-0.5 py-1 text-center", c.room && "bg-surface-2")}><b style={{ color: c.room?.color }} className={c.room ? "" : "text-ink"}>{c.label}</b><br />{c.sub}</span>)}
         </div>
         <div className="relative grid" style={{ gridTemplateColumns: `44px repeat(${cols.length}, minmax(64px, 1fr))`, height: 13 * rowHeightPx, backgroundImage: `repeating-linear-gradient(to bottom, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${rowHeightPx}px)` }}>
-          <div className="pr-1.5 text-right text-[10px] text-ink-muted">{Array.from({ length: 13 }, (_, i) => <div key={i} style={{ height: rowHeightPx, transform: "translateY(-6px)" }}>{i ? `${(8 + i) % 12 || 12}${8 + i < 12 ? "a" : "p"}` : ""}</div>)}</div>
+          <div className="sticky left-0 z-10 bg-surface pr-1.5 text-right text-[10px] text-ink-muted">{Array.from({ length: 13 }, (_, i) => <div key={i} style={{ height: rowHeightPx, transform: "translateY(-6px)" }}>{i ? `${(8 + i) % 12 || 12}${8 + i < 12 ? "a" : "p"}` : ""}</div>)}</div>
           {cols.map((c) => (
             <div key={c.key} className={cn("relative border-l border-border/60", c.room && "cursor-pointer")}
               onClick={(event) => { if (!c.room) return; const r = event.currentTarget.getBoundingClientRect(); const s = atHour(day, 0) + snapMinutes(8 * 60 + ((event.clientY - r.top) / rowHeightPx) * 60, 30) * MIN; onPick(s, s + durationMs, c.room.id); }}>
-              {c.items.map((b) => <div key={b.id} className="absolute inset-x-0.5 overflow-hidden rounded bg-surface-2 px-1 text-[10.5px] text-ink-secondary" style={{ top: top(b.start), height: ((b.end - b.start) / HOUR) * rowHeightPx - 2 }}>{b.title}</div>)}
+              {c.items.map((b) => <div key={b.id} className="absolute inset-x-0.5 overflow-hidden rounded border border-border bg-surface-2 px-1 text-[10.5px] text-ink-secondary" style={{ top: top(b.start), height: ((b.end - b.start) / HOUR) * rowHeightPx - 2 }}>{b.title}</div>)}
               {(!c.room || c.room.id === draft.roomId) && <div className="pointer-events-none absolute inset-x-0.5 rounded border-2 border-primary bg-primary/10" style={{ top: top(draft.start), height: (durationMs / HOUR) * rowHeightPx }} />}
             </div>
           ))}
         </div>
       </div>
-      <div className="mt-1.5 text-[12px] text-ink-muted">Grey is busy. Click inside a room's column to take that room at that time.</div>
     </div>
   );
 }
@@ -561,9 +568,7 @@ export function MeetingEditor(props: {
               {draft.videoType !== "none" && !isMeetMadeOnSave && <input className={FIELD_CONTROL} aria-label="Video link" placeholder={draft.videoType === "meet" && !props.canMakeMeet ? "Meet is not connected here. Paste a Meet link" : "https://... (you can add it later)"} value={draft.videoUrl} onChange={(event) => set({ videoUrl: event.target.value })} />}
             </div>
             <div className={cn(FIELD_LABEL, extraRowsHidden)}>
-              <span className="flex items-center justify-between gap-2"><span className={LABEL_ROW}><Bell size={14} className="text-ink-muted" aria-hidden="true" />Reminders</span>
-                <button type="button" className="tap text-[12.5px] font-semibold text-primary" onClick={() => set({ reminders: [...draft.reminders, { min: 1440, ch: ["erp", "email"] }] })}>+ Add</button>
-              </span>
+              <span className={LABEL_ROW}><Bell size={14} className="text-ink-muted" aria-hidden="true" />Reminders</span>
               {draft.reminders.map((rm, i) => (
                 <div key={i} className="flex flex-wrap items-center gap-1.5">
                   <select aria-label="Reminder time" className={cn(FIELD_BOX, "field-select")} value={rm.min} onChange={(event) => set({ reminders: draft.reminders.map((x, j) => (j === i ? { ...x, min: Number(event.target.value) } : x)) })}>
@@ -575,6 +580,7 @@ export function MeetingEditor(props: {
                   <button type="button" aria-label="Remove reminder" className={ICON_BTN} onClick={() => set({ reminders: draft.reminders.filter((_, j) => j !== i) })}><X size={15} /></button>
                 </div>
               ))}
+              <button type="button" className="tap h-8 self-start text-[12.5px] font-semibold text-primary" onClick={() => set({ reminders: [...draft.reminders, { min: 1440, ch: ["erp", "email"] }] })}>+ Add reminder</button>
             </div>
             <label className={cn(FIELD_LABEL, extraRowsHidden)}><span className={LABEL_ROW}><StickyNote size={14} className="text-ink-muted" aria-hidden="true" />Notes</span>
               <textarea className={cn(CONTROL, "h-20 font-normal")} placeholder="Agenda, what to prepare" value={draft.notes} onChange={(event) => set({ notes: event.target.value })} />
