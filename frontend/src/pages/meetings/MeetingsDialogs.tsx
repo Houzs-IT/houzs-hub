@@ -436,8 +436,8 @@ export function FindTime({ d: draft, rooms, people, meetings, now, onPick }: { d
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-2.5">
-        <label className={FIELD_LABEL}>From<DateField aria-label="From" fullWidth value={from} onChange={(v) => { if (v) setFrom(v); }} /></label>
-        <label className={FIELD_LABEL}>To<DateField aria-label="To" fullWidth value={to} onChange={(v) => { if (v) setTo(v); }} /></label>
+        <label className={FIELD_LABEL}>From<DateField aria-label="From" fullWidth value={from} onChange={(pickedDay) => { if (pickedDay) setFrom(pickedDay); }} /></label>
+        <label className={FIELD_LABEL}>To<DateField aria-label="To" fullWidth value={to} onChange={(pickedDay) => { if (pickedDay) setTo(pickedDay); }} /></label>
         <label className={cn(FIELD_LABEL, "col-span-2 items-start")}>Length<select className={cn(FIELD_BOX, "field-select")} value={lengthMin} onChange={(event) => setLengthMin(Number(event.target.value))}>{[30, 45, 60, 90, 120, 180].map((v) => <option key={v} value={v}>{v < 60 ? `${v} min` : `${v / 60} h`}</option>)}</select></label>
       </div>
       <div className="text-[13px] text-ink-secondary">{who.length} {who.length === 1 ? "person" : "people"} · times when everyone is free{draft.roomId === null ? "" : ` and a room with ${who.length}+ seats is open`}.</div>
@@ -528,11 +528,11 @@ export function MeetingEditor(props: {
               <input autoFocus className={FIELD_CONTROL} placeholder="Weekly IT sync" value={draft.title} onChange={(event) => set({ title: event.target.value })} />
             </label>
             <label className={FIELD_LABEL}><span className={LABEL_ROW}><Calendar size={14} className="text-ink-muted" aria-hidden="true" />Date</span>
-              <DateField fullWidth value={day} onChange={(v) => { if (!v) return; set({ start: withTime(v, hhmm(draft.start)), end: withTime(v, hhmm(draft.end)) }); }} />
+              <DateField fullWidth value={day} onChange={(pickedDay) => { if (!pickedDay) return; set({ start: withTime(pickedDay, hhmm(draft.start)), end: withTime(pickedDay, hhmm(draft.end)) }); }} />
             </label>
             <div className="grid grid-cols-2 gap-2.5">
               <label className={FIELD_LABEL}>Starts
-                <input type="time" step={900} className={FIELD_CONTROL} value={hhmm(draft.start)} onChange={(event) => { const s = withTime(day, event.target.value); set({ start: s, end: s + (draft.end - draft.start) }); }} />
+                <input type="time" step={900} className={FIELD_CONTROL} value={hhmm(draft.start)} onChange={(event) => { const newStart = withTime(day, event.target.value); set({ start: newStart, end: newStart + (draft.end - draft.start) }); }} />
               </label>
               <label className={FIELD_LABEL}>Ends
                 <input type="time" step={900} className={FIELD_CONTROL} value={hhmm(draft.end)} onChange={(event) => { const en = withTime(day, event.target.value); if (en > draft.start) set({ end: en }); }} />
@@ -545,7 +545,7 @@ export function MeetingEditor(props: {
                     {REPEAT_OPTIONS(draft.start).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
                 </label>
-                {draft.repeat !== "none" && <label className={FIELD_LABEL}>Until<DateField fullWidth value={draft.repeatUntil ?? ""} onChange={(v) => set({ repeatUntil: v || null })} /></label>}
+                {draft.repeat !== "none" && <label className={FIELD_LABEL}>Until<DateField fullWidth value={draft.repeatUntil ?? ""} onChange={(untilDay) => set({ repeatUntil: untilDay || null })} /></label>}
               </div>
             )}
             {!props.isNew && draft.seriesId && <span className="self-start rounded-full bg-surface-2 px-2.5 py-1 text-[12px] font-semibold">Repeating</span>}

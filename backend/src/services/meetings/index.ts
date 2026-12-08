@@ -247,7 +247,7 @@ export function seriesStarts(start: number, repeat: string, untilIso: string | n
   const until = atLocal(untilIso ?? localIso(start + 56 * DAY), 0) + DAY;
   const starts: number[] = repeat === "monthly" ? monthlyStarts(start, until) : [];
   let occurrenceStart = start;
-  for (let i = 0; repeat !== "monthly" && i < 200 && occurrenceStart < until; i++) {
+  for (let stepCount = 0; repeat !== "monthly" && stepCount < 200 && occurrenceStart < until; stepCount++) {
     const dayOfWeek = localDay(occurrenceStart);
     if (repeat !== "weekdays" || (dayOfWeek > 0 && dayOfWeek < 6)) starts.push(occurrenceStart);
     occurrenceStart += repeat === "weekly" ? 7 * DAY : DAY;

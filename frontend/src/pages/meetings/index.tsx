@@ -123,7 +123,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   useEffect(() => {
     let live = true;
     const qs = `from=${encodeURIComponent(new Date(from).toISOString())}&to=${encodeURIComponent(new Date(to).toISOString())}`;
-    fresh<{ meetings: Meeting[] }>(`/api/meetings/calendar?${qs}`).then((r) => { if (live) { setMeetings(r.meetings); setCalError(null); setHasLoadedCalendar(true); } }).catch((error) => live && setCalError(message(error)));
+    fresh<{ meetings: Meeting[] }>(`/api/meetings/calendar?${qs}`).then((calendarReply) => { if (live) { setMeetings(calendarReply.meetings); setCalError(null); setHasLoadedCalendar(true); } }).catch((error) => live && setCalError(message(error)));
     return () => { live = false; };
   }, [from, to, tick]);
 
@@ -139,13 +139,13 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     if (tab !== "links") return;
     let live = true;
     fresh<GuestLinksReply>("/api/meetings/links")
-      .then((r) => {
+      .then((linksReply) => {
         if (!live) return;
-        const oldestFreshId = r.links.at(-1)?.id ?? 0;
+        const oldestFreshId = linksReply.links.at(-1)?.id ?? 0;
         setLinks((current) => {
-          const olderPages = r.nextCursor === null ? [] : (current ?? []).filter((link) => link.id < oldestFreshId);
-          if (olderPages.length === 0) setLinksNextCursor(r.nextCursor);
-          return [...r.links, ...olderPages];
+          const olderPages = linksReply.nextCursor === null ? [] : (current ?? []).filter((link) => link.id < oldestFreshId);
+          if (olderPages.length === 0) setLinksNextCursor(linksReply.nextCursor);
+          return [...linksReply.links, ...olderPages];
         });
         setLinksError(null);
       })
@@ -167,7 +167,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     if (tab !== "log" || !hasBooted) return;
     if (!canManageRooms) { setLogError(LOG_NEEDS_MANAGE); return; }
     let live = true;
-    fresh<{ log: { at: string; who: string; text: string }[] }>("/api/meetings/log").then((r) => { if (live) { setLog(r.log); setLogError(null); } }).catch((error) => live && setLogError(message(error)));
+    fresh<{ log: { at: string; who: string; text: string }[] }>("/api/meetings/log").then((logReply) => { if (live) { setLog(logReply.log); setLogError(null); } }).catch((error) => live && setLogError(message(error)));
     return () => { live = false; };
   }, [tab, tick, hasBooted, canManageRooms]);
 
