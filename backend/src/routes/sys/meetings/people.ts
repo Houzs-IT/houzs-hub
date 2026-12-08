@@ -8,6 +8,7 @@ import { claimMail, reportMail } from "../../../services/meetings/meeting-mail";
 import { DAY, MEETING_COLS, canManage, directory, isValidTime, loadActorKey, msToIso, publicMeeting, visibleTo, withPeople } from "./meetings-shared";
 
 const router = new Hono<SysApp>();
+const DIRECTORY_CHUNK = 500;
 
 router.get("/bootstrap", async (c) => {
   const db = getDb(c.env);
@@ -37,16 +38,20 @@ router.put("/directory", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { people?: unknown };
   if (!Array.isArray(body.people) || body.people.length > 5000) return c.json({ error: "Send people: [...] (at most 5000)." }, 400);
   const db = getDb(c.env);
-  const seen: string[] = [];
+  const peopleByExternalId = new Map<string, ReturnType<typeof sql>>();
   for (const personInput of body.people as Record<string, unknown>[]) {
     const ext = String(personInput.id ?? "").trim();
     const name = String(personInput.name ?? "").trim().slice(0, 120);
     if (!ext || !name) continue;
     const email = String(personInput.email ?? "").trim().slice(0, 200) || null;
     const active = personInput.active !== false;
-    seen.push(ext);
+    peopleByExternalId.set(ext, sql`(${system}, ${ext}, ${personKey(system, ext, email)}, ${name}, ${email}, ${String(personInput.company ?? "").slice(0, 120)}, ${String(personInput.department ?? "").slice(0, 120)}, ${active}, now())`);
+  }
+  const seen = [...peopleByExternalId.keys()];
+  const personRows = [...peopleByExternalId.values()];
+  for (let offset = 0; offset < personRows.length; offset += DIRECTORY_CHUNK) {
     await db.execute(sql`INSERT INTO meeting_people (system_code, external_id, person_key, name, email, company, department, active, synced_at)
-      VALUES (${system}, ${ext}, ${personKey(system, ext, email)}, ${name}, ${email}, ${String(personInput.company ?? "").slice(0, 120)}, ${String(personInput.department ?? "").slice(0, 120)}, ${active}, now())
+      VALUES ${sql.join(personRows.slice(offset, offset + DIRECTORY_CHUNK), sql`, `)}
       ON CONFLICT (system_code, external_id) DO UPDATE SET person_key = EXCLUDED.person_key, name = EXCLUDED.name, email = EXCLUDED.email,
         company = EXCLUDED.company, department = EXCLUDED.department, active = EXCLUDED.active, synced_at = now()`);
   }

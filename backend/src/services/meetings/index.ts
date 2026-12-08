@@ -57,6 +57,10 @@ export const localHours = (epochMs: number) => local(epochMs).getUTCHours() + lo
 export const localIso = (epochMs: number) => local(epochMs).toISOString().slice(0, 10);
 export const localDayStart = (epochMs: number) => Date.parse(`${localIso(epochMs)}T00:00:00+08:00`);
 export const atLocal = (iso: string, hour: number, minute = 0) => Date.parse(`${iso}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00+08:00`);
+// A time without a zone would be read as UTC on the Worker, 8 hours off Malaysia time.
+const HAS_UTC_OFFSET = /(Z|[+-]\d{2}:?\d{2})$/i;
+export const isValidTime = (value: unknown) =>
+  (typeof value === "number" || (typeof value === "string" && HAS_UTC_OFFSET.test(value.trim()))) && Number.isFinite(new Date(value).getTime());
 
 export type Room = {
   id: number;
@@ -241,14 +245,29 @@ export function nextFreeTime(busy: Busy[], rooms: Room[], draft: Draft, now: num
 export function seriesStarts(start: number, repeat: string, untilIso: string | null): number[] {
   if (!repeat || repeat === "none") return [start];
   const until = atLocal(untilIso ?? localIso(start + 56 * DAY), 0) + DAY;
-  const starts: number[] = [];
+  const starts: number[] = repeat === "monthly" ? monthlyStarts(start, until) : [];
   let occurrenceStart = start;
-  for (let i = 0; i < 200 && occurrenceStart < until; i++) {
+  for (let i = 0; repeat !== "monthly" && i < 200 && occurrenceStart < until; i++) {
     const dayOfWeek = localDay(occurrenceStart);
     if (repeat !== "weekdays" || (dayOfWeek > 0 && dayOfWeek < 6)) starts.push(occurrenceStart);
-    occurrenceStart += repeat === "weekly" ? 7 * DAY : repeat === "monthly" ? 28 * DAY : DAY;
+    occurrenceStart += repeat === "weekly" ? 7 * DAY : DAY;
   }
   if (starts.length > 120) throw new MeetingInputError("A repeat can create at most 120 meetings. Pick an earlier end date.");
+  return starts;
+}
+
+// Same date every month at the same Malaysia time; a month without that date (the 31st, Feb 30) is skipped, like Google Calendar.
+function monthlyStarts(start: number, until: number): number[] {
+  const [year, month, dayOfMonth] = localIso(start).split("-").map(Number);
+  const timeOfDayMs = start - atLocal(localIso(start), 0);
+  const starts: number[] = [];
+  for (let monthOffset = 0; monthOffset < 200; monthOffset++) {
+    const candidateDay = new Date(Date.UTC(year, month - 1 + monthOffset, dayOfMonth));
+    if (candidateDay.getUTCDate() !== dayOfMonth) continue;
+    const occurrenceStart = atLocal(candidateDay.toISOString().slice(0, 10), 0) + timeOfDayMs;
+    if (occurrenceStart >= until) break;
+    starts.push(occurrenceStart);
+  }
   return starts;
 }
 

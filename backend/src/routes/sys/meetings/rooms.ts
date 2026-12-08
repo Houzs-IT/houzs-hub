@@ -63,12 +63,21 @@ router.get("/log", async (c) => {
 
 const publicLink = (link: LinkRow) => ({ id: link.id, code: link.code, name: link.name, rooms: link.room_ids, length: link.length_min, days: link.days, from: link.from_hour, to: link.to_hour, until: link.until, hosts: link.host_keys, createdIn: link.created_in, active: link.active, createdBy: link.created_by, audience: link.audience });
 
+const LINKS_PAGE_SIZE = 50;
+
 router.get("/links", async (c) => {
   const db = getDb(c.env);
   await loadActorKey(c, db);
-  const linkRows = await rows<LinkRow>(db, sql`SELECT ${LINK_COLS} FROM meeting_links ORDER BY created_at DESC`);
-  const counts = await rows<{ link_id: number; n: number }>(db, sql`SELECT link_id, count(*)::int AS n FROM meetings WHERE link_id IS NOT NULL AND status <> 'cancelled' GROUP BY link_id`);
-  return c.json({ links: linkRows.map((link) => ({ ...publicLink(link), booked: counts.find((x) => x.link_id === link.id)?.n ?? 0 })) });
+  const cursorValue = Number(c.req.query("cursor"));
+  const cursor = Number.isSafeInteger(cursorValue) && cursorValue > 0 ? cursorValue : null;
+  const pageRows = await rows<LinkRow & { booked: number }>(
+    db,
+    sql`SELECT ${LINK_COLS}, (SELECT count(*)::int FROM meetings WHERE meetings.link_id = meeting_links.id AND meetings.status <> 'cancelled') AS booked
+        FROM meeting_links ${cursor === null ? sql`` : sql`WHERE id < ${cursor}`} ORDER BY id DESC LIMIT ${LINKS_PAGE_SIZE + 1}`,
+  );
+  const hasNextPage = pageRows.length > LINKS_PAGE_SIZE;
+  const pageLinks = pageRows.slice(0, LINKS_PAGE_SIZE);
+  return c.json({ links: pageLinks.map((link) => ({ ...publicLink(link), booked: link.booked })), nextCursor: hasNextPage ? pageLinks[pageLinks.length - 1].id : null });
 });
 
 router.post("/links", async (c) => {

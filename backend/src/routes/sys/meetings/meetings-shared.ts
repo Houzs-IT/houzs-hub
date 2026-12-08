@@ -17,6 +17,7 @@ import {
   rows,
   type Draft,
   type MeetingRow,
+  isValidTime,
 } from "../../../services/meetings";
 import type { SysApp } from "../../../types";
 
@@ -32,7 +33,7 @@ export const CHANNELS = new Set(["erp", "email", "wa"]);
 export const readHeader = (c: RouteContext, name: string, max = 200) => (c.req.header(name) ?? "").trim().slice(0, max);
 export const canManage = (c: RouteContext) => readHeader(c, "X-Can-Manage-Rooms") === "1";
 export const isIsoDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
-export const isValidTime = (value: unknown) => (typeof value === "string" || typeof value === "number") && Number.isFinite(new Date(value).getTime());
+export { isValidTime };
 export const msToIso = (epochMs: number) => new Date(epochMs).toISOString();
 
 // Also refreshes the person's directory row from the ERP's headers.
@@ -53,6 +54,7 @@ export async function loadActorKey(c: RouteContext, db: DB): Promise<string> {
 }
 
 export type Person = { key: string; name: string; email: string | null; company: string; department: string };
+// ponytail: bootstrap sends the whole directory; at a few thousand people add a search endpoint and load names on demand.
 export async function directory(db: DB): Promise<Person[]> {
   // One person can come from several systems; the newest row wins for their details.
   return rows<Person>(
@@ -102,7 +104,7 @@ export async function getMeeting(db: DB, id: number) {
 
 export function readDraft(body: Record<string, unknown>) {
   const title = String(body.title ?? "").trim().slice(0, 200) || "(No title)";
-  if (!isValidTime(body.start) || !isValidTime(body.end)) throw new MeetingInputError("Pick a start and end time.");
+  if (!isValidTime(body.start) || !isValidTime(body.end)) throw new MeetingInputError("Pick a start and end time, each with a time zone (Z or +08:00).");
   const start = new Date(body.start as string).getTime();
   const end = new Date(body.end as string).getTime();
   if (end <= start) throw new MeetingInputError("The meeting must end after it starts.");

@@ -30,16 +30,16 @@ export const HUB_GUIDES: HowtoGuide[] = [
       { label: "Repeat", required: false, format: "Does not repeat, Every day, weekly...", validation: "A repeat can create at most 120 meetings.", example: "Every week until 2026-12-31" },
       { label: "People", required: false, format: "Names from the staff list (any company)", validation: "", example: "Lim, Ravi" },
       // routes/sys/meetings/meetings-shared.ts: "... is not an email address." / "At most 50 outside guests."
-      { label: "Outside guests (email)", required: false, format: "Email addresses", validation: "Valid emails, at most 50.", example: "supplier@gmail.com" },
+      { label: "Outside guests", required: false, format: "Email addresses", validation: "Valid emails, at most 50.", example: "supplier@gmail.com" },
       // routes/sys/meetings/meetings-shared.ts: "A video link must start with https://"
-      { label: "Video link", required: false, format: "https:// link, or \"Create Meet link\"", validation: "Must start with https://.", example: "https://meet.google.com/abc-defg-hij" },
+      { label: "Video link", required: false, format: "https:// link, or pick \"Google Meet\" and a link is made when you save", validation: "Must start with https://.", example: "https://meet.google.com/abc-defg-hij" },
     ],
     steps: [
       { do: "Click \"Meetings\" in the sidebar.", page: "/meetings", highlight: "Meetings", then: "The \"Calendar\" tab opens on today." },
       { do: "Click \"Book a room\" (top left, wide screens), or click an empty time on the calendar for a quick booking.", page: "/meetings", highlight: "Book a room" },
-      { do: "Type a title in \"Add title\", then set the date, start and end." },
+      { do: "Type a title in \"Title\", then set the date, start and end." },
       { do: "Under \"Where\", choose \"In person\" and pick the room (\"Pick a room\"), or choose \"Online\".", check: "A room marked busy or against its rules cannot be booked at that time." },
-      { do: "Under \"People\", type names in \"Add people by name\". In the full editor (\"More options\" from a quick booking), add \"Outside guests (email)\", a video link (\"Create Meet link\" or \"Paste a link\"), \"Notes\" and reminders, or use \"Find a time\" to see when everyone is free." },
+      { do: "Under \"People\", type names in \"Add people by name\". In the full editor (\"More options\" from a quick booking), add \"Outside guests\", a video link (\"Google Meet\", made when you save, or \"Paste a link\"), \"Notes\" and reminders, or use \"Find a time\" to see when everyone is free." },
       { do: "Click \"Save\".", then: "The meeting is on the calendar and invitations go out." },
       // routes/sys/meetings/ conflictReply: 409 "conflict" with suggestTime and suggestRooms
       { do: "If the room or a person is taken, the hub shows the clash with \"Free at the same time\" rooms and the \"Best fit\" time: pick one, or click \"Back to editing\"." },

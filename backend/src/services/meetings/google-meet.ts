@@ -58,3 +58,13 @@ export async function createMeetLink(env: Env): Promise<string> {
   if (!space.meetingUri) throw new GoogleMeetError("Google Meet returned no link.");
   return space.meetingUri;
 }
+
+// Made at save so a cancelled form or a clicked-away chip leaves no unused Meet space behind.
+export async function fillMeetLink(env: Env, videoType: string, videoUrl: string): Promise<{ videoUrl: string; meetError: string | null }> {
+  if (videoType !== "meet" || videoUrl || !meetConfigured(env)) return { videoUrl, meetError: null };
+  try {
+    return { videoUrl: await createMeetLink(env), meetError: null };
+  } catch (error) {
+    return { videoUrl, meetError: error instanceof GoogleMeetError ? error.message : "Google Meet did not answer." };
+  }
+}

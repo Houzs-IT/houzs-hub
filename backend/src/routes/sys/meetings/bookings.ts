@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import type { SysApp } from "../../../types";
 import { getDb } from "../../../db/client";
 import { busyBetween, conflictsIn, effStatus, fmtDay, fmtTime, hasConflict, history, loadRooms, lockRoom, lockPeople, forViewer, inMeetingSql, mayReadMeetingContent, notify, rows, seriesStarts, toPgTextArray, type Draft, type MeetingRow } from "../../../services/meetings";
+import { fillMeetLink } from "../../../services/meetings/google-meet";
 import { mailCancelled, mailChanged, mailInvites } from "../../../services/meetings/meeting-mail";
 import { DAY, MAX_FILE, MIN, REPEAT, MEETING_COLS, conflictReply, getMeeting, isIsoDate, loadActorKey, mayChange, maySee, msToIso, nameOf, publicMeeting, readDraft } from "./meetings-shared";
 
@@ -46,6 +47,8 @@ router.post("/meetings", async (c) => {
   // The first meeting must be clear; later ones in a series that clash are skipped and counted.
   const blocked = await conflictReply(c, db, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now);
   if (blocked) return blocked;
+  const meet = await fillMeetLink(c.env, meetingDraft.videoType, meetingDraft.videoUrl);
+  meetingDraft.videoUrl = meet.videoUrl;
 
   const result = await db.transaction(async (tx) => {
     await lockRoom(tx, meetingDraft.roomId);
@@ -79,7 +82,7 @@ router.post("/meetings", async (c) => {
   });
   if ("clash" in result) return (await conflictReply(c, db, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now))!;
   await mailInvites(c.env, db, result.ids[0], people.filter((p) => p !== actor), actor, meetingDraft.guestEmails);
-  return c.json({ ok: true, ids: result.ids, created: result.ids.length, skipped: result.skipped }, 201);
+  return c.json({ ok: true, ids: result.ids, created: result.ids.length, skipped: result.skipped, meetError: meet.meetError }, 201);
 });
 
 router.patch("/meetings/:id{[0-9]+}", async (c) => {
@@ -98,6 +101,8 @@ router.patch("/meetings/:id{[0-9]+}", async (c) => {
 
   const blocked = await conflictReply(c, db, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now);
   if (blocked) return blocked;
+  const meet = await fillMeetLink(c.env, meetingDraft.videoType, meetingDraft.videoUrl);
+  meetingDraft.videoUrl = meet.videoUrl;
 
   const startShiftMs = meetingDraft.start - meeting.starts_at.getTime();
   const endShiftMs = meetingDraft.end - meeting.ends_at.getTime();
@@ -151,7 +156,7 @@ router.patch("/meetings/:id{[0-9]+}", async (c) => {
   const newGuests = meetingDraft.guestEmails.filter((e) => !meeting.guest_emails.includes(e));
   await mailInvites(c.env, db, meeting.id, updateResult.added.filter((p) => p !== actor), actor, newGuests);
   if (updateResult.emailStay) await mailChanged(c.env, db, meeting.id, updateResult.stay, actor, { start: meeting.starts_at.getTime(), end: meeting.ends_at.getTime() }, meetingDraft.guestEmails.filter((e) => meeting.guest_emails.includes(e)));
-  return c.json({ ok: true, changed: updateResult.changed, skipped: updateResult.skipped });
+  return c.json({ ok: true, changed: updateResult.changed, skipped: updateResult.skipped, meetError: meet.meetError });
 });
 
 router.post("/meetings/:id{[0-9]+}/cancel", async (c) => {
