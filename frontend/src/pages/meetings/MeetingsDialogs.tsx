@@ -503,7 +503,7 @@ function DayColumns({ d: draft, rooms, people, busy, who, onPick }: { d: Draft; 
 
 export function MeetingEditor(props: {
   draft: Draft; isNew: boolean; me: string; rooms: Room[]; people: Person[]; peopleMap: Map<string, Person>; meetings: Meeting[]; now: number;
-  busyRooms: Set<number>; saving: boolean; pendingFiles: File[]; onFiles: (f: File[]) => void;
+  busyRoomsFor: (draft: Draft) => Set<number>; saving: boolean; pendingFiles: File[]; onFiles: (f: File[]) => void;
   canMakeMeet: boolean;
   onClose: () => void; onSave: (draft: Draft) => void;
 }) {
@@ -557,7 +557,7 @@ export function MeetingEditor(props: {
             )}
             {!props.isNew && draft.seriesId && <span className="self-start rounded-full bg-surface-2 px-2.5 py-1 text-meta font-semibold">Repeating</span>}
             <div className={FIELD_LABEL}><span className={LABEL_ROW}><MapPin size={14} className="text-ink-muted" aria-hidden="true" />Where</span>
-              <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRooms} onRoom={(id) => set({ roomId: id })} compact={false}
+              <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRoomsFor(draft)} onRoom={(id) => set({ roomId: id })} compact={false}
                 onOnline={() => { if (draft.videoType === "none") set({ videoType: "meet", videoUrl: savedMeetUrl }); }} />
             </div>
             <div className={FIELD_LABEL}><span className={LABEL_ROW}><Video size={14} className="text-ink-muted" aria-hidden="true" />Video call</span>
