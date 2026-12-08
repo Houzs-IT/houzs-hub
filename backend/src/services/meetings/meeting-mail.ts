@@ -42,7 +42,7 @@ export function senderFor(env: Env, system: string): string {
 }
 const brandOf = (from: string) => from.replace(/\s*<[^>]*>\s*$/, "").trim() || "Meetings";
 
-export type Brand = { name: string; logo: { url: string; width: number; height: number } | null };
+export type Brand = { name: string; logo: { url: string; width: number; height: number } | null; assetBase: string };
 // PNG (Gmail and Outlook do not show SVG), sized at half the file's pixels so the logo stays sharp on phones.
 const LOGOS: Record<string, { file: string; width: number; height: number }> = {
   HC: { file: "hc.png", width: 137, height: 40 },
@@ -55,7 +55,7 @@ const LOGOS: Record<string, { file: string; width: number; height: number }> = {
 export function brandFor(env: Env, system: string): Brand {
   const logo = LOGOS[system] ?? LOGOS.HC!;
   const base = (env.MEETING_LOGO_BASE ?? "https://support.houzscentury.com/mail").replace(/\/+$/, "");
-  return { name: brandOf(senderFor(env, system)), logo: { url: `${base}/${logo.file}`, width: logo.width, height: logo.height } };
+  return { name: brandOf(senderFor(env, system)), logo: { url: `${base}/${logo.file}`, width: logo.width, height: logo.height }, assetBase: base };
 }
 
 export async function peopleByKey(db: Exec, keys: string[]): Promise<Map<string, Person>> {
@@ -81,24 +81,27 @@ function erpUrl(env: Env, system: string): string | null {
 }
 
 type Row = [string, string];
-function shell(options: { brand: Brand; bar?: string; kicker?: string; heading: string; rows: Row[]; button?: { label: string; url: string }; under?: string; foot: string }): string {
-  const tableRows = options.rows
+const rowsTable = (rows: Row[]) =>
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:15px;line-height:1.6">${rows
     .map(([label, value]) => `<tr><td style="width:96px;color:#5b655f;vertical-align:top;padding:2px 0">${esc(label)}</td><td style="padding:2px 0">${value}</td></tr>`)
-    .join("");
-  return `<!doctype html><html><body style="margin:0;padding:20px 12px;background:#f2f3f1">
+    .join("")}</table>`;
+const cardTop = (brand: Brand, bar = "#0f5c4c") => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:20px 12px;background:#f2f3f1">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #dfe3dc;border-radius:10px;font-family:Arial,Helvetica,sans-serif;color:#1d2420">
-<tr><td style="padding:18px 24px;border-bottom:3px solid ${options.bar ?? "#0f5c4c"};font-size:13px;color:#5b655f;letter-spacing:.06em;text-transform:uppercase">${
-    options.brand.logo
-      ? `<img src="${esc(options.brand.logo.url)}" width="${options.brand.logo.width}" height="${options.brand.logo.height}" alt="${esc(options.brand.name)}" style="display:block;border:0;height:${options.brand.logo.height}px;width:${options.brand.logo.width}px">`
-      : esc(options.brand.name)
-  }</td></tr>
+<tr><td style="padding:18px 24px;border-bottom:3px solid ${bar};font-size:13px;color:#5b655f;letter-spacing:.06em;text-transform:uppercase">${
+  brand.logo
+    ? `<img src="${esc(brand.logo.url)}" width="${brand.logo.width}" height="${brand.logo.height}" alt="${esc(brand.name)}" style="display:block;border:0;height:${brand.logo.height}px;width:${brand.logo.width}px">`
+    : esc(brand.name)
+}</td></tr>`;
+const cardFoot = (foot: string) => `<tr><td style="padding:14px 24px;border-top:1px solid #eceee9;font-size:12px;color:#7a837d">${esc(foot)}</td></tr>
+</table></body></html>`;
+function shell(options: { brand: Brand; bar?: string; kicker?: string; heading: string; rows: Row[]; button?: { label: string; url: string }; under?: string; foot: string }): string {
+  return `${cardTop(options.brand, options.bar)}
 ${options.kicker ? `<tr><td style="padding:22px 24px 0;font-size:13px;color:#0f5c4c;font-weight:bold;text-transform:uppercase;letter-spacing:.05em">${esc(options.kicker)}</td></tr>` : ""}
 <tr><td style="padding:${options.kicker ? "4px" : "22px"} 24px 6px;font-size:20px;font-weight:bold;line-height:1.3">${esc(options.heading)}</td></tr>
-<tr><td style="padding:6px 24px 16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:15px;line-height:1.6">${tableRows}</table></td></tr>
+<tr><td style="padding:6px 24px 16px">${rowsTable(options.rows)}</td></tr>
 ${options.button ? `<tr><td style="padding:0 24px ${options.under ? "8px" : "22px"}"><a href="${esc(options.button.url)}" style="display:inline-block;background:#0f5c4c;color:#ffffff;text-decoration:none;font-weight:bold;padding:11px 20px;border-radius:6px;font-size:15px">${esc(options.button.label)}</a></td></tr>` : ""}
 ${options.under ? `<tr><td style="padding:0 24px 22px;font-size:13px;color:#5b655f">${esc(options.under)}</td></tr>` : ""}
-<tr><td style="padding:14px 24px;border-top:1px solid #eceee9;font-size:12px;color:#7a837d">${esc(options.foot)}</td></tr>
-</table></body></html>`;
+${cardFoot(options.foot)}`;
 }
 const plain = (heading: string, rows: Row[], extra: string[]) =>
   [heading, "", ...rows.map(([label, value]) => `${label}: ${value.replace(/<br>/g, ", ").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')}`), "", ...extra].join("\n");
@@ -107,8 +110,8 @@ const whenRow = (meeting: { start: number; end: number }): Row => [
   "When",
   `<b>${esc(day(meeting.start))}</b><br>${time(meeting.start)} - ${time(meeting.end)} (Malaysia time)`,
 ];
-const mapLink = (address: string) =>
-  `<br>${esc(address)}<br><a href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(address)}" style="color:#0f5c4c">Open in Google Maps</a>`;
+const mapsUrl = (address: string) => `https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(address)}`;
+const mapLink = (address: string) => `<br>${esc(address)}<br><a href="${mapsUrl(address)}" style="color:#0f5c4c">Open in Google Maps</a>`;
 function whereRow(meeting: MailMeeting): Row {
   if (meeting.room) return ["Where", esc([meeting.room.name, meeting.room.floor, meeting.room.location].filter(Boolean).join(", ")) + (meeting.room.address ? mapLink(meeting.room.address) : "")];
   const videoAppName = meeting.videoType === "meet" ? "Google Meet" : meeting.videoType === "zoom" ? "Zoom" : meeting.videoUrl ? "Video link" : "No room";
@@ -121,17 +124,45 @@ const joinButton = (meeting: MailMeeting, erp: string | null) =>
       ? { label: "Open in the ERP", url: erp }
       : undefined;
 
+const factLabel = (label: string) => `<div style="font-size:13px;color:#0f5c4c;font-weight:bold;padding-bottom:4px">${label}</div>`;
+const mapIconButton = (address: string, assetBase: string) =>
+  `<a href="${mapsUrl(address)}" target="_blank" title="Open in Google Maps" style="display:inline-block;background:#ffffff;border:1px solid #c9dccf;border-radius:8px;padding:9px;line-height:0"><img src="${esc(assetBase)}/map-pin.png" width="20" height="20" alt="Open in Google Maps" style="display:block;border:0;width:20px;height:20px"></a>`;
+
+function inviteFactsBox(meeting: MailMeeting, assetBase: string): string {
+  const room = meeting.room;
+  const place = room
+    ? `<b>${esc(room.name)}</b>${[room.floor, room.location].filter(Boolean).map((part) => `, ${esc(part)}`).join("")}${room.address ? `<div style="font-size:14px;line-height:1.5;color:#4a544e;padding-top:2px">${esc(room.address)}</div>` : ""}`
+    : `<b>${whereRow(meeting)[1]}</b>`;
+  const mapCell = room?.address ? `<td width="40" style="width:40px;vertical-align:top;padding-left:12px">${mapIconButton(room.address, assetBase)}</td>` : "";
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef5f1;border-radius:8px">
+<tr><td style="padding:16px 18px 14px;font-size:17px;line-height:1.45">${factLabel("When")}<b>${esc(day(meeting.start))}</b><br>${time(meeting.start)} - ${time(meeting.end)} <span style="font-size:14px;color:#4a544e">(Malaysia time)</span></td></tr>
+<tr><td style="padding:0 18px"><div style="border-top:1px solid #d3e3da;font-size:0;line-height:0">&nbsp;</div></td></tr>
+<tr><td style="padding:14px 18px 16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="vertical-align:top;font-size:17px;line-height:1.45">${factLabel("Where")}${place}</td>${mapCell}</tr></table></td></tr>
+</table>`;
+}
+
+const newWindowButton = (button: { label: string; url: string }, assetBase: string) =>
+  `<a href="${esc(button.url)}" target="_blank" style="display:inline-block;background:#0f5c4c;color:#ffffff;text-decoration:none;font-weight:bold;padding:11px 18px 11px 20px;border-radius:6px;font-size:15px;line-height:20px">${esc(button.label)}&nbsp;&nbsp;<img src="${esc(assetBase)}/external.png" width="16" height="16" alt="" style="display:inline-block;border:0;width:16px;height:16px;vertical-align:-2px"></a>`;
+
 export function renderInvite(meeting: MailMeeting, by: string, organizer: Person, people: Person[], erp: string | null, brand: Brand): Rendered {
-  const rows: Row[] = [whenRow(meeting), whereRow(meeting), ["Organiser", esc([organizer.name, organizer.company, organizer.department].filter(Boolean).join(", "))]];
-  if (people.length) rows.push(["People", esc(people.map((person) => person.name).join(", "))]);
-  if (!meeting.room && meeting.videoUrl) rows.push(["Link", `<a href="${esc(meeting.videoUrl)}" style="color:#0f5c4c">${esc(meeting.videoUrl)}</a>`]);
-  if (meeting.notes) rows.push(["Agenda", esc(meeting.notes).replace(/\n/g, "<br>")]);
+  const organizerText = esc([organizer.name, organizer.company, organizer.department].filter(Boolean).join(", "));
+  const detailRows: Row[] = [["Organiser", organizerText]];
+  if (people.length) detailRows.push(["People", esc(people.map((person) => person.name).join(", "))]);
+  if (!meeting.room && meeting.videoUrl) detailRows.push(["Link", `<a href="${esc(meeting.videoUrl)}" style="color:#0f5c4c">${esc(meeting.videoUrl)}</a>`]);
+  if (meeting.notes) detailRows.push(["Agenda", esc(meeting.notes).replace(/\n/g, "<br>")]);
   const heading = `${by} invited you to ${meeting.title}`;
   const foot = `You are in this meeting, so you will get a reminder before it starts. Questions? Contact ${organizer.name}, the organiser.`;
+  const button = erp ? { label: "Open in the ERP", url: erp } : joinButton(meeting, null);
+  const html = `${cardTop(brand)}
+<tr><td style="padding:24px 24px 16px;font-size:22px;font-weight:bold;line-height:1.3">${esc(heading)}</td></tr>
+<tr><td style="padding:0 24px 18px">${inviteFactsBox(meeting, brand.assetBase)}</td></tr>
+<tr><td style="padding:0 24px 20px">${rowsTable(detailRows)}</td></tr>
+${button ? `<tr><td style="padding:0 24px 24px">${newWindowButton(button, brand.assetBase)}</td></tr>` : ""}
+${cardFoot(foot)}`;
   return {
     subject: `Invitation: ${meeting.title}, ${shortDay(meeting.start)}, ${time(meeting.start)}`,
-    html: shell({ brand, heading, rows, button: erp ? { label: "Open in the ERP", url: erp } : joinButton(meeting, null), foot }),
-    text: plain(heading, rows, [erp ? `Open in the ERP: ${erp}` : "", foot]),
+    html,
+    text: plain(heading, [whenRow(meeting), whereRow(meeting), ...detailRows], [button ? `${button.label}: ${button.url}` : "", foot]),
   };
 }
 
