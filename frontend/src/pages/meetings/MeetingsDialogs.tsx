@@ -11,9 +11,15 @@ import { prefersReducedMotion } from "../tickets/board-motion";
 export const CONTROL =
   "w-full rounded-md border border-border bg-surface px-3 py-2 text-[13px] text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none";
 export const LABEL = "flex flex-col gap-1 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted";
-const BTN = "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-3.5 text-[13px] font-medium text-ink hover:bg-surface-2 disabled:opacity-50";
-const PRI = "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50";
-const CHIP = "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium";
+const FIELD_LABEL = "flex min-w-0 flex-col gap-1 text-[13px] font-medium text-ink";
+const FIELD_BOX = "tap h-8 rounded-md border border-border bg-surface px-3 text-[13px] font-normal text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none";
+const FIELD_CONTROL = cn(FIELD_BOX, "w-full");
+const FIELD_SELECT = cn(FIELD_CONTROL, "field-select");
+const FIELD_HINT = "text-[12px] font-normal text-ink-muted";
+const LABEL_ROW = "inline-flex items-center gap-1.5";
+const BTN = "tap inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-3.5 text-[13px] font-medium text-ink hover:bg-surface-2 disabled:opacity-50";
+const PRI = "tap inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50";
+const CHIP = "tap inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium";
 export const chip = (on: boolean) => cn(CHIP, on ? "border-primary bg-primary-soft text-primary-ink" : "border-border bg-surface text-ink");
 export { BTN, PRI };
 
@@ -24,8 +30,8 @@ export function Veil({ onClose, children, label, wide }: { onClose: () => void; 
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div role="dialog" aria-label={label} className={cn("max-h-full w-full overflow-auto rounded-2xl bg-surface shadow-xl", wide ? "max-w-[1100px]" : "max-w-[540px] p-5")}>{children}</div>
+    <div className={cn("fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-4", wide ? "max-sm:p-0" : "max-sm:items-end max-sm:p-0")} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div role="dialog" aria-label={label} className={cn("max-h-full w-full overflow-auto rounded-2xl bg-surface shadow-xl", wide ? "max-w-[960px] max-sm:h-full max-sm:rounded-none" : "max-w-[540px] p-5 max-sm:max-h-[90dvh] max-sm:rounded-b-none max-sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))] max-sm:animate-[sheet-in_320ms_cubic-bezier(0.32,0.72,0,1)] motion-reduce:animate-none")}>{children}</div>
     </div>
   );
 }
@@ -39,16 +45,26 @@ function popStyle(anchorX: number, anchorY: number, width = 440, height = 470): 
   return { left: left, top: Math.min(Math.max(12, anchorY - 60), Math.max(12, viewportHeight - height - 12)), width: width };
 }
 
-export function PersonSearch({ people, exclude, onPick, placeholder }: { people: Person[]; exclude: string[]; onPick: (key: string) => void; placeholder: string }) {
+export function PersonSearch({ people, exclude, onPick, placeholder, isDropdown = false }: { people: Person[]; exclude: string[]; onPick: (key: string) => void; placeholder: string; isDropdown?: boolean }) {
   const [query, setQuery] = useState("");
-  const hits = query ? people.filter((p) => !exclude.includes(p.key) && `${p.name} ${p.company} ${p.department} ${p.email ?? ""}`.toLowerCase().includes(query.toLowerCase())).slice(0, 8) : [];
+  const [isListOpen, setIsListOpen] = useState(isDropdown);
+  const pickable = people.filter((p) => !exclude.includes(p.key));
+  const hits = query
+    ? pickable.filter((p) => `${p.name} ${p.company} ${p.department} ${p.email ?? ""}`.toLowerCase().includes(query.toLowerCase())).slice(0, isDropdown ? undefined : 8)
+    : isDropdown && isListOpen ? pickable : [];
   return (
     <div className="relative">
-      <input className={cn(CONTROL, "border-0 bg-surface-2")} placeholder={placeholder} aria-label={placeholder} value={query} onChange={(event) => setQuery(event.target.value)} />
-      {hits.length > 0 && (
-        <div className="absolute inset-x-0 top-11 z-30 overflow-hidden rounded-lg border border-border bg-surface shadow-lg">
+      <input className={isDropdown ? FIELD_SELECT : FIELD_CONTROL} placeholder={placeholder} aria-label={placeholder} value={query} autoFocus={isDropdown}
+        onChange={(event) => { setQuery(event.target.value); setIsListOpen(true); }}
+        onFocus={() => setIsListOpen(true)} onBlur={() => setIsListOpen(false)}
+        onKeyDown={(event) => { if (event.key === "Escape") setIsListOpen(false); }} />
+      {isDropdown && isListOpen && query && hits.length === 0 && (
+        <div className="absolute inset-x-0 top-full z-30 mt-1 rounded-lg border border-border bg-surface px-3 py-2 text-[13px] text-ink-muted shadow-lg">No one matches "{query}".</div>
+      )}
+      {hits.length > 0 && (isListOpen || !isDropdown) && (
+        <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-auto rounded-lg border border-border bg-surface py-1 shadow-lg">
           {hits.map((p) => (
-            <button key={p.key} type="button" className="block w-full px-3 py-2 text-left hover:bg-surface-2" onClick={() => { onPick(p.key); setQuery(""); }}>
+            <button key={p.key} type="button" className="tap block w-full px-3 py-2 text-left text-[13px] hover:bg-surface-2" onMouseDown={(event) => event.preventDefault()} onClick={() => { onPick(p.key); setQuery(""); }}>
               <b>{p.name}</b> <span className="text-[12.5px] text-ink-muted">{[p.company, p.department].filter(Boolean).join(" · ")}</span>
             </button>
           ))}
@@ -171,7 +187,7 @@ export function MeetingDetail(props: {
 }
 
 const REPEAT_OPTIONS = (start: number): [Draft["repeat"], string][] => [
-  ["none", "Does not repeat"], ["daily", "Every day"], ["weekdays", "Every weekday (Mon - Fri)"], ["weekly", `Every week on ${DAY_NAMES[new Date(start).getDay()]}`], ["monthly", "Every 4 weeks"],
+  ["none", "Does not repeat"], ["daily", "Every day"], ["weekdays", "Every weekday (Mon - Fri)"], ["weekly", `Every week on ${DAY_NAMES[new Date(start).getDay()]}`], ["monthly", `Every month on day ${new Date(start).getDate()}`],
 ];
 
 // Over-full rooms warn but still book.
@@ -182,23 +198,22 @@ function RoomPicker({ rooms, d: draft, busyRooms, onRoom, compact, onOnline }: {
   const room = rooms.find((roomOption) => roomOption.id === draft.roomId);
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <button type="button" className={chip(!online)} onClick={() => { setOnline(false); if (draft.roomId === null) onRoom(best?.id ?? null); }}>In person</button>
         <button type="button" className={chip(online)} onClick={() => { setOnline(true); onRoom(null); onOnline?.(); }}>Online</button>
-      </div>
-      {online ? (
-        <div className="text-[12.5px] text-ink-secondary">No room. Only you and the people you add can see this meeting.</div>
-      ) : (
-        <>
-          <select aria-label="Room" className={cn(CONTROL, "h-11 truncate sm:h-auto")} value={draft.roomId ?? ""} onChange={(event) => onRoom(event.target.value ? Number(event.target.value) : null)}>
+        {online
+          ? <span className="min-w-0 flex-1 text-[12px] font-normal text-ink-muted">No room. Only people in it can see it.</span>
+          : <select aria-label="Room" className={cn(FIELD_BOX, "field-select min-w-[12rem] flex-1 truncate")} value={draft.roomId ?? ""} onChange={(event) => onRoom(event.target.value ? Number(event.target.value) : null)}>
             <option value="" disabled>Pick a room</option>
             {rooms.filter((roomOption) => roomOption.active).map((roomOption) => (
               <option key={roomOption.id} value={roomOption.id}>
                 {roomOption.name} · {roomOption.seats} seats{busyRooms.has(roomOption.id) ? " · taken" : " · free"}{best?.id === roomOption.id ? " · best fit" : ""}{inUsualHours(roomOption, draft.start, draft.end) ? "" : " · after hours"}
               </option>
             ))}
-          </select>
-          {!room && <div className="text-[12.5px] text-warning-text">Pick a room, or choose Online.</div>}
+          </select>}
+      </div>
+      {!online && (
+        <>
           {room && room.seats < count && (
             <div className="text-[12.5px] text-warning-text">
               {count} people, but {room.name} seats {room.seats}. You can still book it.
@@ -225,28 +240,40 @@ export function QuickBook(props: {
   return (
     <>
       <div className="fixed inset-0 z-[39]" onPointerDown={props.onClose} />
-      <form role="dialog" aria-label="Quick booking" className="fixed z-40 max-h-[calc(100vh-24px)] overflow-auto rounded-[20px] bg-surface p-4 shadow-2xl"
+      <form role="dialog" aria-label="Quick booking" className="fixed z-40 flex max-h-[calc(100dvh-24px)] flex-col overflow-hidden rounded-xl bg-surface shadow-2xl"
         style={popStyle(window.innerWidth / 2 - 220, window.innerHeight / 2 - 160)} onSubmit={(event) => { event.preventDefault(); props.onSave(draft); }}>
-        <div className="flex justify-end"><button type="button" aria-label="Close" className="rounded-full p-2 text-ink-secondary hover:bg-surface-2" onClick={props.onClose}><X size={17} /></button></div>
-        <input autoFocus className="h-11 w-full border-0 border-b-2 border-primary bg-transparent px-0.5 text-[21px] text-ink outline-none" placeholder="Add title" aria-label="Title" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
-        <div className="my-3 text-ink-secondary">{fmtDayLong(draft.start)} · <b className="text-ink">{fmtRange(draft.start, draft.end)}</b></div>
-        <div className={cn(LABEL, "mb-1")}>Where</div>
-        <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRooms} onRoom={(id) => setDraft({ ...draft, roomId: id })} compact onOnline={null} />
-        <label className={cn(LABEL, "mt-2.5")}>Repeat
-          <select className={CONTROL} value={draft.repeat} onChange={(event) => setDraft({ ...draft, repeat: event.target.value as Draft["repeat"], repeatUntil: draft.repeatUntil ?? isoDay(addDays(draft.start, 56)) })}>
-            {REPEAT_OPTIONS(draft.start).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
-        {draft.repeat !== "none" && <label className={cn(LABEL, "mt-2")}>Repeat until<DateField aria-label="Repeat until" fullWidth value={draft.repeatUntil ?? ""} onChange={(value) => setDraft({ ...draft, repeatUntil: value || null })} /></label>}
-        <div className="mt-2.5">
-          <div className={cn(LABEL, "mb-1")}>People</div>
-          <div className="mb-1.5 flex flex-wrap gap-1.5">
-            {draft.attendees.map((personKey) => <span key={personKey} className="inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-[12.5px] text-primary-ink">{props.people.find((x) => x.key === personKey)?.name ?? personKey}<button type="button" aria-label={`Remove ${personKey}`} className="rounded-full p-0.5" onClick={() => setDraft({ ...draft, attendees: draft.attendees.filter((a) => a !== personKey) })}><X size={13} /></button></span>)}
-          </div>
-          <PersonSearch people={props.people} exclude={[draft.organizer, ...draft.attendees]} placeholder="Add people by name" onPick={(personKey) => setDraft({ ...draft, attendees: [...draft.attendees, personKey] })} />
+        <div className="flex items-center gap-2 border-b border-border py-1.5 pl-4 pr-1.5">
+          <h2 className="m-0 min-w-0 flex-1 text-[15px] font-semibold text-ink">Quick booking</h2>
+          <button type="button" aria-label="Close" className="tap inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={props.onClose}><X size={18} /></button>
         </div>
-        <div className="mt-3.5 flex justify-end gap-2">
-          <button type="button" className={cn(BTN, "border-transparent text-primary")} onClick={() => props.onMore(draft)}>More options</button>
+        <div className="flex min-h-0 flex-col gap-3 overflow-auto p-4">
+          <label className={FIELD_LABEL}><span className={LABEL_ROW}><Pencil size={14} className="text-ink-muted" aria-hidden="true" />Title</span>
+            <input autoFocus className={FIELD_CONTROL} placeholder="Weekly IT sync" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
+          </label>
+          <div className={cn(LABEL_ROW, "text-[13px] text-ink-secondary")}><Calendar size={14} className="text-ink-muted" aria-hidden="true" />{fmtDayLong(draft.start)} · <b className="font-semibold text-ink">{fmtRange(draft.start, draft.end)}</b></div>
+          <div className={FIELD_LABEL}><span className={LABEL_ROW}><MapPin size={14} className="text-ink-muted" aria-hidden="true" />Where</span>
+            <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRooms} onRoom={(id) => setDraft({ ...draft, roomId: id })} compact onOnline={null} />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className={FIELD_LABEL}><span className={LABEL_ROW}><Repeat size={14} className="text-ink-muted" aria-hidden="true" />Repeat</span>
+              <select className={FIELD_SELECT} value={draft.repeat} onChange={(event) => setDraft({ ...draft, repeat: event.target.value as Draft["repeat"], repeatUntil: draft.repeatUntil ?? isoDay(addDays(draft.start, 56)) })}>
+                {REPEAT_OPTIONS(draft.start).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            {draft.repeat !== "none" && <label className={FIELD_LABEL}>Until<DateField aria-label="Repeat until" fullWidth value={draft.repeatUntil ?? ""} onChange={(value) => setDraft({ ...draft, repeatUntil: value || null })} /></label>}
+          </div>
+          <div className={FIELD_LABEL}><span className={LABEL_ROW}><Users size={14} className="text-ink-muted" aria-hidden="true" />People</span>
+            {draft.attendees.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {draft.attendees.map((personKey) => <span key={personKey} className="inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-[12.5px] font-normal text-primary-ink">{props.people.find((x) => x.key === personKey)?.name ?? personKey}<button type="button" aria-label={`Remove ${personKey}`} className="tap inline-flex items-center justify-center rounded-full p-0.5" onClick={() => setDraft({ ...draft, attendees: draft.attendees.filter((a) => a !== personKey) })}><X size={13} /></button></span>)}
+              </div>
+            )}
+            <PersonSearch people={props.people} exclude={[draft.organizer, ...draft.attendees]} placeholder="Add people by name" onPick={(personKey) => setDraft({ ...draft, attendees: [...draft.attendees, personKey] })} />
+          </div>
+        </div>
+        <div className="flex items-center gap-2 border-t border-border px-4 py-3">
+          <button type="button" className={cn(BTN, "mr-auto")} onClick={() => props.onMore(draft)}>More options</button>
+          <button type="button" className={BTN} onClick={props.onClose}>Cancel</button>
           <button className={PRI} disabled={props.saving}>{props.saving ? "Saving..." : "Save"}</button>
         </div>
       </form>
@@ -344,20 +371,20 @@ export function PeoplePicker({ people, value, exclude, onChange }: { people: Per
   const allOn = inDept.length > 0 && inDept.every((p) => value.includes(p.key));
   const toggle = (personKey: string) => onChange(value.includes(personKey) ? value.filter((x) => x !== personKey) : [...value, personKey]);
   return (
-    <div className="flex flex-col gap-2.5">
-      <PersonSearch people={people} exclude={[exclude, ...value]} placeholder="Search a name in any company or department" onPick={(personKey) => onChange([...value, personKey])} />
-      <div className="text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">1. Company</div>
+    <div className="flex flex-col gap-3">
+      <PersonSearch people={people} exclude={[exclude, ...value]} placeholder="Search people in any company" onPick={(personKey) => onChange([...value, personKey])} />
+      <div className="-mb-2 text-[13px] font-medium text-ink">Company</div>
       {tree.length > 6
-        ? <select className={CONTROL} value={comp.company} onChange={(event) => { setCompanyName(event.target.value); setDept(""); }} aria-label="Company">{tree.map((t) => <option key={t.company}>{t.company}</option>)}</select>
+        ? <select className={FIELD_SELECT} value={comp.company} onChange={(event) => { setCompanyName(event.target.value); setDept(""); }} aria-label="Company">{tree.map((t) => <option key={t.company}>{t.company}</option>)}</select>
         : <div className="flex flex-wrap gap-1.5">{tree.map((t) => <button key={t.company} type="button" className={chip(t.company === comp.company)} onClick={() => { setCompanyName(t.company); setDept(""); }}>{t.company}</button>)}</div>}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
         <div>
-          <div className="mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">2. Department</div>
+          <div className="mb-1 text-[13px] font-medium text-ink">Department</div>
           <div className="overflow-hidden rounded-lg border border-border">
             {comp.departments.map((x) => {
               const selectedCount = x.people.filter((p) => value.includes(p.key)).length;
               return (
-                <button key={x.name} type="button" onClick={() => setDept(x.name)} className={cn("flex w-full border-b border-border/60 px-3 py-2 text-left text-[13px]", x === dep ? "bg-primary-soft font-semibold" : "bg-surface")}>
+                <button key={x.name} type="button" onClick={() => setDept(x.name)} className={cn("tap flex h-8 w-full items-center border-b border-border/60 px-3 text-left text-[13px] last:border-b-0", x === dep ? "bg-primary-soft font-medium" : "bg-surface")}>
                   {x.name}<span className={cn("ml-auto text-[12px]", selectedCount ? "text-synced" : "text-ink-muted")}>{selectedCount ? (selectedCount === x.people.length ? `All ${selectedCount}` : `${selectedCount} of ${x.people.length}`) : x.people.length}</span>
                 </button>
               );
@@ -365,14 +392,14 @@ export function PeoplePicker({ people, value, exclude, onChange }: { people: Per
           </div>
         </div>
         <div>
-          <div className="mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">3. People in {dep?.name}</div>
+          <div className="mb-1 text-[13px] font-medium text-ink">People in {dep?.name}</div>
           <div className="overflow-hidden rounded-lg border border-border">
-            <label className="flex cursor-pointer items-center gap-2.5 bg-surface-2 px-3 py-1.5 font-semibold">
-              <input type="checkbox" className="accent-[rgb(var(--hz-primary))]" checked={allOn} onChange={() => onChange(allOn ? value.filter((v) => !inDept.some((p) => p.key === v)) : [...new Set([...value, ...inDept.map((p) => p.key)])])} />Whole department
+            <label className="tap flex h-8 cursor-pointer items-center gap-2.5 bg-surface-2 px-3 text-[13px] font-medium">
+              <input type="checkbox" className="accent-[rgb(var(--primary))]" checked={allOn} onChange={() => onChange(allOn ? value.filter((v) => !inDept.some((p) => p.key === v)) : [...new Set([...value, ...inDept.map((p) => p.key)])])} />Whole department
             </label>
             {inDept.map((p) => (
-              <label key={p.key} className="flex cursor-pointer items-center gap-2.5 border-t border-border/60 px-3 py-1.5">
-                <input type="checkbox" className="accent-[rgb(var(--hz-primary))]" checked={value.includes(p.key)} onChange={() => toggle(p.key)} />{p.name}
+              <label key={p.key} className="tap flex h-8 cursor-pointer items-center gap-2.5 border-t border-border/60 px-3 text-[13px]">
+                <input type="checkbox" className="accent-[rgb(var(--primary))]" checked={value.includes(p.key)} onChange={() => toggle(p.key)} />{p.name}
               </label>
             ))}
           </div>
@@ -408,10 +435,10 @@ export function FindTime({ d: draft, rooms, people, meetings, now, onPick }: { d
   });
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-3 gap-2">
-        <label className={LABEL}>From<DateField aria-label="From" fullWidth value={from} onChange={(v) => { if (v) setFrom(v); }} /></label>
-        <label className={LABEL}>To<DateField aria-label="To" fullWidth value={to} onChange={(v) => { if (v) setTo(v); }} /></label>
-        <label className={LABEL}>Length<select className={CONTROL} value={lengthMin} onChange={(event) => setLengthMin(Number(event.target.value))}>{[30, 45, 60, 90, 120, 180].map((v) => <option key={v} value={v}>{v < 60 ? `${v} min` : `${v / 60} h`}</option>)}</select></label>
+      <div className="grid grid-cols-2 gap-2.5">
+        <label className={FIELD_LABEL}>From<DateField aria-label="From" fullWidth value={from} onChange={(v) => { if (v) setFrom(v); }} /></label>
+        <label className={FIELD_LABEL}>To<DateField aria-label="To" fullWidth value={to} onChange={(v) => { if (v) setTo(v); }} /></label>
+        <label className={cn(FIELD_LABEL, "col-span-2 items-start")}>Length<select className={cn(FIELD_BOX, "field-select")} value={lengthMin} onChange={(event) => setLengthMin(Number(event.target.value))}>{[30, 45, 60, 90, 120, 180].map((v) => <option key={v} value={v}>{v < 60 ? `${v} min` : `${v / 60} h`}</option>)}</select></label>
       </div>
       <div className="text-[13px] text-ink-secondary">{who.length} {who.length === 1 ? "person" : "people"} · times when everyone is free{draft.roomId === null ? "" : ` and a room with ${who.length}+ seats is open`}.</div>
       {result.map(({ day, slots }) => (
@@ -451,7 +478,7 @@ function DayColumns({ d: draft, rooms, people, busy, who, onPick }: { d: Draft; 
         <div className="grid border-b border-border text-[11px] text-ink-secondary" style={{ gridTemplateColumns: `44px repeat(${cols.length}, minmax(64px, 1fr))` }}>
           <span />{cols.map((c) => <span key={c.key} className={cn("px-0.5 py-1 text-center", c.room && "bg-surface-2")}><b style={{ color: c.room?.color }} className={c.room ? "" : "text-ink"}>{c.label}</b><br />{c.sub}</span>)}
         </div>
-        <div className="relative grid" style={{ gridTemplateColumns: `44px repeat(${cols.length}, minmax(64px, 1fr))`, height: 13 * rowHeightPx, backgroundImage: `repeating-linear-gradient(to bottom, rgb(var(--hz-border) / 0.6) 0, rgb(var(--hz-border) / 0.6) 1px, transparent 1px, transparent ${rowHeightPx}px)` }}>
+        <div className="relative grid" style={{ gridTemplateColumns: `44px repeat(${cols.length}, minmax(64px, 1fr))`, height: 13 * rowHeightPx, backgroundImage: `repeating-linear-gradient(to bottom, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${rowHeightPx}px)` }}>
           <div className="pr-1.5 text-right text-[10px] text-ink-muted">{Array.from({ length: 13 }, (_, i) => <div key={i} style={{ height: rowHeightPx, transform: "translateY(-6px)" }}>{i ? `${(8 + i) % 12 || 12}${8 + i < 12 ? "a" : "p"}` : ""}</div>)}</div>
           {cols.map((c) => (
             <div key={c.key} className={cn("relative border-l border-border/60", c.room && "cursor-pointer")}
@@ -470,25 +497,14 @@ function DayColumns({ d: draft, rooms, people, busy, who, onPick }: { d: Draft; 
 export function MeetingEditor(props: {
   draft: Draft; isNew: boolean; me: string; rooms: Room[]; people: Person[]; peopleMap: Map<string, Person>; meetings: Meeting[]; now: number;
   busyRooms: Set<number>; saving: boolean; pendingFiles: File[]; onFiles: (f: File[]) => void;
-  makeMeet: (() => Promise<string>) | null;
+  canMakeMeet: boolean;
   onClose: () => void; onSave: (draft: Draft) => void;
 }) {
   const [draft, setDraft] = useState<Draft>(props.draft);
-  const [meetBusy, setMeetBusy] = useState(false);
-  const [meetError, setMeetError] = useState<string | null>(null);
-  const newMeet = async () => {
-    if (!props.makeMeet) return;
-    setMeetBusy(true);
-    setMeetError(null);
-    try {
-      const url = await props.makeMeet();
-      setDraft((v) => ({ ...v, videoType: "meet", videoUrl: url }));
-    } catch (error) {
-      setMeetError((error instanceof Error ? error.message : "Google Meet did not answer.").replace(/^\d+:\s*/, ""));
-    } finally {
-      setMeetBusy(false);
-    }
-  };
+  const [isChangingOrganiser, setIsChangingOrganiser] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const savedMeetUrl = props.draft.videoType === "meet" ? props.draft.videoUrl : "";
+  const isMeetMadeOnSave = draft.videoType === "meet" && props.canMakeMeet && !draft.videoUrl;
   const [tab, setTab] = useState<"people" | "find">("people");
   const [isShowingMoreOptions, setIsShowingMoreOptions] = useState(false);
   const extraRowsHidden = isShowingMoreOptions ? "" : "max-sm:hidden";
@@ -502,96 +518,102 @@ export function MeetingEditor(props: {
   return (
     <Veil onClose={props.onClose} label="Meeting" wide>
       <form onSubmit={(event) => { event.preventDefault(); props.onSave(draft); }}>
-        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-          <button type="button" aria-label="Close" className="rounded-full p-2 text-ink-secondary hover:bg-surface-2" onClick={props.onClose}><X size={18} /></button>
-          <input className="h-11 flex-1 border-0 border-b-2 border-primary bg-transparent px-0.5 text-[21px] text-ink outline-none" placeholder="Add title" aria-label="Title" value={draft.title} onChange={(event) => set({ title: event.target.value })} />
-          <button className={cn(PRI, "hidden sm:inline-flex")} disabled={props.saving}>{props.saving ? "Saving..." : "Save"}</button>
+        <div className="flex items-center gap-2 border-b border-border py-1.5 pl-4 pr-1.5">
+          <h2 className="m-0 min-w-0 flex-1 text-[15px] font-semibold text-ink">{props.isNew ? "New meeting" : "Edit meeting"}</h2>
+          <button type="button" aria-label="Close" className="tap inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={props.onClose}><X size={18} /></button>
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,460px)]">
-          <div className="flex min-w-0 flex-col gap-3.5 p-4">
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-              <div className="col-span-2 min-w-0 sm:w-auto"><DateField fullWidth aria-label="Date" value={day} onChange={(v) => { if (!v) return; set({ start: withTime(v, hhmm(draft.start)), end: withTime(v, hhmm(draft.end)) }); }} /></div>
-              <input type="time" step={900} aria-label="Start" className={cn(CONTROL, "h-11 min-w-0 px-2 sm:h-9 sm:w-auto sm:px-3")} value={hhmm(draft.start)} onChange={(event) => { const s = withTime(day, event.target.value); set({ start: s, end: s + (draft.end - draft.start) }); }} />
-              <span className="hidden sm:inline">to</span>
-              <input type="time" step={900} aria-label="End" className={cn(CONTROL, "h-11 min-w-0 px-2 sm:h-9 sm:w-auto sm:px-3")} value={hhmm(draft.end)} onChange={(event) => { const en = withTime(day, event.target.value); if (en > draft.start) set({ end: en }); }} />
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)]">
+          <div className="flex min-w-0 flex-col gap-3 p-4">
+            <label className={FIELD_LABEL}><span className={LABEL_ROW}><Pencil size={14} className="text-ink-muted" aria-hidden="true" />Title</span>
+              <input autoFocus className={FIELD_CONTROL} placeholder="Weekly IT sync" value={draft.title} onChange={(event) => set({ title: event.target.value })} />
+            </label>
+            <label className={FIELD_LABEL}><span className={LABEL_ROW}><Calendar size={14} className="text-ink-muted" aria-hidden="true" />Date</span>
+              <DateField fullWidth value={day} onChange={(v) => { if (!v) return; set({ start: withTime(v, hhmm(draft.start)), end: withTime(v, hhmm(draft.end)) }); }} />
+            </label>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className={FIELD_LABEL}>Starts
+                <input type="time" step={900} className={FIELD_CONTROL} value={hhmm(draft.start)} onChange={(event) => { const s = withTime(day, event.target.value); set({ start: s, end: s + (draft.end - draft.start) }); }} />
+              </label>
+              <label className={FIELD_LABEL}>Ends
+                <input type="time" step={900} className={FIELD_CONTROL} value={hhmm(draft.end)} onChange={(event) => { const en = withTime(day, event.target.value); if (en > draft.start) set({ end: en }); }} />
+              </label>
             </div>
-            <div className="flex flex-wrap items-center gap-2 empty:hidden">
-              {props.isNew && (
-                <select aria-label="Repeat" className={cn(CONTROL, "w-auto")} value={draft.repeat} onChange={(event) => set({ repeat: event.target.value as Draft["repeat"], repeatUntil: draft.repeatUntil ?? isoDay(addDays(draft.start, 56)) })}>
-                  {REPEAT_OPTIONS(draft.start).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              )}
-              {props.isNew && draft.repeat !== "none" && <label className="flex items-center gap-1.5 text-[13px]">until<DateField aria-label="Repeat until" value={draft.repeatUntil ?? ""} onChange={(v) => set({ repeatUntil: v || null })} /></label>}
-              {!props.isNew && draft.seriesId && <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[12px] font-semibold">Repeating</span>}
-            </div>
-            <div className="grid grid-cols-[22px_minmax(0,1fr)] items-start gap-3">
-              <span className="mt-2.5 text-ink-secondary"><MapPin size={18} /></span>
-              <div>
-                <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRooms} onRoom={(id) => set({ roomId: id })} compact={false}
-                  onOnline={() => { if (draft.videoType === "none") { set({ videoType: "meet" }); if (props.makeMeet && !draft.videoUrl) void newMeet(); } }} />
+            {props.isNew && (
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className={FIELD_LABEL}><span className={LABEL_ROW}><Repeat size={14} className="text-ink-muted" aria-hidden="true" />Repeat</span>
+                  <select className={FIELD_SELECT} value={draft.repeat} onChange={(event) => set({ repeat: event.target.value as Draft["repeat"], repeatUntil: draft.repeatUntil ?? isoDay(addDays(draft.start, 56)) })}>
+                    {REPEAT_OPTIONS(draft.start).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </label>
+                {draft.repeat !== "none" && <label className={FIELD_LABEL}>Until<DateField fullWidth value={draft.repeatUntil ?? ""} onChange={(v) => set({ repeatUntil: v || null })} /></label>}
               </div>
-              <span className="mt-1.5 text-ink-secondary"><Video size={18} /></span>
-              <div className="flex flex-col gap-2">
-                <div className="flex flex-wrap gap-1.5">
-                  {([["meet", "Google Meet"], ["link", "Paste a link"], ["none", "None"]] as const).map(([k, l]) => <button key={k} type="button" className={chip(draft.videoType === k)} onClick={() => { set({ videoType: k }); if (k === "meet" && props.makeMeet && !draft.videoUrl) void newMeet(); }}>{l}</button>)}
+            )}
+            {!props.isNew && draft.seriesId && <span className="self-start rounded-full bg-surface-2 px-2.5 py-1 text-[12px] font-semibold">Repeating</span>}
+            <div className={FIELD_LABEL}><span className={LABEL_ROW}><MapPin size={14} className="text-ink-muted" aria-hidden="true" />Where</span>
+              <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRooms} onRoom={(id) => set({ roomId: id })} compact={false}
+                onOnline={() => { if (draft.videoType === "none") set({ videoType: "meet", videoUrl: savedMeetUrl }); }} />
+            </div>
+            <div className={FIELD_LABEL}><span className={LABEL_ROW}><Video size={14} className="text-ink-muted" aria-hidden="true" />Video call</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {([["meet", "Google Meet"], ["link", "Paste a link"], ["none", "None"]] as const).map(([k, l]) => <button key={k} type="button" className={chip(draft.videoType === k)} onClick={() => set(k === "meet" && draft.videoType !== "meet" ? { videoType: k, videoUrl: savedMeetUrl } : { videoType: k })}>{l}</button>)}
+                {isMeetMadeOnSave && <span className={FIELD_HINT}>Link made when you save</span>}
+              </div>
+              {draft.videoType !== "none" && !isMeetMadeOnSave && <input className={FIELD_CONTROL} aria-label="Video link" placeholder={draft.videoType === "meet" && !props.canMakeMeet ? "Meet is not connected here. Paste a Meet link" : "https://... (you can add it later)"} value={draft.videoUrl} onChange={(event) => set({ videoUrl: event.target.value })} />}
+            </div>
+            <div className={cn(FIELD_LABEL, extraRowsHidden)}>
+              <span className="flex items-center justify-between gap-2"><span className={LABEL_ROW}><Bell size={14} className="text-ink-muted" aria-hidden="true" />Reminders</span>
+                <button type="button" className="tap text-[12.5px] font-semibold text-primary" onClick={() => set({ reminders: [...draft.reminders, { min: 1440, ch: ["erp", "email"] }] })}>+ Add</button>
+              </span>
+              {draft.reminders.map((rm, i) => (
+                <div key={i} className="flex flex-wrap items-center gap-1.5">
+                  <select aria-label="Reminder time" className={cn(FIELD_BOX, "field-select")} value={rm.min} onChange={(event) => set({ reminders: draft.reminders.map((x, j) => (j === i ? { ...x, min: Number(event.target.value) } : x)) })}>
+                    {REMINDER_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                  {(["erp", "email"] as const).map((c) => (
+                    <button key={c} type="button" className={chip(rm.ch.includes(c))} onClick={() => set({ reminders: draft.reminders.map((x, j) => (j === i ? { ...x, ch: x.ch.includes(c) ? x.ch.filter((y) => y !== c) : [...x.ch, c] } : x)) })}>{c === "erp" ? "ERP" : "Email"}</button>
+                  ))}
+                  <button type="button" aria-label="Remove reminder" className={ICON_BTN} onClick={() => set({ reminders: draft.reminders.filter((_, j) => j !== i) })}><X size={15} /></button>
                 </div>
-                {draft.videoType !== "none" && <input className={CONTROL} aria-label="Video link" placeholder={draft.videoType === "meet" ? "https://meet.google.com/..." : "https://..."} value={draft.videoUrl} onChange={(event) => set({ videoUrl: event.target.value })} />}
-                {draft.videoType === "meet" && props.makeMeet && (
-                  <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-muted">
-                    <button type="button" className={chip(false)} disabled={meetBusy} onClick={() => void newMeet()}>{meetBusy ? "Creating..." : draft.videoUrl ? "New Meet link" : "Create Meet link"}</button>
-                    <span>Anyone with the link can join, outside guests too. Send it to them from Mail Center.</span>
-                  </div>
-                )}
-                {meetError && <div className="text-[12.5px] text-warning-text">{meetError}</div>}
-                {draft.videoType !== "none" && !(draft.videoType === "meet" && props.makeMeet) && <div className="text-[12px] text-ink-muted">Paste the link from {draft.videoType === "meet" ? "Google Meet" : "your video app"}. You can also add it later; everyone in the meeting is told.</div>}
-              </div>
-              <span className={cn("mt-1.5 text-ink-secondary", extraRowsHidden)}><Bell size={18} /></span>
-              <div className={cn("flex flex-col gap-2", extraRowsHidden)}>
-                {draft.reminders.map((rm, i) => (
-                  <div key={i} className="flex flex-wrap items-center gap-1.5">
-                    <select aria-label="Reminder time" className={cn(CONTROL, "w-auto")} value={rm.min} onChange={(event) => set({ reminders: draft.reminders.map((x, j) => (j === i ? { ...x, min: Number(event.target.value) } : x)) })}>
-                      {REMINDER_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                    </select>
-                    {(["erp", "email"] as const).map((c) => (
-                      <button key={c} type="button" className={chip(rm.ch.includes(c))} onClick={() => set({ reminders: draft.reminders.map((x, j) => (j === i ? { ...x, ch: x.ch.includes(c) ? x.ch.filter((y) => y !== c) : [...x.ch, c] } : x)) })}>{c === "erp" ? "ERP" : "Email"}</button>
-                    ))}
-                    <span className={cn(chip(false), "opacity-60")} title="WhatsApp reminders are coming soon">WhatsApp · Coming soon</span>
-                    <button type="button" aria-label="Remove reminder" className="rounded-full p-1.5 text-ink-secondary hover:bg-surface-2" onClick={() => set({ reminders: draft.reminders.filter((_, j) => j !== i) })}><X size={15} /></button>
-                  </div>
-                ))}
-                <button type="button" className="self-start text-[12.5px] font-semibold text-primary" onClick={() => set({ reminders: [...draft.reminders, { min: 1440, ch: ["erp", "email"] }] })}>+ Add reminder</button>
-                <div className="text-[12px] text-ink-muted">ERP reminders show in the ERP. Email reminders go to everyone in the meeting who has an email address, outside guests too.</div>
-              </div>
-              <span className={cn("mt-2.5 text-ink-secondary", extraRowsHidden)}><StickyNote size={18} /></span>
-              <textarea aria-label="Notes" className={cn(CONTROL, "h-20", extraRowsHidden)} placeholder="Agenda, what to prepare" value={draft.notes} onChange={(event) => set({ notes: event.target.value })} />
-              <span className={cn("mt-1.5 text-ink-secondary", extraRowsHidden)}><Paperclip size={18} /></span>
-              <div className={cn("flex flex-col gap-2", extraRowsHidden)}>
-                {props.pendingFiles.length > 0 && <div className="flex flex-wrap gap-1.5">{props.pendingFiles.map((f, i) => <span key={i} className="inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-[12.5px] text-primary-ink">{f.name}<button type="button" aria-label={`Remove ${f.name}`} className="rounded-full p-0.5" onClick={() => props.onFiles(props.pendingFiles.filter((_, j) => j !== i))}><X size={13} /></button></span>)}</div>}
+              ))}
+            </div>
+            <label className={cn(FIELD_LABEL, extraRowsHidden)}><span className={LABEL_ROW}><StickyNote size={14} className="text-ink-muted" aria-hidden="true" />Notes</span>
+              <textarea className={cn(CONTROL, "h-20 font-normal")} placeholder="Agenda, what to prepare" value={draft.notes} onChange={(event) => set({ notes: event.target.value })} />
+            </label>
+            <div className={cn("flex flex-col gap-2 rounded-lg border-[1.5px] border-dashed p-3 transition-colors", isDraggingFile ? "border-primary bg-primary-soft" : "border-transparent bg-surface-2", extraRowsHidden)}
+              onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; if (!isDraggingFile) setIsDraggingFile(true); }}
+              onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setIsDraggingFile(false); }}
+              onDrop={(event) => { event.preventDefault(); setIsDraggingFile(false); addFiles(event.dataTransfer.files); }}>
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className={cn(LABEL_ROW, "text-[13px] font-medium text-ink")}><Paperclip size={14} className="text-ink-muted" aria-hidden="true" />Attachments</div>
+                  <div className={cn(FIELD_HINT, isDraggingFile && "font-medium text-primary")}>{isDraggingFile ? "Drop to attach" : "Any file, up to 25 MB each. Drop them here."}</div>
+                </div>
                 <input ref={fileRef} type="file" multiple hidden onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = ""; }} />
-                <button type="button" onClick={() => fileRef.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); addFiles(event.dataTransfer.files); }}
-                  className="rounded-lg border-[1.5px] border-dashed border-border bg-surface-2 p-3 text-left text-[13px] text-ink-secondary">
-                  <b className="text-primary">+ Attach files</b> or drop them here. Any type: PDF, photos (JPG, PNG), Word, Excel, slides, videos. Up to 25 MB each.
-                </button>
+                <button type="button" className={BTN} onClick={() => fileRef.current?.click()}><Paperclip size={15} />Attach</button>
               </div>
+              {props.pendingFiles.length > 0 && <div className="flex flex-wrap gap-1.5">{props.pendingFiles.map((f, i) => <span key={i} className="inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-[12.5px] text-primary-ink">{f.name}<button type="button" aria-label={`Remove ${f.name}`} className="tap inline-flex items-center justify-center rounded-full p-0.5" onClick={() => props.onFiles(props.pendingFiles.filter((_, j) => j !== i))}><X size={13} /></button></span>)}</div>}
             </div>
           </div>
           <div className="flex min-w-0 flex-col border-t border-border lg:border-l lg:border-t-0">
             <div className="flex gap-1 border-b border-border px-3">
               {(["people", "find"] as const).map((k) => <button key={k} type="button" onClick={() => setTab(k)} className={cn("h-10 border-b-2 px-3.5 text-[13.5px]", tab === k ? "border-primary font-semibold text-primary" : "border-transparent text-ink-secondary")}>{k === "people" ? `People · ${1 + draft.attendees.filter((a) => a !== draft.organizer).length}` : "Find a time"}</button>)}
             </div>
-            <div className="max-h-[62vh] overflow-auto p-4">
+            <div className="p-4 lg:max-h-[62vh] lg:overflow-auto">
               {tab === "people" ? (
                 <>
                   {props.isNew && (
-                    <label className={cn(LABEL, "mb-2.5")}>Organiser (book on someone's behalf)
-                      <select className={CONTROL} value={draft.organizer} onChange={(event) => set({ organizer: event.target.value, attendees: draft.attendees.filter((a) => a !== event.target.value) })}>
-                        {props.people.map((x) => <option key={x.key} value={x.key}>{x.key === props.me ? "Me" : x.name} · {[x.company, x.department].filter(Boolean).join(" · ")}</option>)}
-                      </select>
-                    </label>
+                    <div className="mb-2.5 flex flex-col gap-2">
+                      <div className="flex flex-wrap items-center gap-x-3 text-[12.5px] text-ink-muted">
+                        Booking for someone else?
+                        <button type="button" className="tap font-semibold text-primary" onClick={() => setIsChangingOrganiser((isChanging) => !isChanging)}>{isChangingOrganiser ? "Cancel" : "Change organiser"}</button>
+                        {draft.organizer !== props.me && <button type="button" className="tap font-semibold text-primary" onClick={() => { set({ organizer: props.me, attendees: draft.attendees.filter((a) => a !== props.me) }); setIsChangingOrganiser(false); }}>Book as me</button>}
+                      </div>
+                      {isChangingOrganiser && <PersonSearch people={props.people} exclude={[draft.organizer]} placeholder="Pick or search who you are booking for" isDropdown onPick={(personKey) => { set({ organizer: personKey, attendees: draft.attendees.filter((a) => a !== personKey) }); setIsChangingOrganiser(false); }} />}
+                    </div>
                   )}
                   <div className="mb-2.5 flex flex-wrap gap-1.5">
                     <span className="inline-flex h-7 items-center rounded-full bg-primary-soft px-2.5 text-[12.5px] text-primary-ink">{personName(draft.organizer, props.peopleMap)} (organiser)</span>
-                    {draft.attendees.filter((a) => a !== draft.organizer).map((k) => <span key={k} className="inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-[12.5px] text-primary-ink">{personName(k, props.peopleMap)}<button type="button" aria-label={`Remove ${personName(k, props.peopleMap)}`} className="rounded-full p-0.5" onClick={() => set({ attendees: draft.attendees.filter((x) => x !== k) })}><X size={13} /></button></span>)}
+                    {draft.attendees.filter((a) => a !== draft.organizer).map((k) => <span key={k} className="inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-[12.5px] text-primary-ink">{personName(k, props.peopleMap)}<button type="button" aria-label={`Remove ${personName(k, props.peopleMap)}`} className="tap inline-flex items-center justify-center rounded-full p-0.5" onClick={() => set({ attendees: draft.attendees.filter((x) => x !== k) })}><X size={13} /></button></span>)}
                   </div>
                   <PeoplePicker people={props.people} value={draft.attendees} exclude={draft.organizer} onChange={(v) => set({ attendees: v })} />
                   <GuestEmails value={draft.guestEmails} onChange={(v) => set({ guestEmails: v })} />
@@ -602,9 +624,11 @@ export function MeetingEditor(props: {
             </div>
           </div>
         </div>
-        <div className="sticky bottom-0 z-10 grid grid-cols-[1fr_2fr] gap-2 border-t border-border bg-surface px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:hidden">
-          <button type="button" className={cn(BTN, "h-11 justify-center")} onClick={() => setIsShowingMoreOptions((isShowing) => !isShowing)}>{isShowingMoreOptions ? "Fewer options" : "More options"}</button>
-          <button className={cn(PRI, "h-11 justify-center")} disabled={props.saving}>{props.saving ? "Saving..." : props.isNew ? "Book room" : "Save"}</button>
+        <div className="sticky bottom-0 z-10 flex items-center gap-2 border-t border-border bg-surface px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          <button type="button" className={cn(BTN, "max-sm:h-10 sm:hidden")} onClick={() => setIsShowingMoreOptions((isShowing) => !isShowing)}>{isShowingMoreOptions ? "Fewer options" : "More options"}</button>
+          <span className="flex-1" />
+          <button type="button" className={cn(BTN, "max-sm:h-10")} onClick={props.onClose}>Cancel</button>
+          <button className={cn(PRI, "max-sm:h-10")} disabled={props.saving}>{props.saving ? "Saving..." : props.isNew ? "Create meeting" : "Save changes"}</button>
         </div>
       </form>
     </Veil>
@@ -634,7 +658,7 @@ function GuestEmails({ value, onChange }: { value: string[]; onChange: (v: strin
   };
   return (
     <div className="mt-3 flex flex-col gap-1.5">
-      <div className="text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">Outside guests (email)</div>
+      <div className="text-[13px] font-medium text-ink">Outside guests</div>
       {value.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {value.map((email) => (
@@ -643,10 +667,10 @@ function GuestEmails({ value, onChange }: { value: string[]; onChange: (v: strin
         </div>
       )}
       <div className="flex gap-1.5">
-        <input className={CONTROL} type="email" placeholder="name@gmail.com" aria-label="Outside guest email" value={emailText} onChange={(event) => setEmailText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); add(); } }} />
+        <input className={FIELD_CONTROL} type="email" placeholder="name@gmail.com" aria-label="Outside guest email" value={emailText} onChange={(event) => setEmailText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); add(); } }} />
         <button type="button" className={chip(false)} onClick={add} disabled={!emailText.trim()}>Add</button>
       </div>
-      {emailError ? <div className="text-[12px] text-warning-text">{emailError}</div> : <div className="text-[12px] text-ink-muted">They get the invitation, any change, the reminder and the meeting link by email.</div>}
+      {emailError ? <div className="text-[12px] text-warning-text">{emailError}</div> : <div className="text-[12px] text-ink-muted">They get the invite, changes and link by email.</div>}
     </div>
   );
 }

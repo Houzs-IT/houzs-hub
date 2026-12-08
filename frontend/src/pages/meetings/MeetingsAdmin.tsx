@@ -150,7 +150,7 @@ export function RoomDialog({ initial, locations, futureBookings, saving, error, 
         </div>
         <div className={LABEL}>Open days<div className="flex flex-wrap gap-1.5">{DAY_NAMES.map((dayName, i) => <button key={dayName} type="button" className={chip(roomDraft.days.includes(i))} onClick={() => setRoomDraft({ ...roomDraft, days: toggle(roomDraft.days, i) })}>{dayName}</button>)}</div></div>
         <div className={LABEL}>Equipment<div className="flex flex-wrap gap-1.5">{EQUIPMENT.map((equipmentName) => <button key={equipmentName} type="button" className={chip(roomDraft.equipment.includes(equipmentName))} onClick={() => setRoomDraft({ ...roomDraft, equipment: toggle(roomDraft.equipment, equipmentName) })}>{equipmentName}</button>)}</div></div>
-        <div className={LABEL}>Colour in the calendar<div className="flex flex-wrap gap-2">{ROOM_COLORS.map((color) => <button key={color} type="button" aria-label={`Colour ${color}`} onClick={() => setRoomDraft({ ...roomDraft, color: color })} className="h-7 w-7 rounded-full" style={{ background: color, boxShadow: roomDraft.color === color ? `0 0 0 2px rgb(var(--hz-surface)), 0 0 0 4px ${color}` : undefined }} />)}</div></div>
+        <div className={LABEL}>Colour in the calendar<div className="flex flex-wrap gap-2">{ROOM_COLORS.map((color) => <button key={color} type="button" aria-label={`Colour ${color}`} onClick={() => setRoomDraft({ ...roomDraft, color: color })} className="tap h-7 w-7 rounded-full" style={{ background: color, boxShadow: roomDraft.color === color ? `0 0 0 2px rgb(var(--surface)), 0 0 0 4px ${color}` : undefined }} />)}</div></div>
         <div className="grid grid-cols-3 gap-2.5">
           <label className={LABEL}>Gap between meetings<select className={CONTROL} value={roomDraft.bufferMin} onChange={(event) => setRoomDraft({ ...roomDraft, bufferMin: Number(event.target.value) })}>{[[0, "None"], [10, "10 min"], [15, "15 min"], [30, "30 min"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
           <label className={LABEL}>Longest booking<select className={CONTROL} value={roomDraft.maxHours} onChange={(event) => setRoomDraft({ ...roomDraft, maxHours: Number(event.target.value) })}>{[[0, "No limit"], [1, "1 hour"], [2, "2 hours"], [3, "3 hours"], [4, "4 hours"], [8, "8 hours"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
@@ -160,7 +160,7 @@ export function RoomDialog({ initial, locations, futureBookings, saving, error, 
           {roomDraft.closures.map((closure, i) => (
             <div key={i} className="flex items-center gap-2 font-normal normal-case tracking-normal text-ink">
               <span className="rounded-full bg-warning-bg px-2 py-0.5 text-[11.5px] font-semibold text-warning-text">{closure.from === closure.to ? closure.from : `${closure.from} to ${closure.to}`}</span>{closure.reason}
-              <button type="button" aria-label="Remove closed dates" className="rounded-full p-1 hover:bg-surface-2" onClick={() => setRoomDraft({ ...roomDraft, closures: roomDraft.closures.filter((_, j) => j !== i) })}><X size={14} /></button>
+              <button type="button" aria-label="Remove closed dates" className="tap inline-flex items-center justify-center rounded-full p-1 hover:bg-surface-2" onClick={() => setRoomDraft({ ...roomDraft, closures: roomDraft.closures.filter((_, j) => j !== i) })}><X size={14} /></button>
             </div>
           ))}
           <div className="flex flex-wrap items-center gap-2 font-normal normal-case tracking-normal">
@@ -171,7 +171,7 @@ export function RoomDialog({ initial, locations, futureBookings, saving, error, 
             <button type="button" className={cn(BTN, "h-8")} disabled={!closureDraft.from} onClick={() => { setRoomDraft({ ...roomDraft, closures: [...roomDraft.closures, { from: closureDraft.from, to: closureDraft.to && closureDraft.to >= closureDraft.from ? closureDraft.to : closureDraft.from, reason: closureDraft.reason }] }); setClosureDraft({ from: "", to: "", reason: "" }); }}>Add</button>
           </div>
         </div>
-        <label className="flex items-center gap-2.5"><input type="checkbox" className="accent-[rgb(var(--hz-primary))]" checked={roomDraft.active} onChange={(event) => setRoomDraft({ ...roomDraft, active: event.target.checked })} />Open for booking</label>
+        <label className="flex items-center gap-2.5"><input type="checkbox" className="accent-[rgb(var(--primary))]" checked={roomDraft.active} onChange={(event) => setRoomDraft({ ...roomDraft, active: event.target.checked })} />Open for booking</label>
         {!roomDraft.active && futureBookings > 0 && <div className="rounded-lg bg-warning-bg px-3 py-2 text-[13px] text-warning-text">{futureBookings} meeting{futureBookings === 1 ? " is" : "s are"} still booked in this room. They stay booked; tell the organisers to move them, or add closed dates instead so only those days are blocked.</div>}
         {error && <div className="text-err">{error}</div>}
         <div className="flex justify-end gap-2"><button type="button" className={BTN} onClick={onClose}>Cancel</button><button className={PRI} disabled={saving}>{saving ? "Saving..." : "Save room"}</button></div>
@@ -180,8 +180,8 @@ export function RoomDialog({ initial, locations, futureBookings, saving, error, 
   );
 }
 
-export function LinksPage({ links, rooms, people, origin, onCreate, onToggle, flash }: {
-  links: GuestLink[] | null; rooms: Room[]; people: Map<string, Person>; origin: string; onCreate: () => void; onToggle: (l: GuestLink) => void; flash: (t: string) => void;
+export function LinksPage({ links, error, hasMore, isLoadingMore, onRetry, onLoadMore, rooms, people, origin, onCreate, onToggle, flash }: {
+  links: GuestLink[] | null; error: string | null; hasMore: boolean; isLoadingMore: boolean; onRetry: () => void; onLoadMore: () => void; rooms: Room[]; people: Map<string, Person>; origin: string; onCreate: () => void; onToggle: (l: GuestLink) => void; flash: (t: string) => void;
 }) {
   return (
     <section className={CARD}>
@@ -189,6 +189,13 @@ export function LinksPage({ links, rooms, people, origin, onCreate, onToggle, fl
         <div className="min-w-[240px] flex-1"><b>Guest booking links</b><div className="text-[13px] text-ink-secondary">Send one to a customer or supplier. They pick a day, a room and a time without logging in, and it is confirmed straight away. The link uses this ERP's address ({origin.replace(/^https?:\/\//, "")}).</div></div>
         <button type="button" className={PRI} onClick={onCreate}>+ Create link</button>
       </div>
+      {error && (
+        <div className="flex flex-wrap items-center gap-3 border-t border-border/60 px-4 py-3 text-err">
+          <span className="min-w-0 flex-1">{error}</span>
+          <button type="button" className={BTN} onClick={onRetry}>Retry</button>
+        </div>
+      )}
+      {!links && !error && <p className="border-t border-border/60 p-4 text-ink-muted">Loading...</p>}
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-[13.5px]">
           <thead><tr className="bg-surface-2 text-left text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">{["Link", "Rooms", "Longest", "Told", "Open", "Booked", "Status", ""].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2.5">{h}</th>)}</tr></thead>
@@ -216,6 +223,11 @@ export function LinksPage({ links, rooms, people, origin, onCreate, onToggle, fl
           </tbody>
         </table>
       </div>
+      {hasMore && (
+        <div className="flex justify-center border-t border-border/60 p-3">
+          <button type="button" className={BTN} disabled={isLoadingMore} onClick={onLoadMore}>{isLoadingMore ? "Loading..." : "Load more"}</button>
+        </div>
+      )}
     </section>
   );
 }
@@ -271,7 +283,7 @@ export function LinkDialog({ people, saving, error, onClose, onSave }: {
               {linkDraft.hosts.map((hostKey) => { const person = byKey.get(hostKey); return (
                 <span key={hostKey} className="inline-flex items-center gap-1 rounded-full bg-primary-soft py-1 pl-2.5 pr-1 text-[12.5px] font-medium text-primary-ink">
                   {person?.name ?? hostKey}{person?.company ? ` · ${person.company}` : ""}
-                  <button type="button" aria-label={`Remove ${person?.name ?? hostKey}`} className="rounded-full p-0.5 hover:bg-surface" onClick={() => toggle(hostKey)}><X size={13} /></button>
+                  <button type="button" aria-label={`Remove ${person?.name ?? hostKey}`} className="tap inline-flex items-center justify-center rounded-full p-0.5 hover:bg-surface" onClick={() => toggle(hostKey)}><X size={13} /></button>
                 </span>
               ); })}
             </div>
@@ -315,6 +327,7 @@ export function LogPage({ log, people, error }: { log: { at: string; who: string
   return (
     <section className={CARD}>
       {error && <p className="p-4 text-err">{error}</p>}
+      {!log && !error && <p className="p-4 text-ink-muted">Loading...</p>}
       {log?.length === 0 && <p className="p-4 text-ink-muted">No room or link changes yet.</p>}
       {log?.map((entry, i) => <div key={i} className="border-t border-border/60 px-4 py-2.5 text-[13.5px] first:border-t-0"><b>{personName(entry.who, people)}</b> {entry.text}<span className="text-ink-muted"> · {fmtDay(ms(entry.at))} {fmtTime(ms(entry.at))}</span></div>)}
     </section>
