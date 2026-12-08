@@ -85,7 +85,7 @@ const rowsTable = (rows: Row[]) =>
   `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:15px;line-height:1.6">${rows
     .map(([label, value]) => `<tr><td style="width:96px;color:#5b655f;vertical-align:top;padding:2px 0">${esc(label)}</td><td style="padding:2px 0">${value}</td></tr>`)
     .join("")}</table>`;
-const cardTop = (brand: Brand, bar = "#0f5c4c") => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:20px 12px;background:#f2f3f1">
+const cardTop = (brand: Brand, bar = "#0f5c4c") => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:20px 12px;background:#f2f3f1">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #dfe3dc;border-radius:10px;font-family:Arial,Helvetica,sans-serif;color:#1d2420">
 <tr><td style="padding:18px 24px;border-bottom:3px solid ${bar};font-size:13px;color:#5b655f;letter-spacing:.06em;text-transform:uppercase">${
   brand.logo
@@ -94,13 +94,11 @@ const cardTop = (brand: Brand, bar = "#0f5c4c") => `<!doctype html><html><head><
 }</td></tr>`;
 const cardFoot = (foot: string) => `<tr><td style="padding:14px 24px;border-top:1px solid #eceee9;font-size:12px;color:#7a837d">${esc(foot)}</td></tr>
 </table></body></html>`;
-function shell(options: { brand: Brand; bar?: string; kicker?: string; heading: string; rows: Row[]; button?: { label: string; url: string }; under?: string; foot: string }): string {
+function shell(options: { brand: Brand; bar?: string; heading: string; rows: Row[]; button?: { label: string; url: string }; foot: string }): string {
   return `${cardTop(options.brand, options.bar)}
-${options.kicker ? `<tr><td style="padding:22px 24px 0;font-size:13px;color:#0f5c4c;font-weight:bold;text-transform:uppercase;letter-spacing:.05em">${esc(options.kicker)}</td></tr>` : ""}
-<tr><td style="padding:${options.kicker ? "4px" : "22px"} 24px 6px;font-size:20px;font-weight:bold;line-height:1.3">${esc(options.heading)}</td></tr>
+<tr><td style="padding:22px 24px 6px;font-size:20px;font-weight:bold;line-height:1.3">${esc(options.heading)}</td></tr>
 <tr><td style="padding:6px 24px 16px">${rowsTable(options.rows)}</td></tr>
-${options.button ? `<tr><td style="padding:0 24px ${options.under ? "8px" : "22px"}"><a href="${esc(options.button.url)}" style="display:inline-block;background:#0f5c4c;color:#ffffff;text-decoration:none;font-weight:bold;padding:11px 20px;border-radius:6px;font-size:15px">${esc(options.button.label)}</a></td></tr>` : ""}
-${options.under ? `<tr><td style="padding:0 24px 22px;font-size:13px;color:#5b655f">${esc(options.under)}</td></tr>` : ""}
+${options.button ? `<tr><td style="padding:0 24px 22px"><a href="${esc(options.button.url)}" style="display:inline-block;background:#0f5c4c;color:#ffffff;text-decoration:none;font-weight:bold;padding:11px 20px;border-radius:6px;font-size:15px">${esc(options.button.label)}</a></td></tr>` : ""}
 ${cardFoot(options.foot)}`;
 }
 const plain = (heading: string, rows: Row[], extra: string[]) =>
@@ -112,10 +110,13 @@ const whenRow = (meeting: { start: number; end: number }): Row => [
 ];
 const mapsUrl = (address: string) => `https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(address)}`;
 const mapLink = (address: string) => `<br>${esc(address)}<br><a href="${mapsUrl(address)}" style="color:#0f5c4c">Open in Google Maps</a>`;
+function whereText(meeting: MailMeeting): string {
+  const videoAppName = meeting.videoType === "meet" ? "Google Meet" : meeting.videoType === "zoom" ? "Zoom" : meeting.videoUrl ? "Video link" : "No room";
+  return meeting.videoUrl ? `Online, ${videoAppName}` : videoAppName;
+}
 function whereRow(meeting: MailMeeting): Row {
   if (meeting.room) return ["Where", esc([meeting.room.name, meeting.room.floor, meeting.room.location].filter(Boolean).join(", ")) + (meeting.room.address ? mapLink(meeting.room.address) : "")];
-  const videoAppName = meeting.videoType === "meet" ? "Google Meet" : meeting.videoType === "zoom" ? "Zoom" : meeting.videoUrl ? "Video link" : "No room";
-  return ["Where", esc(meeting.videoUrl ? `Online, ${videoAppName}` : videoAppName)];
+  return ["Where", esc(whereText(meeting))];
 }
 const joinButton = (meeting: MailMeeting, erp: string | null) =>
   !meeting.room && meeting.videoUrl
@@ -124,76 +125,88 @@ const joinButton = (meeting: MailMeeting, erp: string | null) =>
       ? { label: "Open in the ERP", url: erp }
       : undefined;
 
+type MailRoom = { name: string; floor: string; location: string; address?: string };
+type FactsCard = { brand: Brand; kicker?: string; heading: string; when: { start: number; end: number }; before?: { start: number; end: number }; room: MailRoom | null; placeText: string; rows: Row[]; button?: { label: string; url: string }; under?: string; foot: string };
+
 const factLabel = (label: string) => `<div style="font-size:13px;color:#0f5c4c;font-weight:bold;padding-bottom:4px">${label}</div>`;
 const mapIconButton = (address: string, assetBase: string) =>
   `<a href="${mapsUrl(address)}" target="_blank" title="Open in Google Maps" style="display:inline-block;background:#ffffff;border:1px solid #c9dccf;border-radius:8px;padding:9px;line-height:0"><img src="${esc(assetBase)}/map-pin.png" width="20" height="20" alt="Open in Google Maps" style="display:block;border:0;width:20px;height:20px"></a>`;
+const newWindowButton = (button: { label: string; url: string }, assetBase: string) =>
+  `<a href="${esc(button.url)}" target="_blank" style="display:inline-block;background:#0f5c4c;color:#ffffff;text-decoration:none;font-weight:bold;padding:11px 18px 11px 20px;border-radius:6px;font-size:15px;line-height:20px">${esc(button.label)}&nbsp;&nbsp;<img src="${esc(assetBase)}/external.png" width="16" height="16" alt="" style="display:inline-block;border:0;width:16px;height:16px;vertical-align:-2px"></a>`;
 
-function inviteFactsBox(meeting: MailMeeting, assetBase: string): string {
-  const room = meeting.room;
+function factsBox(card: FactsCard): string {
+  const { when, before, room } = card;
+  const wasLine = before ? `<div style="font-size:14px;color:#7a837d;padding-top:6px">Was <span style="text-decoration:line-through">${esc(day(before.start))}, ${time(before.start)} - ${time(before.end)}</span></div>` : "";
   const place = room
     ? `<b>${esc(room.name)}</b>${[room.floor, room.location].filter(Boolean).map((part) => `, ${esc(part)}`).join("")}${room.address ? `<div style="font-size:14px;line-height:1.5;color:#4a544e;padding-top:2px">${esc(room.address)}</div>` : ""}`
-    : `<b>${whereRow(meeting)[1]}</b>`;
-  const mapCell = room?.address ? `<td width="40" style="width:40px;vertical-align:top;padding-left:12px">${mapIconButton(room.address, assetBase)}</td>` : "";
+    : `<b>${esc(card.placeText)}</b>`;
+  const mapCell = room?.address ? `<td width="40" style="width:40px;vertical-align:top;padding-left:12px">${mapIconButton(room.address, card.brand.assetBase)}</td>` : "";
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef5f1;border-radius:8px">
-<tr><td style="padding:16px 18px 14px;font-size:17px;line-height:1.45">${factLabel("When")}<b>${esc(day(meeting.start))}</b><br>${time(meeting.start)} - ${time(meeting.end)} <span style="font-size:14px;color:#4a544e">(Malaysia time)</span></td></tr>
+<tr><td style="padding:16px 18px 14px;font-size:17px;line-height:1.45">${factLabel(before ? "New time" : "When")}<b>${esc(day(when.start))}</b><br>${time(when.start)} - ${time(when.end)} <span style="font-size:14px;color:#4a544e">(Malaysia time)</span>${wasLine}</td></tr>
 <tr><td style="padding:0 18px"><div style="border-top:1px solid #d3e3da;font-size:0;line-height:0">&nbsp;</div></td></tr>
 <tr><td style="padding:14px 18px 16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="vertical-align:top;font-size:17px;line-height:1.45">${factLabel("Where")}${place}</td>${mapCell}</tr></table></td></tr>
 </table>`;
 }
 
-const newWindowButton = (button: { label: string; url: string }, assetBase: string) =>
-  `<a href="${esc(button.url)}" target="_blank" style="display:inline-block;background:#0f5c4c;color:#ffffff;text-decoration:none;font-weight:bold;padding:11px 18px 11px 20px;border-radius:6px;font-size:15px;line-height:20px">${esc(button.label)}&nbsp;&nbsp;<img src="${esc(assetBase)}/external.png" width="16" height="16" alt="" style="display:inline-block;border:0;width:16px;height:16px;vertical-align:-2px"></a>`;
+function factsCard(card: FactsCard): string {
+  return `${cardTop(card.brand)}
+${card.kicker ? `<tr><td style="padding:24px 24px 0;font-size:14px;color:#0f5c4c;font-weight:bold">${esc(card.kicker)}</td></tr>` : ""}
+<tr><td style="padding:${card.kicker ? "4px" : "24px"} 24px 16px;font-size:22px;font-weight:bold;line-height:1.3">${esc(card.heading)}</td></tr>
+<tr><td style="padding:0 24px 18px">${factsBox(card)}</td></tr>
+${card.rows.length ? `<tr><td style="padding:0 24px 20px">${rowsTable(card.rows)}</td></tr>` : ""}
+${card.button ? `<tr><td style="padding:0 24px ${card.under ? "8px" : "24px"}">${newWindowButton(card.button, card.brand.assetBase)}</td></tr>` : ""}
+${card.under ? `<tr><td style="padding:0 24px 22px;font-size:13px;color:#5b655f">${esc(card.under)}</td></tr>` : ""}
+${cardFoot(card.foot)}`;
+}
+
+const videoLinkRow = (meeting: MailMeeting): Row[] =>
+  !meeting.room && meeting.videoUrl ? [["Link", `<a href="${esc(meeting.videoUrl)}" style="color:#0f5c4c">${esc(meeting.videoUrl)}</a>`]] : [];
 
 export function renderInvite(meeting: MailMeeting, by: string, organizer: Person, people: Person[], erp: string | null, brand: Brand): Rendered {
   const organizerText = esc([organizer.name, organizer.company, organizer.department].filter(Boolean).join(", "));
   const detailRows: Row[] = [["Organiser", organizerText]];
   if (people.length) detailRows.push(["People", esc(people.map((person) => person.name).join(", "))]);
-  if (!meeting.room && meeting.videoUrl) detailRows.push(["Link", `<a href="${esc(meeting.videoUrl)}" style="color:#0f5c4c">${esc(meeting.videoUrl)}</a>`]);
+  detailRows.push(...videoLinkRow(meeting));
   if (meeting.notes) detailRows.push(["Agenda", esc(meeting.notes).replace(/\n/g, "<br>")]);
   const heading = `${by} invited you to ${meeting.title}`;
   const foot = `You are in this meeting, so you will get a reminder before it starts. Questions? Contact ${organizer.name}, the organiser.`;
   const button = erp ? { label: "Open in the ERP", url: erp } : joinButton(meeting, null);
-  const html = `${cardTop(brand)}
-<tr><td style="padding:24px 24px 16px;font-size:22px;font-weight:bold;line-height:1.3">${esc(heading)}</td></tr>
-<tr><td style="padding:0 24px 18px">${inviteFactsBox(meeting, brand.assetBase)}</td></tr>
-<tr><td style="padding:0 24px 20px">${rowsTable(detailRows)}</td></tr>
-${button ? `<tr><td style="padding:0 24px 24px">${newWindowButton(button, brand.assetBase)}</td></tr>` : ""}
-${cardFoot(foot)}`;
   return {
     subject: `Invitation: ${meeting.title}, ${shortDay(meeting.start)}, ${time(meeting.start)}`,
-    html,
+    html: factsCard({ brand, heading, when: meeting, room: meeting.room, placeText: whereText(meeting), rows: detailRows, button, foot }),
     text: plain(heading, [whenRow(meeting), whereRow(meeting), ...detailRows], [button ? `${button.label}: ${button.url}` : "", foot]),
   };
 }
 
 export function renderReminder(meeting: MailMeeting, minutes: number, organizer: Person, erp: string | null, brand: Brand): Rendered {
   const lead = minutes < 60 ? `${minutes} minutes` : minutes % 1440 === 0 ? `${minutes / 1440} day${minutes === 1440 ? "" : "s"}` : minutes % 60 === 0 ? `${minutes / 60} hour${minutes === 60 ? "" : "s"}` : `${minutes} minutes`;
-  const rows: Row[] = [whenRow(meeting), whereRow(meeting), ["Organiser", esc(organizer.name)]];
+  const rows: Row[] = [["Organiser", esc(organizer.name)]];
   const button = joinButton(meeting, erp);
   const foot = `Sent because you are in this meeting. Cannot make it? Tell ${organizer.name}, the organiser.`;
   return {
     subject: `Starts in ${lead}: ${meeting.title}, ${time(meeting.start)}`,
-    html: shell({ brand, kicker: `Starts in ${lead}`, heading: meeting.title, rows, button, under: !meeting.room && meeting.videoUrl ? meeting.videoUrl.replace(/^https:\/\//, "") : undefined, foot }),
-    text: plain(`Starts in ${lead}: ${meeting.title}`, rows, [button ? `${button.label}: ${button.url}` : "", foot]),
+    html: factsCard({ brand, kicker: `Starts in ${lead}`, heading: meeting.title, when: meeting, room: meeting.room, placeText: whereText(meeting), rows, button, under: !meeting.room && meeting.videoUrl ? meeting.videoUrl.replace(/^https:\/\//, "") : undefined, foot }),
+    text: plain(`Starts in ${lead}: ${meeting.title}`, [whenRow(meeting), whereRow(meeting), ...rows], [button ? `${button.label}: ${button.url}` : "", foot]),
   };
 }
 
 export function renderChanged(meeting: MailMeeting, by: string, before: { start: number; end: number }, organizer: Person, erp: string | null, brand: Brand): Rendered {
   const moved = before.start !== meeting.start || before.end !== meeting.end;
-  const rows: Row[] = moved
+  const textRows: Row[] = moved
     ? [
-        ["Now", `<b>${esc(day(meeting.start))}, ${time(meeting.start)} - ${time(meeting.end)}</b>`],
-        ["Was", `<span style="text-decoration:line-through;color:#7a837d">${esc(day(before.start))}, ${time(before.start)} - ${time(before.end)}</span>`],
+        ["Now", `${esc(day(meeting.start))}, ${time(meeting.start)} - ${time(meeting.end)}`],
+        ["Was", `${esc(day(before.start))}, ${time(before.start)} - ${time(before.end)}`],
         whereRow(meeting),
       ]
     : [whenRow(meeting), whereRow(meeting)];
-  if (!meeting.room && meeting.videoUrl) rows.push(["Link", `<a href="${esc(meeting.videoUrl)}" style="color:#0f5c4c">${esc(meeting.videoUrl)}</a>`]);
+  const rows = videoLinkRow(meeting);
   const heading = moved ? `${by} moved ${meeting.title}` : `${by} changed ${meeting.title}`;
   const foot = `Your reminder moves with it. If this does not work for you, tell ${organizer.name}, the organiser.`;
+  const button = erp ? { label: "Open in the ERP", url: erp } : undefined;
   return {
     subject: moved ? `Moved: ${meeting.title} is now ${shortDay(meeting.start)}, ${time(meeting.start)}` : `Changed: ${meeting.title}, ${shortDay(meeting.start)}, ${time(meeting.start)}`,
-    html: shell({ brand, heading, rows, button: erp ? { label: "Open in the ERP", url: erp } : undefined, foot }),
-    text: plain(heading, rows, [erp ? `Open in the ERP: ${erp}` : "", foot]),
+    html: factsCard({ brand, heading, when: meeting, before: moved ? before : undefined, room: meeting.room, placeText: whereText(meeting), rows, button, foot }),
+    text: plain(heading, [...textRows, ...rows], [button ? `${button.label}: ${button.url}` : "", foot]),
   };
 }
 
@@ -211,19 +224,17 @@ export function renderCancelled(meeting: MailMeeting, by: string, brand: Brand):
   };
 }
 
-export function renderGuestConfirm(booking: { code: string; guestName: string; title: string; people: number; start: number; end: number; room: { name: string; floor: string; location: string; address?: string } }, viewUrl: string | null, brand: Brand): Rendered {
-  const rows: Row[] = [
-    ["Booking", `<b>${esc(booking.code)}</b>`],
-    whenRow(booking),
-    ["Room", esc([booking.room.name, booking.room.floor, booking.room.location].filter(Boolean).join(", ")) + (booking.room.address ? mapLink(booking.room.address) : "")],
-    ["Meeting", esc(`${booking.title}, ${booking.people} ${booking.people === 1 ? "person" : "people"}`)],
-  ];
+export function renderGuestConfirm(booking: { code: string; guestName: string; title: string; people: number; start: number; end: number; room: MailRoom }, viewUrl: string | null, brand: Brand): Rendered {
+  const bookingRow: Row = ["Booking", `<b>${esc(booking.code)}</b>`];
+  const meetingRow: Row = ["Meeting", esc(`${booking.title}, ${booking.people} ${booking.people === 1 ? "person" : "people"}`)];
+  const roomRow: Row = ["Room", esc([booking.room.name, booking.room.floor, booking.room.location].filter(Boolean).join(", ")) + (booking.room.address ? mapLink(booking.room.address) : "")];
   const heading = `You are booked, ${booking.guestName}`;
   const foot = `Need to change the time? Cancel with the button above and book again with the same link.`;
+  const button = viewUrl ? { label: "View or cancel your booking", url: viewUrl } : undefined;
   return {
     subject: `Booked: ${booking.room.name}, ${shortDay(booking.start)}, ${time(booking.start)} (${booking.code})`,
-    html: shell({ brand, heading, rows, button: viewUrl ? { label: "View or cancel your booking", url: viewUrl } : undefined, foot }),
-    text: plain(heading, rows, [viewUrl ? `View or cancel your booking: ${viewUrl}` : "", foot]),
+    html: factsCard({ brand, heading, when: booking, room: booking.room, placeText: booking.room.name, rows: [bookingRow, meetingRow], button, foot }),
+    text: plain(heading, [bookingRow, whenRow(booking), roomRow, meetingRow], [button ? `${button.label}: ${button.url}` : "", foot]),
   };
 }
 
