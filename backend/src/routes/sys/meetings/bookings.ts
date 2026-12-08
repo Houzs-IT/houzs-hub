@@ -31,6 +31,8 @@ router.get("/meetings/:id{[0-9]+}", async (c) => {
   return c.json({ meeting: { ...forViewer(publicMeeting(meeting, Date.now()), inside), emails }, history: historyRows.map((h) => ({ at: h.at.toISOString(), who: h.who, text: h.text })), files });
 });
 
+const PAST_TIME_ERROR = "That time has passed. Pick a later one.";
+
 router.post("/meetings", async (c) => {
   const db = getDb(c.env);
   const actor = await loadActorKey(c, db);
@@ -41,6 +43,7 @@ router.post("/meetings", async (c) => {
   const starts = seriesStarts(meetingDraft.start, repeat, isIsoDate(body.repeatUntil) ? body.repeatUntil : null);
   const durationMs = meetingDraft.end - meetingDraft.start;
   const now = Date.now();
+  if (meetingDraft.end <= now) return c.json({ error: PAST_TIME_ERROR }, 400);
   const people = [organizer, ...meetingDraft.attendees.filter((a) => a !== organizer)];
   const seriesId = starts.length > 1 ? crypto.randomUUID() : null;
 
@@ -96,6 +99,8 @@ router.patch("/meetings/:id{[0-9]+}", async (c) => {
   if (meeting.guest && meeting.link_id) return c.json({ error: "A guest booking is changed by the guest, or cancelled." }, 409);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const meetingDraft = readDraft({ ...publicMeeting(meeting, now), roomId: meeting.room_id, videoType: meeting.video_type, videoUrl: meeting.video_url, attendees: meeting.people, guestEmails: meeting.guest_emails, ...body });
+  const isTimeChanged = meetingDraft.start !== meeting.starts_at.getTime() || meetingDraft.end !== meeting.ends_at.getTime();
+  if (isTimeChanged && meetingDraft.end <= now) return c.json({ error: PAST_TIME_ERROR }, 400);
   const scope = body.scope === "following" && meeting.series_id ? "following" : "one";
   const people = [meeting.organizer, ...meetingDraft.attendees.filter((a) => a !== meeting.organizer)];
 

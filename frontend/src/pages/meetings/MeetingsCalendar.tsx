@@ -44,7 +44,7 @@ export function MiniMonth({ anchor, onPick, week }: { anchor: number; onPick: (d
             <button key={cellDay} type="button" aria-label={fmtDay(cellDay)} onClick={() => onPick(cellDay)}
               className={cn(
                 "flex h-7 w-7 items-center justify-center rounded-full",
-                cellDay === today ? "bg-primary font-semibold text-white" : inWeek ? "bg-primary-soft text-ink" : "hover:bg-surface-2",
+                cellDay === today ? "bg-primary-soft font-semibold text-primary-ink ring-1 ring-inset ring-primary" : inWeek ? "bg-primary-soft text-ink" : "hover:bg-surface-2",
                 new Date(cellDay).getMonth() !== shownMonth.getMonth() && cellDay !== today && "text-ink-muted",
               )}>
               {new Date(cellDay).getDate()}
@@ -82,15 +82,17 @@ export function TimeGrid(props: CalProps & {
     const rawMinute = GRID_FROM * 60 + ((y - el.getBoundingClientRect().top) / HH) * 60;
     return Math.min(Math.max(GRID_FROM * 60, Math.floor(rawMinute / 30) * 30), GRID_TO * 60 - 60);
   };
+  const isPastSlot = (di: number, minute: number) => atHour(days[di], 0) + (minute + 30) * MIN <= now;
   const trackHover = (event: RPointerEvent<HTMLDivElement>, di: number) => {
-    if (event.pointerType !== "mouse" || drag || event.target !== event.currentTarget) { if (hoverSlot) setHoverSlot(null); return; }
     const minute = slotMinuteAt(event.currentTarget, event.clientY);
+    if (event.pointerType !== "mouse" || drag || event.target !== event.currentTarget || isPastSlot(di, minute)) { if (hoverSlot) setHoverSlot(null); return; }
     if (hoverSlot?.di !== di || hoverSlot.minute !== minute) setHoverSlot({ di, minute });
   };
   const colAt = (x: number) => cols.current.findIndex((c) => { if (!c) return false; const r = c.getBoundingClientRect(); return x >= r.left && x < r.right; });
 
   const begin = (event: RPointerEvent<HTMLDivElement>, di: number) => {
     if (event.button !== 0 || event.target !== event.currentTarget) return;
+    if (isPastSlot(di, slotMinuteAt(event.currentTarget, event.clientY))) return;
     const col = event.currentTarget;
     if (event.pointerType === "touch") {
       // On a phone a drag scrolls the page; a tap books an hour.
@@ -180,7 +182,7 @@ export function TimeGrid(props: CalProps & {
         {days.map((day) => (
           <div key={day} className="flex items-center justify-center gap-1.5 py-3 text-[13px]">
             <span className={day === today ? "text-primary" : "text-ink-muted"}>{DAY_NAMES[new Date(day).getDay()]}</span>
-            <span className={cn("rounded-md px-1.5 py-0.5 font-semibold tabular-nums", day === today ? "bg-primary text-white" : "text-ink")}>{new Date(day).getDate()}</span>
+            <span className={cn("rounded-md px-1.5 py-0.5 font-semibold tabular-nums", day === today ? "bg-primary text-primary-on" : day < today ? "text-ink-muted" : "text-ink")}>{new Date(day).getDate()}</span>
           </div>
         ))}
       </div>
@@ -198,7 +200,8 @@ export function TimeGrid(props: CalProps & {
             return (
               <div key={day} ref={(el) => { cols.current[di] = el; }} onPointerDown={(event) => begin(event, di)}
                 onPointerMove={(event) => trackHover(event, di)} onPointerLeave={() => setHoverSlot(null)}
-                className={cn("relative cursor-pointer border-l border-border/60", (dow === 0 || dow === 6) && "bg-surface-2/40")} style={{ touchAction: "pan-y" }}>
+                className={cn("relative border-l border-border/60", day < today ? "cursor-default bg-surface-dim/70" : "cursor-pointer", day >= today && (dow === 0 || dow === 6) && "bg-surface-2/40")} style={{ touchAction: "pan-y" }}>
+                {day === today && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 bg-surface-dim/70" style={{ height: Math.max(0, top(now)) }} />}
                 {hoverSlot?.di === di && !drag && (
                   <div aria-hidden="true" className="pointer-events-none absolute left-1 right-1 rounded-md border border-dashed border-primary/60 bg-primary-soft/70 overflow-hidden px-2 py-1 text-[12px] leading-4 text-primary-ink"
                     style={{ top: ((hoverSlot.minute - GRID_FROM * 60) / 60) * HH + 2, height: HH - 4 }}>
@@ -237,13 +240,13 @@ export function TimeGrid(props: CalProps & {
                   );
                 })}
                 {drag?.type === "new" && drag.di === di && (
-                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-[11.5px] text-white opacity-85"
+                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-[11.5px] text-primary-on opacity-85"
                     style={{ top: ((Math.min(drag.a, drag.b) - GRID_FROM * 60) / 60) * HH, height: (Math.abs(drag.b - drag.a) / 60) * HH }}>
                     <b className="block">(No title)</b>{fmtRange(atHour(day, 0) + Math.min(drag.a, drag.b) * MIN, atHour(day, 0) + Math.max(drag.a, drag.b) * MIN)}
                   </div>
                 )}
                 {drag?.type === "move" && startOfDay(drag.s) === day && (
-                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-[11.5px] text-white opacity-85" style={{ top: top(drag.s), height: ((drag.e - drag.s) / HOUR) * HH }}>
+                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-[11.5px] text-primary-on opacity-85" style={{ top: top(drag.s), height: ((drag.e - drag.s) / HOUR) * HH }}>
                     <b className="block truncate">{meetings.find((x) => x.id === drag.id)?.title}</b>{fmtRange(drag.s, drag.e)}
                   </div>
                 )}
@@ -338,7 +341,7 @@ function CompactMonth(props: CalProps & { anchor: number; cells: number[]; me?: 
           <button key={cellDay} type="button" aria-label={fmtDay(cellDay)} aria-pressed={cellDay === selectedDay} onClick={() => setPick({ anchor: props.anchor, day: cellDay })}
             className="flex min-h-11 flex-col items-center justify-center gap-0.5">
             <span className={cn("flex h-7 w-7 items-center justify-center rounded-full text-[13px]",
-              cellDay === selectedDay ? "bg-primary font-semibold text-white" : cellDay === today ? "font-semibold text-primary" : new Date(cellDay).getMonth() !== anchorMonth ? "text-ink-muted" : "text-ink")}>{new Date(cellDay).getDate()}</span>
+              cellDay === selectedDay ? "bg-primary font-semibold text-primary-on" : cellDay === today ? "font-semibold text-primary" : new Date(cellDay).getMonth() !== anchorMonth ? "text-ink-muted" : "text-ink")}>{new Date(cellDay).getDate()}</span>
             <span className="flex h-1 gap-0.5">{meetingsOn(cellDay).slice(0, 3).map((meeting) => <span key={meeting.id} className="h-1 w-1 rounded-full" style={{ background: props.colorOf(meeting) }} />)}</span>
           </button>
         ))}
@@ -362,9 +365,9 @@ export function MonthView(props: CalProps & { anchor: number; onDay: (d: number)
           const evs = props.meetings.filter((meeting) => startOfDay(ms(meeting.start)) === cellDay).sort((x, y) => ms(x.start) - ms(y.start));
           const other = new Date(cellDay).getMonth() !== anchorDate.getMonth();
           return (
-            <div key={cellDay} className="flex min-w-0 cursor-pointer flex-col gap-0.5 border-l border-t border-border/60 p-0.5" onClick={(event) => { if (event.target === event.currentTarget) props.onCreate(cellDay); }}>
+            <div key={cellDay} className={cn("flex min-w-0 flex-col gap-0.5 border-l border-t border-border/60 p-0.5", cellDay < today ? "cursor-default bg-surface-dim/70" : "cursor-pointer")} onClick={(event) => { if (event.target === event.currentTarget && cellDay >= today) props.onCreate(cellDay); }}>
               <button type="button" aria-label={fmtDay(cellDay)} onClick={() => props.onDay(cellDay)}
-                className={cn("mx-auto h-6 w-6 rounded-full text-[12px] font-medium", cellDay === today ? "bg-primary text-white" : other ? "text-ink-muted" : "text-ink")}>{new Date(cellDay).getDate()}</button>
+                className={cn("mx-auto h-6 w-6 rounded-full text-[12px] font-medium", cellDay === today ? "bg-primary text-primary-on" : other || cellDay < today ? "text-ink-muted" : "text-ink")}>{new Date(cellDay).getDate()}</button>
               {evs.slice(0, 3).map((meeting) => (
                 <button key={meeting.id} type="button" onClick={(event) => props.onOpen(meeting, event.clientX, event.clientY)}
                   className={cn("truncate rounded px-1.5 text-left text-[11.5px] leading-[18px] text-ink hover:bg-surface-2", meeting.status === "ended" && "opacity-55")}>
@@ -445,6 +448,7 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
   const xToMin = (el: HTMLElement, x: number) => { const rect = el.getBoundingClientRect(); return snapMinutes(fromHour * 60 + ((x - rect.left) / rect.width) * rangeMinutes); };
   const begin = (event: RPointerEvent<HTMLDivElement>, room: Room) => {
     if (event.target !== event.currentTarget) return;
+    if (atHour(props.day, 0) + (xToMin(event.currentTarget, event.clientX) + 30) * MIN <= props.now) return;
     event.preventDefault();
     const el = event.currentTarget;
     const cur = { rid: room.id, a: xToMin(el, event.clientX), b: xToMin(el, event.clientX) + 30 };
@@ -463,6 +467,7 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
     window.addEventListener("pointerup", up);
   };
   const pct = (t: number) => dayPercent(t, props.day, fromHour, rangeMinutes);
+  const pastPercent = props.day > startOfDay(props.now) ? 0 : Math.min(100, Math.max(0, pct(props.now)));
   return (
     <div className="flex-1 overflow-auto">
       <div className="min-w-[760px]">
@@ -480,6 +485,7 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
             </div>
             <div className="relative h-[84px] border-t border-border/60" onPointerDown={(event) => begin(event, room)}
               style={{ backgroundImage: `repeating-linear-gradient(to right, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${100 / hours}%)` }}>
+              {pastPercent > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 bg-surface-dim/70" style={{ width: `${pastPercent}%` }} />}
               {bookingsOf(room).map((m) => {
                 const org = props.people.get(m.organizer);
                 return (
@@ -492,7 +498,7 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
                 );
               })}
               {drag?.rid === room.id && (
-                <div className="pointer-events-none absolute bottom-2.5 top-2.5 rounded-md bg-primary px-2 py-1 text-[11.5px] text-white opacity-85"
+                <div className="pointer-events-none absolute bottom-2.5 top-2.5 rounded-md bg-primary px-2 py-1 text-[11.5px] text-primary-on opacity-85"
                   style={{ left: `${((drag.a - fromHour * 60) / rangeMinutes) * 100}%`, width: `${((drag.b - drag.a) / rangeMinutes) * 100}%` }}><b>(No title)</b></div>
               )}
               {startOfDay(props.now) === props.day && <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-[#ea4335]" style={{ left: `${pct(props.now)}%` }} />}
