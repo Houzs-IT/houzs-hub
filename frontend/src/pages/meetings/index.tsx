@@ -20,9 +20,11 @@ import { EmailPage, LinkDialog, LinksPage, LogPage, MyMeetings, RoomDialog, Room
 // Polling, not WebSockets: the calendar re-reads every minute.
 
 const POLL_MS = 60_000;
+const LOG_NEEDS_MANAGE = "You need Manage meeting rooms to see the change log.";
 const COLOR_KEY = "meetings.colorBy";
 const PANEL_KEY = "meetings.panel";
 const fresh = <T,>(path: string) => api.get<T>(path, { signal: new AbortController().signal });
+type GuestLinksReply = { links: GuestLink[]; nextCursor: number | null };
 const message = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong. Please try again.");
 
 function rangeFor(view: CalView, anchor: number, isPhone: boolean): [number, number] {
@@ -56,6 +58,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   const [bootError, setBootError] = useState<string | null>(null);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [calError, setCalError] = useState<string | null>(null);
+  const [hasLoadedCalendar, setHasLoadedCalendar] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [tick, setTick] = useState(0);
   const [colorBy, setColorBy] = useState<ColorBy>(() => { try { return (localStorage.getItem(COLOR_KEY) ?? "room") as ColorBy; } catch { return "room"; } });
@@ -74,6 +77,9 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   const [mine, setMine] = useState<{ meetings: Meeting[]; notifications: Notice[] } | null>(null);
   const [mineError, setMineError] = useState<string | null>(null);
   const [links, setLinks] = useState<GuestLink[] | null>(null);
+  const [linksNextCursor, setLinksNextCursor] = useState<number | null>(null);
+  const [linksError, setLinksError] = useState<string | null>(null);
+  const [isLoadingMoreLinks, setIsLoadingMoreLinks] = useState(false);
   const [log, setLog] = useState<{ at: string; who: string; text: string }[] | null>(null);
   const [logError, setLogError] = useState<string | null>(null);
   const [roomEdit, setRoomEdit] = useState<{ form: RoomForm; future: number } | null>(null);
@@ -117,7 +123,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   useEffect(() => {
     let live = true;
     const qs = `from=${encodeURIComponent(new Date(from).toISOString())}&to=${encodeURIComponent(new Date(to).toISOString())}`;
-    fresh<{ meetings: Meeting[] }>(`/api/meetings/calendar?${qs}`).then((r) => { if (live) { setMeetings(r.meetings); setCalError(null); } }).catch((error) => live && setCalError(message(error)));
+    fresh<{ meetings: Meeting[] }>(`/api/meetings/calendar?${qs}`).then((calendarReply) => { if (live) { setMeetings(calendarReply.meetings); setCalError(null); setHasLoadedCalendar(true); } }).catch((error) => live && setCalError(message(error)));
     return () => { live = false; };
   }, [from, to, tick]);
 
@@ -131,12 +137,39 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   }, [tab, tick, refreshUnread]);
   useEffect(() => {
     if (tab !== "links") return;
-    fresh<{ links: GuestLink[] }>("/api/meetings/links").then((r) => setLinks(r.links)).catch((error) => showError(error));
-  }, [tab, tick, flash]);
+    let live = true;
+    fresh<GuestLinksReply>("/api/meetings/links")
+      .then((linksReply) => {
+        if (!live) return;
+        const oldestFreshId = linksReply.links.at(-1)?.id ?? 0;
+        setLinks((current) => {
+          const olderPages = linksReply.nextCursor === null ? [] : (current ?? []).filter((link) => link.id < oldestFreshId);
+          if (olderPages.length === 0) setLinksNextCursor(linksReply.nextCursor);
+          return [...linksReply.links, ...olderPages];
+        });
+        setLinksError(null);
+      })
+      .catch((error) => live && setLinksError(message(error)));
+    return () => { live = false; };
+  }, [tab, tick]);
+  const loadMoreLinks = async () => {
+    if (linksNextCursor === null || isLoadingMoreLinks) return;
+    setIsLoadingMoreLinks(true);
+    try {
+      const nextPage = await fresh<GuestLinksReply>(`/api/meetings/links?cursor=${linksNextCursor}`);
+      setLinks((current) => [...(current ?? []), ...nextPage.links]);
+      setLinksNextCursor(nextPage.nextCursor);
+    } catch (error) { showError(error); } finally { setIsLoadingMoreLinks(false); }
+  };
+  const hasBooted = boot !== null;
+  const canManageRooms = !!boot?.canManage;
   useEffect(() => {
-    if (tab !== "log" || !boot?.canManage) return;
-    fresh<{ log: { at: string; who: string; text: string }[] }>("/api/meetings/log").then((r) => { setLog(r.log); setLogError(null); }).catch((error) => setLogError(message(error)));
-  }, [tab, tick, boot?.canManage]);
+    if (tab !== "log" || !hasBooted) return;
+    if (!canManageRooms) { setLogError(LOG_NEEDS_MANAGE); return; }
+    let live = true;
+    fresh<{ log: { at: string; who: string; text: string }[] }>("/api/meetings/log").then((logReply) => { if (live) { setLog(logReply.log); setLogError(null); } }).catch((error) => live && setLogError(message(error)));
+    return () => { live = false; };
+  }, [tab, tick, hasBooted, canManageRooms]);
 
   const me = boot?.me ?? "";
   const rooms: Room[] = boot?.rooms ?? [];
@@ -170,13 +203,15 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     setSaving(true);
     try {
       if (isNew) {
-        const result = await api.post<{ ids: number[]; created: number; skipped: number }>("/api/meetings/meetings", draftBody(draft));
+        const result = await api.post<{ ids: number[]; created: number; skipped: number; meetError: string | null }>("/api/meetings/meetings", draftBody(draft));
         if (result.ids[0]) await uploadFiles(result.ids[0]).catch((error) => flash(`Booked, but the files did not upload: ${message(error)}`));
-        flash(result.created > 1 ? `Booked ${result.created} meetings${result.skipped ? `; ${result.skipped} skipped because a room or person was busy` : ""}` : `Booked ${draft.title || "(No title)"}`);
+        if (result.meetError) flash(`Booked, but Google Meet made no link: ${result.meetError} Open the meeting to paste one.`);
+        else flash(result.created > 1 ? `Booked ${result.created} meetings${result.skipped ? `; ${result.skipped} skipped because a room or person was busy` : ""}` : `Booked ${draft.title || "(No title)"}`);
       } else {
-        const result = await api.patch<{ changed: number; skipped: number }>(`/api/meetings/meetings/${draft.id}`, { ...draftBody(draft), scope });
+        const result = await api.patch<{ changed: number; skipped: number; meetError: string | null }>(`/api/meetings/meetings/${draft.id}`, { ...draftBody(draft), scope });
         if (draft.id) await uploadFiles(draft.id).catch((error) => flash(`Saved, but the files did not upload: ${message(error)}`));
-        flash(result.skipped ? `Saved ${result.changed}; ${result.skipped} later meetings kept their time because someone was busy` : `Saved ${draft.title}`);
+        if (result.meetError) flash(`Saved, but Google Meet made no link: ${result.meetError} Paste one instead.`);
+        else flash(result.skipped ? `Saved ${result.changed}; ${result.skipped} later meetings kept their time because someone was busy` : `Saved ${draft.title}`);
       }
       setQuick(null);
       setEditor(null);
@@ -297,7 +332,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   );
 
   return (
-    <div className={cn("flex flex-col lg:min-h-0", !embedded && "lg:h-[calc(100dvh-64px)]")} style={{ "--meet-mine": "rgb(var(--hz-primary))", ...(embedded && { height: "100%" }) } as CSSProperties}>
+    <div className={cn("flex flex-col lg:min-h-0", !embedded && "lg:h-[calc(100dvh-64px)]")} style={{ "--meet-mine": "rgb(var(--primary))", ...(embedded && { height: "100%" }) } as CSSProperties}>
       <div className={cn("px-4 sm:px-6", embedded ? "pt-1" : "pt-4")}>
         {!embedded && <h1 className="text-[22px] font-bold text-ink">Meetings</h1>}
         {!embedded && <p className="mb-2 hidden text-[13px] text-ink-secondary sm:block">Meeting rooms shared by every company. Book anyone from any company; they see it in their own ERP.</p>}
@@ -349,14 +384,14 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
             </div>
           )}
           {calError && <div className="bg-err-bg px-4 py-2 text-[13px] text-err">The calendar could not be loaded: {calError}</div>}
+          {!hasLoadedCalendar && !calError && <div className="px-4 py-1.5 text-[12.5px] text-ink-muted" role="status">Loading meetings...</div>}
           <div className="flex min-h-0 flex-1">
             <aside className={cn("hidden w-[248px] flex-none flex-col gap-3.5 overflow-auto [scrollbar-width:thin] border-r border-border bg-surface p-3.5", isPanelOpen && "lg:flex")}>
-              <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className="flex h-[52px] items-center gap-2.5 self-start rounded-2xl bg-primary-soft pl-4 pr-5 font-semibold text-primary-ink shadow-md">
-                <span className="text-[24px] leading-none" aria-hidden="true">+</span>Book a room
+              <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "self-start")}>+ Book a room
               </button>
               <MiniMonth anchor={anchor} week={view === "week" || view === "workweek"} onPick={setAnchor} />
               {filterSections}
-              <p className="text-[12px] leading-[17px] text-ink-muted">Drag across empty time to book. Drag a meeting to move it, drag its bottom edge to change the length.</p>
+              <p className="text-[12px] leading-[17px] text-ink-muted">Click empty time to quick book, or drag across it. Drag a meeting to move it, drag its bottom edge to change the length.</p>
             </aside>
             <AnimatePresence>
               {isFilterSheetShown && (
@@ -403,7 +438,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
             onAdd={() => { setDialogError(null); setRoomEdit({ form: roomForm(null, rooms.length), future: 0 }); }}
             onEdit={(r) => { setDialogError(null); setRoomEdit({ form: roomForm(r, rooms.length), future: meetings.filter((m) => m.roomId === r.id && ms(m.start) > now).length }); }}
             onBook={(r) => { patch({ tab: null, view: "rooms" }); setEditor({ draft: newDraft(undefined, undefined, r.id), isNew: true }); }} />}
-          {tab === "links" && <LinksPage links={links} rooms={rooms} people={people} origin={window.location.origin} flash={flash}
+          {tab === "links" && <LinksPage links={links} error={linksError} hasMore={linksNextCursor !== null} isLoadingMore={isLoadingMoreLinks} onRetry={reload} onLoadMore={() => void loadMoreLinks()} rooms={rooms} people={people} origin={window.location.origin} flash={flash}
             onCreate={() => { setDialogError(null); setLinkEdit(true); }}
             onToggle={async (l) => { try { await api.patch(`/api/meetings/links/${l.id}`, { active: !l.active }); reload(); } catch (e) { showError(e); } }} />}
           {tab === "email" && <EmailPage erpName={erpName} />}
@@ -422,7 +457,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
       {quick && <QuickBook draft={quick} rooms={rooms} people={boot?.people ?? []} busyRooms={busyRoomsFor(quick)} saving={saving} onClose={() => setQuick(null)} onMore={(d) => { setQuick(null); setPendingFiles([]); setEditor({ draft: d, isNew: true }); }} onSave={(d) => void save(d, true)} />}
       {editor && (
         <MeetingEditor draft={editor.draft} isNew={editor.isNew} me={me} rooms={rooms} people={boot?.people ?? []} peopleMap={people} meetings={meetings} now={now}
-          makeMeet={boot?.meetConnected ? () => api.post<{ url: string }>("/api/meetings/meet-link").then((r) => r.url) : null}
+          canMakeMeet={Boolean(boot?.meetConnected)}
           busyRooms={busyRoomsFor(editor.draft)} saving={saving} pendingFiles={pendingFiles} onFiles={setPendingFiles} onClose={() => setEditor(null)}
           onSave={(d) => {
             const orig = meetings.find((m) => m.id === d.id);

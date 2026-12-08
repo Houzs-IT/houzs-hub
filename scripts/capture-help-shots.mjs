@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const BASE_URL = (process.env.BASE_URL ?? "http://localhost:5180").replace(/\/$/, "");
+const BASE_URL = (process.env.BASE_URL ?? "http://localhost:6767").replace(/\/$/, "");
 const VIEWPORT = { width: 1280, height: 800 };
 const OUT_DIR = join(ROOT, "frontend", "public", "help-shots");
 const DATA_FILE = join(ROOT, "backend", "src", "services", "mcp", "howto", "help-shots-data.ts");

@@ -18,6 +18,7 @@ export default defineConfig({
   define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
   server: {
     port: 6767,
-    proxy: { "/api": { target: "http://127.0.0.1:8788", changeOrigin: false, ws: true } },
+    strictPort: true,
+    proxy: { "/api": { target: "http://127.0.0.1:8789", changeOrigin: false, ws: true } },
   },
 });

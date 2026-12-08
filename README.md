@@ -115,7 +115,7 @@ npm run build
 npm run dev
 ```
 
-Open <http://localhost:5180> and sign in. The API runs on port 8787.
+Open <http://localhost:6767> and sign in. The API runs on port 8789.
 
 Which database each part uses:
 

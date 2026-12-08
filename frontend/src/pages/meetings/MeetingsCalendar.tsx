@@ -7,7 +7,7 @@ import {
   type Meeting, type Person, type Room,
 } from "./meetings";
 
-const HH = 48; // pixels per hour in the time grid
+const HH = 56; // pixels per hour in the time grid
 
 export type CalProps = {
   meetings: Meeting[];
@@ -32,8 +32,8 @@ export function MiniMonth({ anchor, onPick, week }: { anchor: number; onPick: (d
       <div className="flex items-center justify-between px-1 pb-1">
         <span className="text-[13px] font-medium text-ink">{MONTH_NAMES[shownMonth.getMonth()]} {shownMonth.getFullYear()}</span>
         <span className="flex">
-          <button type="button" aria-label="Previous month" className="rounded-full p-1 text-ink-secondary hover:bg-surface-2" onClick={() => step(-1)}><ChevronLeft size={16} /></button>
-          <button type="button" aria-label="Next month" className="rounded-full p-1 text-ink-secondary hover:bg-surface-2" onClick={() => step(1)}><ChevronRight size={16} /></button>
+          <button type="button" aria-label="Previous month" className="tap inline-flex items-center justify-center rounded-full p-1 text-ink-secondary hover:bg-surface-2" onClick={() => step(-1)}><ChevronLeft size={16} /></button>
+          <button type="button" aria-label="Next month" className="tap inline-flex items-center justify-center rounded-full p-1 text-ink-secondary hover:bg-surface-2" onClick={() => step(1)}><ChevronRight size={16} /></button>
         </span>
       </div>
       <div className="grid grid-cols-7 justify-items-center gap-0.5 text-[11px]">
@@ -69,6 +69,7 @@ export function TimeGrid(props: CalProps & {
   const scroller = useRef<HTMLDivElement>(null);
   const cols = useRef<(HTMLDivElement | null)[]>([]);
   const [drag, setDrag] = useState<Drag>(null);
+  const [hoverSlot, setHoverSlot] = useState<{ di: number; minute: number } | null>(null);
   const today = startOfDay(now);
   const earliestMeetingMinute = meetings.reduce((earliest, meeting) => (days.includes(startOfDay(ms(meeting.start))) ? Math.min(earliest, minutesOfDay(ms(meeting.start))) : earliest), Infinity);
   useEffect(() => {
@@ -77,6 +78,15 @@ export function TimeGrid(props: CalProps & {
     if (scroller.current) scroller.current.scrollTop = (scrollHour - GRID_FROM) * HH;
   }, [days[0], days.length, earliestMeetingMinute]);
   const yToMin = (el: HTMLElement, y: number) => snapMinutes(GRID_FROM * 60 + ((y - el.getBoundingClientRect().top) / HH) * 60);
+  const slotMinuteAt = (el: HTMLElement, y: number) => {
+    const rawMinute = GRID_FROM * 60 + ((y - el.getBoundingClientRect().top) / HH) * 60;
+    return Math.min(Math.max(GRID_FROM * 60, Math.floor(rawMinute / 30) * 30), GRID_TO * 60 - 60);
+  };
+  const trackHover = (event: RPointerEvent<HTMLDivElement>, di: number) => {
+    if (event.pointerType !== "mouse" || drag || event.target !== event.currentTarget) { if (hoverSlot) setHoverSlot(null); return; }
+    const minute = slotMinuteAt(event.currentTarget, event.clientY);
+    if (hoverSlot?.di !== di || hoverSlot.minute !== minute) setHoverSlot({ di, minute });
+  };
   const colAt = (x: number) => cols.current.findIndex((c) => { if (!c) return false; const r = c.getBoundingClientRect(); return x >= r.left && x < r.right; });
 
   const begin = (event: RPointerEvent<HTMLDivElement>, di: number) => {
@@ -85,7 +95,7 @@ export function TimeGrid(props: CalProps & {
     if (event.pointerType === "touch") {
       // On a phone a drag scrolls the page; a tap books an hour.
       const y0 = event.clientY;
-      const m1 = snapMinutes(yToMin(col, event.clientY), 30);
+      const m1 = slotMinuteAt(col, event.clientY);
       const up = (ev: PointerEvent) => {
         window.removeEventListener("pointerup", up);
         if (Math.abs(ev.clientY - y0) < 10) { const s = atHour(days[di], 0) + m1 * MIN; props.onCreate(s, s + HOUR); }
@@ -94,13 +104,21 @@ export function TimeGrid(props: CalProps & {
       return;
     }
     event.preventDefault();
+    setHoverSlot(null);
+    const y0 = event.clientY;
     const cur = { type: "new" as const, di, a: yToMin(col, event.clientY), b: yToMin(col, event.clientY) + 30 };
-    setDrag({ ...cur });
-    const mv = (ev: PointerEvent) => { cur.b = Math.max(cur.a + 15, yToMin(col, ev.clientY)); setDrag({ ...cur }); };
+    let didDrag = false;
+    const mv = (ev: PointerEvent) => {
+      if (!didDrag && Math.abs(ev.clientY - y0) < 5) return;
+      didDrag = true;
+      cur.b = Math.max(cur.a + 15, yToMin(col, ev.clientY));
+      setDrag({ ...cur });
+    };
     const up = () => {
       window.removeEventListener("pointermove", mv);
       window.removeEventListener("pointerup", up);
       setDrag(null);
+      if (!didDrag) { const slotStart = atHour(days[di], 0) + slotMinuteAt(col, y0) * MIN; props.onCreate(slotStart, slotStart + HOUR); return; }
       const s = atHour(days[cur.di], 0) + Math.min(cur.a, cur.b) * MIN;
       let en = atHour(days[cur.di], 0) + Math.max(cur.a, cur.b) * MIN;
       if (en - s < 30 * MIN) en = s + HOUR;
@@ -154,23 +172,23 @@ export function TimeGrid(props: CalProps & {
   };
 
   const top = (t: number) => ((minutesOfDay(t) - GRID_FROM * 60) / 60) * HH;
-  const template = `52px repeat(${days.length}, minmax(0, 1fr))`;
+  const template = `60px repeat(${days.length}, minmax(0, 1fr))`;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="grid border-b border-border pr-2" style={{ gridTemplateColumns: template }}>
-        <div className="self-end pb-1 text-[10px] text-ink-muted">GMT+8</div>
+        <div className="self-center text-center text-[10px] text-ink-muted">GMT+8</div>
         {days.map((day) => (
-          <div key={day} className={cn("py-1.5 text-center text-[11px] font-medium", day === today ? "text-primary" : "text-ink-muted")}>
-            {DAY_NAMES[new Date(day).getDay()].toUpperCase()}
-            <span className={cn("mx-auto mt-0.5 flex h-9 w-9 items-center justify-center rounded-full text-[19px] font-normal", day === today ? "bg-primary text-white" : "text-ink")}>{new Date(day).getDate()}</span>
+          <div key={day} className="flex items-center justify-center gap-1.5 py-3 text-[13px]">
+            <span className={day === today ? "text-primary" : "text-ink-muted"}>{DAY_NAMES[new Date(day).getDay()]}</span>
+            <span className={cn("rounded-md px-1.5 py-0.5 font-semibold tabular-nums", day === today ? "bg-primary text-white" : "text-ink")}>{new Date(day).getDate()}</span>
           </div>
         ))}
       </div>
       <div ref={scroller} className="relative max-h-[70dvh] flex-1 overflow-auto lg:max-h-none">
-        <div className="relative grid" style={{ gridTemplateColumns: template, height: (GRID_TO - GRID_FROM) * HH, backgroundImage: `repeating-linear-gradient(to bottom, rgb(var(--hz-border) / 0.6) 0, rgb(var(--hz-border) / 0.6) 1px, transparent 1px, transparent ${HH}px)` }}>
-          <div className="pr-2 text-right text-[10px] text-ink-muted">
+        <div className="relative grid" style={{ gridTemplateColumns: template, height: (GRID_TO - GRID_FROM) * HH, backgroundImage: `repeating-linear-gradient(to bottom, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${HH}px)` }}>
+          <div className="bg-surface pr-3 text-right text-[12px] text-ink-muted">
             {Array.from({ length: GRID_TO - GRID_FROM }, (_, i) => GRID_FROM + i).map((hourOfDay) => (
-              <div key={hourOfDay} style={{ height: HH, transform: "translateY(-6px)" }}>{hourOfDay === GRID_FROM ? "" : `${hourOfDay % 12 || 12} ${hourOfDay < 12 ? "AM" : "PM"}`}</div>
+              <div key={hourOfDay} style={{ height: HH, transform: "translateY(-8px)" }}>{hourOfDay === GRID_FROM ? "" : `${hourOfDay % 12 || 12} ${hourOfDay < 12 ? "am" : "pm"}`}</div>
             ))}
           </div>
           {days.map((day, di) => {
@@ -179,7 +197,15 @@ export function TimeGrid(props: CalProps & {
             const dow = new Date(day).getDay();
             return (
               <div key={day} ref={(el) => { cols.current[di] = el; }} onPointerDown={(event) => begin(event, di)}
-                className={cn("relative border-l border-border/60", (dow === 0 || dow === 6) && "bg-surface-2/40")} style={{ touchAction: "pan-y" }}>
+                onPointerMove={(event) => trackHover(event, di)} onPointerLeave={() => setHoverSlot(null)}
+                className={cn("relative cursor-pointer border-l border-border/60", (dow === 0 || dow === 6) && "bg-surface-2/40")} style={{ touchAction: "pan-y" }}>
+                {hoverSlot?.di === di && !drag && (
+                  <div aria-hidden="true" className="pointer-events-none absolute left-1 right-1 rounded-md border border-dashed border-primary/60 bg-primary-soft/70 overflow-hidden px-2 py-1 text-[12px] leading-4 text-primary-ink"
+                    style={{ top: ((hoverSlot.minute - GRID_FROM * 60) / 60) * HH + 2, height: HH - 4 }}>
+                    <b className="block truncate font-semibold">+ {fmtTime(atHour(day, 0) + hoverSlot.minute * MIN)}</b>
+                    <span className="block truncate">Quick book</span>
+                  </div>
+                )}
                 {laid.map(({ item, lane, lanes: n0, cluster }) => {
                   const n = Math.min(n0, 4);
                   const m = item.m;
@@ -188,7 +214,7 @@ export function TimeGrid(props: CalProps & {
                     const extra = laid.filter((x) => x.cluster === cluster && x.lane >= 3).length;
                     return (
                       <button key={m.id} type="button" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => props.onOpen(m, event.clientX, event.clientY)}
-                        className="absolute h-[22px] rounded-md bg-surface-2 text-center text-[11.5px] font-semibold text-ink" style={{ top: top(item.start), left: "calc(75% + 2px)", width: "calc(25% - 6px)" }}>+{extra}</button>
+                        className="absolute h-[22px] rounded-md bg-surface-2 text-center text-[11.5px] font-semibold text-ink" style={{ top: top(item.start) + 2, left: "calc(75% + 2px)", width: "calc(25% - 6px)" }}>+{extra}</button>
                     );
                   }
                   const blockHeightPx = Math.max(18, ((item.end - item.start) / HOUR) * HH);
@@ -198,10 +224,10 @@ export function TimeGrid(props: CalProps & {
                     <div key={m.id} role="button" tabIndex={0} aria-label={`${m.title}, ${fmtRange(item.start, item.end)}`}
                       onPointerDown={(event) => grab(event, m, "move")}
                       onKeyDown={(event) => { if (event.key === "Enter") { const r = event.currentTarget.getBoundingClientRect(); props.onOpen(m, r.right, r.top); } }}
-                      className={cn("absolute cursor-pointer select-none overflow-hidden rounded-md border border-surface px-1.5 py-0.5 text-[11.5px] leading-[15px] text-white", m.status === "ended" && "opacity-55", m.status === "live" && "ring-2 ring-synced ring-offset-1")}
-                      style={{ top: top(item.start), height: blockHeightPx - 2, left: `calc(${(lane / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 6px)`, background: props.colorOf(m), touchAction: "pan-y" }}>
-                      <b className="block truncate text-[12px] font-semibold">{m.status === "live" ? "Live · " : ""}{m.title || "(No title)"}</b>
-                      {blockHeightPx > 30 && <span className="block truncate">{fmtRange(item.start, item.end)}</span>}
+                      className={cn("absolute cursor-pointer select-none overflow-hidden rounded-md px-2 py-1.5 text-[12px] leading-4 text-white", blockHeightPx < 34 && "py-0.5", m.status === "ended" && "opacity-55", m.status === "live" && "ring-2 ring-synced ring-offset-1")}
+                      style={{ top: top(item.start) + 2, height: blockHeightPx - 4, left: `calc(${(lane / n) * 100}% + 4px)`, width: `calc(${100 / n}% - 8px)`, background: props.colorOf(m), touchAction: "pan-y" }}>
+                      <b className="block truncate text-[12.5px] font-medium">{m.status === "live" ? "Live · " : ""}{m.title || "(No title)"}</b>
+                      {blockHeightPx > 34 && <span className="block truncate opacity-80">{fmtTime(item.start)}</span>}
                       {blockHeightPx > 46 && room && <span className="block truncate">{room.name}</span>}
                       {blockHeightPx > 62 && <span className="block truncate opacity-90">{m.guest ? `Guest · host ${personName(m.organizer, props.people)}` : [org?.company, org?.department].filter(Boolean).join(" · ")}</span>}
                       {!m.guest && m.status !== "ended" && props.canChange(m) && (
@@ -211,13 +237,13 @@ export function TimeGrid(props: CalProps & {
                   );
                 })}
                 {drag?.type === "new" && drag.di === di && (
-                  <div className="pointer-events-none absolute left-0.5 right-1.5 rounded-md bg-primary px-1.5 py-0.5 text-[11.5px] text-white opacity-85"
+                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-[11.5px] text-white opacity-85"
                     style={{ top: ((Math.min(drag.a, drag.b) - GRID_FROM * 60) / 60) * HH, height: (Math.abs(drag.b - drag.a) / 60) * HH }}>
                     <b className="block">(No title)</b>{fmtRange(atHour(day, 0) + Math.min(drag.a, drag.b) * MIN, atHour(day, 0) + Math.max(drag.a, drag.b) * MIN)}
                   </div>
                 )}
                 {drag?.type === "move" && startOfDay(drag.s) === day && (
-                  <div className="pointer-events-none absolute left-0.5 right-1.5 rounded-md bg-primary px-1.5 py-0.5 text-[11.5px] text-white opacity-85" style={{ top: top(drag.s), height: ((drag.e - drag.s) / HOUR) * HH }}>
+                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-[11.5px] text-white opacity-85" style={{ top: top(drag.s), height: ((drag.e - drag.s) / HOUR) * HH }}>
                     <b className="block truncate">{meetings.find((x) => x.id === drag.id)?.title}</b>{fmtRange(drag.s, drag.e)}
                   </div>
                 )}
@@ -231,6 +257,7 @@ export function TimeGrid(props: CalProps & {
           })}
         </div>
       </div>
+      <p className="m-0 hidden border-t border-border bg-surface-2 px-4 py-3 text-[13px] text-ink-muted md:block">Click the grid to quick book an hour, or drag to block out time. Drag a meeting to move it, or its bottom edge to resize.</p>
     </div>
   );
 }
@@ -452,7 +479,7 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
               <div className="mt-0.5 text-[12px] text-ink-muted">{[room.floor, `${room.seats} seats`].filter(Boolean).join(" · ")}</div>
             </div>
             <div className="relative h-[84px] border-t border-border/60" onPointerDown={(event) => begin(event, room)}
-              style={{ backgroundImage: `repeating-linear-gradient(to right, rgb(var(--hz-border) / 0.6) 0, rgb(var(--hz-border) / 0.6) 1px, transparent 1px, transparent ${100 / hours}%)` }}>
+              style={{ backgroundImage: `repeating-linear-gradient(to right, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${100 / hours}%)` }}>
               {bookingsOf(room).map((m) => {
                 const org = props.people.get(m.organizer);
                 return (
