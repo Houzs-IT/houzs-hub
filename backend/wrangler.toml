@@ -71,4 +71,4 @@ crons = ["*/5 * * * *"]
 enabled = true
 
 [dev]
-port = 8788
+port = 8789
