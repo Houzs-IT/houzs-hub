@@ -153,8 +153,8 @@ export default function SoundTrimDialog({ source, volume, onSave, onClose }: Sou
     >
       <div className="flex items-center gap-2 border-b border-line py-2 pl-5 pr-2">
         <div className="min-w-0 flex-1">
-          <div className="text-[15px] font-bold">Trim sound</div>
-          <div className="truncate text-[12px] text-ink-subtle">{source?.name}</div>
+          <div className="text-title font-bold">Trim sound</div>
+          <div className="truncate text-meta text-ink-subtle">{source?.name}</div>
         </div>
         <button type="button" className="btn-subtle h-10 w-10 px-0" aria-label="Close" onClick={onClose}>
           <X className="h-4 w-4" />
@@ -162,9 +162,9 @@ export default function SoundTrimDialog({ source, volume, onSave, onClose }: Sou
       </div>
 
       <div className="px-5 py-4">
-        <p className="text-[12px] text-ink-subtle">Drag the two handles to pick the part that plays.</p>
+        <p className="text-meta text-ink-subtle">Drag the two handles to pick the part that plays.</p>
         {error && (
-          <p role="alert" className="mt-3 rounded-md bg-loz-red px-3 py-2 text-[12.5px] font-medium text-loz-red-ink">
+          <p role="alert" className="mt-3 rounded-md bg-loz-red px-3 py-2 text-meta font-medium text-loz-red-ink">
             {error}
           </p>
         )}
@@ -180,7 +180,7 @@ export default function SoundTrimDialog({ source, volume, onSave, onClose }: Sou
               >
                 {playhead === null ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
               </button>
-              <span className="text-[12px] font-semibold tabular-nums text-primary">{(end - start).toFixed(2)}s</span>
+              <span className="text-meta font-semibold tabular-nums text-primary">{(end - start).toFixed(2)}s</span>
             </div>
 
             <div ref={track} className="relative h-24 min-w-0 flex-1">
@@ -236,7 +236,7 @@ export default function SoundTrimDialog({ source, volume, onSave, onClose }: Sou
           </div>
         )}
         {clip && (
-          <div className="mt-1.5 flex justify-between pl-[88px] pr-5 text-[11.5px] tabular-nums text-ink-subtle">
+          <div className="mt-1.5 flex justify-between pl-[88px] pr-5 text-label tabular-nums text-ink-subtle">
             <span>Start {start.toFixed(2)}s</span>
             <span>End {end.toFixed(2)}s</span>
           </div>

@@ -9,17 +9,17 @@ import {
 import { prefersReducedMotion } from "../tickets/board-motion";
 
 export const CONTROL =
-  "w-full rounded-md border border-border bg-surface px-3 py-2 text-[13px] text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none";
-export const LABEL = "flex flex-col gap-1 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted";
-const FIELD_LABEL = "flex min-w-0 flex-col gap-1 text-[13px] font-medium text-ink";
-const FIELD_BOX = "tap h-8 rounded-md border border-border bg-surface px-3 text-[13px] font-normal text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none";
+  "w-full rounded-md border border-border bg-surface px-3 py-2 text-body text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none";
+export const LABEL = "flex flex-col gap-1 text-label font-semibold uppercase tracking-wide text-ink-muted";
+const FIELD_LABEL = "flex min-w-0 flex-col gap-1 text-body font-medium text-ink";
+const FIELD_BOX = "tap h-8 rounded-md border border-border bg-surface px-3 text-body font-normal text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none";
 const FIELD_CONTROL = cn(FIELD_BOX, "w-full");
 const FIELD_SELECT = cn(FIELD_CONTROL, "field-select");
-const FIELD_HINT = "text-[12px] font-normal text-ink-muted";
+const FIELD_HINT = "text-meta font-normal text-ink-muted";
 const LABEL_ROW = "inline-flex items-center gap-1.5";
-const BTN = "tap inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-3.5 text-[13px] font-medium text-ink hover:bg-surface-2 disabled:opacity-50";
-const PRI = "tap inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-on hover:opacity-90 disabled:opacity-50";
-const CHIP = "tap inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium";
+const BTN = "tap inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-3.5 text-body font-medium text-ink hover:bg-surface-2 disabled:opacity-50";
+const PRI = "tap inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-body font-semibold text-primary-on hover:opacity-90 disabled:opacity-50";
+const CHIP = "tap inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-meta font-medium";
 export const chip = (on: boolean) => cn(CHIP, on ? "border-primary bg-primary-soft text-primary-ink" : "border-border bg-surface text-ink");
 export { BTN, PRI };
 
@@ -59,16 +59,16 @@ export function PersonSearch({ people, exclude, onPick, placeholder, isDropdown 
         onFocus={() => setIsListOpen(true)} onBlur={() => setIsListOpen(false)}
         onKeyDown={(event) => { if (event.key === "Escape") setIsListOpen(false); }} />
       {isDropdown && isListOpen && query && hits.length === 0 && (
-        <div className="absolute inset-x-0 top-full z-30 mt-1 rounded-lg border border-border bg-surface px-3 py-2 text-[13px] text-ink-muted shadow-lg">No one matches "{query}".</div>
+        <div className="absolute inset-x-0 top-full z-30 mt-1 rounded-lg border border-border bg-surface px-3 py-2 text-body text-ink-muted shadow-lg">No one matches "{query}".</div>
       )}
       {hits.length > 0 && (isListOpen || !isDropdown) && (
         <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-auto rounded-lg border border-border bg-surface pb-1 shadow-lg">
           {directoryTree(hits).map(({ company, departments }) => (
             <div key={company} role="group" aria-label={company}>
-              <div className="sticky top-0 border-b border-border bg-surface-2 px-3 py-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-secondary">{company}</div>
+              <div className="sticky top-0 border-b border-border bg-surface-2 px-3 py-1.5 text-label font-semibold uppercase tracking-wide text-ink-secondary">{company}</div>
               {departments.flatMap((department) => department.people).map((p) => (
-                <button key={p.key} type="button" className="tap block w-full px-3 py-2 text-left text-[13px] hover:bg-surface-2" onMouseDown={(event) => event.preventDefault()} onClick={() => { onPick(p.key); setQuery(""); }}>
-                  <b>{p.name}</b> <span className="text-[12.5px] text-ink-muted">{p.department}</span>
+                <button key={p.key} type="button" className="tap block w-full px-3 py-2 text-left text-body hover:bg-surface-2" onMouseDown={(event) => event.preventDefault()} onClick={() => { onPick(p.key); setQuery(""); }}>
+                  <b>{p.name}</b> <span className="text-meta text-ink-muted">{p.department}</span>
                 </button>
               ))}
             </div>
@@ -129,47 +129,47 @@ export function MeetingDetail(props: {
           {props.canChange && meeting.status !== "ended" && <button type="button" aria-label="Cancel meeting" className={ICON_BTN} onClick={props.onCancel}><Trash2 size={17} /></button>}
           <button type="button" aria-label="Close" className={ICON_BTN} onClick={closeSheet}><X size={17} /></button>
         </div>
-        <div className={cn("grid shrink-0 grid-cols-[22px_minmax(0,1fr)] gap-x-3.5 gap-y-3 text-[13.5px]", SHEET_ITEM_IN.header)}>
+        <div className={cn("grid shrink-0 grid-cols-[22px_minmax(0,1fr)] gap-x-3.5 gap-y-3 text-body", SHEET_ITEM_IN.header)}>
           <span className="mt-1.5 h-3.5 w-3.5 rounded" style={{ background: props.color }} />
           <div>
-            <div className="text-[20px] leading-7 text-ink">{meeting.title || "(No title)"}</div>
+            <div className="text-heading-lg leading-7 text-ink">{meeting.title || "(No title)"}</div>
             <div className="text-ink-secondary">{fmtDayLong(ms(meeting.start))} · {fmtRange(ms(meeting.start), ms(meeting.end))}{meeting.seriesId ? " · repeats" : ""}</div>
             <div className="mt-1.5">
-              {meeting.status === "live" ? <span className="rounded-full bg-synced-bg px-2 py-0.5 text-[11.5px] font-semibold text-synced">In progress{meeting.startedAt ? ` · started ${fmtTime(ms(meeting.startedAt))}` : ""}</span>
-                : meeting.status === "ended" ? <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11.5px] font-semibold text-ink-secondary">Ended{meeting.endedAt ? ` ${fmtTime(ms(meeting.endedAt))}` : ""}</span>
-                : <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11.5px] font-semibold text-primary-ink">Coming up</span>}
+              {meeting.status === "live" ? <span className="rounded-full bg-synced-bg px-2 py-0.5 text-label font-semibold text-synced">In progress{meeting.startedAt ? ` · started ${fmtTime(ms(meeting.startedAt))}` : ""}</span>
+                : meeting.status === "ended" ? <span className="rounded-full bg-surface-2 px-2 py-0.5 text-label font-semibold text-ink-secondary">Ended{meeting.endedAt ? ` ${fmtTime(ms(meeting.endedAt))}` : ""}</span>
+                : <span className="rounded-full bg-primary-soft px-2 py-0.5 text-label font-semibold text-primary-ink">Coming up</span>}
             </div>
           </div>
           {row(<MapPin size={17} />, room ? [room.name, room.floor, `${room.seats} seats`].filter(Boolean).join(" · ") : "No room")}
           {meeting.video.url && row(<Video size={17} />, <>
             <a href={meeting.video.url} target="_blank" rel="noopener noreferrer" className={cn(PRI, "h-8 no-underline")}>Join {meeting.video.type === "meet" ? "Google Meet" : meeting.video.type === "zoom" ? "Zoom" : "video call"}</a>
-            <div className="mt-1 break-all text-[12px] text-ink-muted">{meeting.video.url}</div>
+            <div className="mt-1 break-all text-meta text-ink-muted">{meeting.video.url}</div>
           </>)}
           {row(<Calendar size={17} />, meeting.guest
             ? <>Guest booking through a link, confirmed automatically<br /><span className="text-ink-secondary">Host: {personLine(meeting.organizer, people)}</span></>
             : <>Booked by <b>{org?.name ?? meeting.organizer}</b>{meeting.bookedBy !== meeting.organizer ? ` (by ${personName(meeting.bookedBy, people)})` : ""}<br /><span className="text-ink-secondary">{[org?.company, org?.department].filter(Boolean).join(" · ")}</span></>)}
-          {meeting.guest && row(<Users size={17} />, <><b>{meeting.guest.name}</b>{meeting.guest.company ? ` · ${meeting.guest.company}` : ""}<br /><span className="text-[13px] text-ink-secondary">{meeting.guest.phone} · {meeting.guest.email}</span></>)}
+          {meeting.guest && row(<Users size={17} />, <><b>{meeting.guest.name}</b>{meeting.guest.company ? ` · ${meeting.guest.company}` : ""}<br /><span className="text-body text-ink-secondary">{meeting.guest.phone} · {meeting.guest.email}</span></>)}
         </div>
-        <div className={cn("mt-3 grid min-h-0 flex-1 grid-cols-[22px_minmax(0,1fr)] content-start gap-x-3.5 gap-y-3 overflow-y-auto overscroll-contain pr-2 text-[13.5px]", SHEET_ITEM_IN.body)}>
+        <div className={cn("mt-3 grid min-h-0 flex-1 grid-cols-[22px_minmax(0,1fr)] content-start gap-x-3.5 gap-y-3 overflow-y-auto overscroll-contain pr-2 text-body", SHEET_ITEM_IN.body)}>
           {row(<Users size={17} />, <>
             <b className="font-medium">{peopleOf(meeting).length} {peopleOf(meeting).length === 1 ? "person" : "people"}</b>
-            <div className="mt-1 space-y-1.5 text-[13px]">
-              {peopleOf(meeting).map((personKey) => <div key={personKey}>{personName(personKey, people)}{personRoleLabel(personKey === meeting.organizer, personKey === props.me) && <span className="ml-1 rounded-full bg-primary-soft px-1.5 py-0.5 text-[11px] font-semibold text-primary-ink">{personRoleLabel(personKey === meeting.organizer, personKey === props.me)}</span>} <span className="text-ink-muted">· {[people.get(personKey)?.company, people.get(personKey)?.department].filter(Boolean).join(" · ")}</span></div>)}
+            <div className="mt-1 space-y-1.5 text-body">
+              {peopleOf(meeting).map((personKey) => <div key={personKey}>{personName(personKey, people)}{personRoleLabel(personKey === meeting.organizer, personKey === props.me) && <span className="ml-1 rounded-full bg-primary-soft px-1.5 py-0.5 text-label font-semibold text-primary-ink">{personRoleLabel(personKey === meeting.organizer, personKey === props.me)}</span>} <span className="text-ink-muted">· {[people.get(personKey)?.company, people.get(personKey)?.department].filter(Boolean).join(" · ")}</span></div>)}
             </div>
           </>)}
           {meeting.notes && row(<StickyNote size={17} />, <span className="whitespace-pre-wrap text-ink-secondary">{meeting.notes}</span>)}
           {props.files.length > 0 && row(<Paperclip size={17} />, <div className="flex flex-wrap gap-1.5">{props.files.map((file) => <button key={file.id} type="button" onClick={() => props.onFile(file)} className={cn(CHIP, "border-border")}>{file.file_name}</button>)}</div>)}
-          {meeting.reminders && meeting.reminders.length > 0 && row(<Bell size={17} />, <span className="text-[13px] text-ink-secondary">{meeting.reminders.map((reminder) => `${remLabel(reminder.min)} by ${reminder.ch.map((channel) => (channel === "erp" ? "ERP" : channel === "email" ? "email" : "WhatsApp")).join(" and ")}`).join("; ")}</span>)}
-          {meeting.guestEmails && meeting.guestEmails.length > 0 && row(<Mail size={17} />, <span className="text-[13px] text-ink-secondary">Outside guests: {meeting.guestEmails.join(", ")}</span>)}
+          {meeting.reminders && meeting.reminders.length > 0 && row(<Bell size={17} />, <span className="text-body text-ink-secondary">{meeting.reminders.map((reminder) => `${remLabel(reminder.min)} by ${reminder.ch.map((channel) => (channel === "erp" ? "ERP" : channel === "email" ? "email" : "WhatsApp")).join(" and ")}`).join("; ")}</span>)}
+          {meeting.guestEmails && meeting.guestEmails.length > 0 && row(<Mail size={17} />, <span className="text-body text-ink-secondary">Outside guests: {meeting.guestEmails.join(", ")}</span>)}
           {meeting.emails && meeting.emails.length > 0 && row(<Mail size={17} />, (
-            <details className="text-[13px] text-ink-secondary" open={meeting.emails.some((sentEmail) => !sentEmail.sentAt)}><summary className="cursor-pointer">Emails · {meeting.emails.filter((sentEmail) => sentEmail.sentAt).length} sent{meeting.emails.some((sentEmail) => !sentEmail.sentAt && sentEmail.error) ? `, ${meeting.emails.filter((sentEmail) => !sentEmail.sentAt && sentEmail.error).length} failed` : ""}</summary>
+            <details className="text-body text-ink-secondary" open={meeting.emails.some((sentEmail) => !sentEmail.sentAt)}><summary className="cursor-pointer">Emails · {meeting.emails.filter((sentEmail) => sentEmail.sentAt).length} sent{meeting.emails.some((sentEmail) => !sentEmail.sentAt && sentEmail.error) ? `, ${meeting.emails.filter((sentEmail) => !sentEmail.sentAt && sentEmail.error).length} failed` : ""}</summary>
               {meeting.emails.map((sentEmail, i) => (
                 <div key={i} className="mt-1">{({ invite: "Invitation", changed: "Change", cancelled: "Cancellation", reminder: "Reminder", guest_confirm: "Booking confirmation", guest_notice: "Guest booking notice" } as Record<string, string>)[sentEmail.kind] ?? sentEmail.kind} to {sentEmail.to.join(", ")}: {sentEmail.sentAt ? <b className="text-ink">sent</b> : sentEmail.error ? <span className="text-warning-text">not sent, {sentEmail.error}</span> : <span className="text-ink-muted">waiting to send</span>}</div>
               ))}
             </details>
           ))}
           {props.history && props.history.length > 0 && row(<Repeat size={17} />, (
-            <details className="text-[13px] text-ink-secondary"><summary className="cursor-pointer">History · {props.history.length}</summary>
+            <details className="text-body text-ink-secondary"><summary className="cursor-pointer">History · {props.history.length}</summary>
               {props.history.map((entry, i) => <div key={i} className="mt-1">{fmtDay(ms(entry.at))} {fmtTime(ms(entry.at))} · <b className="text-ink">{personName(entry.who, people)}</b> {entry.text}</div>)}
             </details>
           ))}
@@ -181,7 +181,7 @@ export function MeetingDetail(props: {
               {meeting.status === "scheduled" && <button type="button" className={cn(PRI, "h-11 sm:h-9")} disabled={props.busy} onClick={props.onStart}>Start meeting</button>}
               {meeting.status === "live" && <button type="button" className={cn(BTN, "h-11 sm:h-9")} disabled={props.busy} onClick={props.onEnd}>End meeting</button>}
             </>}
-            <span className="min-w-[160px] flex-1 text-[12px] text-ink-secondary">
+            <span className="min-w-[160px] flex-1 text-meta text-ink-secondary">
               {props.canChange ? (meeting.status === "live" ? `Ends by itself at ${fmtTime(ms(meeting.end))}.` : `Starts by itself at ${fmtTime(ms(meeting.start))} if no one presses it.`) :`Only ${org?.name ?? "the organiser"} can start or end it. It starts and ends by itself on time.`}
             </span>
           </div>
@@ -207,7 +207,7 @@ function RoomPicker({ rooms, d: draft, busyRooms, onRoom, compact, onOnline }: {
         <button type="button" className={chip(!online)} onClick={() => { setOnline(false); if (draft.roomId === null) onRoom(best?.id ?? null); }}>In person</button>
         <button type="button" className={chip(online)} onClick={() => { setOnline(true); onRoom(null); onOnline?.(); }}>Online</button>
         {online
-          ? <span className="min-w-0 flex-1 text-[12px] font-normal text-ink-muted">No room. Only people in it can see it.</span>
+          ? <span className="min-w-0 flex-1 text-meta font-normal text-ink-muted">No room. Only people in it can see it.</span>
           : <select aria-label="Room" className={cn(FIELD_BOX, "field-select min-w-[12rem] flex-1 truncate")} value={draft.roomId ?? ""} onChange={(event) => onRoom(event.target.value ? Number(event.target.value) : null)}>
             <option value="" disabled>Pick a room</option>
             {rooms.filter((roomOption) => roomOption.active).map((roomOption) => (
@@ -220,17 +220,17 @@ function RoomPicker({ rooms, d: draft, busyRooms, onRoom, compact, onOnline }: {
       {!online && (
         <>
           {room && room.seats < count && (
-            <div className="text-[12.5px] text-warning-text">
+            <div className="text-meta text-warning-text">
               {count} people, but {room.name} seats {room.seats}. You can still book it.
               {best && best.id !== room.id && <> <button type="button" className="font-semibold underline" onClick={() => onRoom(best.id)}>Use {best.name} ({best.seats} seats)</button></>}
             </div>
           )}
           {room && room.seats >= count && best && best.id !== room.id && room.seats > best.seats * 2 && !compact && (
-            <div className="text-[12.5px] text-ink-secondary">
+            <div className="text-meta text-ink-secondary">
               {room.name} is large for {count}. <button type="button" className="font-semibold underline" onClick={() => onRoom(best.id)}>Use {best.name} ({best.seats} seats)</button>
             </div>
           )}
-          {room && !inUsualHours(room, draft.start, draft.end) && <div className="text-[12.5px] text-warning-text">Outside this room's usual hours ({room.open_from}:00 - {room.open_to}:00). You can still book it; it counts as after hours.</div>}
+          {room && !inUsualHours(room, draft.start, draft.end) && <div className="text-meta text-warning-text">Outside this room's usual hours ({room.open_from}:00 - {room.open_to}:00). You can still book it; it counts as after hours.</div>}
         </>
       )}
     </div>
@@ -248,14 +248,14 @@ export function QuickBook(props: {
       <form role="dialog" aria-label="Quick booking" className="fixed z-40 flex max-h-[calc(100dvh-24px)] flex-col overflow-hidden rounded-xl bg-surface shadow-2xl"
         style={popStyle(window.innerWidth / 2 - 220, window.innerHeight / 2 - 160)} onSubmit={(event) => { event.preventDefault(); props.onSave(draft); }}>
         <div className="flex items-center gap-2 border-b border-border py-1.5 pl-4 pr-1.5">
-          <h2 className="m-0 min-w-0 flex-1 text-[15px] font-semibold text-ink">Quick booking</h2>
+          <h2 className="m-0 min-w-0 flex-1 text-title font-semibold text-ink">Quick booking</h2>
           <button type="button" aria-label="Close" className="tap inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={props.onClose}><X size={18} /></button>
         </div>
         <div className="flex min-h-0 flex-col gap-3 overflow-auto p-4">
           <label className={FIELD_LABEL}><span className={LABEL_ROW}><Pencil size={14} className="text-ink-muted" aria-hidden="true" />Title</span>
             <input autoFocus className={FIELD_CONTROL} placeholder="Weekly IT sync" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
           </label>
-          <div className={cn(LABEL_ROW, "text-[13px] text-ink-secondary")}><Calendar size={14} className="text-ink-muted" aria-hidden="true" />{fmtDayLong(draft.start)} · <b className="font-semibold text-ink">{fmtRange(draft.start, draft.end)}</b></div>
+          <div className={cn(LABEL_ROW, "text-body text-ink-secondary")}><Calendar size={14} className="text-ink-muted" aria-hidden="true" />{fmtDayLong(draft.start)} · <b className="font-semibold text-ink">{fmtRange(draft.start, draft.end)}</b></div>
           <div className={FIELD_LABEL}><span className={LABEL_ROW}><MapPin size={14} className="text-ink-muted" aria-hidden="true" />Where</span>
             <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRooms} onRoom={(id) => setDraft({ ...draft, roomId: id })} compact onOnline={null} />
           </div>
@@ -270,7 +270,7 @@ export function QuickBook(props: {
           <div className={FIELD_LABEL}><span className={LABEL_ROW}><Users size={14} className="text-ink-muted" aria-hidden="true" />People</span>
             {draft.attendees.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {draft.attendees.map((personKey) => <span key={personKey} className="inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-[12.5px] font-normal text-primary-ink">{props.people.find((x) => x.key === personKey)?.name ?? personKey}<button type="button" aria-label={`Remove ${personKey}`} className="tap inline-flex items-center justify-center rounded-full p-0.5" onClick={() => setDraft({ ...draft, attendees: draft.attendees.filter((a) => a !== personKey) })}><X size={13} /></button></span>)}
+                {draft.attendees.map((personKey) => <span key={personKey} className="inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-meta font-normal text-primary-ink">{props.people.find((x) => x.key === personKey)?.name ?? personKey}<button type="button" aria-label={`Remove ${personKey}`} className="tap inline-flex items-center justify-center rounded-full p-0.5" onClick={() => setDraft({ ...draft, attendees: draft.attendees.filter((a) => a !== personKey) })}><X size={13} /></button></span>)}
               </div>
             )}
             <PersonSearch people={props.people} exclude={[draft.organizer, ...draft.attendees]} placeholder="Add people by name" onPick={(personKey) => setDraft({ ...draft, attendees: [...draft.attendees, personKey] })} />
@@ -313,13 +313,13 @@ export function ConflictDialog(props: {
       )}
       {(conflict.room || conflict.rules.length > 0) && (suggestRooms.length > 0
         ? <>
-          <div className="mb-1.5 mt-2 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">Free at the same time</div>
+          <div className="mb-1.5 mt-2 text-label font-semibold uppercase tracking-wide text-ink-muted">Free at the same time</div>
           <div className="flex flex-col gap-2">
             {suggestRooms.map((a, i) => (
               <div key={a.id} className={cn("flex items-center gap-3 rounded-xl border p-3", i === 0 ? "border-primary bg-primary-soft/40" : "border-border")}>
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: props.rooms.find((x) => x.id === a.id)?.color }} />
-                <div className="flex-1"><b>{a.name}</b>{i === 0 && <span className="ml-1.5 rounded-full bg-synced-bg px-2 py-0.5 text-[11px] font-semibold text-synced">Best fit</span>}
-                  <div className="text-[12.5px] text-ink-secondary">{[`${a.seats} seats`, a.equipment.join(", ") || "No equipment", a.floor].filter(Boolean).join(" · ")}</div></div>
+                <div className="flex-1"><b>{a.name}</b>{i === 0 && <span className="ml-1.5 rounded-full bg-synced-bg px-2 py-0.5 text-label font-semibold text-synced">Best fit</span>}
+                  <div className="text-meta text-ink-secondary">{[`${a.seats} seats`, a.equipment.join(", ") || "No equipment", a.floor].filter(Boolean).join(" · ")}</div></div>
                 <button type="button" className={i === 0 ? PRI : BTN} onClick={() => props.onApply({ ...draft, roomId: a.id })}>Use {a.name}</button>
               </div>
             ))}
@@ -328,15 +328,15 @@ export function ConflictDialog(props: {
         : <p className="text-ink-secondary">No other room with enough seats is free then.</p>)}
       {suggestedStart !== null ? (
         <>
-          <div className="mb-1.5 mt-3.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">{conflict.people.length ? "Everyone is free from" : "Or keep this room"}</div>
+          <div className="mb-1.5 mt-3.5 text-label font-semibold uppercase tracking-wide text-ink-muted">{conflict.people.length ? "Everyone is free from" : "Or keep this room"}</div>
           <div className="flex items-center gap-3 rounded-xl border border-border p-3">
-            <div className="flex-1"><b>{fmtDay(suggestedStart)}, {fmtRange(suggestedStart, suggestedStart + durationMs)}</b><div className="text-[12.5px] text-ink-secondary">{room ? `${room.name} is free then too` : "Everyone you picked is free"}</div></div>
+            <div className="flex-1"><b>{fmtDay(suggestedStart)}, {fmtRange(suggestedStart, suggestedStart + durationMs)}</b><div className="text-meta text-ink-secondary">{room ? `${room.name} is free then too` : "Everyone you picked is free"}</div></div>
             <button type="button" className={PRI} onClick={() => props.onApply({ ...draft, start: suggestedStart, end: suggestedStart + durationMs })}>Move to {fmtTime(suggestedStart)}</button>
           </div>
         </>
       ) : <p className="mt-3 text-ink-secondary">No common free time left that day. Pick another day.</p>}
       <div className="mt-4 flex justify-end"><button type="button" className={BTN} onClick={props.onClose}>Back to editing</button></div>
-      {conflict.people.length > 0 && <p className="mt-2.5 text-[12.5px] text-ink-muted">To go ahead without someone, remove them yourself in the People list. The system never drops anyone for you.</p>}
+      {conflict.people.length > 0 && <p className="mt-2.5 text-meta text-ink-muted">To go ahead without someone, remove them yourself in the People list. The system never drops anyone for you.</p>}
     </Veil>
   );
 }
@@ -345,7 +345,7 @@ function Alert({ tone, title, children }: { tone: "warn" | "err"; title: string;
   return (
     <div className="mb-3.5 flex items-start gap-3">
       <span className={cn("flex h-8 w-8 flex-none items-center justify-center rounded-full font-bold", tone === "err" ? "bg-err-bg text-err" : "bg-warning-bg text-warning-text")}>!</span>
-      <div className="flex-1"><h3 className="text-[17px] font-bold text-ink">{title}</h3>{children}</div>
+      <div className="flex-1"><h3 className="text-heading font-bold text-ink">{title}</h3>{children}</div>
     </div>
   );
 }
@@ -353,7 +353,7 @@ function Alert({ tone, title, children }: { tone: "warn" | "err"; title: string;
 export function ScopeQuestion({ title, act, onClose, onPick }: { title: string; act: "save" | "cancel"; onClose: () => void; onPick: (scope: "one" | "following") => void }) {
   return (
     <Veil onClose={onClose} label="Repeating meeting">
-      <h3 className="text-[18px] font-bold">{act === "cancel" ? "Cancel repeating meeting" : "Change repeating meeting"}</h3>
+      <h3 className="text-heading font-bold">{act === "cancel" ? "Cancel repeating meeting" : "Change repeating meeting"}</h3>
       <p className="my-2 text-ink-secondary">{title} repeats. Which ones?</p>
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className={BTN} onClick={onClose}>Back</button>
@@ -378,32 +378,32 @@ export function PeoplePicker({ people, value, exclude, onChange }: { people: Per
   return (
     <div className="flex flex-col gap-3">
       <PersonSearch people={people} exclude={[exclude, ...value]} placeholder="Search people in any company" onPick={(personKey) => onChange([...value, personKey])} />
-      <div className="-mb-2 text-[13px] font-medium text-ink">Company</div>
+      <div className="-mb-2 text-body font-medium text-ink">Company</div>
       {tree.length > 6
         ? <select className={FIELD_SELECT} value={comp.company} onChange={(event) => { setCompanyName(event.target.value); setDept(""); }} aria-label="Company">{tree.map((t) => <option key={t.company}>{t.company}</option>)}</select>
         : <div className="flex flex-wrap gap-1.5">{tree.map((t) => <button key={t.company} type="button" className={chip(t.company === comp.company)} onClick={() => { setCompanyName(t.company); setDept(""); }}>{t.company}</button>)}</div>}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
         <div>
-          <div className="mb-1 text-[13px] font-medium text-ink">Department</div>
+          <div className="mb-1 text-body font-medium text-ink">Department</div>
           <div className="overflow-hidden rounded-lg border border-border">
             {comp.departments.map((x) => {
               const selectedCount = x.people.filter((p) => value.includes(p.key)).length;
               return (
-                <button key={x.name} type="button" onClick={() => setDept(x.name)} className={cn("tap flex h-8 w-full items-center border-b border-border/60 px-3 text-left text-[13px] last:border-b-0", x === dep ? "bg-primary-soft font-medium" : "bg-surface")}>
-                  {x.name}<span className={cn("ml-auto text-[12px]", selectedCount ? "text-synced" : "text-ink-muted")}>{selectedCount ? (selectedCount === x.people.length ? `All ${selectedCount}` : `${selectedCount} of ${x.people.length}`) : x.people.length}</span>
+                <button key={x.name} type="button" onClick={() => setDept(x.name)} className={cn("tap flex h-8 w-full items-center border-b border-border/60 px-3 text-left text-body last:border-b-0", x === dep ? "bg-primary-soft font-medium" : "bg-surface")}>
+                  {x.name}<span className={cn("ml-auto text-meta", selectedCount ? "text-synced" : "text-ink-muted")}>{selectedCount ? (selectedCount === x.people.length ? `All ${selectedCount}` : `${selectedCount} of ${x.people.length}`) : x.people.length}</span>
                 </button>
               );
             })}
           </div>
         </div>
         <div>
-          <div className="mb-1 text-[13px] font-medium text-ink">People in {dep?.name}</div>
+          <div className="mb-1 text-body font-medium text-ink">People in {dep?.name}</div>
           <div className="overflow-hidden rounded-lg border border-border">
-            <label className="tap flex h-8 cursor-pointer items-center gap-2.5 bg-surface-2 px-3 text-[13px] font-medium">
+            <label className="tap flex h-8 cursor-pointer items-center gap-2.5 bg-surface-2 px-3 text-body font-medium">
               <input type="checkbox" className="accent-[rgb(var(--primary))]" checked={allOn} onChange={() => onChange(allOn ? value.filter((v) => !inDept.some((p) => p.key === v)) : [...new Set([...value, ...inDept.map((p) => p.key)])])} />Whole department
             </label>
             {inDept.map((p) => (
-              <label key={p.key} className="tap flex h-8 cursor-pointer items-center gap-2.5 border-t border-border/60 px-3 text-[13px]">
+              <label key={p.key} className="tap flex h-8 cursor-pointer items-center gap-2.5 border-t border-border/60 px-3 text-body">
                 <input type="checkbox" className="accent-[rgb(var(--primary))]" checked={value.includes(p.key)} onChange={() => toggle(p.key)} />{p.name}
               </label>
             ))}
@@ -445,10 +445,10 @@ export function FindTime({ d: draft, rooms, people, meetings, now, onPick }: { d
         <label className={FIELD_LABEL}>To<DateField aria-label="To" fullWidth min={from} value={to} onChange={(pickedDay) => { if (pickedDay) setTo(pickedDay); }} /></label>
         <label className={cn(FIELD_LABEL, "col-span-2 items-start")}>Length<select className={cn(FIELD_BOX, "field-select")} value={lengthMin} onChange={(event) => setLengthMin(Number(event.target.value))}>{[30, 45, 60, 90, 120, 180].map((v) => <option key={v} value={v}>{v < 60 ? `${v} min` : `${v / 60} h`}</option>)}</select></label>
       </div>
-      <div className="text-[13px] text-ink-secondary">{who.length} {who.length === 1 ? "person" : "people"} · times when everyone is free{draft.roomId === null ? "" : ` and a room with ${who.length}+ seats is open`}.</div>
+      <div className="text-body text-ink-secondary">{who.length} {who.length === 1 ? "person" : "people"} · times when everyone is free{draft.roomId === null ? "" : ` and a room with ${who.length}+ seats is open`}.</div>
       {result.map(({ day, slots }) => (
         <div key={day}>
-          <div className="mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">{fmtDay(day)}{slots.length ? "" : " · no common time"}</div>
+          <div className="mb-1.5 text-label font-semibold uppercase tracking-wide text-ink-muted">{fmtDay(day)}{slots.length ? "" : " · no common time"}</div>
           {slots.length ? (
             <div className="flex flex-wrap gap-1.5">
               {slots.slice(0, open === day ? 99 : 6).map((s) => (
@@ -457,13 +457,13 @@ export function FindTime({ d: draft, rooms, people, meetings, now, onPick }: { d
                   {fmtRange(s.t, s.t + durationMs)}<span className="font-normal text-ink-muted">{s.rooms.length ? `${s.rooms.length} ${s.rooms.length === 1 ? "room" : "rooms"}` : "no room"}</span>
                 </button>
               ))}
-              {slots.length > 6 && open !== day && <button type="button" className="tap h-8 px-1 text-[12.5px] font-semibold text-primary" onClick={() => setOpen(day)}>{slots.length - 6} more</button>}
+              {slots.length > 6 && open !== day && <button type="button" className="tap h-8 px-1 text-meta font-semibold text-primary" onClick={() => setOpen(day)}>{slots.length - 6} more</button>}
             </div>
-          ) : <div className="text-[12.5px] text-ink-muted">Someone is busy all day, or no room fits.</div>}
+          ) : <div className="text-meta text-ink-muted">Someone is busy all day, or no room fits.</div>}
         </div>
       ))}
       <div className="mt-1.5 border-t border-border pt-3">
-        <div className="text-[13px] font-semibold text-ink">Who is busy on {fmtDay(draft.start)}</div>
+        <div className="text-body font-semibold text-ink">Who is busy on {fmtDay(draft.start)}</div>
         <div className={FIELD_HINT}>The outlined box is this meeting. Grey blocks are busy. Tap a room's column to book that room at that time. Scroll sideways for more rooms.</div>
       </div>
       <DayColumns d={draft} rooms={rooms} people={people} busy={busy} who={who} onPick={onPick} />
@@ -483,15 +483,15 @@ function DayColumns({ d: draft, rooms, people, busy, who, onPick }: { d: Draft; 
   return (
     <div className="overflow-x-auto">
       <div style={{ minWidth: cols.length * 70 + 44 }}>
-        <div className="grid border-b border-border text-[11px] text-ink-secondary" style={{ gridTemplateColumns: `44px repeat(${cols.length}, minmax(64px, 1fr))` }}>
+        <div className="grid border-b border-border text-label text-ink-secondary" style={{ gridTemplateColumns: `44px repeat(${cols.length}, minmax(64px, 1fr))` }}>
           <span className="sticky left-0 z-10 bg-surface" />{cols.map((c) =><span key={c.key} className={cn("px-0.5 py-1 text-center", c.room && "bg-surface-2")}><b style={{ color: c.room?.color }} className={c.room ? "" : "text-ink"}>{c.label}</b><br />{c.sub}</span>)}
         </div>
         <div className="relative grid" style={{ gridTemplateColumns: `44px repeat(${cols.length}, minmax(64px, 1fr))`, height: 13 * rowHeightPx, backgroundImage: `repeating-linear-gradient(to bottom, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${rowHeightPx}px)` }}>
-          <div className="sticky left-0 z-10 bg-surface pr-1.5 text-right text-[10px] text-ink-muted">{Array.from({ length: 13 }, (_, i) => <div key={i} style={{ height: rowHeightPx, transform: "translateY(-6px)" }}>{i ? `${(8 + i) % 12 || 12}${8 + i < 12 ? "a" : "p"}` : ""}</div>)}</div>
+          <div className="sticky left-0 z-10 bg-surface pr-1.5 text-right text-micro text-ink-muted">{Array.from({ length: 13 }, (_, i) => <div key={i} style={{ height: rowHeightPx, transform: "translateY(-6px)" }}>{i ? `${(8 + i) % 12 || 12}${8 + i < 12 ? "a" : "p"}` : ""}</div>)}</div>
           {cols.map((c) => (
             <div key={c.key} className={cn("relative border-l border-border/60", c.room && "cursor-pointer")}
               onClick={(event) => { if (!c.room) return; const r = event.currentTarget.getBoundingClientRect(); const s = atHour(day, 0) + snapMinutes(8 * 60 + ((event.clientY - r.top) / rowHeightPx) * 60, 30) * MIN; onPick(s, s + durationMs, c.room.id); }}>
-              {c.items.map((b) => <div key={b.id} className="absolute inset-x-0.5 overflow-hidden rounded border border-border bg-surface-2 px-1 text-[10.5px] text-ink-secondary" style={{ top: top(b.start), height: ((b.end - b.start) / HOUR) * rowHeightPx - 2 }}>{b.title}</div>)}
+              {c.items.map((b) => <div key={b.id} className="absolute inset-x-0.5 overflow-hidden rounded border border-border bg-surface-2 px-1 text-micro text-ink-secondary" style={{ top: top(b.start), height: ((b.end - b.start) / HOUR) * rowHeightPx - 2 }}>{b.title}</div>)}
               {(!c.room || c.room.id === draft.roomId) && <div className="pointer-events-none absolute inset-x-0.5 rounded border-2 border-primary bg-primary/10" style={{ top: top(draft.start), height: (durationMs / HOUR) * rowHeightPx }} />}
             </div>
           ))}
@@ -526,7 +526,7 @@ export function MeetingEditor(props: {
     <Veil onClose={props.onClose} label="Meeting" wide>
       <form onSubmit={(event) => { event.preventDefault(); props.onSave(draft); }}>
         <div className="flex items-center gap-2 border-b border-border py-1.5 pl-4 pr-1.5">
-          <h2 className="m-0 min-w-0 flex-1 text-[15px] font-semibold text-ink">{props.isNew ? "New meeting" : "Edit meeting"}</h2>
+          <h2 className="m-0 min-w-0 flex-1 text-title font-semibold text-ink">{props.isNew ? "New meeting" : "Edit meeting"}</h2>
           <button type="button" aria-label="Close" className="tap inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={props.onClose}><X size={18} /></button>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)]">
@@ -555,7 +555,7 @@ export function MeetingEditor(props: {
                 {draft.repeat !== "none" && <label className={FIELD_LABEL}>Until<DateField fullWidth min={day} value={draft.repeatUntil ?? ""} onChange={(untilDay) => set({ repeatUntil: untilDay || null })} /></label>}
               </div>
             )}
-            {!props.isNew && draft.seriesId && <span className="self-start rounded-full bg-surface-2 px-2.5 py-1 text-[12px] font-semibold">Repeating</span>}
+            {!props.isNew && draft.seriesId && <span className="self-start rounded-full bg-surface-2 px-2.5 py-1 text-meta font-semibold">Repeating</span>}
             <div className={FIELD_LABEL}><span className={LABEL_ROW}><MapPin size={14} className="text-ink-muted" aria-hidden="true" />Where</span>
               <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRooms} onRoom={(id) => set({ roomId: id })} compact={false}
                 onOnline={() => { if (draft.videoType === "none") set({ videoType: "meet", videoUrl: savedMeetUrl }); }} />
@@ -580,7 +580,7 @@ export function MeetingEditor(props: {
                   <button type="button" aria-label="Remove reminder" className={ICON_BTN} onClick={() => set({ reminders: draft.reminders.filter((_, j) => j !== i) })}><X size={15} /></button>
                 </div>
               ))}
-              <button type="button" className="tap h-8 self-start text-[12.5px] font-semibold text-primary" onClick={() => set({ reminders: [...draft.reminders, { min: 1440, ch: ["erp", "email"] }] })}>+ Add reminder</button>
+              <button type="button" className="tap h-8 self-start text-meta font-semibold text-primary" onClick={() => set({ reminders: [...draft.reminders, { min: 1440, ch: ["erp", "email"] }] })}>+ Add reminder</button>
             </div>
             <label className={cn(FIELD_LABEL, extraRowsHidden)}><span className={LABEL_ROW}><StickyNote size={14} className="text-ink-muted" aria-hidden="true" />Notes</span>
               <textarea className={cn(CONTROL, "h-20 font-normal")} placeholder="Agenda, what to prepare" value={draft.notes} onChange={(event) => set({ notes: event.target.value })} />
@@ -591,25 +591,25 @@ export function MeetingEditor(props: {
               onDrop={(event) => { event.preventDefault(); setIsDraggingFile(false); addFiles(event.dataTransfer.files); }}>
               <div className="flex items-center gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className={cn(LABEL_ROW, "text-[13px] font-medium text-ink")}><Paperclip size={14} className="text-ink-muted" aria-hidden="true" />Attachments</div>
+                  <div className={cn(LABEL_ROW, "text-body font-medium text-ink")}><Paperclip size={14} className="text-ink-muted" aria-hidden="true" />Attachments</div>
                   <div className={cn(FIELD_HINT, isDraggingFile && "font-medium text-primary")}>{isDraggingFile ? "Drop to attach" : "Any file, up to 25 MB each. Drop them here."}</div>
                 </div>
                 <input ref={fileRef} type="file" multiple hidden onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = ""; }} />
                 <button type="button" className={BTN} onClick={() => fileRef.current?.click()}><Paperclip size={15} />Attach</button>
               </div>
-              {props.pendingFiles.length > 0 && <div className="flex flex-wrap gap-1.5">{props.pendingFiles.map((f, i) => <span key={i} className="inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-[12.5px] text-primary-ink">{f.name}<button type="button" aria-label={`Remove ${f.name}`} className="tap inline-flex items-center justify-center rounded-full p-0.5" onClick={() => props.onFiles(props.pendingFiles.filter((_, j) => j !== i))}><X size={13} /></button></span>)}</div>}
+              {props.pendingFiles.length > 0 && <div className="flex flex-wrap gap-1.5">{props.pendingFiles.map((f, i) => <span key={i} className="inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-meta text-primary-ink">{f.name}<button type="button" aria-label={`Remove ${f.name}`} className="tap inline-flex items-center justify-center rounded-full p-0.5" onClick={() => props.onFiles(props.pendingFiles.filter((_, j) => j !== i))}><X size={13} /></button></span>)}</div>}
             </div>
           </div>
           <div className="flex min-w-0 flex-col border-t border-border lg:border-l lg:border-t-0">
             <div className="flex gap-1 border-b border-border px-3">
-              {(["people", "find"] as const).map((k) => <button key={k} type="button" onClick={() => setTab(k)} className={cn("h-10 border-b-2 px-3.5 text-[13.5px]", tab === k ? "border-primary font-semibold text-primary" : "border-transparent text-ink-secondary")}>{k === "people" ? `People · ${1 + draft.attendees.filter((a) => a !== draft.organizer).length}` : "Find a time"}</button>)}
+              {(["people", "find"] as const).map((k) => <button key={k} type="button" onClick={() => setTab(k)} className={cn("h-10 border-b-2 px-3.5 text-body", tab === k ? "border-primary font-semibold text-primary" : "border-transparent text-ink-secondary")}>{k === "people" ? `People · ${1 + draft.attendees.filter((a) => a !== draft.organizer).length}` : "Find a time"}</button>)}
             </div>
-            <div className="p-4 lg:max-h-[62vh] lg:overflow-auto">
+            <div className="p-4 lg:min-h-80 lg:flex-1 lg:overflow-auto lg:[contain:size]">
               {tab === "people" ? (
                 <>
                   {props.isNew && (
                     <div className="mb-2.5 flex flex-col gap-2">
-                      <div className="flex flex-wrap items-center gap-x-3 text-[12.5px] text-ink-muted">
+                      <div className="flex flex-wrap items-center gap-x-3 text-meta text-ink-muted">
                         Booking for someone else?
                         <button type="button" className="tap font-semibold text-primary" onClick={() => setIsChangingOrganiser((isChanging) => !isChanging)}>{isChangingOrganiser ? "Cancel" : "Change organiser"}</button>
                         {draft.organizer !== props.me && <button type="button" className="tap font-semibold text-primary" onClick={() => { set({ organizer: props.me, attendees: draft.attendees.filter((a) => a !== props.me) }); setIsChangingOrganiser(false); }}>Book as me</button>}
@@ -618,8 +618,8 @@ export function MeetingEditor(props: {
                     </div>
                   )}
                   <div className="mb-2.5 flex flex-wrap gap-1.5">
-                    <span className="inline-flex h-7 items-center rounded-full bg-primary-soft px-2.5 text-[12.5px] text-primary-ink">{personName(draft.organizer, props.peopleMap)} (organiser)</span>
-                    {draft.attendees.filter((a) => a !== draft.organizer).map((k) => <span key={k} className="inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-[12.5px] text-primary-ink">{personName(k, props.peopleMap)}<button type="button" aria-label={`Remove ${personName(k, props.peopleMap)}`} className="tap inline-flex items-center justify-center rounded-full p-0.5" onClick={() => set({ attendees: draft.attendees.filter((x) => x !== k) })}><X size={13} /></button></span>)}
+                    <span className="inline-flex h-7 items-center rounded-full bg-primary-soft px-2.5 text-meta text-primary-ink">{personName(draft.organizer, props.peopleMap)} (organiser)</span>
+                    {draft.attendees.filter((a) => a !== draft.organizer).map((k) => <span key={k} className="inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-meta text-primary-ink">{personName(k, props.peopleMap)}<button type="button" aria-label={`Remove ${personName(k, props.peopleMap)}`} className="tap inline-flex items-center justify-center rounded-full p-0.5" onClick={() => set({ attendees: draft.attendees.filter((x) => x !== k) })}><X size={13} /></button></span>)}
                   </div>
                   <PeoplePicker people={props.people} value={draft.attendees} exclude={draft.organizer} onChange={(v) => set({ attendees: v })} />
                   <GuestEmails value={draft.guestEmails} onChange={(v) => set({ guestEmails: v })} />
@@ -664,7 +664,7 @@ function GuestEmails({ value, onChange }: { value: string[]; onChange: (v: strin
   };
   return (
     <div className="mt-3 flex flex-col gap-1.5">
-      <div className="text-[13px] font-medium text-ink">Outside guests</div>
+      <div className="text-body font-medium text-ink">Outside guests</div>
       {value.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {value.map((email) => (
@@ -676,7 +676,7 @@ function GuestEmails({ value, onChange }: { value: string[]; onChange: (v: strin
         <input className={FIELD_CONTROL} type="email" placeholder="name@gmail.com" aria-label="Outside guest email" value={emailText} onChange={(event) => setEmailText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); add(); } }} />
         <button type="button" className={chip(false)} onClick={add} disabled={!emailText.trim()}>Add</button>
       </div>
-      {emailError ? <div className="text-[12px] text-warning-text">{emailError}</div> : <div className="text-[12px] text-ink-muted">They get the invite, changes and link by email.</div>}
+      {emailError ? <div className="text-meta text-warning-text">{emailError}</div> : <div className="text-meta text-ink-muted">They get the invite, changes and link by email.</div>}
     </div>
   );
 }

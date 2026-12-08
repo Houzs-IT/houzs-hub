@@ -71,7 +71,7 @@ export default function VideoLightbox({ src, title, onClose }: VideoLightboxProp
         </button>
       </div>
 
-      <div className="pointer-events-none absolute inset-x-4 bottom-4 truncate text-center text-[13px] text-white/80">{title}</div>
+      <div className="pointer-events-none absolute inset-x-4 bottom-4 truncate text-center text-body text-white/80">{title}</div>
     </div>,
     document.body,
   );

@@ -56,7 +56,7 @@ function CardBody({ ticket }: { ticket: TicketRow }): JSX.Element {
       <div className="flex items-center gap-1.5">
         <TypeIcon type={ticket.type} />
         <span
-          className={`inline-flex h-5 items-center rounded border px-1.5 font-docno text-[11px] font-semibold ${systemTagStyle(ticket.system_code)}`}
+          className={`inline-flex h-5 items-center rounded border px-1.5 font-docno text-label font-semibold ${systemTagStyle(ticket.system_code)}`}
         >
           {ticket.code}
         </span>
@@ -64,10 +64,10 @@ function CardBody({ ticket }: { ticket: TicketRow }): JSX.Element {
           <PriorityPill priority={ticket.priority} />
         </span>
       </div>
-      <div className="mt-2 break-words text-[14px] font-bold leading-5 text-ink">{ticket.title}</div>
+      <div className="mt-2 break-words text-body-lg font-bold leading-5 text-ink">{ticket.title}</div>
       <div className="mt-3 flex items-center gap-2">
         <Avatar name={ticket.assignee_name} size={24} />
-        <span className={`min-w-0 truncate text-[12px] font-semibold ${ticket.assignee_name ? "text-ink" : "text-ink-subtlest"}`}>
+        <span className={`min-w-0 truncate text-meta font-semibold ${ticket.assignee_name ? "text-ink" : "text-ink-subtlest"}`}>
           {ticket.assignee_name ?? "Unassigned"}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -78,7 +78,7 @@ function CardBody({ ticket }: { ticket: TicketRow }): JSX.Element {
           )}
           <span
             title="Time since it was submitted"
-            className="inline-flex h-6 items-center gap-1 rounded-md border border-line px-1.5 text-[11px] font-semibold text-ink-subtle"
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-line px-1.5 text-label font-semibold text-ink-subtle"
           >
             <Clock className="h-3.5 w-3.5" /> {fmtAgo(ticket.created_at)}
           </span>
@@ -279,7 +279,7 @@ export default function BoardPage() {
         </div>
       )}
       {tickets && total > tickets.length && (
-        <div className="mb-3 text-[12.5px] text-ink-subtle">
+        <div className="mb-3 text-meta text-ink-subtle">
           Showing {tickets.length} of {total} tickets. Use the filters to narrow it down.
         </div>
       )}
@@ -311,12 +311,12 @@ export default function BoardPage() {
                 <span aria-hidden className={`mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full ${STATUS_DOT_STYLE[col]}`} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <h2 className="truncate text-[13px] font-bold text-ink">{STATUS_LABEL[col]}</h2>
-                    <span className="rounded-md border border-line bg-surface px-1.5 text-[11px] font-semibold tabular-nums leading-[18px] text-ink-subtle">
+                    <h2 className="truncate text-body font-bold text-ink">{STATUS_LABEL[col]}</h2>
+                    <span className="rounded-md border border-line bg-surface px-1.5 text-label font-semibold tabular-nums leading-[18px] text-ink-subtle">
                       {cards.length}
                     </span>
                   </div>
-                  <p className="truncate text-[12px] text-ink-subtle">{STATUS_HINT[col]}</p>
+                  <p className="truncate text-meta text-ink-subtle">{STATUS_HINT[col]}</p>
                 </div>
               </div>
               <div data-cards className="relative flex flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 pt-1.5">

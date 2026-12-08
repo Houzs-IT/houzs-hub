@@ -150,7 +150,7 @@ export default function UsersPage() {
 
   function overridesNote(user: UserRow) {
     const count = user.permAllow.length + user.permDeny.length;
-    return count > 0 && <div className="mt-0.5 text-[11px] text-ink-subtlest">{count} override{count > 1 ? "s" : ""}</div>;
+    return count > 0 && <div className="mt-0.5 text-label text-ink-subtlest">{count} override{count > 1 ? "s" : ""}</div>;
   }
 
   function permissionsButton(user: UserRow) {
@@ -204,7 +204,7 @@ export default function UsersPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="eyebrow">Houzs Hub · Admin</div>
-          <h1 className="mt-1 text-[24px] font-extrabold tracking-tight text-ink">Users</h1>
+          <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">Users</h1>
         </div>
         {!adding && canUsers && (
           <button className="btn-primary" onClick={() => setAdding(true)}>
@@ -222,7 +222,7 @@ export default function UsersPage() {
       >
         {confirming && (
           <>
-            <div className="border-b border-line px-5 py-3 text-[15px] font-bold">{CONFIRM[confirming.kind].title}</div>
+            <div className="border-b border-line px-5 py-3 text-title font-bold">{CONFIRM[confirming.kind].title}</div>
             <p className="px-5 py-4 text-sm leading-6 text-ink-subtle">
               <span className="font-semibold text-ink">{confirming.user.name}</span> {CONFIRM[confirming.kind].message}
             </p>
@@ -245,12 +245,12 @@ export default function UsersPage() {
         <div className="card mt-4 flex flex-wrap items-center gap-3 border-primary/40 bg-primary-soft p-4">
           <KeyRound className="h-5 w-5 text-primary" />
           <div className="min-w-[14rem] flex-1">
-            <div className="text-[13px] font-semibold text-primary-ink">Password for {issued.who}</div>
-            <div className="text-[12px] text-ink-subtle">
+            <div className="text-body font-semibold text-primary-ink">Password for {issued.who}</div>
+            <div className="text-meta text-ink-subtle">
               Shown only once. Send it to them privately; they can change it on their Account page.
             </div>
           </div>
-          <code className="break-all rounded-md border border-line bg-surface px-3 py-1.5 font-docno text-[14px] text-ink">
+          <code className="break-all rounded-md border border-line bg-surface px-3 py-1.5 font-docno text-body-lg text-ink">
             {issued.password}
           </code>
           <button
@@ -334,7 +334,7 @@ export default function UsersPage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="truncate font-medium text-ink">{user.name}</span>
-                    {self && <span className="text-[13px] text-ink-subtlest">(you)</span>}
+                    {self && <span className="text-body text-ink-subtlest">(you)</span>}
                     <Status u={user} />
                   </div>
                   <div className="truncate text-xs text-ink-subtle">{user.username ? `@${user.username}` : "no username"}</div>
@@ -363,13 +363,13 @@ export default function UsersPage() {
       </div>
 
       <div className="card mt-4 hidden overflow-x-auto xl:block">
-        <table className="w-full border-collapse text-[13px]">
+        <table className="w-full border-collapse text-body">
           <thead>
             <tr>
               {["User", "Email", "Roles", "Status", "Last seen", ""].map((heading, i) => (
                 <th
                   key={i}
-                  className="border-b-2 border-line bg-surface-dim px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-brand text-ink-subtle first:rounded-tl-[10px] first:pl-4 last:rounded-tr-[10px]"
+                  className="border-b-2 border-line bg-surface-dim px-3 py-2.5 text-left text-micro font-bold uppercase tracking-brand text-ink-subtle first:rounded-tl-[10px] first:pl-4 last:rounded-tr-[10px]"
                 >
                   {heading}
                 </th>

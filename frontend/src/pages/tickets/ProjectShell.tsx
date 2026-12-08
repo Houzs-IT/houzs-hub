@@ -89,7 +89,7 @@ export default function ProjectShell({
   }, [selected]);
 
   const tab = ({ isActive }: { isActive: boolean }) =>
-    `tap flex items-center gap-1.5 whitespace-nowrap rounded px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition-colors duration-150 ${
+    `tap flex items-center gap-1.5 whitespace-nowrap rounded px-3.5 py-1.5 text-label font-semibold uppercase tracking-wider transition-colors duration-150 ${
       isActive ? "bg-primary text-primary-on shadow-sm" : "text-ink-subtle hover:bg-primary-soft hover:text-primary"
     }`;
 
@@ -101,7 +101,7 @@ export default function ProjectShell({
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <div className="eyebrow">Houzs Hub · Tickets{system && ` · ${view}`}</div>
-              <h1 className="text-[20px] font-extrabold tracking-tight text-ink sm:mt-1 sm:text-[24px]">{system?.name ?? view}</h1>
+              <h1 className="text-heading-lg font-extrabold tracking-tight text-ink sm:mt-1 sm:text-display">{system?.name ?? view}</h1>
             </div>
             <div className="inline-flex rounded-[9px] border border-line bg-surface p-1 shadow-stone">
               <NavLink to={`/tickets${qs}`} end className={tab}>

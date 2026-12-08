@@ -272,7 +272,7 @@ export function Invoices({ data, setData, canEdit }: { data: Data; setData: (d: 
 
       {shown.length > 0 && (
         <div className={`card mt-3 ${SCROLL}`}>
-          <table className="w-full border-collapse text-[13px]">
+          <table className="w-full border-collapse text-body">
             <thead>
               <tr>
                 {["Invoice date", "Added", "Vendor", "Invoice", "Charge", "Paid by", "Total", ""].map((h, i) => (
@@ -333,7 +333,7 @@ export function Invoices({ data, setData, canEdit }: { data: Data; setData: (d: 
       {data.projectRefs.length > 0 && (
         <section className="mt-6" aria-label="Project IDs">
           <h2 className="section-title">Project IDs on invoices</h2>
-          <p className="mt-1 text-[12.5px] text-ink-subtle">Learned from the invoices. Name each one and say if it is still used; unused ones show on their system's tab.</p>
+          <p className="mt-1 text-meta text-ink-subtle">Learned from the invoices. Name each one and say if it is still used; unused ones show on their system's tab.</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <input className="input w-56" placeholder="Search ID or name" value={refQ} onChange={(event) => setRefQ(event.target.value)} aria-label="Search project IDs" />
             <select className="input" value={refCharge} onChange={(event) => setRefCharge(event.target.value)} aria-label="Account">
@@ -358,7 +358,7 @@ export function Invoices({ data, setData, canEdit }: { data: Data; setData: (d: 
           </div>
           {refsShown.length === 0 && <div className="py-6 text-center text-sm text-ink-subtle">No project IDs match.</div>}
           <div className={`card mt-2 ${SCROLL} ${refsShown.length ? "" : "hidden"}`}>
-            <table className="w-full border-collapse text-[13px]">
+            <table className="w-full border-collapse text-body">
               <thead>
                 <tr>
                   {["Project ID", "Vendor", "Name", "Charge", "In use", ""].map((h, i) => (
@@ -373,7 +373,7 @@ export function Invoices({ data, setData, canEdit }: { data: Data; setData: (d: 
                   const c = chargeOf(r.chargeId);
                   return (
                     <tr key={r.ref} className="border-b border-line-subtle last:border-0">
-                      <td className="px-3 py-2 pl-4 font-mono text-[12px] text-ink">{r.ref}</td>
+                      <td className="px-3 py-2 pl-4 font-mono text-meta text-ink">{r.ref}</td>
                       <td className="px-3 py-2 text-ink-subtle">{r.vendor}</td>
                       <td className="px-3 py-2">{r.name || <span className="text-loz-orange-ink">Not named</span>}</td>
                       <td className="px-3 py-2 text-ink-subtle">{c ? chargeLabel(data, c) : "-"}</td>
@@ -396,7 +396,7 @@ export function Invoices({ data, setData, canEdit }: { data: Data; setData: (d: 
 
       <dialog ref={review} className="card w-[960px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40">
         <div className="flex items-center border-b border-line px-5 py-3">
-          <span className="text-[15px] font-bold">Check invoices</span>
+          <span className="text-title font-bold">Check invoices</span>
           <button className="btn-default ml-auto" onClick={() => review.current?.close()}>
             Close
           </button>
@@ -439,7 +439,7 @@ export function Invoices({ data, setData, canEdit }: { data: Data; setData: (d: 
       <EditDialog dialogRef={refDialog} title="Edit project ID" isNew={false} stamp={refEditing} onSave={saveRef} onRemove={async () => {}} onClose={() => setRefEditing(null)}>
         {refEditing && (
           <>
-            <p className="font-mono text-[12px] text-ink sm:col-span-2">
+            <p className="font-mono text-meta text-ink sm:col-span-2">
               {refEditing.vendor} · {refEditing.ref}
             </p>
             <Field label="Name" value={refForm.name} onChange={(v) => setRefForm({ ...refForm, name: v })} hint="For example: Hookka production" />
@@ -456,14 +456,14 @@ function LinesTable({ lines, currency, refs }: { lines: { description: string; p
   if (!lines.length) return null;
   return (
     <div className="overflow-x-auto rounded border border-line sm:col-span-2">
-      <table className="w-full border-collapse text-[12px]">
+      <table className="w-full border-collapse text-meta">
         <tbody>
           {lines.map((l, i) => {
             const ref = refs.find((r) => r.ref === l.projectRef);
             return (
               <tr key={i} className="border-b border-line-subtle last:border-0">
                 <td className="px-2 py-1 text-ink-subtle">{l.kind === "charge" ? "" : l.kind}</td>
-                <td className="px-2 py-1 font-mono text-[11px] text-ink-subtle">
+                <td className="px-2 py-1 font-mono text-label text-ink-subtle">
                   {l.projectRef}
                   {ref?.name && <span className="ml-1 font-sans text-ink">{ref.name}</span>}
                   {ref && !ref.inUse && <span className="ml-1 font-sans text-ink-subtlest">(not used)</span>}
@@ -485,7 +485,7 @@ function DraftCard({ data, d: draft, set, onSave, onSkip }: { data: Data; d: Dra
   const orange = "border-loz-orange-ink";
   if (draft.state === "saved")
     return (
-      <section className="card border-loz-green-ink p-3 text-[13px] text-loz-green-ink">
+      <section className="card border-loz-green-ink p-3 text-body text-loz-green-ink">
         Saved: {form.vendor} {form.invoiceNo} · {money(Number(form.total), form.currency)}
       </section>
     );
@@ -493,14 +493,14 @@ function DraftCard({ data, d: draft, set, onSave, onSkip }: { data: Data; d: Dra
     <section className="card p-4" aria-label={draft.file.name}>
       <div className="flex flex-wrap items-center gap-2">
         <FileText className="h-4 w-4 text-ink-subtle" />
-        <span className="text-[13px] font-semibold text-ink">{draft.file.name}</span>
+        <span className="text-body font-semibold text-ink">{draft.file.name}</span>
         {draft.state === "reading" && <span className="text-xs text-ink-subtle">Reading...</span>}
         {dup && <span className="pill bg-loz-grey text-loz-grey-ink">Already added</span>}
       </div>
       {draft.state !== "reading" && (
         <>
           {[...draft.warnings, draft.error].filter(Boolean).map((message) => (
-            <div key={message} role="alert" className="mt-2 rounded bg-loz-orange px-3 py-1.5 text-[12px] text-loz-orange-ink">
+            <div key={message} role="alert" className="mt-2 rounded bg-loz-orange px-3 py-1.5 text-meta text-loz-orange-ink">
               {message}
             </div>
           ))}
@@ -510,7 +510,7 @@ function DraftCard({ data, d: draft, set, onSave, onSkip }: { data: Data; d: Dra
             <Field label="Date" value={form.invoiceDate} onChange={(v) => set({ invoiceDate: v })} type="date" />
             <Field label={`Total (${form.currency})`} value={form.total} onChange={(v) => set({ total: v })} type="number" />
           </div>
-          {form.billTo && <p className="mt-1 text-[12px] text-ink-subtle">Billed to: {form.billTo}</p>}
+          {form.billTo && <p className="mt-1 text-meta text-ink-subtle">Billed to: {form.billTo}</p>}
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div className={form.chargeId ? "" : `rounded border-2 ${orange} p-1`}>
               <Select label="Charge (the account billed)" value={form.chargeId} onChange={(v) => set({ chargeId: v })} options={chargeOptions(data, form.vendor)} />
@@ -525,7 +525,7 @@ function DraftCard({ data, d: draft, set, onSave, onSkip }: { data: Data; d: Dra
             </div>
           </div>
           <details className="mt-3">
-            <summary className="cursor-pointer text-[12px] text-ink-subtle">{draft.lines.length} line(s) read from the invoice</summary>
+            <summary className="cursor-pointer text-meta text-ink-subtle">{draft.lines.length} line(s) read from the invoice</summary>
             <div className="mt-2 grid">
               <LinesTable lines={draft.lines} currency={form.currency} refs={data.projectRefs} />
             </div>

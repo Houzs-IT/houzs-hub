@@ -133,8 +133,8 @@ export default function HealthPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="eyebrow">Houzs Hub · Admin</div>
-          <h1 className="mt-1 text-[24px] font-extrabold tracking-tight text-ink">System health</h1>
-          <p className="mt-1 max-w-2xl text-[13px] text-ink-subtle">
+          <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">System health</h1>
+          <p className="mt-1 max-w-2xl text-body text-ink-subtle">
             The hub checks each system every 5 minutes: whether it answers, how fast, and which version it runs. Each system also sends the
             hub its own health report with its hub key, shown in its tab. Refreshes every minute.
           </p>
@@ -166,7 +166,7 @@ export default function HealthPage() {
               role="tab"
               aria-selected={tab === x.key}
               onClick={() => showTab(x.key)}
-              className={`tap -mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] font-semibold ${
+              className={`tap -mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-body font-semibold ${
                 tab === x.key ? "border-primary text-ink" : "border-transparent text-ink-subtle hover:text-ink"
               }`}
             >
@@ -189,7 +189,7 @@ export default function HealthPage() {
       {healthData && tab === "all" && active.length > 0 && (
         <div
           role="status"
-          className={`mt-4 rounded-[10px] px-4 py-3 text-[14px] font-semibold ${
+          className={`mt-4 rounded-[10px] px-4 py-3 text-body-lg font-semibold ${
             down ? "bg-loz-red text-loz-red-ink" : slow ? "bg-loz-orange text-loz-orange-ink" : waiting === active.length ? "bg-loz-grey text-loz-grey-ink" : "bg-loz-green text-loz-green-ink"
           }`}
         >
@@ -229,13 +229,13 @@ export default function HealthPage() {
               </div>
 
               {state === "down" && summary.latest && (
-                <div className="mt-3 rounded bg-loz-red px-3 py-2 text-[12.5px] text-loz-red-ink">
+                <div className="mt-3 rounded bg-loz-red px-3 py-2 text-meta text-loz-red-ink">
                   {summary.latest.error ?? "Not answering"}
                   {summary.downSince && ` · down for ${minutes(summary.downSince)}`}
                 </div>
               )}
 
-              <dl className="mt-3 grid grid-cols-3 gap-2 text-[12.5px]">
+              <dl className="mt-3 grid grid-cols-3 gap-2 text-meta">
                 <Stat label="Speed" value={summary.latest?.ms != null ? `${summary.latest.ms} ms` : "-"} note={summary.avgMs != null ? `avg ${summary.avgMs} ms` : ""} />
                 <Stat label="Up, last 24h" value={summary.uptime != null ? `${summary.uptime}%` : "-"} note={`${checks.length} checks`} />
                 <Stat label="Version" value={summary.version ?? "-"} note={summary.deployedAt ? `new ${fmtAgo(summary.deployedAt)}` : ""} />
@@ -256,7 +256,7 @@ export default function HealthPage() {
                     );
                   })}
                 </div>
-                <div className="mt-1 flex justify-between text-[10.5px] text-ink-subtlest">
+                <div className="mt-1 flex justify-between text-micro text-ink-subtlest">
                   <span>24h ago</span>
                   <span>{summary.latest ? `checked ${fmtAgo(summary.latest.checkedAt)}` : "not checked yet"}</span>
                 </div>
@@ -307,11 +307,11 @@ export default function HealthPage() {
 function Stat({ label, value, note }: { label: string; value: string; note: string }) {
   return (
     <div>
-      <dt className="text-[10px] font-bold uppercase tracking-brand text-ink-subtlest">{label}</dt>
+      <dt className="text-micro font-bold uppercase tracking-brand text-ink-subtlest">{label}</dt>
       <dd className="truncate font-semibold tabular-nums text-ink" title={value}>
         {value}
       </dd>
-      {note && <dd className="text-[11px] text-ink-subtle">{note}</dd>}
+      {note && <dd className="text-label text-ink-subtle">{note}</dd>}
     </div>
   );
 }

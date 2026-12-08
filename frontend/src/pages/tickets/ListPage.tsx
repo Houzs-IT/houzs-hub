@@ -119,7 +119,7 @@ export default function ListPage({ queue = false }: { queue?: boolean }) {
             >
               <div className="flex items-center gap-2">
                 <TypeIcon type={ticket.type} />
-                <span className="font-docno text-[12.5px] font-semibold text-accent">{ticket.code}</span>
+                <span className="font-docno text-meta font-semibold text-accent">{ticket.code}</span>
                 <span className="ml-auto">
                   <Lozenge status={ticket.status} />
                 </span>
@@ -147,14 +147,14 @@ export default function ListPage({ queue = false }: { queue?: boolean }) {
       </div>
 
       <div className={`card min-w-[920px] min-[1440px]:min-w-[1080px] ${selected ? "hidden" : "hidden xl:block"}`}>
-      <table className="w-full table-fixed border-collapse text-[13px]">
+      <table className="w-full table-fixed border-collapse text-body">
         <thead className="sticky top-0 z-10">
           <tr>
             {COLS.map((c) => (
               <th
                 key={c.key}
                 aria-sort={c.sort && sort === c.sort ? (dir === "desc" ? "descending" : "ascending") : undefined}
-                className={`border-b-2 border-line bg-surface-dim px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-brand text-ink-subtle first:rounded-tl-[10px] first:pl-4 last:rounded-tr-[10px] ${c.className ?? ""}`}
+                className={`border-b-2 border-line bg-surface-dim px-3 py-2.5 text-left text-micro font-bold uppercase tracking-brand text-ink-subtle first:rounded-tl-[10px] first:pl-4 last:rounded-tr-[10px] ${c.className ?? ""}`}
               >
                 {c.sort ? (
                   <button className="-mx-1 inline-flex items-center gap-1 rounded px-1 uppercase hover:text-primary" onClick={() => sortBy(c.sort!)}>
@@ -184,7 +184,7 @@ export default function ListPage({ queue = false }: { queue?: boolean }) {
                 <td className="pl-4 pr-3">
                   <div className="flex items-center gap-2">
                     <TypeIcon type={ticketRow.type} />
-                    <span className="truncate font-docno text-[12.5px] font-semibold text-accent">{ticketRow.code}</span>
+                    <span className="truncate font-docno text-meta font-semibold text-accent">{ticketRow.code}</span>
                   </div>
                 </td>
                 <td className="px-3">

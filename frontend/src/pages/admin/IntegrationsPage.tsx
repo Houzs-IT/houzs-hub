@@ -31,7 +31,7 @@ function Hint({ s }: { s: SystemRow }) {
     return (
       <>
         Issue a key from the repo:
-        <code className="mt-1 block select-all break-all rounded-md border border-line bg-surface-2 px-2 py-1 font-docno text-[12px] text-ink">
+        <code className="mt-1 block select-all break-all rounded-md border border-line bg-surface-2 px-2 py-1 font-docno text-meta text-ink">
           npm --prefix backend run key:issue -- {s.code}
         </code>
       </>
@@ -67,8 +67,8 @@ export default function IntegrationsPage() {
   return (
     <div className="h-full overflow-auto px-4 py-6 md:px-8">
       <div className="eyebrow">Houzs Hub · Admin</div>
-      <h1 className="mt-1 text-[24px] font-extrabold tracking-tight text-ink">Integrations</h1>
-      <p className="mt-1 max-w-2xl text-[13px] text-ink-subtle">
+      <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">Integrations</h1>
+      <p className="mt-1 max-w-2xl text-body text-ink-subtle">
         Whether each system is linked to the hub, based on its last call with a valid API key. Refreshes every minute.
       </p>
 
@@ -101,7 +101,7 @@ export default function IntegrationsPage() {
                 )}
               </div>
             )}
-            <div className="mt-3 border-t border-line-subtle pt-3 text-[12.5px] text-ink-subtle">
+            <div className="mt-3 border-t border-line-subtle pt-3 text-meta text-ink-subtle">
               <Hint s={system} />
             </div>
           </section>

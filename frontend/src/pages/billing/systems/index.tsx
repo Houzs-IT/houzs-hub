@@ -79,7 +79,7 @@ export function SystemsOverview({ data, setData, canEdit }: { data: Data; setDat
             role="tab"
             aria-selected={view === k}
             onClick={() => pick(k)}
-            className={`tap rounded-full border px-3 py-1 text-[12.5px] font-semibold ${
+            className={`tap rounded-full border px-3 py-1 text-meta font-semibold ${
               view === k ? "border-primary bg-primary text-surface" : "border-line text-ink-subtle hover:text-ink"
             }`}
           >
@@ -161,7 +161,7 @@ function AllSystems(props: {
       <section className="mt-6" aria-label="By system">
         <h2 className="section-title">By system</h2>
         <div className="card mt-2 overflow-x-auto">
-          <table className="w-full border-collapse text-[13px]">
+          <table className="w-full border-collapse text-body">
             <thead>
               <tr>
                 {["System", "Services", `Paid ${monthName(month)}`, "Month before", "Change", "Fixed a month", "Per credit / use", "To confirm"].map((h, i) => (

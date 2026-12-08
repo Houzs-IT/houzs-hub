@@ -26,14 +26,14 @@ export function Monthly({ data }: { data: Data }) {
         </select>
         <div className="card px-4 py-2">
           <span className="section-title">Total for the month</span>
-          <div className="text-[22px] font-extrabold tabular-nums text-ink">{rm(total)}</div>
+          <div className="text-display-sm font-extrabold tabular-nums text-ink">{rm(total)}</div>
         </div>
         <span className="text-xs text-ink-subtle">{lines.length} statement line(s), as charged to the cards</span>
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <section className="card overflow-x-auto" aria-label="By company">
-          <table className="w-full border-collapse text-[13px]">
+          <table className="w-full border-collapse text-body">
             <thead>
               <tr>
                 {["By company", "Amount", "% of month"].map((h, i) => (
@@ -58,7 +58,7 @@ export function Monthly({ data }: { data: Data }) {
           </table>
         </section>
         <section className="card overflow-x-auto" aria-label="By card">
-          <table className="w-full border-collapse text-[13px]">
+          <table className="w-full border-collapse text-body">
             <thead>
               <tr>
                 {["By card", "Lines", "Amount"].map((h, i) => (
@@ -113,11 +113,11 @@ export function Trend({ data }: { data: Data }) {
 
   return (
     <>
-      <p className="mt-4 text-[13px] text-ink-subtle">
+      <p className="mt-4 text-body text-ink-subtle">
         Card charges by month, in ringgit, from the Statements tab. AI is every charge matched to a service of type AI.
       </p>
       <div className="card mt-3 overflow-x-auto">
-        <table className="w-full border-collapse text-[13px]">
+        <table className="w-full border-collapse text-body">
           <thead>
             <tr>
               {["Month", "Total", ...companies, "AI", "AI share", "vs last month", ""].map((h, i) => (

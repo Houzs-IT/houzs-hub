@@ -5,7 +5,7 @@ import { PRIORITY_DOT_STYLE, PRIORITY_LABEL, STATUS_LABEL, STATUS_STYLE, TYPE_LA
 export function Lozenge({ status }: { status: Status }) {
   return (
     <span
-      className={`inline-flex max-w-full items-center rounded-full px-2 py-[3px] text-[10px] font-bold uppercase leading-none tracking-wider ${STATUS_STYLE[status]}`}
+      className={`inline-flex max-w-full items-center rounded-full px-2 py-[3px] text-micro font-bold uppercase leading-none tracking-wider ${STATUS_STYLE[status]}`}
     >
       <span className="truncate">{STATUS_LABEL[status]}</span>
     </span>
@@ -42,7 +42,7 @@ export function PriorityIcon({ priority }: { priority: Priority }) {
 
 export function PriorityPill({ priority }: { priority: Priority }): JSX.Element {
   return (
-    <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-line bg-surface px-2 text-[11px] font-semibold text-ink">
+    <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-line bg-surface px-2 text-label font-semibold text-ink">
       <span aria-hidden className={`h-2 w-2 rounded-full ${PRIORITY_DOT_STYLE[priority]}`} />
       {PRIORITY_LABEL[priority]}
     </span>
@@ -81,7 +81,7 @@ export function Avatar({ name, size = 24 }: { name: string | null | undefined; s
 
 export function SystemTag({ code }: { code: string }) {
   return (
-    <span className={`inline-flex h-5 items-center rounded border px-1.5 font-docno text-[10.5px] font-semibold ${systemTagStyle(code)}`}>
+    <span className={`inline-flex h-5 items-center rounded border px-1.5 font-docno text-micro font-semibold ${systemTagStyle(code)}`}>
       {code}
     </span>
   );

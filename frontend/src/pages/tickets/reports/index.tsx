@@ -65,8 +65,8 @@ export default function ReportsPage() {
     <div className="h-full overflow-auto px-4 py-6 md:px-8">
       <div className="mx-auto max-w-6xl">
         <div className="eyebrow">Houzs Hub · Reports</div>
-        <h1 className="mt-1 text-[20px] font-extrabold tracking-tight text-ink sm:text-[24px]">IT tickets report</h1>
-        <p className="mt-1 text-[13px] text-ink-subtle">
+        <h1 className="mt-1 text-heading-lg font-extrabold tracking-tight text-ink sm:text-display">IT tickets report</h1>
+        <p className="mt-1 text-body text-ink-subtle">
           Open tickets are counted as they stand right now. Everything else covers {periodLabel} (Malaysia time), compared with {prevLabel || "the period before"}.
         </p>
 
@@ -84,12 +84,12 @@ export default function ReportsPage() {
             value={String(range)}
             onChange={(v) => filters.set({ range: v === "this" ? null : v })}
           />
-          <span className="text-[12px] text-ink-subtlest" aria-live="polite">
+          <span className="text-meta text-ink-subtlest" aria-live="polite">
             {loading ? "Loading…" : loadedAt ? `Updated ${loadedAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : ""}
           </span>
         </div>
 
-        {error && <div className="mt-4 rounded-md bg-loz-red px-3 py-2 text-[13px] text-loz-red-ink">{error}</div>}
+        {error && <div className="mt-4 rounded-md bg-loz-red px-3 py-2 text-body text-loz-red-ink">{error}</div>}
 
         {!report && loading && <Skeleton />}
 
@@ -119,7 +119,7 @@ export default function ReportsPage() {
               <Modules r={report} mine={mine} />
               <SubmittedTable r={report} systems={systems} system={system} tableType={tableType} onType={(t) => filters.set({ type: t === "bug" ? null : t })} />
             </div>
-            <p className="mt-4 text-[12px] text-ink-subtlest">
+            <p className="mt-4 text-meta text-ink-subtlest">
               Times to done and first response leave out the tickets imported from the old Sheet: most of them carry no real done time.
               Done means Done or Closed; Rejected tickets leave the open count but are not counted as done.
             </p>
@@ -168,7 +168,7 @@ function JumpBar() {
           key={id}
           type="button"
           onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
-          className="tap shrink-0 rounded-full border border-line bg-surface px-3 py-1 text-[12px] font-semibold text-ink-subtle hover:border-primary hover:text-primary"
+          className="tap shrink-0 rounded-full border border-line bg-surface px-3 py-1 text-meta font-semibold text-ink-subtle hover:border-primary hover:text-primary"
         >
           {label}
         </button>

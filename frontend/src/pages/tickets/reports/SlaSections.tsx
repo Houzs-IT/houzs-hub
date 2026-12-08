@@ -19,14 +19,14 @@ export function Oldest({ r, mine }: { r: Report; mine: Mine }) {
           {rows.map((ticket) => (
             <li key={ticket.code}>
               <Link to={`/tickets/${encodeURIComponent(ticket.code)}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded px-1 py-2 hover:bg-surface-2">
-                <span className="w-12 shrink-0 text-[15px] font-extrabold tabular-nums text-loz-red-ink">{daysOld(ticket.created_at)} d</span>
+                <span className="w-12 shrink-0 text-title font-extrabold tabular-nums text-loz-red-ink">{daysOld(ticket.created_at)} d</span>
                 <TypeIcon type={ticket.type} size={14} />
-                <span className="font-docno text-[12px] font-semibold text-ink-subtle">{ticket.code}</span>
-                <span className="min-w-0 flex-1 basis-40 truncate text-[13px] text-ink">{ticket.title}</span>
+                <span className="font-docno text-meta font-semibold text-ink-subtle">{ticket.code}</span>
+                <span className="min-w-0 flex-1 basis-40 truncate text-body text-ink">{ticket.title}</span>
                 <PriorityIcon priority={ticket.priority} />
                 {pastSla(ticket) && <SlaPill />}
                 <Lozenge status={ticket.status} />
-                <span className="flex items-center gap-1.5 text-[12px] text-ink-subtle">
+                <span className="flex items-center gap-1.5 text-meta text-ink-subtle">
                   <Avatar name={ticket.assignee} size={18} />
                   <span className="max-sm:hidden">{ticket.assignee ?? "No one"}</span>
                 </span>
@@ -57,7 +57,7 @@ export function Speed({ r, mine, prevLabel }: { r: Report; mine: Mine; prevLabel
         <span className="flex items-center gap-1 pl-5 text-ink-subtle">
           <PriorityIcon priority={priority} />
           {PRIORITY_LABEL[priority]}
-          <span className="text-[11px] text-ink-subtlest">· SLA {slaTarget(priority)}</span>
+          <span className="text-label text-ink-subtlest">· SLA {slaTarget(priority)}</span>
         </span>
       ),
       type,
@@ -68,7 +68,7 @@ export function Speed({ r, mine, prevLabel }: { r: Report; mine: Mine; prevLabel
     <Section title="Speed: bug vs development" note={`Tickets done in this period. "Before" is the typical time to done in ${prevLabel}. ${SLA_NOTE}`}>
       <Table>
         <thead>
-          <tr className="text-[11px] text-ink-subtle">
+          <tr className="text-label text-ink-subtle">
             <Th left sticky>
               Type
             </Th>
@@ -139,7 +139,7 @@ export function Scorecard({ r, systems, system }: { r: Report; systems: SystemLi
     <Section title="Systems compared" note="Who raises the most this period. All systems, whatever the filter above.">
       <Table>
         <thead>
-          <tr className="text-[11px] text-ink-subtle">
+          <tr className="text-label text-ink-subtle">
             <Th left sticky>
               System
             </Th>
@@ -167,7 +167,7 @@ export function Scorecard({ r, systems, system }: { r: Report; systems: SystemLi
                   <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
                     <div className="h-full rounded-full" style={{ width: `${(systemRow.now / maxShare) * 100}%`, background: BAR.submitted }} />
                   </div>
-                  <span className="w-9 text-right text-[12px] tabular-nums text-ink-subtle">{totalNow ? Math.round((systemRow.now / totalNow) * 100) : 0}%</span>
+                  <span className="w-9 text-right text-meta tabular-nums text-ink-subtle">{totalNow ? Math.round((systemRow.now / totalNow) * 100) : 0}%</span>
                 </div>
               </td>
               <Td strong>{systemRow.now}</Td>

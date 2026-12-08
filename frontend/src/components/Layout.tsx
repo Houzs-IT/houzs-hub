@@ -48,7 +48,7 @@ function SectionToggle({ label, open, onToggle }: { label: string; open: boolean
     <button
       onClick={onToggle}
       aria-expanded={open}
-      className="tap flex w-full items-center gap-1.5 px-2.5 pb-1 pt-5 text-[9.5px] font-bold uppercase tracking-brand text-sidebar-ink-muted hover:text-sidebar-ink"
+      className="tap flex w-full items-center gap-1.5 px-2.5 pb-1 pt-5 text-micro font-bold uppercase tracking-brand text-sidebar-ink-muted hover:text-sidebar-ink"
     >
       <span className="flex-1 text-left">{label}</span>
       <ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} />
@@ -63,7 +63,7 @@ function NavItem({ to, icon, label, count }: { to: string; icon?: ReactNode; lab
   return (
     <NavLink
       to={to}
-      className={`tap relative flex h-9 items-center gap-3 rounded-md px-2.5 text-[13px] transition-colors max-lg:h-11 max-lg:text-[14px] ${
+      className={`tap relative flex h-9 items-center gap-3 rounded-md px-2.5 text-body transition-colors max-lg:h-11 max-lg:text-body-lg ${
         active
           ? "bg-[var(--sidebar-active)] font-semibold text-sidebar-ink"
           : "text-sidebar-ink-muted hover:bg-[var(--sidebar-hover)] hover:text-sidebar-ink"
@@ -73,7 +73,7 @@ function NavItem({ to, icon, label, count }: { to: string; icon?: ReactNode; lab
       {icon && <span className={active ? "text-primary" : ""}>{icon}</span>}
       <span className="flex-1 truncate">{label}</span>
       {count !== undefined && count > 0 && (
-        <span className="rounded-full bg-[var(--sidebar-hover)] px-1.5 text-[10.5px] font-semibold tabular-nums text-sidebar-ink-muted">
+        <span className="rounded-full bg-[var(--sidebar-hover)] px-1.5 text-micro font-semibold tabular-nums text-sidebar-ink-muted">
           {count > 99 ? "99+" : count}
         </span>
       )}
@@ -243,12 +243,12 @@ export default function Layout() {
         >
           <div className="pointer-events-none absolute right-0 top-0 h-full w-px bg-gradient-to-b from-transparent via-accent/35 to-transparent" />
           <div className="relative flex items-center gap-2.5 border-b border-[var(--sidebar-border)] py-4 pl-4 pr-2">
-            <span className="grid h-9 w-9 place-items-center rounded-lg bg-[var(--sidebar-active)] text-[12px] font-bold tracking-wider text-accent-bright shadow-[inset_0_0_0_1px_rgba(161,106,46,0.35)]">
+            <span className="grid h-9 w-9 place-items-center rounded-lg bg-[var(--sidebar-active)] text-meta font-bold tracking-wider text-accent-bright shadow-[inset_0_0_0_1px_rgba(161,106,46,0.35)]">
               HH
             </span>
             <div className="min-w-0">
-              <div className="truncate text-[14px] font-bold text-sidebar-ink">Houzs Hub</div>
-              <div className="truncate text-[9.5px] font-bold uppercase tracking-brand text-accent-bright">ENTERPRISE PORTAL</div>
+              <div className="truncate text-body-lg font-bold text-sidebar-ink">Houzs Hub</div>
+              <div className="truncate text-micro font-bold uppercase tracking-brand text-accent-bright">ENTERPRISE PORTAL</div>
             </div>
             <button
               ref={closeMenuButtonRef}
@@ -271,11 +271,11 @@ export default function Layout() {
             <button
               onClick={toggleIt}
               aria-expanded={itOpen}
-              className="tap flex w-full items-center gap-1.5 px-2.5 pb-1 pt-3 text-[9.5px] font-bold uppercase tracking-brand text-sidebar-ink-muted hover:text-sidebar-ink"
+              className="tap flex w-full items-center gap-1.5 px-2.5 pb-1 pt-3 text-micro font-bold uppercase tracking-brand text-sidebar-ink-muted hover:text-sidebar-ink"
             >
               <span className="flex-1 text-left">IT</span>
               {!itOpen && itActive > 0 && (
-                <span className="rounded-full bg-[var(--sidebar-hover)] px-1.5 text-[10.5px] normal-case tracking-normal tabular-nums">{itActive}</span>
+                <span className="rounded-full bg-[var(--sidebar-hover)] px-1.5 text-micro normal-case tracking-normal tabular-nums">{itActive}</span>
               )}
               <ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${itOpen ? "" : "-rotate-90"}`} />
             </button>
@@ -289,13 +289,13 @@ export default function Layout() {
                       setIsMenuOpen(false);
                       setIsCreatingTicket(true);
                     }}
-                    className="tap flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-left text-[13px] text-sidebar-ink-muted max-lg:h-11 max-lg:text-[14px] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-sidebar-ink"
+                    className="tap flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-left text-body text-sidebar-ink-muted max-lg:h-11 max-lg:text-body-lg transition-colors hover:bg-[var(--sidebar-hover)] hover:text-sidebar-ink"
                   >
                     <Plus className="h-4 w-4" />
                     <span className="flex-1 truncate">New ticket</span>
                   </button>
                 )}
-                <div className="px-2.5 pb-1 pt-1.5 text-[9px] font-semibold uppercase tracking-brand text-sidebar-ink-muted">Workspace</div>
+                <div className="px-2.5 pb-1 pt-1.5 text-micro font-semibold uppercase tracking-brand text-sidebar-ink-muted">Workspace</div>
                 <NavItem to="/tickets" icon={<List className="h-4 w-4" />} label="List" />
                 <NavItem to="/board" icon={<KanbanSquare className="h-4 w-4" />} label="Board" />
                 <NavItem to="/queue" icon={<UserCheck className="h-4 w-4" />} label="My queue" count={stats.my_active} />
@@ -304,7 +304,7 @@ export default function Layout() {
                 )}
                 <NavItem to="/reports" icon={<BarChart3 className="h-4 w-4" />} label="Reports" />
 
-                <div className="px-2.5 pb-1 pt-3 text-[9px] font-semibold uppercase tracking-brand text-sidebar-ink-muted">Systems</div>
+                <div className="px-2.5 pb-1 pt-3 text-micro font-semibold uppercase tracking-brand text-sidebar-ink-muted">Systems</div>
                 {base.systems.map((system) => (
                   <NavItem
                     key={system.code}
@@ -330,7 +330,7 @@ export default function Layout() {
             {/* Only hides the links; each admin API route checks its own permission. */}
             {can("users", "roles", "integrations", "health_view", "health_edit") && (
               <>
-                <div className="px-2.5 pb-1 pt-5 text-[9.5px] font-bold uppercase tracking-brand text-sidebar-ink-muted">Admin</div>
+                <div className="px-2.5 pb-1 pt-5 text-micro font-bold uppercase tracking-brand text-sidebar-ink-muted">Admin</div>
                 {can("users", "roles") && <NavItem to="/users" icon={<Users className="h-4 w-4" />} label="Users" />}
                 {can("roles") && <NavItem to="/roles" icon={<ShieldCheck className="h-4 w-4" />} label="Roles" />}
                 {can("integrations") && <NavItem to="/integrations" icon={<Plug className="h-4 w-4" />} label="Integrations" />}
@@ -345,7 +345,7 @@ export default function Layout() {
 
         <div className="flex min-w-0 flex-1 flex-col">
           {isOutdated && (
-            <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-primary px-4 py-1.5 text-[13px] text-primary-on">
+            <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-primary px-4 py-1.5 text-body text-primary-on">
               <span>A new version of Houzs Hub is available.</span>
               <button className="tap rounded-md px-2 font-semibold underline underline-offset-2 hover:no-underline" onClick={() => location.reload()}>
                 Refresh
@@ -356,7 +356,7 @@ export default function Layout() {
             <button ref={openMenuButtonRef} className="btn-subtle h-10 px-2 lg:hidden" onClick={() => setIsMenuOpen(true)} aria-label="Open menu" aria-expanded={isMenuOpen}>
               <Menu className="h-5 w-5" />
             </button>
-            <span className="text-[14px] font-bold text-ink lg:hidden">Houzs Hub</span>
+            <span className="text-body-lg font-bold text-ink lg:hidden">Houzs Hub</span>
             <div className="flex-1" />
             <TeamActivity teammates={online} canManage={can("users", "roles")} />
             {hasNotifications && (
@@ -373,7 +373,7 @@ export default function Layout() {
               >
                 <Bell className="h-5 w-5" />
                 {unread > 0 && (
-                  <span className="absolute left-1/2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-loz-red-ink px-1 text-[10px] font-bold leading-none text-surface">
+                  <span className="absolute left-1/2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-loz-red-ink px-1 text-micro font-bold leading-none text-surface">
                     {unread > 99 ? "99+" : unread}
                   </span>
                 )}

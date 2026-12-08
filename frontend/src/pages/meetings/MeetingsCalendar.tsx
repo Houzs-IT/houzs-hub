@@ -30,13 +30,13 @@ export function MiniMonth({ anchor, onPick, week }: { anchor: number; onPick: (d
   return (
     <div>
       <div className="flex items-center justify-between px-1 pb-1">
-        <span className="text-[13px] font-medium text-ink">{MONTH_NAMES[shownMonth.getMonth()]} {shownMonth.getFullYear()}</span>
+        <span className="text-body font-medium text-ink">{MONTH_NAMES[shownMonth.getMonth()]} {shownMonth.getFullYear()}</span>
         <span className="flex">
           <button type="button" aria-label="Previous month" className="tap inline-flex items-center justify-center rounded-full p-1 text-ink-secondary hover:bg-surface-2" onClick={() => step(-1)}><ChevronLeft size={16} /></button>
           <button type="button" aria-label="Next month" className="tap inline-flex items-center justify-center rounded-full p-1 text-ink-secondary hover:bg-surface-2" onClick={() => step(1)}><ChevronRight size={16} /></button>
         </span>
       </div>
-      <div className="grid grid-cols-7 justify-items-center gap-0.5 text-[11px]">
+      <div className="grid grid-cols-7 justify-items-center gap-0.5 text-label">
         {WEEK_DAY_NAMES.map((dayName) => dayName[0]).map((dayInitial, i) => <span key={i} className="flex h-7 w-7 items-center justify-center text-ink-muted">{dayInitial}</span>)}
         {cells.map((cellDay) => {
           const inWeek = week && cellDay >= weekStart && cellDay < weekStart + 7 * DAY;
@@ -178,9 +178,9 @@ export function TimeGrid(props: CalProps & {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="grid border-b border-border pr-2" style={{ gridTemplateColumns: template }}>
-        <div className="self-center text-center text-[10px] text-ink-muted">GMT+8</div>
+        <div className="self-center text-center text-micro text-ink-muted">GMT+8</div>
         {days.map((day) => (
-          <div key={day} className="flex items-center justify-center gap-1.5 py-3 text-[13px]">
+          <div key={day} className="flex items-center justify-center gap-1.5 py-3 text-body">
             <span className={day === today ? "text-primary" : "text-ink-muted"}>{DAY_NAMES[new Date(day).getDay()]}</span>
             <span className={cn("rounded-md px-1.5 py-0.5 font-semibold tabular-nums", day === today ? "bg-primary text-primary-on" : day < today ? "text-ink-muted" : "text-ink")}>{new Date(day).getDate()}</span>
           </div>
@@ -188,7 +188,7 @@ export function TimeGrid(props: CalProps & {
       </div>
       <div ref={scroller} className="relative max-h-[70dvh] flex-1 overflow-auto lg:max-h-none">
         <div className="relative grid" style={{ gridTemplateColumns: template, height: (GRID_TO - GRID_FROM) * HH, backgroundImage: `repeating-linear-gradient(to bottom, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${HH}px)` }}>
-          <div className="bg-surface pr-3 text-right text-[12px] text-ink-muted">
+          <div className="bg-surface pr-3 text-right text-meta text-ink-muted">
             {Array.from({ length: GRID_TO - GRID_FROM }, (_, i) => GRID_FROM + i).map((hourOfDay) => (
               <div key={hourOfDay} style={{ height: HH, transform: "translateY(-8px)" }}>{hourOfDay === GRID_FROM ? "" : `${hourOfDay % 12 || 12} ${hourOfDay < 12 ? "am" : "pm"}`}</div>
             ))}
@@ -203,7 +203,7 @@ export function TimeGrid(props: CalProps & {
                 className={cn("relative border-l border-border/60", day < today ? "cursor-default bg-surface-dim/70" : "cursor-pointer", day >= today && (dow === 0 || dow === 6) && "bg-surface-2/40")} style={{ touchAction: "pan-y" }}>
                 {day === today && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 bg-surface-dim/70" style={{ height: Math.max(0, top(now)) }} />}
                 {hoverSlot?.di === di && !drag && (
-                  <div aria-hidden="true" className="pointer-events-none absolute left-1 right-1 rounded-md border border-dashed border-primary/60 bg-primary-soft/70 overflow-hidden px-2 py-1 text-[12px] leading-4 text-primary-ink"
+                  <div aria-hidden="true" className="pointer-events-none absolute left-1 right-1 rounded-md border border-dashed border-primary/60 bg-primary-soft/70 overflow-hidden px-2 py-1 text-meta leading-4 text-primary-ink"
                     style={{ top: ((hoverSlot.minute - GRID_FROM * 60) / 60) * HH + 2, height: HH - 4 }}>
                     <b className="block truncate font-semibold">+ {fmtTime(atHour(day, 0) + hoverSlot.minute * MIN)}</b>
                     <span className="block truncate">Quick book</span>
@@ -217,7 +217,7 @@ export function TimeGrid(props: CalProps & {
                     const extra = laid.filter((x) => x.cluster === cluster && x.lane >= 3).length;
                     return (
                       <button key={m.id} type="button" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => props.onOpen(m, event.clientX, event.clientY)}
-                        className="absolute h-[22px] rounded-md bg-surface-2 text-center text-[11.5px] font-semibold text-ink" style={{ top: top(item.start) + 2, left: "calc(75% + 2px)", width: "calc(25% - 6px)" }}>+{extra}</button>
+                        className="absolute h-[22px] rounded-md bg-surface-2 text-center text-label font-semibold text-ink" style={{ top: top(item.start) + 2, left: "calc(75% + 2px)", width: "calc(25% - 6px)" }}>+{extra}</button>
                     );
                   }
                   const blockHeightPx = Math.max(18, ((item.end - item.start) / HOUR) * HH);
@@ -227,9 +227,9 @@ export function TimeGrid(props: CalProps & {
                     <div key={m.id} role="button" tabIndex={0} aria-label={`${m.title}, ${fmtRange(item.start, item.end)}`}
                       onPointerDown={(event) => grab(event, m, "move")}
                       onKeyDown={(event) => { if (event.key === "Enter") { const r = event.currentTarget.getBoundingClientRect(); props.onOpen(m, r.right, r.top); } }}
-                      className={cn("absolute cursor-pointer select-none overflow-hidden rounded-md px-2 py-1.5 text-[12px] leading-4 text-white", blockHeightPx < 34 && "py-0.5", m.status === "ended" && "opacity-55", m.status === "live" && "ring-2 ring-synced ring-offset-1")}
+                      className={cn("absolute cursor-pointer select-none overflow-hidden rounded-md px-2 py-1.5 text-meta leading-4 text-white", blockHeightPx < 34 && "py-0.5", m.status === "ended" && "opacity-55", m.status === "live" && "ring-2 ring-synced ring-offset-1")}
                       style={{ top: top(item.start) + 2, height: blockHeightPx - 4, left: `calc(${(lane / n) * 100}% + 4px)`, width: `calc(${100 / n}% - 8px)`, background: props.colorOf(m), touchAction: "pan-y" }}>
-                      <b className="block truncate text-[12.5px] font-medium">{m.status === "live" ? "Live · " : ""}{m.title || "(No title)"}</b>
+                      <b className="block truncate text-meta font-medium">{m.status === "live" ? "Live · " : ""}{m.title || "(No title)"}</b>
                       {blockHeightPx > 34 && <span className="block truncate opacity-80">{fmtTime(item.start)}</span>}
                       {blockHeightPx > 46 && room && <span className="block truncate">{room.name}</span>}
                       {blockHeightPx > 62 && <span className="block truncate opacity-90">{m.guest ? `Guest · host ${personName(m.organizer, props.people)}` : [org?.company, org?.department].filter(Boolean).join(" · ")}</span>}
@@ -240,13 +240,13 @@ export function TimeGrid(props: CalProps & {
                   );
                 })}
                 {drag?.type === "new" && drag.di === di && (
-                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-[11.5px] text-primary-on opacity-85"
+                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-label text-primary-on opacity-85"
                     style={{ top: ((Math.min(drag.a, drag.b) - GRID_FROM * 60) / 60) * HH, height: (Math.abs(drag.b - drag.a) / 60) * HH }}>
                     <b className="block">(No title)</b>{fmtRange(atHour(day, 0) + Math.min(drag.a, drag.b) * MIN, atHour(day, 0) + Math.max(drag.a, drag.b) * MIN)}
                   </div>
                 )}
                 {drag?.type === "move" && startOfDay(drag.s) === day && (
-                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-[11.5px] text-primary-on opacity-85" style={{ top: top(drag.s), height: ((drag.e - drag.s) / HOUR) * HH }}>
+                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-label text-primary-on opacity-85" style={{ top: top(drag.s), height: ((drag.e - drag.s) / HOUR) * HH }}>
                     <b className="block truncate">{meetings.find((x) => x.id === drag.id)?.title}</b>{fmtRange(drag.s, drag.e)}
                   </div>
                 )}
@@ -260,7 +260,7 @@ export function TimeGrid(props: CalProps & {
           })}
         </div>
       </div>
-      <p className="m-0 hidden border-t border-border bg-surface-2 px-4 py-3 text-[13px] text-ink-muted md:block">Click the grid to quick book an hour, or drag to block out time. Drag a meeting to move it, or its bottom edge to resize.</p>
+      <p className="m-0 hidden border-t border-border bg-surface-2 px-4 py-3 text-body text-ink-muted md:block">Click the grid to quick book an hour, or drag to block out time. Drag a meeting to move it, or its bottom edge to resize.</p>
     </div>
   );
 }
@@ -294,7 +294,7 @@ function ListRow({ meeting, rooms, people, colorOf, now, onOpen, me = "", isNext
   ].filter(Boolean).join(" · ");
   const timing = isLive ? `Now, ${durationLabel(endTime - now)} left` : isNext ? `Next, in ${durationLabel(startTime - now)}` : null;
   const roomPlate = (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border px-2 py-0.5 font-docno text-[12px] text-ink-secondary">
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border px-2 py-0.5 font-docno text-meta text-ink-secondary">
       {meetingRoom && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: meetingRoom.color }} />}
       {meetingRoom?.name ?? "Online"}
     </span>
@@ -302,15 +302,15 @@ function ListRow({ meeting, rooms, people, colorOf, now, onOpen, me = "", isNext
   return (
     <button type="button" onClick={(event) => onOpen(meeting, event.clientX, event.clientY)}
       className={cn("grid min-h-11 w-full grid-cols-[3px_minmax(0,1fr)] gap-x-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-surface-2 md:grid-cols-[72px_3px_minmax(0,1fr)_auto]", isLive && "bg-surface-2")}>
-      <span className="hidden text-[13px] leading-snug tabular-nums md:block">
+      <span className="hidden text-body leading-snug tabular-nums md:block">
         <span className="block">{fmtTime(startTime)}</span><span className="block text-ink-secondary">{fmtTime(endTime)}</span>
       </span>
       <span className={cn("rounded-full", isEnded && "opacity-60")} style={{ background: colorOf(meeting) }} />
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-[13px] tabular-nums text-ink-secondary md:hidden">{fmtRange(startTime, endTime)}</span>
+        <span className="text-body tabular-nums text-ink-secondary md:hidden">{fmtRange(startTime, endTime)}</span>
         <span className={cn("leading-snug", isEnded ? "font-normal text-ink-secondary" : "font-medium text-ink")}>{meeting.title}</span>
-        <span className="text-[13px] text-ink-secondary">{detailLine}</span>
-        {timing && <span className={cn("inline-flex items-center gap-1.5 text-[12px]", isLive ? "text-err" : "text-ink-secondary")}>{isLive && <span className="h-1.5 w-1.5 rounded-full bg-err" />}{timing}</span>}
+        <span className="text-body text-ink-secondary">{detailLine}</span>
+        {timing && <span className={cn("inline-flex items-center gap-1.5 text-meta", isLive ? "text-err" : "text-ink-secondary")}>{isLive && <span className="h-1.5 w-1.5 rounded-full bg-err" />}{timing}</span>}
         <span className="mt-1 md:hidden">{roomPlate}</span>
       </span>
       <span className="hidden self-start md:block">{roomPlate}</span>
@@ -321,7 +321,7 @@ function ListRow({ meeting, rooms, people, colorOf, now, onOpen, me = "", isNext
 function MonthAgenda({ day, dayMeetings, ...rowProps }: Omit<ListRowProps, "meeting"> & { day: number; dayMeetings: Meeting[] }) {
   return (
     <div className="px-4 pt-4">
-      <h3 className="pb-1 text-[13px] font-semibold text-ink">{fmtDayHeading(day, rowProps.now)}</h3>
+      <h3 className="pb-1 text-body font-semibold text-ink">{fmtDayHeading(day, rowProps.now)}</h3>
       {dayMeetings.length === 0 ? <p className="py-3 text-ink-muted">No meetings</p> : dayMeetings.map((meeting) => <ListRow key={meeting.id} meeting={meeting} {...rowProps} />)}
     </div>
   );
@@ -335,12 +335,12 @@ function CompactMonth(props: CalProps & { anchor: number; cells: number[]; me?: 
   const meetingsOn = (day: number) => props.meetings.filter((meeting) => startOfDay(ms(meeting.start)) === day).sort((x, y) => ms(x.start) - ms(y.start));
   return (
     <div className="min-h-0 flex-1 overflow-auto pb-24">
-      <div className="grid grid-cols-7 border-b border-border">{WEEK_DAY_NAMES.map((dayName) => <div key={dayName} className="py-1.5 text-center text-[11px] font-medium text-ink-muted">{dayName.toUpperCase()}</div>)}</div>
+      <div className="grid grid-cols-7 border-b border-border">{WEEK_DAY_NAMES.map((dayName) => <div key={dayName} className="py-1.5 text-center text-label font-medium text-ink-muted">{dayName.toUpperCase()}</div>)}</div>
       <div className="grid grid-cols-7">
         {props.cells.map((cellDay) => (
           <button key={cellDay} type="button" aria-label={fmtDay(cellDay)} aria-pressed={cellDay === selectedDay} onClick={() => setPick({ anchor: props.anchor, day: cellDay })}
             className="flex min-h-11 flex-col items-center justify-center gap-0.5">
-            <span className={cn("flex h-7 w-7 items-center justify-center rounded-full text-[13px]",
+            <span className={cn("flex h-7 w-7 items-center justify-center rounded-full text-body",
               cellDay === selectedDay ? "bg-primary font-semibold text-primary-on" : cellDay === today ? "font-semibold text-primary" : new Date(cellDay).getMonth() !== anchorMonth ? "text-ink-muted" : "text-ink")}>{new Date(cellDay).getDate()}</span>
             <span className="flex h-1 gap-0.5">{meetingsOn(cellDay).slice(0, 3).map((meeting) => <span key={meeting.id} className="h-1 w-1 rounded-full" style={{ background: props.colorOf(meeting) }} />)}</span>
           </button>
@@ -359,7 +359,7 @@ export function MonthView(props: CalProps & { anchor: number; onDay: (d: number)
   if (props.compact) return <CompactMonth {...props} cells={cells} />;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="grid grid-cols-7 border-b border-border">{WEEK_DAY_NAMES.map((dayName) => <div key={dayName} className="py-1.5 text-center text-[11px] font-medium text-ink-muted">{dayName.toUpperCase()}</div>)}</div>
+      <div className="grid grid-cols-7 border-b border-border">{WEEK_DAY_NAMES.map((dayName) => <div key={dayName} className="py-1.5 text-center text-label font-medium text-ink-muted">{dayName.toUpperCase()}</div>)}</div>
       <div className="grid flex-1 auto-rows-[minmax(96px,1fr)] grid-cols-7 overflow-auto">
         {cells.map((cellDay) => {
           const evs = props.meetings.filter((meeting) => startOfDay(ms(meeting.start)) === cellDay).sort((x, y) => ms(x.start) - ms(y.start));
@@ -367,14 +367,14 @@ export function MonthView(props: CalProps & { anchor: number; onDay: (d: number)
           return (
             <div key={cellDay} className={cn("flex min-w-0 flex-col gap-0.5 border-l border-t border-border/60 p-0.5", cellDay < today ? "cursor-default bg-surface-dim/70" : "cursor-pointer")} onClick={(event) => { if (event.target === event.currentTarget && cellDay >= today) props.onCreate(cellDay); }}>
               <button type="button" aria-label={fmtDay(cellDay)} onClick={() => props.onDay(cellDay)}
-                className={cn("mx-auto h-6 w-6 rounded-full text-[12px] font-medium", cellDay === today ? "bg-primary text-primary-on" : other || cellDay < today ? "text-ink-muted" : "text-ink")}>{new Date(cellDay).getDate()}</button>
+                className={cn("mx-auto h-6 w-6 rounded-full text-meta font-medium", cellDay === today ? "bg-primary text-primary-on" : other || cellDay < today ? "text-ink-muted" : "text-ink")}>{new Date(cellDay).getDate()}</button>
               {evs.slice(0, 3).map((meeting) => (
                 <button key={meeting.id} type="button" onClick={(event) => props.onOpen(meeting, event.clientX, event.clientY)}
-                  className={cn("truncate rounded px-1.5 text-left text-[11.5px] leading-[18px] text-ink hover:bg-surface-2", meeting.status === "ended" && "opacity-55")}>
+                  className={cn("truncate rounded px-1.5 text-left text-label leading-[18px] text-ink hover:bg-surface-2", meeting.status === "ended" && "opacity-55")}>
                   <span className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: props.colorOf(meeting) }} />{fmtTime(ms(meeting.start))} {meeting.title}
                 </button>
               ))}
-              {evs.length > 3 && <button type="button" className="px-1.5 text-left text-[11.5px] font-semibold text-ink" onClick={() => props.onDay(cellDay)}>{evs.length - 3} more</button>}
+              {evs.length > 3 && <button type="button" className="px-1.5 text-left text-label font-semibold text-ink" onClick={() => props.onDay(cellDay)}>{evs.length - 3} more</button>}
             </div>
           );
         })}
@@ -411,9 +411,9 @@ function RoomCard({ room, bookings, day, fromHour, toHour, now, colorOf, onOpen 
       <div className="flex items-center gap-2">
         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: room.color }} />
         <span className="min-w-0 flex-1 truncate font-semibold text-ink">{room.name}</span>
-        <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11.5px] font-medium", status.tone)}>{status.label}</span>
+        <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-label font-medium", status.tone)}>{status.label}</span>
       </div>
-      <div className="text-[12.5px] text-ink-secondary">{[room.floor, `${room.seats} seats`, room.equipment.join(", ")].filter(Boolean).join(" · ")}</div>
+      <div className="text-meta text-ink-secondary">{[room.floor, `${room.seats} seats`, room.equipment.join(", ")].filter(Boolean).join(" · ")}</div>
       <div className="relative h-6 overflow-hidden rounded bg-surface-2">
         {bookings.map((meeting) => (
           <button key={meeting.id} type="button" aria-label={`${meeting.title}, ${fmtRange(ms(meeting.start), ms(meeting.end))}`} onClick={(event) => onOpen(meeting, event.clientX, event.clientY)}
@@ -422,7 +422,7 @@ function RoomCard({ room, bookings, day, fromHour, toHour, now, colorOf, onOpen 
         ))}
         {startOfDay(now) === day && nowPercent >= 0 && nowPercent <= 100 && <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-[#ea4335]" style={{ left: `${nowPercent}%` }} />}
       </div>
-      <div className="flex justify-between text-[11px] text-ink-muted">
+      <div className="flex justify-between text-label text-ink-muted">
         <span>{hourLabel(fromHour)}</span><span>{hourLabel(Math.round((fromHour + toHour) / 2))}</span><span>{hourLabel(toHour)}</span>
       </div>
     </div>
@@ -471,7 +471,7 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
   return (
     <div className="flex-1 overflow-auto">
       <div className="min-w-[760px]">
-        <div className="grid grid-cols-[110px_1fr] bg-surface-2 text-[11px] text-ink-muted sm:grid-cols-[190px_1fr]">
+        <div className="grid grid-cols-[110px_1fr] bg-surface-2 text-label text-ink-muted sm:grid-cols-[190px_1fr]">
           <div className="px-3.5 py-2 font-semibold">ROOM</div>
           <div className="grid" style={{ gridTemplateColumns: `repeat(${hours}, 1fr)` }}>
             {Array.from({ length: hours }, (_, i) => fromHour + i).map((h) => <span key={h} className="border-l border-border/60 px-1 py-2">{hourLabel(h)}</span>)}
@@ -481,7 +481,7 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
           <div key={room.id} className="grid grid-cols-[110px_1fr] sm:grid-cols-[190px_1fr]">
             <div className="border-t border-border/60 px-3.5 py-3">
               <div className="flex items-center gap-2 font-semibold text-ink"><span className="h-2.5 w-2.5 rounded-full" style={{ background: room.color }} />{room.name}</div>
-              <div className="mt-0.5 text-[12px] text-ink-muted">{[room.floor, `${room.seats} seats`].filter(Boolean).join(" · ")}</div>
+              <div className="mt-0.5 text-meta text-ink-muted">{[room.floor, `${room.seats} seats`].filter(Boolean).join(" · ")}</div>
             </div>
             <div className="relative h-[84px] border-t border-border/60" onPointerDown={(event) => begin(event, room)}
               style={{ backgroundImage: `repeating-linear-gradient(to right, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${100 / hours}%)` }}>
@@ -490,7 +490,7 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
                 const org = props.people.get(m.organizer);
                 return (
                   <button key={m.id} type="button" onClick={(event) => props.onOpen(m, event.clientX, event.clientY)}
-                    className={cn("absolute bottom-2.5 top-2.5 overflow-hidden rounded-md px-2 py-1 text-left text-[11.5px] leading-[15px] text-white", m.status === "ended" && "opacity-55")}
+                    className={cn("absolute bottom-2.5 top-2.5 overflow-hidden rounded-md px-2 py-1 text-left text-label leading-[15px] text-white", m.status === "ended" && "opacity-55")}
                     style={{ left: `${pct(ms(m.start))}%`, width: `calc(${pct(ms(m.end)) - pct(ms(m.start))}% - 3px)`, background: props.colorOf(m) }}>
                     <b className="block truncate">{m.title}</b>{fmtRange(ms(m.start), ms(m.end))}
                     <span className="block truncate">{m.guest ? "Guest booking" : [org?.company, org?.department].filter(Boolean).join(" · ")}</span>
@@ -498,7 +498,7 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
                 );
               })}
               {drag?.rid === room.id && (
-                <div className="pointer-events-none absolute bottom-2.5 top-2.5 rounded-md bg-primary px-2 py-1 text-[11.5px] text-primary-on opacity-85"
+                <div className="pointer-events-none absolute bottom-2.5 top-2.5 rounded-md bg-primary px-2 py-1 text-label text-primary-on opacity-85"
                   style={{ left: `${((drag.a - fromHour * 60) / rangeMinutes) * 100}%`, width: `${((drag.b - drag.a) / rangeMinutes) * 100}%` }}><b>(No title)</b></div>
               )}
               {startOfDay(props.now) === props.day && <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-[#ea4335]" style={{ left: `${pct(props.now)}%` }} />}
@@ -532,8 +532,8 @@ export function ListView(props: CalProps & { query: string; me: string }) {
         <section key={day} aria-label={fmtDayHeading(day, props.now)}
           className={cn("grid grid-cols-[36px_minmax(0,1fr)] gap-2 py-3 md:grid-cols-[56px_minmax(0,1fr)] md:gap-4 md:py-4", groupIndex > 0 && "border-t border-border")}>
           <div className="sticky top-2 self-start pt-2 text-center md:text-left">
-            <div className={cn("text-[22px] font-medium leading-none tabular-nums md:text-[28px]", day === today ? "text-primary" : "text-ink")}>{new Date(day).getDate()}</div>
-            <div className="mt-1 text-[12px] text-ink-secondary md:text-[13px]">{railLabel(day)}</div>
+            <div className={cn("text-display-sm font-medium leading-none tabular-nums md:text-display-lg", day === today ? "text-primary" : "text-ink")}>{new Date(day).getDate()}</div>
+            <div className="mt-1 text-meta text-ink-secondary md:text-body">{railLabel(day)}</div>
           </div>
           <div className="min-w-0">
             {dayMeetings.map((meeting) => (

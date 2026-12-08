@@ -36,7 +36,7 @@ export function People({ r, mine }: { r: Report; mine: Mine }) {
         ) : (
           <Table>
             <thead>
-              <tr className="text-[11px] text-ink-subtle">
+              <tr className="text-label text-ink-subtle">
                 <Th left sticky>
                   Reporter
                 </Th>
@@ -55,7 +55,7 @@ export function People({ r, mine }: { r: Report; mine: Mine }) {
                       <SystemTag code={reporter.sys} />
                       <span className="truncate text-ink">{reporter.name}</span>
                     </div>
-                    {reporter.department && <div className="text-[11px] text-ink-subtlest">{reporter.department}</div>}
+                    {reporter.department && <div className="text-label text-ink-subtlest">{reporter.department}</div>}
                   </Td>
                   <Td strong>{reporter.opened}</Td>
                   <Td>{reporter.bugs}</Td>
@@ -75,7 +75,7 @@ export function People({ r, mine }: { r: Report; mine: Mine }) {
         ) : (
           <Table>
             <thead>
-              <tr className="text-[11px] text-ink-subtle">
+              <tr className="text-label text-ink-subtle">
                 <Th left sticky>
                   Department
                 </Th>
@@ -168,7 +168,7 @@ export function Team({ r, mine, prevLabel }: { r: Report; mine: Mine; prevLabel:
           <StageLegend />
           <Table>
             <thead>
-              <tr className="text-[11px] text-ink-subtle">
+              <tr className="text-label text-ink-subtle">
                 <Th left sticky>
                   IT person
                 </Th>
@@ -226,7 +226,7 @@ export function Team({ r, mine, prevLabel }: { r: Report; mine: Mine; prevLabel:
               })}
             </tbody>
           </Table>
-          <p className="mt-2 text-[12px] text-ink-subtlest">
+          <p className="mt-2 text-meta text-ink-subtlest">
             Time to done is coloured against the person's own typical time before. A finished ticket counts for whoever held it when it was
             done; first response for whoever picked it up. {SLA_NOTE}
           </p>
@@ -244,7 +244,7 @@ export function Team({ r, mine, prevLabel }: { r: Report; mine: Mine; prevLabel:
 
 function StageLegend() {
   return (
-    <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ink-subtle">
+    <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-meta text-ink-subtle">
       {STATUS_COLUMNS.map((st) => (
         <span key={st} className="flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-sm" style={{ background: STAGE_COLOR[st] }} />
@@ -257,7 +257,7 @@ function StageLegend() {
 
 function StageBar({ counts, width }: { counts: number[]; width: number }) {
   const total = sum(counts);
-  if (!total) return <span className="text-[12px] text-ink-disabled">-</span>;
+  if (!total) return <span className="text-meta text-ink-disabled">-</span>;
   return (
     <div className="flex h-2.5 overflow-hidden rounded-full bg-surface-2">
       <div className="flex h-full" style={{ width: `${width}%` }}>
@@ -281,10 +281,10 @@ function Queue({ name, id, tickets }: { name: string | null; id: number | null; 
     <div className="mt-4 border-t border-line-subtle pt-4">
       <div className="flex flex-wrap items-center gap-2">
         <Avatar name={name} size={24} />
-        <h3 className="text-[14px] font-bold text-ink">{name ?? "No one assigned"}</h3>
-        <span className="text-[12px] text-ink-subtle">{tickets.length} open</span>
+        <h3 className="text-body-lg font-bold text-ink">{name ?? "No one assigned"}</h3>
+        <span className="text-meta text-ink-subtle">{tickets.length} open</span>
         {(name === null || id !== null) && tickets.length > 0 && (
-          <Link to={listLink} className="ml-auto text-[12px] font-semibold text-primary hover:underline">
+          <Link to={listLink} className="ml-auto text-meta font-semibold text-primary hover:underline">
             Open in list →
           </Link>
         )}
@@ -297,13 +297,13 @@ function Queue({ name, id, tickets }: { name: string | null; id: number | null; 
             const stageTickets = tickets.filter((t) => t.status === st).sort((a, b) => a.stage_since.localeCompare(b.stage_since));
             return (
               <div key={st} className={`min-w-0 rounded-lg bg-surface-2 p-2 ${stageTickets.length ? "" : "max-lg:hidden"}`}>
-                <div className="mb-2 flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+                <div className="mb-2 flex items-center gap-1.5 px-1 text-label font-semibold uppercase tracking-wider text-ink-subtle">
                   <span className="h-2 w-2 rounded-full" style={{ background: STAGE_COLOR[st] }} />
                   {STATUS_LABEL[st]}
                   <span className="ml-auto tabular-nums">{stageTickets.length}</span>
                 </div>
                 <div className="space-y-1.5">
-                  {stageTickets.length === 0 && <div className="px-1 pb-1 text-[12px] text-ink-disabled">None</div>}
+                  {stageTickets.length === 0 && <div className="px-1 pb-1 text-meta text-ink-disabled">None</div>}
                   {stageTickets.map((ticket) => (
                     <Link
                       key={ticket.code}
@@ -312,13 +312,13 @@ function Queue({ name, id, tickets }: { name: string | null; id: number | null; 
                     >
                       <div className="flex items-center gap-1.5">
                         <TypeIcon type={ticket.type} size={14} />
-                        <span className="font-docno text-[11.5px] font-semibold text-ink-subtle">{ticket.code}</span>
+                        <span className="font-docno text-label font-semibold text-ink-subtle">{ticket.code}</span>
                         <span className="ml-auto">
                           <PriorityIcon priority={ticket.priority} />
                         </span>
                       </div>
-                      <div className="mt-1 line-clamp-2 text-[12.5px] leading-snug text-ink">{ticket.title}</div>
-                      <div className="mt-1.5 text-[11px] text-ink-subtlest">
+                      <div className="mt-1 line-clamp-2 text-meta leading-snug text-ink">{ticket.title}</div>
+                      <div className="mt-1.5 text-label text-ink-subtlest">
                         <span className={daysOld(ticket.stage_since) >= 7 ? "font-semibold text-loz-orange-ink" : ""}>{since(ticket.stage_since)} in stage</span>
                         {" · "}open {since(ticket.created_at)}
                       </div>

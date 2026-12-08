@@ -46,7 +46,7 @@ export function CommentActions({ code, e: ticketEvent, onEdit, onDone }: { code:
         Delete
       </button>
       <dialog ref={confirmDelete} className="card w-[400px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40">
-        <div className="border-b border-line px-5 py-3 text-[15px] font-bold">Delete {what}</div>
+        <div className="border-b border-line px-5 py-3 text-title font-bold">Delete {what}</div>
         <p className="px-5 py-4 text-sm leading-6 text-ink-subtle">
           Delete this {what} by <span className="font-semibold text-ink">{ticketEvent.authorName}</span>
           {ticketEvent.attachments.length ? " and its files" : ""}? This action cannot be undone.

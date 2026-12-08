@@ -38,7 +38,7 @@ export default function RowMenu({ items, disabled }: { items: { label: string; d
             <button
               key={it.label}
               role="menuitem"
-              className={`tap flex w-full items-center px-3 py-1.5 text-[13px] hover:bg-primary-soft ${it.danger ? "text-loz-red-ink" : "text-ink"}`}
+              className={`tap flex w-full items-center px-3 py-1.5 text-body hover:bg-primary-soft ${it.danger ? "text-loz-red-ink" : "text-ink"}`}
               onClick={() => {
                 close();
                 it.onClick();

@@ -228,7 +228,7 @@ export function ChoiceGroup<Value extends string>({ label, choices, value, disab
             aria-pressed={isPicked}
             disabled={disabled}
             onClick={() => !isPicked && onPick(choice.value)}
-            className={`tap flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-md px-3 text-[13px] font-semibold transition-colors motion-reduce:transition-none disabled:opacity-60 ${
+            className={`tap flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-md px-3 text-body font-semibold transition-colors motion-reduce:transition-none disabled:opacity-60 ${
               isPicked ? "bg-surface text-ink shadow-stone ring-1 ring-line-strong" : "text-ink-subtle hover:bg-hover"
             }`}
           >

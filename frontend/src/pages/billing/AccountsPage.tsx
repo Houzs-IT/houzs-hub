@@ -134,7 +134,7 @@ export default function AccountsPage() {
   );
 
   const field = (key: keyof Draft, label: string, opts: { area?: boolean; hint?: string; required?: boolean } = {}) => (
-    <label className={`block text-[12px] font-semibold text-ink-subtle ${opts.area ? "sm:col-span-2" : ""}`}>
+    <label className={`block text-meta font-semibold text-ink-subtle ${opts.area ? "sm:col-span-2" : ""}`}>
       {label}
       {opts.area ? (
         <textarea
@@ -151,7 +151,7 @@ export default function AccountsPage() {
           onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
         />
       )}
-      {opts.hint && <span className="mt-1 block text-[11px] font-normal text-ink-subtlest">{opts.hint}</span>}
+      {opts.hint && <span className="mt-1 block text-label font-normal text-ink-subtlest">{opts.hint}</span>}
     </label>
   );
 
@@ -159,7 +159,7 @@ export default function AccountsPage() {
     <div className="mt-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="max-w-2xl text-[13px] text-ink-subtle">
+          <p className="max-w-2xl text-body text-ink-subtle">
             Every outside account the companies rely on and who controls it. The goal is for all of them to be under {GOAL}. Never
             put passwords, API keys or card numbers here.
           </p>
@@ -189,25 +189,25 @@ export default function AccountsPage() {
                 className={`card p-4 text-left transition-colors hover:border-line-strong ${status === s ? "border-primary ring-2 ring-primary/20" : ""}`}
               >
                 <StatusPill status={s} />
-                <div className="mt-2 text-[26px] font-extrabold tabular-nums text-ink">{all.filter((accountRow) => accountRow.status === s).length}</div>
+                <div className="mt-2 text-display-lg font-extrabold tabular-nums text-ink">{all.filter((accountRow) => accountRow.status === s).length}</div>
                 <div className="text-xs text-ink-subtle">accounts</div>
               </button>
             ))}
             <div className="card p-4">
               <span className="section-title">Total</span>
-              <div className="mt-2 text-[26px] font-extrabold tabular-nums text-ink">{all.length}</div>
+              <div className="mt-2 text-display-lg font-extrabold tabular-nums text-ink">{all.length}</div>
               <div className="text-xs text-ink-subtle">accounts tracked</div>
             </div>
           </div>
 
           <section className="card mt-4 overflow-x-auto" aria-label="Accounts per email">
-            <table className="w-full border-collapse text-[13px]">
+            <table className="w-full border-collapse text-body">
               <thead>
                 <tr>
                   {["Email", "Has control of", "Main owner of"].map((h, i) => (
                     <th
                       key={h}
-                      className={`border-b-2 border-line bg-surface-dim px-3 py-2.5 text-[10px] font-bold uppercase tracking-brand text-ink-subtle first:pl-4 last:pr-4 ${i ? "text-right" : "text-left"}`}
+                      className={`border-b-2 border-line bg-surface-dim px-3 py-2.5 text-micro font-bold uppercase tracking-brand text-ink-subtle first:pl-4 last:pr-4 ${i ? "text-right" : "text-left"}`}
                     >
                       {h}
                     </th>
@@ -271,7 +271,7 @@ export default function AccountsPage() {
                   </div>
                   <StatusPill status={accountRow.status} />
                 </div>
-                <dl className="mt-3 grid gap-1.5 text-[12.5px]">
+                <dl className="mt-3 grid gap-1.5 text-meta">
                   <Row label="Main owner" value={accountRow.mainOwner} />
                   <Row label="Who has control" value={accountRow.control} />
                   <Row label="it@ access" value={accountRow.itAccess} />
@@ -289,13 +289,13 @@ export default function AccountsPage() {
 
           {shown.length > 0 && (
             <div className="card mt-3 hidden overflow-x-auto xl:block">
-              <table className="w-full border-collapse text-[13px]">
+              <table className="w-full border-collapse text-body">
                 <thead>
                   <tr>
                     {["Account", "Main owner", "Who has control", "it@ access", "Status", "Bills go to", "Next step", ""].map((h, i) => (
                       <th
                         key={i}
-                        className="border-b-2 border-line bg-surface-dim px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-brand text-ink-subtle first:rounded-tl-[10px] first:pl-4 last:rounded-tr-[10px]"
+                        className="border-b-2 border-line bg-surface-dim px-3 py-2.5 text-left text-micro font-bold uppercase tracking-brand text-ink-subtle first:rounded-tl-[10px] first:pl-4 last:rounded-tr-[10px]"
                       >
                         {h}
                       </th>
@@ -308,7 +308,7 @@ export default function AccountsPage() {
                       <td className="w-64 px-3 py-2.5 pl-4">
                         <div className="font-medium text-ink">{accountRow.name}</div>
                         <div className="text-xs text-ink-subtle">{[accountRow.vendor, accountRow.companies].filter(Boolean).join(" · ")}</div>
-                        {accountRow.registerIds && <div className="text-[11px] text-ink-subtlest">Sheet rows {accountRow.registerIds}</div>}
+                        {accountRow.registerIds && <div className="text-label text-ink-subtlest">Sheet rows {accountRow.registerIds}</div>}
                       </td>
                       <td className="w-48 break-words px-3 py-2.5 text-ink-subtle">{accountRow.mainOwner || "-"}</td>
                       <td className="break-words px-3 py-2.5 text-ink-subtle">{accountRow.control || "-"}</td>
@@ -341,12 +341,12 @@ export default function AccountsPage() {
       >
         {editing && (
           <form onSubmit={save}>
-            <div className="border-b border-line px-5 py-3 text-[15px] font-bold">{editing === "new" ? "Add account" : "Edit account"}</div>
+            <div className="border-b border-line px-5 py-3 text-title font-bold">{editing === "new" ? "Add account" : "Edit account"}</div>
             <div className="grid max-h-[65vh] gap-4 overflow-y-auto px-5 py-4 sm:grid-cols-2">
               {field("name", "Account", { required: true, hint: "For example: Cloudflare 'Conts ERP'" })}
               {field("vendor", "Vendor")}
               {field("companies", "Company", { hint: "Conts, Houzs, Hookka or Shared; several with commas" })}
-              <label className="block text-[12px] font-semibold text-ink-subtle">
+              <label className="block text-meta font-semibold text-ink-subtle">
                 Moved to it@?
                 <select
                   className="input mt-1 w-full"
@@ -390,7 +390,7 @@ export default function AccountsPage() {
                   </button>
                 ))}
               {editing !== "new" && (
-                <span className="text-[11px] text-ink-subtlest" title={fmtDateTime(editing.updatedAt)}>
+                <span className="text-label text-ink-subtlest" title={fmtDateTime(editing.updatedAt)}>
                   Updated {fmtAgo(editing.updatedAt)}
                   {editing.updatedBy ? ` by ${editing.updatedBy}` : ""}
                 </span>
@@ -415,7 +415,7 @@ function Row({ label, value }: { label: string; value: string }) {
   if (!value) return null;
   return (
     <div>
-      <dt className="text-[10px] font-bold uppercase tracking-brand text-ink-subtlest">{label}</dt>
+      <dt className="text-micro font-bold uppercase tracking-brand text-ink-subtlest">{label}</dt>
       <dd className="break-words text-ink-subtle">{value}</dd>
     </div>
   );

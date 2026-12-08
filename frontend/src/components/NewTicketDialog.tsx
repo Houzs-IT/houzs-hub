@@ -105,7 +105,7 @@ export default function NewTicketDialog({ systems, defaultSystemCode, onCreated,
         className="flex max-h-[90dvh] flex-col"
       >
         <div className="border-b border-line px-5 py-3">
-          <h2 id="new-ticket-title" className="text-[15px] font-bold">
+          <h2 id="new-ticket-title" className="text-title font-bold">
             New ticket
           </h2>
         </div>
@@ -134,7 +134,7 @@ export default function NewTicketDialog({ systems, defaultSystemCode, onCreated,
             options={PRIORITIES.map((option) => [option, PRIORITY_LABEL[option]])}
           />
           <div className="sm:col-span-2">
-            <div className="text-[12px] font-semibold text-ink-subtle">Attachments</div>
+            <div className="text-meta font-semibold text-ink-subtle">Attachments</div>
             <div
               className={`mt-1 flex flex-wrap gap-2 rounded-md border-2 border-dashed p-2 transition-colors ${
                 isDraggingFiles ? "border-primary bg-primary-soft" : "border-line"
@@ -147,7 +147,7 @@ export default function NewTicketDialog({ systems, defaultSystemCode, onCreated,
                 <Paperclip className="h-4 w-4" /> Attach files
               </button>
             </div>
-            <span className="mt-1 block text-[11px] text-ink-subtlest">{isDraggingFiles ? "Drop to attach" : "Up to 5 files, 10 MB each. Drop files here or paste screenshots."}</span>
+            <span className="mt-1 block text-label text-ink-subtlest">{isDraggingFiles ? "Drop to attach" : "Up to 5 files, 10 MB each. Drop files here or paste screenshots."}</span>
             <input
               ref={fileInputRef}
               type="file"

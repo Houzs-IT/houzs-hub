@@ -50,13 +50,13 @@ export function OneSystem(props: {
         )}
       </div>
       {code === NONE && rows.length > 0 && (
-        <p className="mt-1 text-[12.5px] text-ink-subtle">Open each one and pick its system, or "Shared, split by %" when several systems use it.</p>
+        <p className="mt-1 text-meta text-ink-subtle">Open each one and pick its system, or "Shared, split by %" when several systems use it.</p>
       )}
       {code !== NONE && <UnusedProjects data={data} code={code} />}
       {rows.length === 0 && <div className="py-12 text-center text-sm text-ink-subtle">Nothing here.</div>}
       {rows.length > 0 && (
         <div className="card mt-2 overflow-x-auto">
-          <table className="w-full border-collapse text-[13px]">
+          <table className="w-full border-collapse text-body">
             <thead>
               <tr>
                 {["Third-party app", "Project / API ID", "Module", "Billing", monthName(month), monthName(before), "Latest bill", "Status", ""].map((h, i) => (
@@ -154,14 +154,14 @@ export function OneSystem(props: {
 function UsageDetail({ detail }: { detail: Detail }) {
   return (
     <div className="max-w-3xl rounded-md border border-line-subtle px-3 py-2">
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">{detail.title}</div>
-      <table className="mt-1 w-full border-collapse text-[12.5px]">
+      <div className="text-label font-semibold uppercase tracking-wide text-ink-subtle">{detail.title}</div>
+      <table className="mt-1 w-full border-collapse text-meta">
         <tbody>
           {detail.rows.map((detailRow) => (
             <tr key={detailRow.key} className={`border-b border-line-subtle last:border-0 ${detailRow.dim ? "text-ink-subtlest" : ""}`}>
               <td className="py-1.5 pr-3">
                 <div className={detailRow.dim ? "" : "text-ink"}>{detailRow.label}</div>
-                {detailRow.sub && <div className="font-mono text-[11px] text-ink-subtlest">{detailRow.sub}</div>}
+                {detailRow.sub && <div className="font-mono text-label text-ink-subtlest">{detailRow.sub}</div>}
               </td>
               <td className="whitespace-nowrap py-1.5 pr-3 text-right tabular-nums">{detailRow.amount}</td>
               <td className="w-16 whitespace-nowrap py-1.5 text-right tabular-nums text-ink-subtle">{detailRow.share}</td>
@@ -169,7 +169,7 @@ function UsageDetail({ detail }: { detail: Detail }) {
           ))}
         </tbody>
       </table>
-      <p className="mt-1 text-[11px] text-ink-subtlest">{detail.note}</p>
+      <p className="mt-1 text-label text-ink-subtlest">{detail.note}</p>
     </div>
   );
 }
@@ -187,7 +187,7 @@ function UnusedProjects({ data, code }: { data: Data; code: string }) {
   }
   if (!costs.length) return null;
   return (
-    <p className="mt-1 text-[12.5px] text-loz-orange-ink">
+    <p className="mt-1 text-meta text-loz-orange-ink">
       {costs.length} project line(s) not in use cost {costs.join(" + ")} on their latest invoice. Open the arrow on the charge to see which, and delete them at the vendor to stop paying.
     </p>
   );

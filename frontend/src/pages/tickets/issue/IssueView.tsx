@@ -38,7 +38,7 @@ function Section({ title, icon: Icon, tone, children }: SectionProps): JSX.Eleme
         <span aria-hidden className={`grid h-6 w-6 place-items-center rounded-md bg-surface/70 ${ink}`}>
           <Icon className="h-3.5 w-3.5" strokeWidth={2.5} />
         </span>
-        <h2 className={`text-[10px] font-bold uppercase tracking-brand ${ink}`}>{title}</h2>
+        <h2 className={`text-micro font-bold uppercase tracking-brand ${ink}`}>{title}</h2>
       </div>
       <div className="p-4">{children}</div>
     </section>
@@ -46,7 +46,7 @@ function Section({ title, icon: Icon, tone, children }: SectionProps): JSX.Eleme
 }
 
 function FieldLabel({ children }: { children: ReactNode }): JSX.Element {
-  return <div className="mb-1 text-[10.5px] font-bold uppercase tracking-wider text-ink-subtlest">{children}</div>;
+  return <div className="mb-1 text-micro font-bold uppercase tracking-wider text-ink-subtlest">{children}</div>;
 }
 
 interface TimelineEntry {
@@ -210,7 +210,7 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
         ref={confirmDelete}
         className="card w-[400px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40"
       >
-        <div className="border-b border-line px-5 py-3 text-[15px] font-bold">Delete ticket</div>
+        <div className="border-b border-line px-5 py-3 text-title font-bold">Delete ticket</div>
         <p className="px-5 py-4 text-sm leading-6 text-ink-subtle">
           Delete <span className="font-semibold text-ink">{ticket.code}</span> with all its comments and files? This action cannot be undone.
         </p>
@@ -227,7 +227,7 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
 
   const assignDialog = (
     <dialog ref={confirmAssign} onClose={() => setPendingAssigneeId(null)} className="card w-[400px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40">
-      <div className="border-b border-line px-5 py-3 text-[15px] font-bold">{assignAction}</div>
+      <div className="border-b border-line px-5 py-3 text-title font-bold">{assignAction}</div>
       <div className="px-5 py-4 text-sm leading-6 text-ink-subtle">
         <p>
           <span className="font-semibold text-ink">{ticket.code}</span> is assigned to <span className="font-semibold text-ink">{assignee?.name ?? "someone else"}</span>.
@@ -347,7 +347,7 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
           <div className="min-w-0">
             <FieldLabel>System</FieldLabel>
             <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-              <span className={`inline-flex h-5 items-center rounded border px-1.5 font-docno text-[10.5px] ${systemTagStyle(ticket.systemCode)}`}>{ticket.systemCode}</span>
+              <span className={`inline-flex h-5 items-center rounded border px-1.5 font-docno text-micro ${systemTagStyle(ticket.systemCode)}`}>{ticket.systemCode}</span>
               <span className="truncate">{ticket.system_name}</span>
             </div>
           </div>
@@ -407,7 +407,7 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="section-title">Activity</div>
-        <div role="group" aria-label="Show activity" className="inline-flex gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5 text-[12.5px]">
+        <div role="group" aria-label="Show activity" className="inline-flex gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5 text-meta">
           {(["all", "comments", "history"] as const).map((tabName) => (
             <button
               key={tabName}
@@ -435,7 +435,7 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
       <Link
         to={`/tickets/${ticket.code}`}
         title={ticket.system_name}
-        className={`inline-flex h-6 shrink-0 items-center rounded border px-2 font-docno text-[12px] font-semibold hover:underline ${systemTagStyle(ticket.systemCode)}`}
+        className={`inline-flex h-6 shrink-0 items-center rounded border px-2 font-docno text-meta font-semibold hover:underline ${systemTagStyle(ticket.systemCode)}`}
       >
         {ticket.code}
       </Link>
@@ -467,7 +467,7 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
               </button>
             </div>
           </div>
-          <h1 className="break-words text-[18px] font-extrabold leading-snug tracking-tight text-ink">{ticket.title}</h1>
+          <h1 className="break-words text-heading font-extrabold leading-snug tracking-tight text-ink">{ticket.title}</h1>
           <div className="flex flex-wrap items-center gap-2">
             {statusControls}
             <span className="ml-auto">{deleteButton}</span>
@@ -494,10 +494,10 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
   return (
     <div>
       <div className="mb-5 flex flex-wrap items-center gap-2 border-b border-line pb-4">
-        <Link to="/tickets" className="tap inline-flex items-center gap-1 text-[13px] font-medium text-primary transition-colors duration-150 hover:underline">
+        <Link to="/tickets" className="tap inline-flex items-center gap-1 text-body font-medium text-primary transition-colors duration-150 hover:underline">
           <ChevronLeft className="h-4 w-4" /> All tickets
         </Link>
-        <span className="truncate text-[13px] text-ink-subtlest">/ {ticket.system_name}</span>
+        <span className="truncate text-body text-ink-subtlest">/ {ticket.system_name}</span>
         <div className="ml-auto flex items-center gap-2">
           <button className="btn-default px-3 transition-colors duration-150" onClick={jumpToReply}>
             <MessageSquare className="h-4 w-4" /> Reply
@@ -508,7 +508,7 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
 
       <div className="mb-6 max-w-4xl space-y-2">
         {codeChip}
-        <h1 className="break-words text-[26px] font-extrabold leading-tight tracking-tight text-ink sm:text-[30px]">{ticket.title}</h1>
+        <h1 className="break-words text-display-lg font-extrabold leading-tight tracking-tight text-ink sm:text-display-lg">{ticket.title}</h1>
       </div>
       {errorBanner && <div className="mb-4 max-w-4xl">{errorBanner}</div>}
 

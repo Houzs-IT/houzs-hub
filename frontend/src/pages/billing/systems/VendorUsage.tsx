@@ -57,7 +57,7 @@ export function VendorUsage({ v: usageVendor, data, setData, month, canEdit }: {
         const [sys, area] = groupKey.split("|") as [string, string];
         const usd = items.reduce((a, estimate) => a + estimate.usd, 0);
         return [
-          <tr key={`${workspace.workspaceId}|${groupKey}`} className="border-b border-line-subtle text-[12.5px]">
+          <tr key={`${workspace.workspaceId}|${groupKey}`} className="border-b border-line-subtle text-meta">
             <td className="px-3 py-1.5 pl-10 font-semibold text-ink">{area}</td>
             <td className="px-3 py-1.5 text-ink-subtlest">{systemName(sys)}</td>
             <td className="whitespace-nowrap px-3 py-1.5 text-right font-semibold tabular-nums">{money((cost * usd) / estTotal, cur)}</td>
@@ -66,7 +66,7 @@ export function VendorUsage({ v: usageVendor, data, setData, month, canEdit }: {
           ...[...items]
             .sort((a, b) => b.usd - a.usd)
             .map((estimate) => (
-              <tr key={`${workspace.workspaceId}|${estimate.systemCode}|${estimate.module}`} className="border-b border-line-subtle text-[12.5px] last:border-0">
+              <tr key={`${workspace.workspaceId}|${estimate.systemCode}|${estimate.module}`} className="border-b border-line-subtle text-meta last:border-0">
                 <td className="px-3 py-1.5 pl-16 text-ink-subtle">{moduleLabel(estimate.module)}</td>
                 <td className="px-3 py-1.5 text-ink-subtlest">{estimate.calls} call(s)</td>
                 <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-ink-subtle">{money((cost * estimate.usd) / estTotal, cur)}</td>
@@ -76,7 +76,7 @@ export function VendorUsage({ v: usageVendor, data, setData, month, canEdit }: {
         ];
       }),
       <tr key={`${workspace.workspaceId}|note`} className="border-b border-line-subtle last:border-0">
-        <td colSpan={4} className="px-3 py-1.5 pl-10 text-[11px] text-ink-subtlest">
+        <td colSpan={4} className="px-3 py-1.5 pl-10 text-label text-ink-subtlest">
           Split by {systemName(workspace.systemCode)}'s own log of its AI calls, last sent {fmtAgo(last)}. The total is {usageVendor.vendor}'s real cost.
         </td>
       </tr>,
@@ -112,15 +112,15 @@ export function VendorUsage({ v: usageVendor, data, setData, month, canEdit }: {
           </button>
         )}
       </div>
-      <p className="mt-1 text-[12.5px] text-ink-subtle">{usageVendor.note}</p>
+      <p className="mt-1 text-meta text-ink-subtle">{usageVendor.note}</p>
       {msg && (
-        <div role="alert" className={`mt-2 rounded px-3 py-2 text-[12.5px] ${msg.ok ? "bg-loz-green text-loz-green-ink" : "bg-loz-red text-loz-red-ink"}`}>
+        <div role="alert" className={`mt-2 rounded px-3 py-2 text-meta ${msg.ok ? "bg-loz-green text-loz-green-ink" : "bg-loz-red text-loz-red-ink"}`}>
           {msg.text}
         </div>
       )}
       {ws.length > 0 && (
         <div className="card mt-2 overflow-x-auto">
-          <table className="w-full border-collapse text-[13px]">
+          <table className="w-full border-collapse text-body">
             <thead>
               <tr>
                 {[usageVendor.label, "System", `Cost ${monthName(month)}`, "Share"].map((h, i) => (
@@ -135,7 +135,7 @@ export function VendorUsage({ v: usageVendor, data, setData, month, canEdit }: {
                 <tr key={w.workspaceId} className="border-b border-line-subtle last:border-0">
                   <td className="px-3 py-2 pl-4">
                     <div className="text-ink">{w.name}</div>
-                    <div className="font-mono text-[11px] text-ink-subtlest">{w.workspaceId || "default workspace"}</div>
+                    <div className="font-mono text-label text-ink-subtlest">{w.workspaceId || "default workspace"}</div>
                   </td>
                   <td className="px-3 py-2">
                     {canEdit ? (

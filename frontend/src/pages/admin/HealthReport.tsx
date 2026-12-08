@@ -42,8 +42,8 @@ export function HealthReportView(props: {
   if (!row) {
     return (
       <div className="card mt-4 p-6 text-center">
-        <p className="text-[14px] font-semibold text-ink">{name} has not sent a health report yet.</p>
-        <p className="mx-auto mt-1 max-w-xl text-[13px] text-ink-subtle">
+        <p className="text-body-lg font-semibold text-ink">{name} has not sent a health report yet.</p>
+        <p className="mx-auto mt-1 max-w-xl text-body text-ink-subtle">
           It needs a small change on its side: every 5 minutes it sends its health report to the hub with the hub key it already uses for
           IT support. Until then, the quick check on All systems still shows whether it is up.
         </p>
@@ -70,7 +70,7 @@ export function HealthReportView(props: {
   return (
     <div className="mt-4 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[13px] text-ink-subtle" title={fmtDateTime(row.receivedAt)}>
+        <span className="text-body text-ink-subtle" title={fmtDateTime(row.receivedAt)}>
           Report received {fmtAgo(row.receivedAt)}
           {healthReport.published_at && ` · this version published ${fmtDateTime(healthReport.published_at)}`}
         </span>
@@ -84,12 +84,12 @@ export function HealthReportView(props: {
       >
         <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${healthReport.ok ? "bg-loz-green-ink" : "bg-loz-red-ink"}`} aria-hidden />
         <div>
-          <div className="text-[14px] font-semibold">{healthReport.ok ? "All systems normal" : "Something needs attention"}</div>
-          {headline.length > 0 && <div className="text-[12.5px] opacity-90">{headline.join(" · ")}</div>}
+          <div className="text-body-lg font-semibold">{healthReport.ok ? "All systems normal" : "Something needs attention"}</div>
+          {headline.length > 0 && <div className="text-meta opacity-90">{headline.join(" · ")}</div>}
         </div>
       </div>
       {stale && (
-        <div role="alert" className="rounded bg-loz-orange px-3 py-2 text-[13px] text-loz-orange-ink">
+        <div role="alert" className="rounded bg-loz-orange px-3 py-2 text-body text-loz-orange-ink">
           No new report for {fmtAgo(row.receivedAt).replace(" ago", "")}. {name} may have stopped sending; what follows is its last report.
         </div>
       )}
@@ -138,8 +138,8 @@ export function HealthReportView(props: {
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
             {counts.map(([countKey, countValue]) => (
               <div key={countKey}>
-                <dt className="text-[11px] text-ink-subtle">{labelOf(countKey)}</dt>
-                <dd className="text-[16px] font-bold tabular-nums text-ink" title={typeof countValue === "string" ? countValue : undefined}>
+                <dt className="text-label text-ink-subtle">{labelOf(countKey)}</dt>
+                <dd className="text-title-lg font-bold tabular-nums text-ink" title={typeof countValue === "string" ? countValue : undefined}>
                   {valueOf(countValue)}
                 </dd>
               </div>
@@ -154,11 +154,11 @@ export function HealthReportView(props: {
           <span className="text-xs text-ink-subtle">{healthReport.problems.length} in the report</span>
         </div>
         {healthReport.problems.length === 0 ? (
-          <p className="px-4 pb-4 pt-2 text-[13px] text-ink-subtle">None recorded.</p>
+          <p className="px-4 pb-4 pt-2 text-body text-ink-subtle">None recorded.</p>
         ) : (
           <ul className="mt-2 divide-y divide-line-subtle">
             {healthReport.problems.map((problem, i) => (
-              <li key={`${problem.at}${i}`} className="px-4 py-2.5 text-[13px]">
+              <li key={`${problem.at}${i}`} className="px-4 py-2.5 text-body">
                 <div className="flex flex-wrap items-baseline gap-x-2">
                   <span className="font-medium text-ink">{problem.what}</span>
                   {problem.where && <span className="text-ink-subtle">· {problem.where}</span>}
@@ -199,11 +199,11 @@ function Tile({ label, value, status, summary, detail }: { label: string; value:
         <span className="section-title flex-1">{label}</span>
         <span className={`pill ${STATUS[status].pill}`}>{STATUS[status].label}</span>
       </div>
-      <div className="mt-2 truncate text-[22px] font-extrabold tabular-nums text-ink" title={value}>
+      <div className="mt-2 truncate text-display-sm font-extrabold tabular-nums text-ink" title={value}>
         {value}
       </div>
       <div className="text-xs text-ink-subtle">{summary}</div>
-      {detail && <div className="mt-2 border-t border-line-subtle pt-2 text-[12px] text-ink-subtle">{detail}</div>}
+      {detail && <div className="mt-2 border-t border-line-subtle pt-2 text-meta text-ink-subtle">{detail}</div>}
     </div>
   );
 }

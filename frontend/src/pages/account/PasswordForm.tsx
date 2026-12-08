@@ -52,7 +52,7 @@ export default function PasswordForm({
       <div>
         <PasswordField label="Confirm new password" value={again} onChange={setAgain} autoComplete="new-password" />
         {again.length > 0 && (
-          <p role="status" className={`mt-1.5 flex items-center gap-1.5 text-[12px] font-medium ${isMatching ? "text-loz-green-ink" : "text-loz-red-ink"}`}>
+          <p role="status" className={`mt-1.5 flex items-center gap-1.5 text-meta font-medium ${isMatching ? "text-loz-green-ink" : "text-loz-red-ink"}`}>
             {isMatching ? <Check className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
             {isMatching ? "Passwords match" : "Passwords do not match"}
           </p>
@@ -60,7 +60,7 @@ export default function PasswordForm({
       </div>
 
       {error && (
-        <p role="alert" className="rounded-md bg-loz-red px-3 py-2 text-[12.5px] font-medium text-loz-red-ink">
+        <p role="alert" className="rounded-md bg-loz-red px-3 py-2 text-meta font-medium text-loz-red-ink">
           {error}
         </p>
       )}
@@ -86,7 +86,7 @@ function PasswordField({
   const id = useId();
   return (
     <div>
-      <label htmlFor={id} className="text-[12px] font-semibold text-ink-subtle">
+      <label htmlFor={id} className="text-meta font-semibold text-ink-subtle">
         {label}
       </label>
       <div className="relative mt-1">
@@ -138,7 +138,7 @@ function StrengthMeter({ password }: { password: string }) {
           <span key={step.label} className={`h-1.5 rounded-full transition-colors motion-reduce:transition-none ${password && i <= strength ? level.bar : "bg-surface-dim"}`} />
         ))}
       </div>
-      <div className="flex items-center justify-between text-[12px]">
+      <div className="flex items-center justify-between text-meta">
         <span className={`flex items-center gap-1.5 ${isLongEnough ? "font-medium text-loz-green-ink" : "text-ink-subtle"}`}>
           {isLongEnough ? <Check className="h-3.5 w-3.5" /> : <Circle className="h-3 w-3" />}
           At least {MIN_PASSWORD} characters
