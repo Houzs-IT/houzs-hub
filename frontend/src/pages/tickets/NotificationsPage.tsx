@@ -63,8 +63,8 @@ export default function NotificationsPage() {
       <div className="mx-auto max-w-3xl">
         <div className="eyebrow">Houzs Hub · Activity</div>
         <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
-          <h1 className="text-[24px] font-extrabold tracking-tight text-ink">
-            Notifications {notificationsPage && <span className="text-[15px] font-semibold text-ink-subtle">({notificationsPage.total_capped ? "1000+" : notificationsPage.total})</span>}
+          <h1 className="text-display font-extrabold tracking-tight text-ink">
+            Notifications {notificationsPage && <span className="text-title font-semibold text-ink-subtle">({notificationsPage.total_capped ? "1000+" : notificationsPage.total})</span>}
           </h1>
           <button className="btn-default" onClick={() => markAndRefresh()}>
             Mark all as read
@@ -77,7 +77,7 @@ export default function NotificationsPage() {
               key={item.key}
               onClick={() => filters.set({ filter: item.key === "all" ? null : item.key })}
               aria-pressed={tab === item.key}
-              className={`tap h-9 rounded-md px-3 text-[13px] font-semibold ${tab === item.key ? "bg-primary text-primary-on" : "text-ink-subtle hover:bg-hover"}`}
+              className={`tap h-9 rounded-md px-3 text-body font-semibold ${tab === item.key ? "bg-primary text-primary-on" : "text-ink-subtle hover:bg-hover"}`}
             >
               {item.label}
             </button>
@@ -85,7 +85,7 @@ export default function NotificationsPage() {
           <button
             onClick={() => filters.set({ unread: isUnreadOnly ? null : "1" })}
             aria-pressed={isUnreadOnly}
-            className={`tap ml-auto h-9 rounded-full border px-3 text-[13px] font-semibold ${
+            className={`tap ml-auto h-9 rounded-full border px-3 text-body font-semibold ${
               isUnreadOnly ? "border-primary bg-primary-soft text-primary" : "border-line text-ink-subtle hover:bg-hover"
             }`}
           >
@@ -120,14 +120,14 @@ export default function NotificationsPage() {
                       <NotificationIcon notification={notification} />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold uppercase ${color}`}>{label}</span>
+                          <span className={`rounded px-1.5 py-0.5 text-micro font-bold uppercase ${color}`}>{label}</span>
                           <span className="font-docno font-semibold text-accent">{notification.ticket_code}</span>
                           <span className="text-ink-subtle" title={fmtDateTime(notification.created_at)}>
                             {fmtAgo(notification.created_at)}
                           </span>
                         </div>
                         <div className={`mt-1 truncate text-sm text-ink ${isUnread ? "font-bold" : "font-medium"}`}>{notification.ticket_title}</div>
-                        <div className="mt-0.5 line-clamp-2 text-[13px] text-ink-subtle">{describeNotification(notification)}</div>
+                        <div className="mt-0.5 line-clamp-2 text-body text-ink-subtle">{describeNotification(notification)}</div>
                       </div>
                       <ExternalLink className="h-4 w-4 shrink-0 self-center text-ink-subtle" aria-hidden />
                     </Link>

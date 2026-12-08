@@ -43,13 +43,13 @@ function totals(rows: ChargeRow[]): Totals {
   return tally;
 }
 
-const TH = "border-b-2 border-line bg-surface-dim px-3 py-2.5 text-[10px] font-bold uppercase tracking-brand text-ink-subtle first:pl-4 last:pr-4";
+const TH = "border-b-2 border-line bg-surface-dim px-3 py-2.5 text-micro font-bold uppercase tracking-brand text-ink-subtle first:pl-4 last:pr-4";
 
 function Amount({ usd, myr }: { usd: number; myr: number }) {
   return (
     <>
       {money(usd)}
-      {myr > 0 && <div className="text-[11px] text-ink-subtle">+ {money(myr, "MYR")}</div>}
+      {myr > 0 && <div className="text-label text-ink-subtle">+ {money(myr, "MYR")}</div>}
     </>
   );
 }
@@ -80,8 +80,8 @@ export default function BillingPage() {
   return (
     <div className="h-full overflow-auto px-4 py-6 md:px-8">
       <div className="eyebrow">Houzs Hub · Finance</div>
-      <h1 className="mt-1 text-[24px] font-extrabold tracking-tight text-ink">System billing</h1>
-      <p className="mt-1 max-w-2xl text-[13px] text-ink-subtle">
+      <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">System billing</h1>
+      <p className="mt-1 max-w-2xl text-body text-ink-subtle">
         What each outside service costs and which company card pays for it. Amounts are each vendor's latest bill. Cards are kept
         by their last 4 digits only.
       </p>
@@ -93,7 +93,7 @@ export default function BillingPage() {
             role="tab"
             aria-selected={tab === key}
             onClick={() => setParams({ tab: key }, { replace: true })}
-            className={`tap -mb-px border-b-2 px-3 py-2 text-[13px] font-semibold ${
+            className={`tap -mb-px border-b-2 px-3 py-2 text-body font-semibold ${
               tab === key ? "border-primary text-ink" : "border-transparent text-ink-subtle hover:text-ink"
             }`}
           >
@@ -137,7 +137,7 @@ function Overview({ data }: { data: Data }) {
   return (
     <>
       <Section title="By company">
-        <table className="w-full border-collapse text-[13px]">
+        <table className="w-full border-collapse text-body">
           <thead>
             <tr>
               {["Company", "Services", "Confirmed", "To confirm", "Monthly", "Yearly"].map((h, i) => (
@@ -158,7 +158,7 @@ function Overview({ data }: { data: Data }) {
       </Section>
 
       <Section title="By card">
-        <table className="w-full border-collapse text-[13px]">
+        <table className="w-full border-collapse text-body">
           <thead>
             <tr>
               {["Card", "Holder", "Services", "Monthly", "Yearly"].map((h, i) => (
@@ -303,8 +303,8 @@ function Register({ data, setData, canEdit }: { data: Data; setData: (d: Data) =
               </div>
               <Pill status={c.status} />
             </div>
-            {c.usedFor && <div className="mt-2 text-[12.5px] text-ink-subtle">{c.usedFor}</div>}
-            <div className="mt-2 text-[13px] text-ink">
+            {c.usedFor && <div className="mt-2 text-meta text-ink-subtle">{c.usedFor}</div>}
+            <div className="mt-2 text-body text-ink">
               {c.amount === null ? "Amount not known" : money(c.amount, c.currency)}
               {c.billed && <span className="text-ink-subtle"> · {BILLED[c.billed]}</span>}
               <span className="text-ink-subtle"> · {c.card || "Card not known"}</span>
@@ -320,7 +320,7 @@ function Register({ data, setData, canEdit }: { data: Data; setData: (d: Data) =
 
       {shown.length > 0 && (
         <div className="card mt-3 hidden overflow-x-auto xl:block">
-          <table className="w-full border-collapse text-[13px]">
+          <table className="w-full border-collapse text-body">
             <thead>
               <tr>
                 {["ID", "Service", "Plan", "Latest bill", "Billed", "Card", "Status", "Last checked", ""].map((h, i) => (
@@ -399,7 +399,7 @@ function Cards({ data, setData, canEdit }: { data: Data; setData: (d: Data) => v
   return (
     <>
       <div className="mt-4 flex items-center">
-        <p className="text-[13px] text-ink-subtle">Last 4 digits only. Never type a full card number, expiry or security code here.</p>
+        <p className="text-body text-ink-subtle">Last 4 digits only. Never type a full card number, expiry or security code here.</p>
         {canEdit && (
           <button className="btn-primary ml-auto" onClick={() => open("new")}>
             <Plus className="h-4 w-4" /> Add card
@@ -423,7 +423,7 @@ function Cards({ data, setData, canEdit }: { data: Data; setData: (d: Data) => v
                   </button>
                 )}
               </div>
-              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12.5px]">
+              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-meta">
                 <Item label="Holder" value={c.holder} />
                 <Item label="Bank" value={c.bank} />
                 <Item label="Company that pays" value={c.company} />
@@ -431,7 +431,7 @@ function Cards({ data, setData, canEdit }: { data: Data; setData: (d: Data) => v
                 <Item label="Services on it" value={String(cardTotals.services)} />
                 <Item label="Monthly / yearly" value={`${money(cardTotals.monthly)} / ${money(cardTotals.yearly)}`} />
               </dl>
-              {c.notes && <p className="mt-3 border-t border-line-subtle pt-3 text-[12.5px] text-ink-subtle">{c.notes}</p>}
+              {c.notes && <p className="mt-3 border-t border-line-subtle pt-3 text-meta text-ink-subtle">{c.notes}</p>}
             </section>
           );
         })}
@@ -465,7 +465,7 @@ function Cards({ data, setData, canEdit }: { data: Data; setData: (d: Data) => v
 function Item({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-[10px] font-bold uppercase tracking-brand text-ink-subtlest">{label}</dt>
+      <dt className="text-micro font-bold uppercase tracking-brand text-ink-subtlest">{label}</dt>
       <dd className="text-ink-subtle">{value || "-"}</dd>
     </div>
   );

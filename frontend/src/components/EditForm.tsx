@@ -5,7 +5,7 @@ import { fmtAgo, fmtDateTime } from "../lib/format";
 
 export function Field(props: { label: string; value: string; onChange: (v: string) => void; required?: boolean; hint?: string; area?: boolean; type?: string }) {
   return (
-    <label className={`block text-[12px] font-semibold text-ink-subtle ${props.area ? "sm:col-span-2" : ""}`}>
+    <label className={`block text-meta font-semibold text-ink-subtle ${props.area ? "sm:col-span-2" : ""}`}>
       {props.label}
       {props.area ? (
         <textarea className="input mt-1 h-auto min-h-[64px] w-full py-2" rows={2} value={props.value} onChange={(event) => props.onChange(event.target.value)} />
@@ -19,14 +19,14 @@ export function Field(props: { label: string; value: string; onChange: (v: strin
           onChange={(event) => props.onChange(event.target.value)}
         />
       )}
-      {props.hint && <span className="mt-1 block text-[11px] font-normal text-ink-subtlest">{props.hint}</span>}
+      {props.hint && <span className="mt-1 block text-label font-normal text-ink-subtlest">{props.hint}</span>}
     </label>
   );
 }
 
 export function Select({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: [string, string][] }) {
   return (
-    <label className="block text-[12px] font-semibold text-ink-subtle">
+    <label className="block text-meta font-semibold text-ink-subtle">
       {label}
       <select className="input mt-1 w-full" value={value} onChange={(event) => onChange(event.target.value)}>
         {options.map(([optionValue, optionLabel]) => (
@@ -81,7 +81,7 @@ export function EditDialog(props: {
       className="card w-[720px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40 animate-[dialog-in_200ms_cubic-bezier(0.2,0,0,1)] backdrop:animate-[backdrop-in_200ms_ease-out] motion-reduce:animate-none motion-reduce:backdrop:animate-none"
     >
       <form onSubmit={submit}>
-        <div className="border-b border-line px-5 py-3 text-[15px] font-bold">{props.title}</div>
+        <div className="border-b border-line px-5 py-3 text-title font-bold">{props.title}</div>
         <div className="grid max-h-[65vh] gap-4 overflow-y-auto px-5 py-4 sm:grid-cols-2">{props.children}</div>
         {err && (
           <div role="alert" className="mx-5 mb-3 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">
@@ -106,7 +106,7 @@ export function EditDialog(props: {
               </button>
             ))}
           {props.stamp && (
-            <span className="text-[11px] text-ink-subtlest" title={fmtDateTime(props.stamp.updatedAt)}>
+            <span className="text-label text-ink-subtlest" title={fmtDateTime(props.stamp.updatedAt)}>
               Updated {fmtAgo(props.stamp.updatedAt)}
               {props.stamp.updatedBy ? ` by ${props.stamp.updatedBy}` : ""}
             </span>

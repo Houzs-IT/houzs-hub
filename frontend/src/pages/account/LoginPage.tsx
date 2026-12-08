@@ -40,20 +40,20 @@ export default function LoginPage() {
     <div className="grid min-h-full place-items-center bg-canvas px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-lg bg-sidebar text-[13px] font-bold tracking-wider text-accent-bright shadow-[inset_0_0_0_1px_rgba(161,106,46,0.35)]">
+          <span className="grid h-10 w-10 place-items-center rounded-lg bg-sidebar text-body font-bold tracking-wider text-accent-bright shadow-[inset_0_0_0_1px_rgba(161,106,46,0.35)]">
             HH
           </span>
           <div>
-            <div className="text-[16px] font-bold text-ink">Houzs Hub</div>
-            <div className="text-[9.5px] font-bold uppercase tracking-brand text-accent">ENTERPRISE PORTAL</div>
+            <div className="text-title-lg font-bold text-ink">Houzs Hub</div>
+            <div className="text-micro font-bold uppercase tracking-brand text-accent">ENTERPRISE PORTAL</div>
           </div>
         </div>
 
         <form onSubmit={submit} className="rounded-xl border border-line bg-surface p-6 shadow-stone">
-          <h1 className="text-[18px] font-bold text-ink">Sign in</h1>
-          <p className="mt-1 text-[13px] text-ink-subtle">Use your username or email address.</p>
+          <h1 className="text-heading font-bold text-ink">Sign in</h1>
+          <p className="mt-1 text-body text-ink-subtle">Use your username or email address.</p>
 
-          <label className="mt-5 block text-[12px] font-semibold text-ink-subtle" htmlFor="login">
+          <label className="mt-5 block text-meta font-semibold text-ink-subtle" htmlFor="login">
             Username or email
           </label>
           <input
@@ -66,7 +66,7 @@ export default function LoginPage() {
             onChange={(event) => setLogin(event.target.value)}
           />
 
-          <label className="mt-4 block text-[12px] font-semibold text-ink-subtle" htmlFor="password">
+          <label className="mt-4 block text-meta font-semibold text-ink-subtle" htmlFor="password">
             Password
           </label>
           <input
@@ -80,7 +80,7 @@ export default function LoginPage() {
           />
 
           {error && (
-            <p role="alert" className="mt-4 rounded-md bg-loz-red px-3 py-2 text-[12.5px] font-medium text-loz-red-ink">
+            <p role="alert" className="mt-4 rounded-md bg-loz-red px-3 py-2 text-meta font-medium text-loz-red-ink">
               {error}
             </p>
           )}

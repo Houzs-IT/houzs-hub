@@ -27,7 +27,7 @@ export default function RolePicker({ label, roles, selected, isDisabled, disable
             disabled={isDisabled || isLastSelected}
             title={isLastSelected && !isDisabled ? "A user needs at least one role" : undefined}
             onClick={() => toggle(role.key)}
-            className={`tap inline-flex items-center gap-1 rounded-md border px-2.5 text-[12.5px] font-semibold transition-colors disabled:cursor-not-allowed max-sm:min-h-10 sm:h-7 ${
+            className={`tap inline-flex items-center gap-1 rounded-md border px-2.5 text-meta font-semibold transition-colors disabled:cursor-not-allowed max-sm:min-h-10 sm:h-7 ${
               isSelected ? "border-primary bg-primary-soft text-primary" : "border-line text-ink-subtle hover:bg-hover"
             } ${isDisabled ? "opacity-60" : ""}`}
           >

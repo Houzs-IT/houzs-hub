@@ -93,8 +93,8 @@ export default function RolesPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="max-w-2xl">
           <div className="eyebrow">Houzs Hub · Admin</div>
-          <h1 className="mt-1 text-[24px] font-extrabold tracking-tight text-ink">Roles</h1>
-          <p className="mt-1 text-[13px] text-ink-subtle">
+          <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">Roles</h1>
+          <p className="mt-1 text-body text-ink-subtle">
             Tick what each role may do; changes save as you go. To give one person more or less than their role, use
             Permissions on the Users page.
           </p>
@@ -120,7 +120,7 @@ export default function RolesPage() {
           {error}
         </div>
       )}
-      <div className="mt-4 text-[11.5px] text-ink-subtlest" aria-live="polite">
+      <div className="mt-4 text-label text-ink-subtlest" aria-live="polite">
         {busy ? "Saving..." : " "}
       </div>
 
@@ -134,7 +134,7 @@ export default function RolesPage() {
       )}
 
       <dialog ref={confirmDelete} className="card w-[400px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40">
-        <div className="border-b border-line px-5 py-3 text-[15px] font-bold">Delete role</div>
+        <div className="border-b border-line px-5 py-3 text-title font-bold">Delete role</div>
         <p className="px-5 py-4 text-sm leading-6 text-ink-subtle">
           Delete the role <span className="font-semibold text-ink">{deleting?.name}</span>? Nobody has it, and this cannot be undone.
         </p>
@@ -186,8 +186,8 @@ export default function RolesPage() {
                       onChange={() => toggle(role, permissionDef.key)}
                     />
                     <span className="min-w-0">
-                      <span className="block text-[13px] font-medium text-ink">{permissionDef.label}</span>
-                      <span className="block text-[11.5px] text-ink-subtlest">{permissionDef.hint}</span>
+                      <span className="block text-body font-medium text-ink">{permissionDef.label}</span>
+                      <span className="block text-label text-ink-subtlest">{permissionDef.hint}</span>
                     </span>
                   </label>
                 </li>
@@ -195,10 +195,10 @@ export default function RolesPage() {
             </ul>
 
             {role.builtIn ? (
-              <p className="mt-2 text-[11.5px] text-ink-subtlest">Built-in roles can be renamed but not deleted.</p>
+              <p className="mt-2 text-label text-ink-subtlest">Built-in roles can be renamed but not deleted.</p>
             ) : (
               role.users > 0 && (
-                <p className="mt-2 text-[11.5px] text-ink-subtlest">
+                <p className="mt-2 text-label text-ink-subtlest">
                   Move its {role.users === 1 ? "user" : `${role.users} users`} to another role on the Users page before deleting.
                 </p>
               )

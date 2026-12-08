@@ -32,10 +32,10 @@ const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${
 const lenLabel = (min: number) => (min < 60 ? `${min} min` : min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`);
 
 const CARD = "flex flex-col gap-3.5 rounded-2xl border border-border bg-surface p-4 sm:p-5";
-const STEP = "text-[12px] font-semibold uppercase tracking-[0.12em] text-ink-muted";
+const STEP = "text-meta font-semibold uppercase tracking-[0.12em] text-ink-muted";
 const ROOM_ROW_GRID = "flex flex-col gap-1.5 px-2 sm:grid sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)] sm:gap-3";
-const FIELD = "flex min-w-0 flex-col gap-1.5 text-[13.5px] text-ink-secondary";
-const INPUT = "h-12 w-full min-w-0 rounded-xl border border-border bg-surface px-3.5 text-[15px] text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none disabled:bg-surface-2";
+const FIELD = "flex min-w-0 flex-col gap-1.5 text-body text-ink-secondary";
+const INPUT = "h-12 w-full min-w-0 rounded-xl border border-border bg-surface px-3.5 text-title text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none disabled:bg-surface-2";
 
 export function MeetingBook() {
   const parts = window.location.pathname.split("/");
@@ -241,7 +241,7 @@ export function MeetingBook() {
     </div>
   );
 
-  if (error) return shell(<div className={CARD}><h1 className="text-[20px] font-bold">This booking link is not active</h1><p className="text-ink-secondary">{/not active/i.test(error) ? "" : `${error} `}Ask the person who sent it for a new link.</p></div>);
+  if (error) return shell(<div className={CARD}><h1 className="text-heading-lg font-bold">This booking link is not active</h1><p className="text-ink-secondary">{/not active/i.test(error) ? "" : `${error} `}Ask the person who sent it for a new link.</p></div>);
 
   if (booking) {
     const bookedRoom = typeof booking.room === "string" ? { name: booking.room, floor: booking.floor ?? "", location: booking.location ?? "" } : booking.room;
@@ -249,11 +249,11 @@ export function MeetingBook() {
       <>
         <div className={CARD}>
           {booking.cancelled ? (
-            <><h1 className="text-[22px] font-bold">Booking cancelled</h1><p className="text-ink-secondary">The room is free again. You can book a new time with the same link.</p></>
+            <><h1 className="text-display-sm font-bold">Booking cancelled</h1><p className="text-ink-secondary">The room is free again. You can book a new time with the same link.</p></>
           ) : (
             <>
               <div className="rounded-xl bg-synced-bg px-3.5 py-2.5 font-semibold text-synced">Booked. You are confirmed.</div>
-              <h1 className="text-[22px] font-bold">{booking.title || "Your booking"}</h1>
+              <h1 className="text-display-sm font-bold">{booking.title || "Your booking"}</h1>
               <div>
                 {[
                   ["When", `${fmtDay(ms(booking.start))}, ${fmtRange(ms(booking.start), ms(booking.end))}`],
@@ -269,7 +269,7 @@ export function MeetingBook() {
         </div>
         {!booking.cancelled && <button type="button" disabled={sending} onClick={() => void cancel()} className="h-12 rounded-xl border border-border bg-surface font-medium text-err">Cancel this booking</button>}
         {formError && <p className="text-err">{formError}</p>}
-        {!booking.cancelled && <p className="text-center text-[13px] text-ink-muted">Keep this page's address to see or cancel your booking later. It is yours only. To change the time, cancel and book again.</p>}
+        {!booking.cancelled && <p className="text-center text-body text-ink-muted">Keep this page's address to see or cancel your booking later. It is yours only. To change the time, cancel and book again.</p>}
       </>,
     );
   }
@@ -295,7 +295,7 @@ export function MeetingBook() {
   return shell(
     <>
       <div>
-        <h1 className="text-[26px] font-bold [text-wrap:balance]">Book a meeting room</h1>
+        <h1 className="text-display-lg font-bold [text-wrap:balance]">Book a meeting room</h1>
         <p className="text-ink-secondary">{link.name}. Pick a day, a room and a time. You are confirmed straight away.</p>
       </div>
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -336,9 +336,9 @@ export function MeetingBook() {
                   const on = d === chosen;
                   return (
                     <button key={d} type="button" aria-pressed={on} aria-label={fmtDay(ms(at(d, 720)))} onClick={() => { setDay(d); setFrom(null); setTo(null); setFormError(null); }}
-                      className={`flex h-[72px] w-[68px] shrink-0 flex-col items-center justify-center rounded-xl border text-[12.5px] ${on ? "border-primary bg-primary text-primary-on" : "border-border bg-surface text-ink-secondary"}`}>
+                      className={`flex h-[72px] w-[68px] shrink-0 flex-col items-center justify-center rounded-xl border text-meta ${on ? "border-primary bg-primary text-primary-on" : "border-border bg-surface text-ink-secondary"}`}>
                       {i === 0 && d === myDay(now) ? "Today" : DAY_NAMES[new Date(`${d}T12:00:00+08:00`).getUTCDay()]}
-                      <b className={`text-[21px] ${on ? "text-primary-on" : "text-ink"}`}>{Number(d.slice(8))}</b>
+                      <b className={`text-heading-lg ${on ? "text-primary-on" : "text-ink"}`}>{Number(d.slice(8))}</b>
                     </button>
                   );
                 })}
@@ -348,7 +348,7 @@ export function MeetingBook() {
               <div className="flex flex-col gap-1 rounded-xl border border-border p-1.5">
                 <div className={ROOM_ROW_GRID}>
                   <span />
-                  <div className="flex justify-between font-mono text-[11px] text-ink-muted" aria-hidden="true">{ticks.map((t) => <span key={t}>{hm(t)}</span>)}</div>
+                  <div className="flex justify-between font-mono text-label text-ink-muted" aria-hidden="true">{ticks.map((t) => <span key={t}>{hm(t)}</span>)}</div>
                 </div>
                 {rooms.map((r) => {
                   const busy = busyOf(r.id);
@@ -361,8 +361,8 @@ export function MeetingBook() {
                     <div key={r.id} role="button" tabIndex={0} aria-pressed={on} aria-label={`${r.name}${r.seats ? `, ${r.seats} seats` : ""}${closed ? ", closed" : `, ${lenLabel(freeMin)} free`}`} onClick={() => pickRoom(r.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pickRoom(r.id); } }}
                       className={`${ROOM_ROW_GRID} group cursor-pointer rounded-lg py-1.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-primary sm:items-center ${on ? "bg-primary-soft/60 ring-1 ring-inset ring-primary" : "hover:bg-primary-soft/60"} ${small || closed ? "opacity-60 hover:opacity-80" : ""}`}>
                       <div className="flex min-w-0 items-baseline justify-between gap-2 sm:block">
-                        <div className="truncate text-[14px] font-semibold">{r.name}</div>
-                        <div className="shrink-0 text-[12px] tabular-nums text-ink-secondary sm:truncate">
+                        <div className="truncate text-body-lg font-semibold">{r.name}</div>
+                        <div className="shrink-0 text-meta tabular-nums text-ink-secondary sm:truncate">
                           {[r.seats ? `${r.seats} seats` : "", closed ? "closed" : freeMin > 0 ? `${lenLabel(freeMin)} free` : "full"].filter(Boolean).join(" · ")}
                           {small && <b className="text-warning-text"> · too small</b>}
                         </div>
@@ -382,7 +382,7 @@ export function MeetingBook() {
                   );
                 })}
                 {room && (
-                  <p className="mx-2 mt-1 border-t border-border pt-2 text-[12.5px] text-ink-secondary">
+                  <p className="mx-2 mt-1 border-t border-border pt-2 text-meta text-ink-secondary">
                     <b className="text-ink">{room.name}</b>
                     {[room.seats ? `${room.seats} seats` : "", [room.floor, room.location].filter(Boolean).join(", "), room.equipment.join(", "), closedOf(room.id) || `open ${hm(dayRoom(room.id)?.from ?? open)}-${hm(winOf(room.id)[1])}`].filter(Boolean).map((detail) => ` · ${detail}`).join("")}
                   </p>
@@ -404,54 +404,54 @@ export function MeetingBook() {
               </label>
             </div>
             {clash && room && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-warning-bg px-3.5 py-2.5 text-[14px] text-warning-text">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-warning-bg px-3.5 py-2.5 text-body-lg text-warning-text">
                 <span>{room.name} is booked {hm(clash.hit[0])}-{hm(clash.hit[1])}.{clash.next !== null ? ` Free from ${hm(clash.next)}.` : ""}{clash.other ? ` ${clash.other.name} is free at your time.` : ""}</span>
                 <span className="flex flex-wrap gap-1.5">
-                  {clash.next !== null && <button type="button" className="rounded-full bg-primary px-3 py-1.5 text-[13px] font-semibold text-primary-on" onClick={() => { const len = (to ?? 0) - (from ?? 0); setFrom(clash.next); setTo((clash.next ?? 0) + len); }}>Move to {hm(clash.next)}</button>}
-                  {clash.other && <button type="button" className="rounded-full bg-primary px-3 py-1.5 text-[13px] font-semibold text-primary-on" onClick={() => setRoomId(clash.other?.id ?? null)}>Use {clash.other.name}</button>}
+                  {clash.next !== null && <button type="button" className="rounded-full bg-primary px-3 py-1.5 text-body font-semibold text-primary-on" onClick={() => { const len = (to ?? 0) - (from ?? 0); setFrom(clash.next); setTo((clash.next ?? 0) + len); }}>Move to {hm(clash.next)}</button>}
+                  {clash.other && <button type="button" className="rounded-full bg-primary px-3 py-1.5 text-body font-semibold text-primary-on" onClick={() => setRoomId(clash.other?.id ?? null)}>Use {clash.other.name}</button>}
                 </span>
               </div>
             )}
-            <p className="text-[13px] text-ink-muted">Drag along a room's bar to choose the time, or use From and To. Green is free. Grey can't be booked.</p>
+            <p className="text-body text-ink-muted">Drag along a room's bar to choose the time, or use From and To. Green is free. Grey can't be booked.</p>
           </section>
 
           <section className={CARD}>
             <div className={STEP}>3 · Meeting</div>
             <label className={FIELD}>Meeting title<input className={INPUT} placeholder="e.g. Delivery schedule review" value={bookingForm.title} onChange={(event) => setBookingForm({ ...bookingForm, title: event.target.value })} /></label>
             <div className="flex items-center justify-between gap-3">
-              <div><div className="text-ink">How many people</div><div className="text-[13px] text-ink-muted">Including you and any visitors</div></div>
+              <div><div className="text-ink">How many people</div><div className="text-body text-ink-muted">Including you and any visitors</div></div>
               <div className="flex h-12 items-center rounded-xl border border-border">
-                <button type="button" aria-label="Fewer people" className="h-full w-12 text-[20px]" onClick={() => setBookingForm({ ...bookingForm, people: Math.max(1, bookingForm.people - 1) })}>−</button>
-                <output className="min-w-[40px] text-center text-[17px] font-semibold tabular-nums">{bookingForm.people}</output>
-                <button type="button" aria-label="More people" className="h-full w-12 text-[20px]" onClick={() => setBookingForm({ ...bookingForm, people: Math.min(200, bookingForm.people + 1) })}>+</button>
+                <button type="button" aria-label="Fewer people" className="h-full w-12 text-heading-lg" onClick={() => setBookingForm({ ...bookingForm, people: Math.max(1, bookingForm.people - 1) })}>−</button>
+                <output className="min-w-[40px] text-center text-heading font-semibold tabular-nums">{bookingForm.people}</output>
+                <button type="button" aria-label="More people" className="h-full w-12 text-heading-lg" onClick={() => setBookingForm({ ...bookingForm, people: Math.min(200, bookingForm.people + 1) })}>+</button>
               </div>
             </div>
           </section>
 
           {formError && <p className="rounded-xl bg-warning-bg px-3.5 py-2.5 text-warning-text">{formError}</p>}
           <div className="hidden flex-col gap-2 lg:flex">
-            <button type="button" disabled={!ready || sending} onClick={() => void book()} className="h-14 rounded-xl bg-primary text-[16px] font-bold text-primary-on disabled:opacity-50">{sending ? "Booking..." : "Book room"}</button>
-            <p className="text-center text-[13.5px] text-ink-muted">{summary}</p>
+            <button type="button" disabled={!ready || sending} onClick={() => void book()} className="h-14 rounded-xl bg-primary text-title-lg font-bold text-primary-on disabled:opacity-50">{sending ? "Booking..." : "Book room"}</button>
+            <p className="text-center text-body text-ink-muted">{summary}</p>
           </div>
         </div>
 
         <aside className={`${CARD} sticky top-4 hidden lg:flex`} aria-label="Preview">
-          <div><div className={STEP}>Preview</div><div className="text-[19px] font-bold">Your booking</div></div>
+          <div><div className={STEP}>Preview</div><div className="text-heading-lg font-bold">Your booking</div></div>
           <div className="flex flex-col gap-1.5">
-            <div className="text-[13px] text-ink-muted">{filled} of 9 filled</div>
+            <div className="text-body text-ink-muted">{filled} of 9 filled</div>
             <div className="h-1.5 overflow-hidden rounded-full bg-surface-2"><div className="h-full bg-primary transition-[width]" style={{ width: `${(filled / 9) * 100}%` }} /></div>
           </div>
           {preview.map(([group, rows]) => (
             <div key={group} className="flex flex-col gap-1 border-t border-border/60 pt-3">
               <b>{group}</b>
-              {rows.map(([k, v]) => <div key={k} className="grid grid-cols-[96px_minmax(0,1fr)] gap-2 text-[14px]"><span className="text-ink-muted">{k}</span><span className={v ? "break-words" : "text-ink-muted"}>{v || "Not filled yet"}</span></div>)}
+              {rows.map(([k, v]) => <div key={k} className="grid grid-cols-[96px_minmax(0,1fr)] gap-2 text-body-lg"><span className="text-ink-muted">{k}</span><span className={v ? "break-words" : "text-ink-muted"}>{v || "Not filled yet"}</span></div>)}
             </div>
           ))}
         </aside>
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-10 flex items-center gap-3 border-t border-border bg-surface px-4 pb-[calc(10px+env(safe-area-inset-bottom,0px))] pt-2.5 lg:hidden">
-        <div className="min-w-0 flex-1 text-[13px] text-ink-secondary"><b className="block truncate text-[14.5px] text-ink">{ready ? room?.name : "Not ready yet"}</b><span className="block truncate">{summary}</span></div>
+        <div className="min-w-0 flex-1 text-body text-ink-secondary"><b className="block truncate text-body-lg text-ink">{ready ? room?.name : "Not ready yet"}</b><span className="block truncate">{summary}</span></div>
         <button type="button" disabled={!ready || sending} onClick={() => void book()} className="h-12 shrink-0 rounded-xl bg-primary px-5 font-bold text-primary-on disabled:opacity-50">{sending ? "Booking..." : "Book"}</button>
       </div>
     </>,

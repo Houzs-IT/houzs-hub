@@ -8,7 +8,7 @@ import { systemLabel } from "./BillingCharge";
 import { parseStatement, today } from "./statement-parse";
 
 export const NOT_MATCHED = "Not matched";
-export const TH = "border-b-2 border-line bg-surface-dim px-3 py-2.5 text-[10px] font-bold uppercase tracking-brand text-ink-subtle first:pl-4 last:pr-4";
+export const TH = "border-b-2 border-line bg-surface-dim px-3 py-2.5 text-micro font-bold uppercase tracking-brand text-ink-subtle first:pl-4 last:pr-4";
 export const rm = (amount: number) => money(amount, "MYR");
 export const monthOf = (isoDate: string) => isoDate.slice(0, 7);
 export const monthName = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString("en-MY", { month: "short", year: "numeric" });
@@ -152,10 +152,10 @@ export function Statements({ data, setData, canEdit }: { data: Data; setData: (d
             <option key={c.id}>{c.nickname}</option>
           ))}
         </select>
-        <label className="flex items-center gap-1.5 text-[13px] text-ink-subtle">
+        <label className="flex items-center gap-1.5 text-body text-ink-subtle">
           <input type="checkbox" checked={unmatched} onChange={(event) => setUnmatched(event.target.checked)} /> Not matched only
         </label>
-        <label className="flex items-center gap-1.5 text-[13px] text-ink-subtle">
+        <label className="flex items-center gap-1.5 text-body text-ink-subtle">
           <input type="checkbox" checked={noInvoice} onChange={(event) => setNoInvoice(event.target.checked)} /> No invoice only
         </label>
         <span className="text-xs text-ink-subtle">
@@ -182,7 +182,7 @@ export function Statements({ data, setData, canEdit }: { data: Data; setData: (d
 
       {shown.length > 0 && (
         <div className="card mt-3 overflow-x-auto">
-          <table className="w-full border-collapse text-[13px]">
+          <table className="w-full border-collapse text-body">
             <thead>
               <tr>
                 {["Date", "Card", "As printed on the statement", "Matched to", "Amount", ""].map((h, i) => (
@@ -279,7 +279,7 @@ export function Statements({ data, setData, canEdit }: { data: Data; setData: (d
         onClose={() => setPdf(null)}
         saveLabel={`Add ${chosen.length} line(s)`}
       >
-        <div className="sm:col-span-2 text-[13px] text-ink-subtle">
+        <div className="sm:col-span-2 text-body text-ink-subtle">
           Upload the bank statement PDF, or copy its lines (or a CSV) into the box: <b>date</b>, <b>description</b>, <b>amount</b>, one per line.
           Dates like 03/09/2026 are read day first; a date without a year (24 SEP) gets the latest year that is not in the future. A foreign amount
           on the next line (USD 37.86) is kept as the line's note. Lines naming a vendor on the Register are ticked; tick any others to add. Each line
@@ -300,10 +300,10 @@ export function Statements({ data, setData, canEdit }: { data: Data; setData: (d
               }}
             />
           </label>
-          {pdf && <span className="ml-2 text-[12px] text-ink-subtle">{pdf.busy ? `Reading ${pdf.file.name}...` : pdf.file.name}</span>}
+          {pdf && <span className="ml-2 text-meta text-ink-subtle">{pdf.busy ? `Reading ${pdf.file.name}...` : pdf.file.name}</span>}
           {pdf?.locked && !pdf.busy && (
             <div className="mt-2 flex flex-wrap items-end gap-2">
-              <label className="block text-[12px] font-semibold text-ink-subtle">
+              <label className="block text-meta font-semibold text-ink-subtle">
                 PDF password
                 <input
                   className="input mt-1 w-56"
@@ -318,7 +318,7 @@ export function Statements({ data, setData, canEdit }: { data: Data; setData: (d
                     }
                   }}
                 />
-                <span className="mt-1 block text-[11px] font-normal text-ink-subtlest">
+                <span className="mt-1 block text-label font-normal text-ink-subtlest">
                   Often your IC number or date of birth. Used only to open the file here; never saved.
                 </span>
               </label>
@@ -328,15 +328,15 @@ export function Statements({ data, setData, canEdit }: { data: Data; setData: (d
             </div>
           )}
           {pdf?.error && (
-            <div role="alert" className="mt-2 rounded bg-loz-red px-3 py-2 text-[12px] text-loz-red-ink">
+            <div role="alert" className="mt-2 rounded bg-loz-red px-3 py-2 text-meta text-loz-red-ink">
               {pdf.error}
             </div>
           )}
         </div>
-        <label className="block text-[12px] font-semibold text-ink-subtle sm:col-span-2">
+        <label className="block text-meta font-semibold text-ink-subtle sm:col-span-2">
           Statement lines
           <textarea
-            className="input mt-1 h-auto min-h-[160px] w-full py-2 font-mono text-[12px]"
+            className="input mt-1 h-auto min-h-[160px] w-full py-2 font-mono text-meta"
             value={pasteText}
             onChange={(event) => setPasteText(event.target.value)}
             placeholder={"24 SEP SUPABASE SINGAPORE SG 692.36\nUSD 165.89\n03/09/2026, CLOUDFLARE SAN FRANCISCO, 25.30"}
@@ -351,12 +351,12 @@ export function Statements({ data, setData, canEdit }: { data: Data; setData: (d
           }}
           options={cardOptions}
         />
-        <div className="self-end text-[13px] text-ink-subtle">
+        <div className="self-end text-body text-ink-subtle">
           {chosen.length} of {fresh.length} line(s) ticked{repeats ? `, ${repeats} already saved` : ""}
           {parsed.skipped ? `, ${parsed.skipped} skipped` : ""} · {rm(chosen.reduce((a, r) => a + r.amountMyr, 0))}
         </div>
         {fresh.length > 0 && (
-          <div className="flex gap-3 text-[12px] sm:col-span-2">
+          <div className="flex gap-3 text-meta sm:col-span-2">
             <button type="button" className="text-primary hover:underline" onClick={() => tickAll(true)}>
               Tick all
             </button>
@@ -369,7 +369,7 @@ export function Statements({ data, setData, canEdit }: { data: Data; setData: (d
           </div>
         )}
         {fresh.length > 0 && (
-          <ul className="max-h-56 overflow-auto text-[12px] text-ink-subtle sm:col-span-2">
+          <ul className="max-h-56 overflow-auto text-meta text-ink-subtle sm:col-span-2">
             {fresh.map((r, i) => (
               <li key={i} className={`flex items-center gap-2 tabular-nums ${ticked(i) ? "text-ink" : ""}`}>
                 <input

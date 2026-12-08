@@ -10,7 +10,7 @@ function Toggle({ label, hint, checked, disabled, onChange }: { label: string; h
       <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       <span className="min-w-0">
         <span className="block text-sm font-medium text-ink">{label}</span>
-        {hint && <span className="block text-[13px] text-ink-subtle">{hint}</span>}
+        {hint && <span className="block text-body text-ink-subtle">{hint}</span>}
       </span>
     </label>
   );
@@ -204,7 +204,7 @@ export default function AdminView({ ov, reload }: { ov: Overview; reload: () => 
                 {(ov.noGuide ?? []).map((q) => (
                   <tr key={`${q.tool}:${q.question}`} className="border-t border-line">
                     <td className={TD}>{q.question}</td>
-                    <td className={cn(TD, "font-mono text-[12px]")}>{q.tool}</td>
+                    <td className={cn(TD, "font-mono text-meta")}>{q.tool}</td>
                     <td className={TD}>{q.times}</td>
                     <td className={cn(TD, "whitespace-nowrap text-ink-subtle")}>{when(q.lastAt)}</td>
                   </tr>
@@ -236,7 +236,7 @@ export default function AdminView({ ov, reload }: { ov: Overview; reload: () => 
                     <td className={TD}>
                       {lookup.name} <span className="text-ink-subtle">· {lookup.app}</span>
                     </td>
-                    <td className={cn(TD, "font-mono text-[12px]")}>
+                    <td className={cn(TD, "font-mono text-meta")}>
                       {lookup.tool}
                       {lookup.target ? ` ${lookup.target}` : ""}
                     </td>

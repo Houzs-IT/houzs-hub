@@ -4,7 +4,7 @@ import { SLA_HOURS } from "../../../lib/labels";
 import { duration, pct, slaUsed, type OpenTicket } from "./report-math";
 
 export function SlaPill() {
-  return <span className="rounded-full bg-loz-red px-2 py-[3px] text-[10px] font-bold uppercase leading-none tracking-wider text-loz-red-ink">Past SLA</span>;
+  return <span className="rounded-full bg-loz-red px-2 py-[3px] text-micro font-bold uppercase leading-none tracking-wider text-loz-red-ink">Past SLA</span>;
 }
 
 export function SlaLeft({ t }: { t: OpenTicket }) {
@@ -12,7 +12,7 @@ export function SlaLeft({ t }: { t: OpenTicket }) {
   const paused = t.status === "waiting_reporter";
   const cls = left < 0 ? "font-semibold text-loz-red-ink" : left < SLA_HOURS[t.priority] / 4 ? "font-semibold text-loz-orange-ink" : "text-ink-subtlest";
   return (
-    <div className={`mt-0.5 text-[11px] ${cls}`}>
+    <div className={`mt-0.5 text-label ${cls}`}>
       {left < 0 ? `Past SLA by ${duration(-left)}` : `SLA: ${duration(left)} left`}
       {paused && <span className="font-normal text-ink-subtlest"> · paused</span>}
     </div>
@@ -31,7 +31,7 @@ export function Section({ title, note, action, flush, children }: { title: strin
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="section-title">{title}</h2>
-          {note && <p className="mt-0.5 text-[12px] text-ink-subtlest">{note}</p>}
+          {note && <p className="mt-0.5 text-meta text-ink-subtlest">{note}</p>}
         </div>
         {action}
       </div>
@@ -48,7 +48,7 @@ export function Segmented({ options, value, onChange }: { options: { value: stri
           key={option.value}
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
-          className={`tap rounded px-3 py-1 text-[11px] font-semibold uppercase tracking-wider ${
+          className={`tap rounded px-3 py-1 text-label font-semibold uppercase tracking-wider ${
             option.value === value ? "bg-primary text-primary-on shadow-sm" : "text-ink-subtle hover:bg-primary-soft hover:text-primary"
           }`}
         >
@@ -80,9 +80,9 @@ export function Tile({
   const good = noteDetail?.good === undefined ? undefined : goodWhenUp ? !noteDetail.good : noteDetail.good;
   const body = (
     <>
-      <div className="text-[12px] leading-tight text-ink-subtle">{label}</div>
-      <div className={`mt-1 text-[24px] font-extrabold tabular-nums ${value && tone ? TONE[tone] : "text-ink"}`}>{value}</div>
-      {noteDetail && <div className={`text-[11.5px] leading-snug ${good === undefined ? "text-ink-subtle" : good ? "text-loz-green-ink" : "text-loz-red-ink"}`}>{noteDetail.text}</div>}
+      <div className="text-meta leading-tight text-ink-subtle">{label}</div>
+      <div className={`mt-1 text-display font-extrabold tabular-nums ${value && tone ? TONE[tone] : "text-ink"}`}>{value}</div>
+      {noteDetail && <div className={`text-label leading-snug ${good === undefined ? "text-ink-subtle" : good ? "text-loz-green-ink" : "text-loz-red-ink"}`}>{noteDetail.text}</div>}
     </>
   );
   return to ? (
@@ -97,7 +97,7 @@ export function Tile({
 export function Table({ children }: { children: ReactNode }) {
   return (
     <div className="-mx-4 overflow-x-auto px-4 md:-mx-5 md:px-5">
-      <table className="w-full whitespace-nowrap text-[13px] tabular-nums">{children}</table>
+      <table className="w-full whitespace-nowrap text-body tabular-nums">{children}</table>
     </div>
   );
 }
@@ -142,5 +142,5 @@ export function Td({
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="py-6 text-center text-[13px] text-ink-subtlest">{children}</div>;
+  return <div className="py-6 text-center text-body text-ink-subtlest">{children}</div>;
 }

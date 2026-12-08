@@ -38,7 +38,7 @@ export function PeriodSection({ r, mine, prevLabel }: { r: Report; mine: Mine; p
           tone={count(reopened, "now") ? "warn" : undefined}
         />
       </div>
-      <p className="mt-2 text-[12px] text-ink-subtlest">
+      <p className="mt-2 text-meta text-ink-subtlest">
         Typical = median: half the tickets took less, half took more. First response = submitted until someone picked it up. {SLA_NOTE}
       </p>
     </Section>
@@ -73,7 +73,7 @@ export function OpenBySystem({ r, systems, system }: { r: Report; systems: Syste
     <Section title="Open tickets per system" note="Right now, all systems. Click a system to see its open tickets.">
       <Table>
         <thead>
-          <tr className="text-[11px] text-ink-subtle">
+          <tr className="text-label text-ink-subtle">
             <Th left sticky>
               System
             </Th>
@@ -155,7 +155,7 @@ export function Modules({ r, mine }: { r: Report; mine: Mine }) {
       ) : (
         <Table>
           <thead>
-            <tr className="text-[11px] text-ink-subtle">
+            <tr className="text-label text-ink-subtle">
               <Th left sticky>
                 Module
               </Th>
@@ -213,7 +213,7 @@ export function SubmittedTable({
     >
       <Table>
         <thead>
-          <tr className="text-[11px] text-ink-subtle">
+          <tr className="text-label text-ink-subtle">
             <Th left sticky>
               System
             </Th>

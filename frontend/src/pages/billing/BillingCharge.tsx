@@ -238,15 +238,15 @@ export function useChargeEditor(data: Data, setData: (nextData: Data) => void) {
             ]}
           />
           {!!draft.splitByUsage && (
-            <p className="-mt-2 text-[11px] text-ink-subtlest sm:col-span-2">
+            <p className="-mt-2 text-label text-ink-subtlest sm:col-span-2">
               Each month is shared by what each workspace used: read from Anthropic, or sent by Houzs Connect for Meta, every day. Set each workspace's system on the Overview.
             </p>
           )}
           <Field label="Company" value={draft.company} onChange={set("company")} hint="Conts, Houzs, Hookka or Shared" />
-          {draft.system && <p className="-mt-2 text-[11px] text-ink-subtlest sm:col-span-2">The card sheet said: {draft.system}</p>}
+          {draft.system && <p className="-mt-2 text-label text-ink-subtlest sm:col-span-2">The card sheet said: {draft.system}</p>}
           {shared && (
             <fieldset className="rounded border border-line p-3 sm:col-span-2">
-              <legend className="px-1 text-[12px] font-semibold text-ink-subtle">Share per system</legend>
+              <legend className="px-1 text-meta font-semibold text-ink-subtle">Share per system</legend>
               {draft.splits.map((s, i) => (
                 <div key={i} className="mt-1.5 flex items-center gap-2">
                   <select
@@ -271,7 +271,7 @@ export function useChargeEditor(data: Data, setData: (nextData: Data) => void) {
                     value={s.percent}
                     onChange={(event) => setSplit(i, { percent: event.target.value })}
                   />
-                  <span className="text-[12px] text-ink-subtle">%</span>
+                  <span className="text-meta text-ink-subtle">%</span>
                   <button
                     type="button"
                     className="btn-subtle h-8 w-8 px-0"
@@ -293,13 +293,13 @@ export function useChargeEditor(data: Data, setData: (nextData: Data) => void) {
                     <Plus className="h-3.5 w-3.5" /> Add system
                   </button>
                 )}
-                <span className={`text-[12px] tabular-nums ${Math.abs(splitTotal - 100) < 0.001 ? "text-ink-subtle" : "text-loz-red-ink"}`}>
+                <span className={`text-meta tabular-nums ${Math.abs(splitTotal - 100) < 0.001 ? "text-ink-subtle" : "text-loz-red-ink"}`}>
                   Total {Math.round(splitTotal * 100) / 100}% (must be 100%)
                 </span>
               </div>
             </fieldset>
           )}
-          <label className="block text-[12px] font-semibold text-ink-subtle">
+          <label className="block text-meta font-semibold text-ink-subtle">
             Module
             <input className="input mt-1 w-full" list="billing-modules" value={draft.module} onChange={(event) => set("module")(event.target.value)} />
             <datalist id="billing-modules">
@@ -307,7 +307,7 @@ export function useChargeEditor(data: Data, setData: (nextData: Data) => void) {
                 <option key={m} value={m} />
               ))}
             </datalist>
-            <span className="mt-1 block text-[11px] font-normal text-ink-subtlest">
+            <span className="mt-1 block text-label font-normal text-ink-subtlest">
               Name it as the system's menu does. Leave empty when the bill is for the whole system: it counts as Infrastructure.
             </span>
           </label>

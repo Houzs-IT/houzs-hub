@@ -121,7 +121,7 @@ export default function ImageLightbox({ src, alt, onClose }: { src: string; alt:
         <button className={control} onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={!isZoomed} aria-label="Zoom out" title="Zoom out (-)">
           <ZoomOut className="h-5 w-5" />
         </button>
-        <span className="w-12 text-center font-docno text-[12px] tabular-nums text-white/85">{Math.round(view.scale * 100)}%</span>
+        <span className="w-12 text-center font-docno text-meta tabular-nums text-white/85">{Math.round(view.scale * 100)}%</span>
         <button className={control} onClick={() => zoomBy(ZOOM_STEP)} disabled={view.scale >= MAX_ZOOM} aria-label="Zoom in" title="Zoom in (+)">
           <ZoomIn className="h-5 w-5" />
         </button>
@@ -136,7 +136,7 @@ export default function ImageLightbox({ src, alt, onClose }: { src: string; alt:
         </button>
       </div>
 
-      <div className="pointer-events-none absolute inset-x-4 bottom-4 truncate text-center text-[13px] text-white/80">{alt}</div>
+      <div className="pointer-events-none absolute inset-x-4 bottom-4 truncate text-center text-body text-white/80">{alt}</div>
     </div>,
     document.body,
   );

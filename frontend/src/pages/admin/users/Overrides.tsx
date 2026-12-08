@@ -24,10 +24,10 @@ export default function Overrides({ u, roles, defs, busy, onSave }: {
   return (
     <div className="rounded-lg border border-line bg-surface-2 p-3 sm:p-4">
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <div className="text-[13px] font-semibold text-ink">Permissions for {u.name}</div>
-        <span className="text-[11.5px] text-ink-subtlest">{busy ? "Saving..." : "Changes save automatically"}</span>
+        <div className="text-body font-semibold text-ink">Permissions for {u.name}</div>
+        <span className="text-label text-ink-subtlest">{busy ? "Saving..." : "Changes save automatically"}</span>
         <button
-          className="btn-subtle ml-auto h-7 px-2 text-[12px]"
+          className="btn-subtle ml-auto h-7 px-2 text-meta"
           disabled={busy || !custom}
           onClick={() => onSave({ permAllow: [], permDeny: [] })}
         >
@@ -42,14 +42,14 @@ export default function Overrides({ u, roles, defs, busy, onSave }: {
           return (
             <div key={permissionDef.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border border-line-subtle bg-surface px-3 py-2">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
+                <div className="flex items-center gap-1.5 text-body font-medium text-ink">
                   <span
                     className={`h-1.5 w-1.5 shrink-0 rounded-full ${on ? "bg-loz-green-ink" : "bg-line-strong"}`}
                     title={on ? "Effective: allowed" : "Effective: not allowed"}
                   />
                   <span className="truncate">{permissionDef.label}</span>
                 </div>
-                <div className="mt-0.5 text-[11px] text-ink-subtlest">
+                <div className="mt-0.5 text-label text-ink-subtlest">
                   {overrideState === "inherit" ? `Inherited from ${roleName}` : "Custom override"}
                 </div>
               </div>
@@ -61,7 +61,7 @@ export default function Overrides({ u, roles, defs, busy, onSave }: {
                     aria-checked={overrideState === option}
                     disabled={busy}
                     onClick={() => overrideState !== option && set(permissionDef.key, option)}
-                    className={`tap h-6 rounded px-2 text-[12px] capitalize transition-colors disabled:cursor-not-allowed ${
+                    className={`tap h-6 rounded px-2 text-meta capitalize transition-colors disabled:cursor-not-allowed ${
                       overrideState === option
                         ? option === "deny"
                           ? "bg-loz-red font-semibold text-loz-red-ink"

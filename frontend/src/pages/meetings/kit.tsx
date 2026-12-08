@@ -76,7 +76,7 @@ export function TabStrip<T extends string>(props: { value: T; onChange: (v: T) =
     <div role="tablist" aria-label="Meetings pages" className={cn("flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [mask-image:linear-gradient(90deg,black_85%,transparent)] sm:[mask-image:none]", props.className)}>
       {props.options.map((option) => (
         <button key={option.value} type="button" role="tab" aria-selected={option.value === props.value} onClick={() => props.onChange(option.value)}
-          className={cn("tap -mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] font-semibold", option.value === props.value ? "border-primary text-primary" : "border-transparent text-ink-subtle hover:text-ink")}>
+          className={cn("tap -mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-body font-semibold", option.value === props.value ? "border-primary text-primary" : "border-transparent text-ink-subtle hover:text-ink")}>
           {option.label}
         </button>
       ))}
@@ -87,7 +87,7 @@ export function TabStrip<T extends string>(props: { value: T; onChange: (v: T) =
 export function DateField(props: { value: string; onChange: (v: string) => void; fullWidth?: boolean; min?: string; "aria-label"?: string }) {
   return (
     <input type="date" aria-label={props["aria-label"]} min={props.min} value={props.value} onChange={(event) => props.onChange(event.target.value)}
-      className={cn("tap rounded-md border border-line bg-surface text-[13px] font-normal text-ink", props.fullWidth ? "h-8 w-full px-3" : "h-9 px-2")} />
+      className={cn("tap rounded-md border border-line bg-surface text-body font-normal text-ink", props.fullWidth ? "h-8 w-full px-3" : "h-9 px-2")} />
   );
 }
 

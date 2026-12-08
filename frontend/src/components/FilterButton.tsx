@@ -63,7 +63,7 @@ export default function FilterButton({
         }`}
       >
         {label}
-        {isActive && <span className="rounded-full bg-primary px-1.5 text-[11px] font-bold leading-4 text-primary-on">{selected.length}</span>}
+        {isActive && <span className="rounded-full bg-primary px-1.5 text-label font-bold leading-4 text-primary-on">{selected.length}</span>}
         <ChevronDown className="h-4 w-4" />
       </button>
       {/* Phones: the backdrop takes the dismissing tap, so it cannot also open whatever is underneath. */}
@@ -82,7 +82,7 @@ export default function FilterButton({
               />
             </div>
           )}
-          {searchable && visibleOptions.length === 0 && <div className="px-3 py-1.5 text-[13px] text-ink-subtle">No match</div>}
+          {searchable && visibleOptions.length === 0 && <div className="px-3 py-1.5 text-body text-ink-subtle">No match</div>}
           {visibleOptions.map((option) => {
             const checked = selected.includes(option.value);
             return (
@@ -91,7 +91,7 @@ export default function FilterButton({
                 role="menuitemcheckbox"
                 aria-checked={checked}
                 onClick={() => toggle(option.value)}
-                className="tap flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-[13px] hover:bg-primary-soft"
+                className="tap flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-body hover:bg-primary-soft"
               >
                 <span
                   className={`grid h-4 w-4 shrink-0 place-items-center rounded-[3px] border-2 ${

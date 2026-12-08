@@ -6,7 +6,7 @@ export function Fixed({ usd, myr }: { usd: number; myr: number }) {
   return (
     <>
       {usd > 0 && money(usd)}
-      {myr > 0 && <div className={usd > 0 ? "text-[11px] text-ink-subtle" : ""}>{usd > 0 ? "+ " : ""}{money(myr, "MYR")}</div>}
+      {myr > 0 && <div className={usd > 0 ? "text-label text-ink-subtle" : ""}>{usd > 0 ? "+ " : ""}{money(myr, "MYR")}</div>}
     </>
   );
 }
@@ -21,7 +21,7 @@ export function Tile({ label, value, note }: { label: string; value: ReactNode; 
   return (
     <div className="card p-4">
       <span className="section-title">{label}</span>
-      <div className="mt-2 text-[22px] font-extrabold tabular-nums text-ink">{value}</div>
+      <div className="mt-2 text-display-sm font-extrabold tabular-nums text-ink">{value}</div>
       <div className="text-xs text-ink-subtle">{note}</div>
     </div>
   );

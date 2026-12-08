@@ -32,7 +32,7 @@ export function FlowChart({ r, mine }: { r: Report; mine: Mine }) {
     <section className="card mt-4 p-4 md:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="section-title">Submitted vs done, per {r.daily ? "day" : "month"}</h2>
-        <div className="flex flex-wrap items-center gap-4 text-[12px] text-ink-subtle">
+        <div className="flex flex-wrap items-center gap-4 text-meta text-ink-subtle">
           {legend.map((l) => (
             <span key={l.label} className="flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-sm" style={{ background: l.color }} />
@@ -47,7 +47,7 @@ export function FlowChart({ r, mine }: { r: Report; mine: Mine }) {
       </div>
 
       <div className="mt-4 flex">
-        <div className="relative w-7 shrink-0 text-right text-[11px] tabular-nums text-ink-subtlest" style={{ height: 220 }}>
+        <div className="relative w-7 shrink-0 text-right text-label tabular-nums text-ink-subtlest" style={{ height: 220 }}>
           {ticks.map((v) => (
             <span key={v} className="absolute right-1.5" style={{ bottom: `${(v / top) * 100}%`, transform: "translateY(50%)" }}>
               {v}
@@ -81,7 +81,7 @@ export function FlowChart({ r, mine }: { r: Report; mine: Mine }) {
                   ))}
                   {hovered === i && (
                     <div
-                      className={`pointer-events-none absolute bottom-full z-10 mb-1 w-max rounded-md border border-line bg-overlay px-2.5 py-1.5 text-[12px] shadow-overlay ${
+                      className={`pointer-events-none absolute bottom-full z-10 mb-1 w-max rounded-md border border-line bg-overlay px-2.5 py-1.5 text-meta shadow-overlay ${
                         i < series.length / 2 ? "left-0" : "right-0"
                       }`}
                     >
@@ -107,7 +107,7 @@ export function FlowChart({ r, mine }: { r: Report; mine: Mine }) {
           </div>
           <div className="flex pt-1.5">
             {series.map((point, i) => (
-              <div key={point.key} className="flex-1 text-center text-[10.5px] leading-tight text-ink-subtlest">
+              <div key={point.key} className="flex-1 text-center text-micro leading-tight text-ink-subtlest">
                 {r.daily ? (
                   // Every day fits on desktop; on a phone only 1, 5, 10, ... and today, minus any that would touch today's.
                   <span
@@ -138,7 +138,7 @@ export function AgeBars({ rows }: { rows: { code: string; name: string; total: n
   const max = Math.max(1, ...rows.map((x) => x.total));
   return (
     <div className="mt-4">
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ink-subtle">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-meta text-ink-subtle">
         {AGES.map((g, i) => (
           <span key={g.key} className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-sm" style={{ background: AGE_COLOR[i] }} />
@@ -150,7 +150,7 @@ export function AgeBars({ rows }: { rows: { code: string; name: string; total: n
         {rows
           .filter((x) => x.total)
           .map((systemRow) => (
-            <div key={systemRow.code} className="flex items-center gap-2 text-[12px]">
+            <div key={systemRow.code} className="flex items-center gap-2 text-meta">
               <div className="w-24 shrink-0 truncate text-ink-subtle sm:w-32">{systemRow.name}</div>
               <div className="flex h-4 min-w-0 flex-1 overflow-hidden rounded-sm">
                 <div className="flex h-full" style={{ width: `${(systemRow.total / max) * 100}%` }}>
@@ -183,11 +183,11 @@ export function DonePerDay({ r, name, rows }: { r: Report; name: string; rows: R
   return (
     <div className="mt-4 border-t border-line-subtle pt-4">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 className="flex items-center gap-2 self-center text-[14px] font-bold text-ink">
+        <h3 className="flex items-center gap-2 self-center text-body-lg font-bold text-ink">
           <Avatar name={name} size={24} />
           {name}: done per {unit}
         </h3>
-        <span className="text-[12px] text-ink-subtle">
+        <span className="text-meta text-ink-subtle">
           <b className="tabular-nums text-ink">{rows.length}</b> done · <b className="tabular-nums text-ink">{(rows.length / elapsed).toFixed(1)}</b> a {unit} on
           average
           {best && (
@@ -197,14 +197,14 @@ export function DonePerDay({ r, name, rows }: { r: Report; name: string; rows: R
             </>
           )}
         </span>
-        {!r.daily && <span className="text-[12px] text-ink-subtlest">Pick This month or Last month to see it per day.</span>}
+        {!r.daily && <span className="text-meta text-ink-subtlest">Pick This month or Last month to see it per day.</span>}
       </div>
       {rows.length === 0 ? (
         <Empty>Nothing finished in this period.</Empty>
       ) : (
         <>
           <div className="mt-3 flex">
-            <div className="relative w-7 shrink-0 text-right text-[11px] tabular-nums text-ink-subtlest" style={{ height: 140 }}>
+            <div className="relative w-7 shrink-0 text-right text-label tabular-nums text-ink-subtlest" style={{ height: 140 }}>
               {ticks.map((v) => (
                 <span key={v} className="absolute right-1.5" style={{ bottom: `${(v / top) * 100}%`, transform: "translateY(50%)" }}>
                   {v}
@@ -243,7 +243,7 @@ export function DonePerDay({ r, name, rows }: { r: Report; name: string; rows: R
                         {doneCount > 0 && <div className="w-full max-w-[18px] rounded-t-[4px]" style={{ height: barHeight, background: BAR.done }} />}
                         {doneCount > 0 && (
                           <span
-                            className="pointer-events-none absolute text-[10px] font-semibold tabular-nums text-ink-subtle max-sm:hidden"
+                            className="pointer-events-none absolute text-micro font-semibold tabular-nums text-ink-subtle max-sm:hidden"
                             style={{ bottom: `calc(${barHeight} + 2px)` }}
                           >
                             {doneCount}
@@ -251,7 +251,7 @@ export function DonePerDay({ r, name, rows }: { r: Report; name: string; rows: R
                         )}
                         {hovered === i && doneCount > 0 && (
                           <div
-                            className={`pointer-events-none absolute bottom-full z-10 mb-1 w-max rounded-md border border-line bg-overlay px-2.5 py-1.5 text-left text-[12px] shadow-overlay ${
+                            className={`pointer-events-none absolute bottom-full z-10 mb-1 w-max rounded-md border border-line bg-overlay px-2.5 py-1.5 text-left text-meta shadow-overlay ${
                               i < series.length / 2 ? "left-0" : "right-0"
                             }`}
                           >
@@ -266,7 +266,7 @@ export function DonePerDay({ r, name, rows }: { r: Report; name: string; rows: R
               </div>
               <div className="flex pt-1.5">
                 {series.map((dayBucket, i) => (
-                  <div key={dayBucket.key} className="flex-1 text-center text-[10.5px] leading-tight text-ink-subtlest">
+                  <div key={dayBucket.key} className="flex-1 text-center text-micro leading-tight text-ink-subtlest">
                     {r.daily ? (
                       <span
                         className={`${i === todayAt || ((i === 0 || (i + 1) % 5 === 0) && Math.abs(i - todayAt) > 1) ? "" : "hidden sm:inline"} ${
@@ -285,7 +285,7 @@ export function DonePerDay({ r, name, rows }: { r: Report; name: string; rows: R
           </div>
           {picked && (
             <div className="mt-3 rounded-lg bg-surface-2 p-2">
-              <div className="mb-2 flex items-center px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+              <div className="mb-2 flex items-center px-1 text-label font-semibold uppercase tracking-wider text-ink-subtle">
                 Done on {label(picked)}
                 <span className="ml-auto tabular-nums">{pickedList.length}</span>
               </div>
@@ -297,8 +297,8 @@ export function DonePerDay({ r, name, rows }: { r: Report; name: string; rows: R
                     className="flex items-center gap-2 rounded-md border border-line-subtle bg-surface px-2.5 py-2 transition-colors hover:border-primary"
                   >
                     <TypeIcon type={ticket.type} size={14} />
-                    <span className="shrink-0 font-docno text-[11.5px] font-semibold text-ink-subtle">{ticket.code}</span>
-                    <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">{ticket.title}</span>
+                    <span className="shrink-0 font-docno text-label font-semibold text-ink-subtle">{ticket.code}</span>
+                    <span className="min-w-0 flex-1 truncate text-meta text-ink">{ticket.title}</span>
                     <SystemTag code={ticket.sys} />
                     <PriorityIcon priority={ticket.priority} />
                   </Link>

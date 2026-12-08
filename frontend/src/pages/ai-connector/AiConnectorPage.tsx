@@ -12,7 +12,7 @@ function ConnectorUrl({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <code className="min-w-0 flex-1 break-all rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13px] text-ink">{url}</code>
+      <code className="min-w-0 flex-1 break-all rounded-lg border border-line bg-surface-2 px-3 py-2 text-body text-ink">{url}</code>
       <Button
         variant="secondary"
         icon={<Copy size={14} />}

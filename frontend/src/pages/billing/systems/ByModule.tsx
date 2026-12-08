@@ -15,12 +15,12 @@ export function ByModule({ data, code, month, total, paid }: { data: Data; code:
   return (
     <section className="mt-6" aria-label="By module">
       <h2 className="section-title">By module</h2>
-      <p className="mt-1 text-[12.5px] text-ink-subtle">
+      <p className="mt-1 text-meta text-ink-subtle">
         AI usage goes to the module each feature belongs to. A charge with no module set is for the whole system and counts as Infrastructure.
         Usage is the vendor's real cost this month (Anthropic AI, Meta WhatsApp), shown even when its top-up is not yet matched to a card statement.
       </p>
       <div className="card mt-2 overflow-x-auto">
-        <table className="w-full border-collapse text-[13px]">
+        <table className="w-full border-collapse text-body">
           <thead>
             <tr>
               {["Module", `Paid ${monthName(month)}`, "Share of paid", "Fixed a month", `Usage ${monthName(month)}`].map((h, i) => (
@@ -45,10 +45,10 @@ export function ByModule({ data, code, month, total, paid }: { data: Data; code:
                   </td>
                 </tr>
                 {areaRow.parts.map((modulePart) => (
-                  <tr key={modulePart.key} className="border-b border-line-subtle text-[12.5px]">
+                  <tr key={modulePart.key} className="border-b border-line-subtle text-meta">
                     <td className="px-3 py-1.5 pl-9">
                       <div className="text-ink-subtle">{modulePart.label}</div>
-                      <div className="text-[11px] text-ink-subtlest">{modulePart.sub}</div>
+                      <div className="text-label text-ink-subtlest">{modulePart.sub}</div>
                     </td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-ink-subtle">{modulePart.paid ? rm(modulePart.paid) : "-"}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums text-ink-subtlest">{pct(modulePart.paid, all.paid)}</td>
@@ -77,7 +77,7 @@ export function ByModule({ data, code, month, total, paid }: { data: Data; code:
         </table>
       </div>
       {Math.abs(all.paid - total) > 0.01 && (
-        <p className="mt-1 text-[12px] text-loz-orange-ink">
+        <p className="mt-1 text-meta text-loz-orange-ink">
           Adds up to {rm(all.paid)}, not the {rm(total)} paid in the By system table. A charge has a share this table could not place.
         </p>
       )}

@@ -25,7 +25,7 @@ function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange
       <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary" checked={checked} onChange={(event) => onChange(event.target.checked)} />
       <span>
         <span className="block text-sm font-medium text-ink">{label}</span>
-        <span className="block text-[13px] text-ink-subtle">{hint}</span>
+        <span className="block text-body text-ink-subtle">{hint}</span>
       </span>
     </label>
   );
@@ -86,16 +86,16 @@ export default function AiBriefCard() {
             <Mail size={16} className="text-ink-subtle" aria-hidden="true" />
             Emails from the AI Connector
           </h2>
-          <p className="text-[13px] text-ink-subtle">Built as you, from only what your own login can see. Both are off until you turn them on.</p>
+          <p className="text-body text-ink-subtle">Built as you, from only what your own login can see. Both are off until you turn them on.</p>
         </div>
       </div>
       <div className="flex flex-col gap-4 px-4 py-4 sm:px-5">
         {!briefState.mailReady && (
-          <div role="status" className="rounded-md border border-line bg-surface-dim p-3 text-[13px] text-ink-subtle">
+          <div role="status" className="rounded-md border border-line bg-surface-dim p-3 text-body text-ink-subtle">
             Email is not set up on the hub yet, so nothing is sent for now. You can still save your choice and preview the brief.
           </div>
         )}
-        {!briefState.email && <p className="text-[13px] text-err">Your hub account has no email address. Ask an admin to add one before turning these on.</p>}
+        {!briefState.email && <p className="text-body text-err">Your hub account has no email address. Ask an admin to add one before turning these on.</p>}
 
         <Toggle checked={form.briefEnabled} onChange={(v) => setForm({ ...form, briefEnabled: v })} label="Morning brief" hint="Your open tickets, urgent tickets nobody has, your meetings today and unread notifications. Monday adds the data gaps." />
         {form.briefEnabled && (
@@ -133,7 +133,7 @@ export default function AiBriefCard() {
           </button>
         </div>
         {msg && (
-          <p role="status" className={msg.ok ? "text-[13px] text-synced" : "text-[13px] text-err"}>
+          <p role="status" className={msg.ok ? "text-body text-synced" : "text-body text-err"}>
             {msg.text}
           </p>
         )}
@@ -141,7 +141,7 @@ export default function AiBriefCard() {
         {preview && (
           <div className="rounded-md border border-line">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
-              <span className="min-w-0 truncate text-[13px] font-medium text-ink">{preview.subject}</span>
+              <span className="min-w-0 truncate text-body font-medium text-ink">{preview.subject}</span>
               <button type="button" className="btn-subtle" onClick={() => setPreview(null)}>
                 Close
               </button>
@@ -151,7 +151,7 @@ export default function AiBriefCard() {
           </div>
         )}
 
-        <details className="text-[13px] text-ink-subtle">
+        <details className="text-body text-ink-subtle">
           <summary className="cursor-pointer text-ink">When alerts fire and when emails go out</summary>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             {briefState.thresholds.map((t) => (
@@ -164,7 +164,7 @@ export default function AiBriefCard() {
         {briefState.recent.length > 0 && (
           <div>
             <h3 className="section-title mb-1">Last emails</h3>
-            <ul className="divide-y divide-line text-[13px]">
+            <ul className="divide-y divide-line text-body">
               {briefState.recent.map((sentEmail, i) => (
                 <li key={i} className="flex flex-wrap justify-between gap-2 py-1.5">
                   <span className="text-ink">

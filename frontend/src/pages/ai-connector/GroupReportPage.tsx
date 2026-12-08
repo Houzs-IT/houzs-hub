@@ -156,7 +156,7 @@ export default function GroupReportPage() {
         <section className="card overflow-hidden">
           <div className="border-b border-line px-4 py-3 sm:px-5">
             <h2 className="text-base font-semibold text-ink">Systems</h2>
-            <p className="text-[13px] text-ink-subtle">Connect each once: you sign in to that system and click Allow there. It uses your permissions in that system.</p>
+            <p className="text-body text-ink-subtle">Connect each once: you sign in to that system and click Allow there. It uses your permissions in that system.</p>
           </div>
           <ul className="divide-y divide-line">
             {groupState.systems.map((system) => (
@@ -196,7 +196,7 @@ export default function GroupReportPage() {
         <section className="card overflow-hidden">
           <div className="border-b border-line px-4 py-3 sm:px-5">
             <h2 className="text-base font-semibold text-ink">Build a report</h2>
-            <p className="text-[13px] text-ink-subtle">
+            <p className="text-body text-ink-subtle">
               {groupState.schedule}
               {!groupState.mailReady && " Email is not set up on the hub yet, so for now the report is only kept here."}
             </p>
@@ -209,7 +209,7 @@ export default function GroupReportPage() {
             <button type="button" className="btn-primary" disabled={!!busy || !groupState.configured || !anyConnected || !month} onClick={() => void build()}>
               {busy === "build" ? "Building… (up to a minute)" : "Build report now"}
             </button>
-            {!anyConnected && groupState.configured && <span className="text-[13px] text-ink-subtle">Connect at least one system first.</span>}
+            {!anyConnected && groupState.configured && <span className="text-body text-ink-subtle">Connect at least one system first.</span>}
           </div>
         </section>
       )}

@@ -134,7 +134,7 @@ body,
 }
 
 body {
-  @apply bg-canvas font-sans text-[14px] text-ink antialiased;
+  @apply bg-canvas font-sans text-body-lg text-ink antialiased;
   font-feature-settings: normal;
   text-rendering: optimizeLegibility;
 }
@@ -224,7 +224,7 @@ body {
 @layer components {
   /* Century Button: h-9, 13px semibold, petrol primary with border. */
   .btn {
-    @apply inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-4 text-[13px] font-semibold tracking-wide transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-4 text-body font-semibold tracking-wide transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
     @apply btn border border-primary bg-primary text-primary-on shadow-sm hover:border-primary-hover hover:bg-primary-hover;
@@ -236,21 +236,21 @@ body {
     @apply btn bg-transparent text-ink-subtle hover:bg-surface-dim hover:text-ink;
   }
   .input {
-    @apply h-9 rounded-md border border-line bg-surface px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-subtlest hover:border-line-strong focus:border-primary focus:ring-2 focus:ring-primary/20;
+    @apply h-9 rounded-md border border-line bg-surface px-2.5 text-body text-ink outline-none placeholder:text-ink-subtlest hover:border-line-strong focus:border-primary focus:ring-2 focus:ring-primary/20;
   }
   .inline-select {
-    @apply -mx-1.5 h-8 w-[calc(100%+12px)] cursor-pointer rounded-md border border-transparent bg-transparent px-1 text-[13px] text-ink outline-none hover:bg-surface-2 focus:border-primary focus:bg-surface;
+    @apply -mx-1.5 h-8 w-[calc(100%+12px)] cursor-pointer rounded-md border border-transparent bg-transparent px-1 text-body text-ink outline-none hover:bg-surface-2 focus:border-primary focus:bg-surface;
   }
   .section-title {
-    @apply text-[10px] font-bold uppercase tracking-brand text-ink-subtle;
+    @apply text-micro font-bold uppercase tracking-brand text-ink-subtle;
   }
   /* Hidden on phones, where the title alone says where you are and rows are scarce. */
   .eyebrow {
-    @apply text-[10px] font-bold uppercase tracking-brand text-accent max-sm:hidden;
+    @apply text-micro font-bold uppercase tracking-brand text-accent max-sm:hidden;
   }
   /* Century Badge: rounded-full, uppercase, bold, soft tone. */
   .pill {
-    @apply inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-[3px] text-[10px] font-bold uppercase leading-none tracking-wider;
+    @apply inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-[3px] text-micro font-bold uppercase leading-none tracking-wider;
   }
   .card {
     @apply rounded-[10px] border border-line bg-surface shadow-stone;

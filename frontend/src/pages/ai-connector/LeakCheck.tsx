@@ -73,7 +73,7 @@ export default function LeakCheck({ people }: { people: Person[] }) {
             <div key={l} className="rounded-lg border border-line bg-surface-2 p-3">
               <div className="text-xs text-ink-subtle">{l}</div>
               <div className="text-xl font-semibold text-ink">{v}</div>
-              {sub && <div className="text-[11px] text-ink-subtle">{sub}</div>}
+              {sub && <div className="text-label text-ink-subtle">{sub}</div>}
             </div>
           ))}
           {errors > 0 && <div className="col-span-full text-xs text-ink-subtle">{errors} endpoint(s) answered with an error (usually a required filter is missing). Not a leak.</div>}
@@ -91,7 +91,7 @@ export default function LeakCheck({ people }: { people: Person[] }) {
             <tbody>
               {opened.map((leakRow) => (
                 <tr key={leakRow.path} className="border-t border-line">
-                  <td className={cn(TD, "font-mono text-[12px]")}>{leakRow.path}</td>
+                  <td className={cn(TD, "font-mono text-meta")}>{leakRow.path}</td>
                   <td className={cn(TD, leakRow.sensitive.length ? "font-semibold text-err" : "text-ink-subtle")}>{leakRow.sensitive.join(", ") || "-"}</td>
                 </tr>
               ))}
