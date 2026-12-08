@@ -359,7 +359,7 @@ export function MeetingBook() {
                   const on = roomId === r.id;
                   return (
                     <div key={r.id} role="button" tabIndex={0} aria-pressed={on} aria-label={`${r.name}${r.seats ? `, ${r.seats} seats` : ""}${closed ? ", closed" : `, ${lenLabel(freeMin)} free`}`} onClick={() => pickRoom(r.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pickRoom(r.id); } }}
-                      className={`${ROOM_ROW_GRID} cursor-pointer rounded-lg py-1.5 sm:items-center ${on ? "bg-primary-soft/50 ring-1 ring-inset ring-primary" : "hover:bg-surface-2"} ${small || closed ? "opacity-60" : ""}`}>
+                      className={`${ROOM_ROW_GRID} group cursor-pointer rounded-lg py-1.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-primary sm:items-center ${on ? "bg-primary-soft/60 ring-1 ring-inset ring-primary" : "hover:bg-primary-soft/60"} ${small || closed ? "opacity-60 hover:opacity-80" : ""}`}>
                       <div className="flex min-w-0 items-baseline justify-between gap-2 sm:block">
                         <div className="truncate text-[14px] font-semibold">{r.name}</div>
                         <div className="shrink-0 text-[12px] tabular-nums text-ink-secondary sm:truncate">
@@ -367,7 +367,7 @@ export function MeetingBook() {
                           {small && <b className="text-warning-text"> · too small</b>}
                         </div>
                       </div>
-                      <div className="relative h-8 touch-none select-none overflow-hidden rounded-lg bg-synced-bg" onPointerDown={(event) => onDown(r.id, event)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+                      <div className="relative h-8 cursor-crosshair touch-none select-none overflow-hidden rounded-lg bg-synced/30 group-hover:outline group-hover:outline-2 group-hover:outline-offset-1 group-hover:outline-primary" onPointerDown={(event) => onDown(r.id, event)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
                         {w0 > open && <div className="absolute inset-y-0 left-0 bg-surface-2" style={{ width: pct(Math.min(close, w0)) }} title={w0 === earliest && earliest > (dayRoom(r.id)?.from ?? open) ? "Already past" : "Closed"} />}
                         {w1 < close && <div className="absolute inset-y-0 right-0 bg-surface-2" style={{ left: pct(Math.max(open, w1)) }} title="Closed" />}
                         {closed && <div className="absolute inset-0 bg-surface-2" />}
