@@ -458,7 +458,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
       {editor && (
         <MeetingEditor draft={editor.draft} isNew={editor.isNew} me={me} rooms={rooms} people={boot?.people ?? []} peopleMap={people} meetings={meetings} now={now}
           canMakeMeet={Boolean(boot?.meetConnected)}
-          busyRooms={busyRoomsFor(editor.draft)} saving={saving} pendingFiles={pendingFiles} onFiles={setPendingFiles} onClose={() => setEditor(null)}
+          busyRoomsFor={busyRoomsFor} saving={saving} pendingFiles={pendingFiles} onFiles={setPendingFiles} onClose={() => setEditor(null)}
           onSave={(d) => {
             const orig = meetings.find((m) => m.id === d.id);
             if (!editor.isNew && d.seriesId && orig) setScopeAsk({ act: "save", draft: d, m: orig });
