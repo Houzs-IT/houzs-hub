@@ -1,8 +1,20 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { X } from "lucide-react";
 
 export const cn = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 
-export class MeetingsApiError extends Error {
+export const errorText = (error: unknown, fallback?: string): string => (error instanceof Error ? error.message : fallback ?? String(error));
+
+export function RemovableChip({ label, removeLabel, onRemove, className }: { label: ReactNode; removeLabel: string; onRemove: () => void; className?: string }) {
+  return (
+    <span className={cn("inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-meta font-normal text-primary-ink", className)}>
+      {label}
+      <button type="button" aria-label={removeLabel} className="tap inline-flex items-center justify-center rounded-full p-0.5" onClick={onRemove}><X size={13} /></button>
+    </span>
+  );
+}
+
+class MeetingsApiError extends Error {
   readonly status: number;
   readonly rawBody: string;
   constructor(message: string, status: number, rawBody: string) {
@@ -46,7 +58,7 @@ async function call<T>(method: string, path: string, body?: unknown, form?: Form
 }
 
 export const api = {
-  get: <T,>(path: string, _opts?: { signal?: AbortSignal }) => call<T>("GET", path),
+  get: <T,>(path: string) => call<T>("GET", path),
   post: <T = unknown,>(path: string, body?: unknown) => call<T>("POST", path, body ?? {}),
   patch: <T = unknown,>(path: string, body?: unknown) => call<T>("PATCH", path, body ?? {}),
   postForm: <T = unknown,>(path: string, form: FormData) => call<T>("POST", path, undefined, form),

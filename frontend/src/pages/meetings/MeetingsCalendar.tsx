@@ -2,14 +2,14 @@ import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "./kit";
 import {
-  DAY, DAY_NAMES, GRID_FROM, GRID_TO, HOUR, MIN, MONTH_NAMES, WEEK_DAY_NAMES, addDays, atHour, fmtDay, fmtDayHeading, fmtRange, fmtTime,
-  floorLabel, layoutDay, minutesOfDay, monthGrid, ms, peopleOf, personName, snapMinutes, startOfDay, startOfWeek,
+  DAY, DAY_NAMES, GRID_FROM, GRID_TO, HOUR, MIN, MONTH_NAMES, WEEK_DAY_NAMES, addDays, atHour, dragRangeToSlot, fmtDay, fmtDayHeading, fmtMinutes, fmtRange, fmtTime,
+  floorLabel, hourLabel, layoutDay, minutesOfDay, monthGrid, ms, peopleOf, personName, snapMinutes, startOfDay, startOfWeek,
   type Meeting, type Person, type Room,
 } from "./meetings";
 
 const HH = 56; // pixels per hour in the time grid
 
-export type CalProps = {
+type CalProps = {
   meetings: Meeting[];
   rooms: Room[];
   people: Map<string, Person>;
@@ -121,10 +121,8 @@ export function TimeGrid(props: CalProps & {
       window.removeEventListener("pointerup", up);
       setDrag(null);
       if (!didDrag) { const slotStart = atHour(days[di], 0) + slotMinuteAt(col, y0) * MIN; props.onCreate(slotStart, slotStart + HOUR); return; }
-      const s = atHour(days[cur.di], 0) + Math.min(cur.a, cur.b) * MIN;
-      let en = atHour(days[cur.di], 0) + Math.max(cur.a, cur.b) * MIN;
-      if (en - s < 30 * MIN) en = s + HOUR;
-      props.onCreate(s, en);
+      const slot = dragRangeToSlot(days[cur.di], cur.a, cur.b);
+      props.onCreate(slot.start, slot.end);
     };
     window.addEventListener("pointermove", mv);
     window.addEventListener("pointerup", up);
@@ -267,12 +265,7 @@ export function TimeGrid(props: CalProps & {
 
 
 const countLabel = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
-const durationLabel = (durationMs: number) => {
-  const minutes = Math.max(1, Math.round(durationMs / MIN));
-  if (minutes < 60) return `${minutes} min`;
-  return minutes % 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes / 60}h`;
-};
-const hourLabel = (hour: number) => `${hour % 12 || 12}${hour < 12 ? "am" : "pm"}`;
+const durationLabel = (durationMs: number) => fmtMinutes(Math.max(1, Math.round(durationMs / MIN)), "compact");
 const minuteOfShownDay = (timestamp: number, day: number) => (startOfDay(timestamp) > day ? 24 * 60 : minutesOfDay(timestamp));
 const dayPercent = (timestamp: number, day: number, fromHour: number, rangeMinutes: number) => ((minuteOfShownDay(timestamp, day) - fromHour * 60) / rangeMinutes) * 100;
 
@@ -458,10 +451,8 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
       window.removeEventListener("pointermove", mv);
       window.removeEventListener("pointerup", up);
       setDrag(null);
-      const s = atHour(props.day, 0) + cur.a * MIN;
-      let en = atHour(props.day, 0) + cur.b * MIN;
-      if (en - s < 30 * MIN) en = s + HOUR;
-      props.onCreate(s, en, cur.rid);
+      const slot = dragRangeToSlot(props.day, cur.a, cur.b);
+      props.onCreate(slot.start, slot.end, cur.rid);
     };
     window.addEventListener("pointermove", mv);
     window.addEventListener("pointerup", up);

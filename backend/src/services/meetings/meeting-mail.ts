@@ -1,11 +1,8 @@
 // The hub writes meeting emails into meeting_mail; the ERP the meeting was made in claims and sends them via its Mail Center.
 // A claim with no report is offered again after 10 minutes, at most 5 tries.
 import { sql } from "drizzle-orm";
-import type { DB } from "../../db/client";
 import type { Env } from "../../types";
-import { notify, rows } from "./";
-
-type Exec = Pick<DB, "execute">;
+import { MEETING_LIMITS, MIN, notify, rows, type Exec } from "./";
 
 export type Person = { key: string; name: string; email: string | null; system: string; company: string; department: string };
 export type MailMeeting = {
@@ -44,19 +41,22 @@ const brandOf = (from: string) => from.replace(/\s*<[^>]*>\s*$/, "").trim() || "
 
 export type Brand = { name: string; logo: { url: string; width: number; height: number } | null; assetBase: string };
 // PNG (Gmail and Outlook do not show SVG), sized at half the file's pixels so the logo stays sharp on phones.
+const HC_LOGO = { file: "hc.png", width: 137, height: 40 };
 const LOGOS: Record<string, { file: string; width: number; height: number }> = {
-  HC: { file: "hc.png", width: 137, height: 40 },
-  IT: { file: "hc.png", width: 137, height: 40 },
-  HR: { file: "hc.png", width: 137, height: 40 },
+  HC: HC_LOGO,
+  IT: HC_LOGO,
+  HR: HC_LOGO,
   HK: { file: "hk.png", width: 115, height: 48 },
   CARRES: { file: "carres.png", width: 181, height: 32 },
   CONTS: { file: "conts.png", width: 68, height: 56 },
 };
 export function brandFor(env: Env, system: string): Brand {
-  const logo = LOGOS[system] ?? LOGOS.HC!;
+  const logo = LOGOS[system] ?? HC_LOGO;
   const base = (env.MEETING_LOGO_BASE ?? "https://support.houzscentury.com/mail").replace(/\/+$/, "");
   return { name: brandOf(senderFor(env, system)), logo: { url: `${base}/${logo.file}`, width: logo.width, height: logo.height }, assetBase: base };
 }
+
+const fallbackPerson = (key: string): Person => ({ key, name: key, email: key.includes("@") ? key : null, system: "", company: "", department: "" });
 
 export async function peopleByKey(db: Exec, keys: string[]): Promise<Map<string, Person>> {
   const people = new Map<string, Person>();
@@ -67,7 +67,7 @@ export async function peopleByKey(db: Exec, keys: string[]): Promise<Map<string,
     sql`SELECT DISTINCT ON (person_key) person_key, name, email, system_code, company, department FROM meeting_people WHERE person_key IN ${uniqueKeys} ORDER BY person_key, synced_at DESC`,
   );
   for (const person of personRows) people.set(person.person_key, { key: person.person_key, name: person.name, email: person.email || (person.person_key.includes("@") ? person.person_key : null), system: person.system_code, company: person.company, department: person.department });
-  for (const personKey of uniqueKeys) if (!people.has(personKey)) people.set(personKey, { key: personKey, name: personKey, email: personKey.includes("@") ? personKey : null, system: "", company: "", department: "" });
+  for (const personKey of uniqueKeys) if (!people.has(personKey)) people.set(personKey, fallbackPerson(personKey));
   return people;
 }
 
@@ -330,7 +330,7 @@ export async function sendDueReminders(env: Env, db: Exec, now = Date.now()): Pr
     db,
     sql`SELECT m.id, m.created_in, m.guest_emails, m.title, m.starts_at, m.ends_at, m.organizer, m.notes, m.video_type, m.video_url, m.reminders, m.room_id, r.name AS room_name, r.floor, r.location, r.address, r.seats
         FROM meetings m LEFT JOIN meeting_rooms r ON r.id = m.room_id
-        WHERE m.status = 'scheduled' AND m.starts_at > ${new Date(now).toISOString()}::timestamptz AND m.starts_at <= ${new Date(now + 7 * 86400_000).toISOString()}::timestamptz`,
+        WHERE m.status = 'scheduled' AND m.starts_at > ${new Date(now).toISOString()}::timestamptz AND m.starts_at <= ${new Date(now + MEETING_LIMITS.reminderLookaheadMs).toISOString()}::timestamptz`,
   );
   let sentCount = 0;
   for (const row of dueRows) {
@@ -338,7 +338,7 @@ export async function sendDueReminders(env: Env, db: Exec, now = Date.now()): Pr
     const start = new Date(row.starts_at).getTime();
     for (const reminderSetting of reminderSettings) {
       const minutesBefore = Number(reminderSetting.min);
-      if (!Number.isFinite(minutesBefore) || now < start - minutesBefore * 60_000) continue;
+      if (!Number.isFinite(minutesBefore) || now < start - minutesBefore * MIN) continue;
       const claimed = await rows<{ meeting_id: number }>(
         db,
         sql`INSERT INTO meeting_reminders_sent (meeting_id, minutes, starts_at) VALUES (${row.id}, ${minutesBefore}, ${new Date(row.starts_at).toISOString()}::timestamptz) ON CONFLICT DO NOTHING RETURNING meeting_id`,
@@ -350,7 +350,7 @@ export async function sendDueReminders(env: Env, db: Exec, now = Date.now()): Pr
       if (channels.includes("erp")) await notify(db, mailMeeting.people, `Starts at ${time(mailMeeting.start)}: ${mailMeeting.title}${mailMeeting.room ? ` in ${mailMeeting.room.name}` : mailMeeting.videoUrl ? `, ${mailMeeting.videoUrl}` : ""}.`, mailMeeting.id);
       if (channels.includes("email")) {
         const personByKey = await peopleByKey(db, mailMeeting.people);
-        const organizerPerson = personByKey.get(mailMeeting.organizer)!;
+        const organizerPerson = personByKey.get(mailMeeting.organizer) ?? fallbackPerson(mailMeeting.organizer);
         for (const person of personByKey.values()) if (person.email) await enqueue(db, mailMeeting.id, "reminder", [person.email], withFrom(env, mailMeeting.system, (brand) => renderReminder(mailMeeting, minutesBefore, organizerPerson, erpUrl(env, person.system), brand)));
         if (mailMeeting.guestEmails.length) await enqueue(db, mailMeeting.id, "reminder", mailMeeting.guestEmails, withFrom(env, mailMeeting.system, (brand) => renderReminder(mailMeeting, minutesBefore, organizerPerson, null, brand)));
       }
@@ -360,27 +360,40 @@ export async function sendDueReminders(env: Env, db: Exec, now = Date.now()): Pr
   return sentCount;
 }
 
-export async function mailInvites(env: Env, db: Exec, meetingId: number, to: string[], byKey: string, guests: string[]): Promise<void> {
+type FanOutContext = { mailMeeting: MailMeeting; personByKey: Map<string, Person>; byName: string; organizer: Person };
+
+async function fanOutMail(
+  env: Env,
+  db: Exec,
+  meetingId: number,
+  to: string[],
+  byKey: string,
+  guests: string[],
+  kind: string,
+  render: (context: FanOutContext, recipient: Person | null, brand: Brand) => Rendered,
+): Promise<void> {
   const mailMeeting = await loadMailMeeting(db, meetingId);
   if (!mailMeeting || (!to.length && !guests.length)) return;
   const personByKey = await peopleByKey(db, [...mailMeeting.people, byKey, ...to]);
-  const others = (recipientKey: string) => mailMeeting.people.filter((x) => x !== recipientKey && x !== mailMeeting.organizer).map((x) => personByKey.get(x)!).filter(Boolean);
+  const context: FanOutContext = { mailMeeting, personByKey, byName: personByKey.get(byKey)?.name ?? byKey, organizer: personByKey.get(mailMeeting.organizer) ?? fallbackPerson(mailMeeting.organizer) };
   for (const recipientKey of to) {
     const person = personByKey.get(recipientKey);
-    if (person?.email) await enqueue(db, mailMeeting.id, "invite", [person.email], withFrom(env, mailMeeting.system, (brand) => renderInvite(mailMeeting, personByKey.get(byKey)?.name ?? byKey, personByKey.get(mailMeeting.organizer)!, others(recipientKey), erpUrl(env, person.system), brand)));
+    if (person?.email) await enqueue(db, mailMeeting.id, kind, [person.email], withFrom(env, mailMeeting.system, (brand) => render(context, person, brand)));
   }
-  if (guests.length) await enqueue(db, mailMeeting.id, "invite", guests, withFrom(env, mailMeeting.system, (brand) => renderInvite(mailMeeting, personByKey.get(byKey)?.name ?? byKey, personByKey.get(mailMeeting.organizer)!, others(""), null, brand)));
+  if (guests.length) await enqueue(db, mailMeeting.id, kind, guests, withFrom(env, mailMeeting.system, (brand) => render(context, null, brand)));
+}
+
+export async function mailInvites(env: Env, db: Exec, meetingId: number, to: string[], byKey: string, guests: string[]): Promise<void> {
+  await fanOutMail(env, db, meetingId, to, byKey, guests, "invite", ({ mailMeeting, personByKey, byName, organizer }, recipient, brand) => {
+    const others = mailMeeting.people.filter((key) => key !== (recipient?.key ?? "") && key !== mailMeeting.organizer).map((key) => personByKey.get(key)).filter((person): person is Person => Boolean(person));
+    return renderInvite(mailMeeting, byName, organizer, others, recipient ? erpUrl(env, recipient.system) : null, brand);
+  });
 }
 
 export async function mailChanged(env: Env, db: Exec, meetingId: number, to: string[], byKey: string, before: { start: number; end: number }, guests: string[]): Promise<void> {
-  const mailMeeting = await loadMailMeeting(db, meetingId);
-  if (!mailMeeting || (!to.length && !guests.length)) return;
-  const personByKey = await peopleByKey(db, [...mailMeeting.people, byKey, ...to]);
-  for (const recipientKey of to) {
-    const person = personByKey.get(recipientKey);
-    if (person?.email) await enqueue(db, mailMeeting.id, "changed", [person.email], withFrom(env, mailMeeting.system, (brand) => renderChanged(mailMeeting, personByKey.get(byKey)?.name ?? byKey, before, personByKey.get(mailMeeting.organizer)!, erpUrl(env, person.system), brand)));
-  }
-  if (guests.length) await enqueue(db, mailMeeting.id, "changed", guests, withFrom(env, mailMeeting.system, (brand) => renderChanged(mailMeeting, personByKey.get(byKey)?.name ?? byKey, before, personByKey.get(mailMeeting.organizer)!, null, brand)));
+  await fanOutMail(env, db, meetingId, to, byKey, guests, "changed", ({ mailMeeting, byName, organizer }, recipient, brand) =>
+    renderChanged(mailMeeting, byName, before, organizer, recipient ? erpUrl(env, recipient.system) : null, brand),
+  );
 }
 
 export async function mailCancelled(env: Env, db: Exec, meetingId: number, to: string[], byName: string, guestEmail: string | null, guests: string[]): Promise<void> {

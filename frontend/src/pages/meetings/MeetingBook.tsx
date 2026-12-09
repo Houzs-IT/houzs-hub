@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { DAY_NAMES, floorLabel, fmtDay, fmtRange, ms } from "./meetings";
+import { errorText } from "./kit";
+import { DAY, DAY_NAMES, MALAYSIA_OFFSET_MS, MIN, floorLabel, fmtDay, fmtMinutes, fmtRange, minutesToHhmm, ms } from "./meetings";
 
 // Public booking page, no login: each room shows only its taken start and end times, never what the meeting is or who booked it.
 // Times are Malaysia time (UTC+8).
@@ -22,14 +23,10 @@ type Company = { name: string; departments: string[] };
 type DayInfo = { day: string; open: boolean; rooms: { id: number; closed: string | null; from?: number; to?: number; busy: { start: string; end: string }[] }[] };
 type Booking = { code: string; title?: string; people?: number | null; start: string; end: string; cancelled?: boolean; room: string | { name: string; floor: string; location: string } | null; floor?: string | null; location?: string | null };
 
-const MY = 8 * 3600_000;
-const DAYMS = 86400_000;
 const OTHER = "__other";
-const myDay = (timestampMs: number) => new Date(timestampMs + MY).toISOString().slice(0, 10);
-const myMin = (timestampMs: number) => Math.round(((timestampMs + MY) % DAYMS) / 60_000);
-const at = (day: string, min: number) => `${day}T${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}:00+08:00`;
-const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
-const lenLabel = (min: number) => (min < 60 ? `${min} min` : min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`);
+const myDay = (timestampMs: number) => new Date(timestampMs + MALAYSIA_OFFSET_MS).toISOString().slice(0, 10);
+const myMin = (timestampMs: number) => Math.round(((timestampMs + MALAYSIA_OFFSET_MS) % DAY) / MIN);
+const at = (day: string, min: number) => `${day}T${minutesToHhmm(min)}:00+08:00`;
 
 const CARD = "flex flex-col gap-3.5 rounded-2xl border border-border bg-surface p-4 sm:p-5";
 const STEP = "text-meta font-semibold uppercase tracking-[0.12em] text-ink-muted";
@@ -58,12 +55,12 @@ export function MeetingBook() {
 
   useEffect(() => {
     if (token) {
-      call<{ booking: Booking }>(`/bookings/${token}`).then((bookingResponse) => setBooking(bookingResponse.booking)).catch((error) => setError(error instanceof Error ? error.message : String(error)));
+      call<{ booking: Booking }>(`/bookings/${token}`).then((bookingResponse) => setBooking(bookingResponse.booking)).catch((error) => setError(errorText(error)));
       return;
     }
     call<{ link: LinkInfo; companies?: Company[] }>(`/links/${encodeURIComponent(code)}`)
       .then((linkResponse) => { setLink(linkResponse.link); setCompanies(linkResponse.companies ?? []); })
-      .catch((error) => setError(error instanceof Error ? error.message : String(error)));
+      .catch((error) => setError(errorText(error)));
   }, [code, token]);
 
   const rooms = link?.rooms ?? [];
@@ -72,7 +69,7 @@ export function MeetingBook() {
     const out: string[] = [];
     if (!link) return out;
     for (let i = 0; out.length < 14 && i < 60; i++) {
-      const dayKey = myDay(now + i * DAYMS);
+      const dayKey = myDay(now + i * DAY);
       const weekday = new Date(`${dayKey}T12:00:00+08:00`).getUTCDay();
       if (link.until && dayKey > link.until) break;
       const roomOpen = !link.rooms?.length || link.rooms.some((r) => !r.openDays || r.openDays.includes(weekday));
@@ -136,8 +133,8 @@ export function MeetingBook() {
   if (!bookingForm.title.trim()) missing.push("a meeting title");
   if (room && room.seats && room.seats < bookingForm.people) missing.push(`a room for ${bookingForm.people} people`);
   if (room && closedOf(room.id)) missing.push("an open room");
-  if (outside) missing.push(`a time inside ${room.name}'s hours (${hm(winOf(room.id)[0])}-${hm(winOf(room.id)[1])})`);
-  if (from !== null && to !== null && to - from > maxMin) missing.push(`at most ${lenLabel(maxMin)}`);
+  if (outside) missing.push(`a time inside ${room.name}'s hours (${minutesToHhmm(winOf(room.id)[0])}-${minutesToHhmm(winOf(room.id)[1])})`);
+  if (from !== null && to !== null && to - from > maxMin) missing.push(`at most ${fmtMinutes(maxMin, "long")}`);
   if (clash) missing.push("a free time");
   const ready = missing.length === 0;
 
@@ -214,7 +211,7 @@ export function MeetingBook() {
       setBooking(bookResponse.booking);
       window.scrollTo({ top: 0 });
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : String(err));
+      setFormError(errorText(err));
       loadDay(chosen);
     } finally {
       setSending(false);
@@ -229,7 +226,7 @@ export function MeetingBook() {
       await call(`/bookings/${bookingToken}/cancel`, { method: "POST" });
       setBooking((b) => (b ? { ...b, cancelled: true } : b));
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : String(err));
+      setFormError(errorText(err));
     } finally {
       setSending(false);
     }
@@ -286,11 +283,11 @@ export function MeetingBook() {
   const pct = (m: number) => `${((m - open) / (close - open)) * 100}%`;
   const preview: [string, [string, string][]][] = [
     ["Who", [["Company", companyName], ["Department", bookingForm.company === OTHER ? (bookingForm.otherCompany ? "Visitor" : "") : bookingForm.department], ["Name", bookingForm.name.trim()], ["Contact", [bookingForm.phone.trim(), bookingForm.email.trim()].filter(Boolean).join(" · ")]]],
-    ["When", [["Room", room?.name ?? ""], ["Date", chosen && (room || from !== null) ? fmtDay(ms(at(chosen, 720))) : ""], ["Time", from !== null && to !== null ? `${hm(from)} - ${hm(to)}` : ""]]],
+    ["When", [["Room", room?.name ?? ""], ["Date", chosen && (room || from !== null) ? fmtDay(ms(at(chosen, 720))) : ""], ["Time", from !== null && to !== null ? `${minutesToHhmm(from)} - ${minutesToHhmm(to)}` : ""]]],
     ["Meeting", [["Title", bookingForm.title.trim()], ["People", `${bookingForm.people}`]]],
   ];
   const filled = [companyName, !!companyName && (bookingForm.company === OTHER || !deps.length || !!bookingForm.department), bookingForm.name.trim(), bookingForm.phone.trim(), bookingForm.email.trim(), room, from !== null && to !== null, bookingForm.title.trim(), true].filter(Boolean).length;
-  const summary = ready && room && from !== null && to !== null && chosen ? `${room.name}, ${fmtDay(ms(at(chosen, 720)))}, ${hm(from)} - ${hm(to)}` : `Still needed: ${missing.join(", ")}`;
+  const summary = ready && room && from !== null && to !== null && chosen ? `${room.name}, ${fmtDay(ms(at(chosen, 720)))}, ${minutesToHhmm(from)} - ${minutesToHhmm(to)}` : `Still needed: ${missing.join(", ")}`;
 
   return shell(
     <>
@@ -348,7 +345,7 @@ export function MeetingBook() {
               <div className="flex flex-col gap-1 rounded-xl border border-border p-1.5">
                 <div className={ROOM_ROW_GRID}>
                   <span />
-                  <div className="flex justify-between font-mono text-label text-ink-muted" aria-hidden="true">{ticks.map((t) => <span key={t}>{hm(t)}</span>)}</div>
+                  <div className="flex justify-between font-mono text-label text-ink-muted" aria-hidden="true">{ticks.map((t) => <span key={t}>{minutesToHhmm(t)}</span>)}</div>
                 </div>
                 {rooms.map((r) => {
                   const busy = busyOf(r.id);
@@ -358,12 +355,12 @@ export function MeetingBook() {
                   const freeMin = closed ? 0 : Math.max(0, w1 - w0 - busy.reduce((s, [a, b]) => s + Math.max(0, Math.min(b, w1) - Math.max(a, w0)), 0));
                   const on = roomId === r.id;
                   return (
-                    <div key={r.id} role="button" tabIndex={0} aria-pressed={on} aria-label={`${r.name}${r.seats ? `, ${r.seats} seats` : ""}${closed ? ", closed" : `, ${lenLabel(freeMin)} free`}`} onClick={() => pickRoom(r.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pickRoom(r.id); } }}
+                    <div key={r.id} role="button" tabIndex={0} aria-pressed={on} aria-label={`${r.name}${r.seats ? `, ${r.seats} seats` : ""}${closed ? ", closed" : `, ${fmtMinutes(freeMin, "long")} free`}`} onClick={() => pickRoom(r.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pickRoom(r.id); } }}
                       className={`${ROOM_ROW_GRID} group cursor-pointer rounded-lg py-1.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-primary sm:items-center ${on ? "bg-primary-soft/60 ring-1 ring-inset ring-primary" : "hover:bg-primary-soft/60"} ${small || closed ? "opacity-60 hover:opacity-80" : ""}`}>
                       <div className="flex min-w-0 items-baseline justify-between gap-2 sm:block">
                         <div className="truncate text-body-lg font-semibold">{r.name}</div>
                         <div className="shrink-0 text-meta tabular-nums text-ink-secondary sm:truncate">
-                          {[r.seats ? `${r.seats} seats` : "", closed ? "closed" : freeMin > 0 ? `${lenLabel(freeMin)} free` : "full"].filter(Boolean).join(" · ")}
+                          {[r.seats ? `${r.seats} seats` : "", closed ? "closed" : freeMin > 0 ? `${fmtMinutes(freeMin, "long")} free` : "full"].filter(Boolean).join(" · ")}
                           {small && <b className="text-warning-text"> · too small</b>}
                         </div>
                       </div>
@@ -375,7 +372,7 @@ export function MeetingBook() {
                           <div key={`${a}-${b}`} className="absolute inset-y-0 bg-surface-2" style={{ left: pct(Math.max(open, a)), width: `calc(${pct(Math.min(close, b))} - ${pct(Math.max(open, a))})` }} title="Booked" />
                         ))}
                         {on && from !== null && to !== null && (
-                          <div role="img" aria-label={`Your time ${hm(from)}-${hm(to)}`} className="absolute inset-y-[3px] rounded-md bg-primary" style={{ left: pct(from), width: `calc(${pct(to)} - ${pct(from)})` }} />
+                          <div role="img" aria-label={`Your time ${minutesToHhmm(from)}-${minutesToHhmm(to)}`} className="absolute inset-y-[3px] rounded-md bg-primary" style={{ left: pct(from), width: `calc(${pct(to)} - ${pct(from)})` }} />
                         )}
                       </div>
                     </div>
@@ -384,7 +381,7 @@ export function MeetingBook() {
                 {room && (
                   <p className="mx-2 mt-1 border-t border-border pt-2 text-meta text-ink-secondary">
                     <b className="text-ink">{room.name}</b>
-                    {[room.seats ? `${room.seats} seats` : "", [floorLabel(room.floor), room.location].filter(Boolean).join(", "), room.equipment.join(", "), closedOf(room.id) || `open ${hm(dayRoom(room.id)?.from ?? open)}-${hm(winOf(room.id)[1])}`].filter(Boolean).map((detail) => ` · ${detail}`).join("")}
+                    {[room.seats ? `${room.seats} seats` : "", [floorLabel(room.floor), room.location].filter(Boolean).join(", "), room.equipment.join(", "), closedOf(room.id) || `open ${minutesToHhmm(dayRoom(room.id)?.from ?? open)}-${minutesToHhmm(winOf(room.id)[1])}`].filter(Boolean).map((detail) => ` · ${detail}`).join("")}
                   </p>
                 )}
               </div>
@@ -393,21 +390,21 @@ export function MeetingBook() {
               <label className={FIELD}>From
                 <select className={INPUT} value={from ?? ""} onChange={(event) => { const chosenMinute = event.target.value === "" ? null : Number(event.target.value); setFrom(chosenMinute); if (chosenMinute !== null && (to === null || to <= chosenMinute || to - chosenMinute > maxMin)) setTo(Math.min(close, chosenMinute + Math.min(60, maxMin), ...pickedRoomBusy.map(([bookedStart]) => bookedStart).filter((bookedStart) => bookedStart > chosenMinute))); }}>
                   <option value="">Start</option>
-                  {fromOptions.map((m) => <option key={m} value={m} disabled={isStartBooked(m)}>{hm(m)}{isStartBooked(m) ? " (booked)" : ""}</option>)}
+                  {fromOptions.map((m) => <option key={m} value={m} disabled={isStartBooked(m)}>{minutesToHhmm(m)}{isStartBooked(m) ? " (booked)" : ""}</option>)}
                 </select>
               </label>
               <label className={FIELD}>To
                 <select className={INPUT} value={to ?? ""} disabled={from === null} onChange={(event) => setTo(event.target.value === "" ? null : Number(event.target.value))}>
                   <option value="">End</option>
-                  {toOptions.map((m) => <option key={m} value={m} disabled={isEndBooked(m)}>{hm(m)} ({isEndBooked(m) ? "booked" : lenLabel(m - (from ?? 0))})</option>)}
+                  {toOptions.map((m) => <option key={m} value={m} disabled={isEndBooked(m)}>{minutesToHhmm(m)} ({isEndBooked(m) ? "booked" : fmtMinutes(m - (from ?? 0), "long")})</option>)}
                 </select>
               </label>
             </div>
             {clash && room && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-warning-bg px-3.5 py-2.5 text-body-lg text-warning-text">
-                <span>{room.name} is booked {hm(clash.hit[0])}-{hm(clash.hit[1])}.{clash.next !== null ? ` Free from ${hm(clash.next)}.` : ""}{clash.other ? ` ${clash.other.name} is free at your time.` : ""}</span>
+                <span>{room.name} is booked {minutesToHhmm(clash.hit[0])}-{minutesToHhmm(clash.hit[1])}.{clash.next !== null ? ` Free from ${minutesToHhmm(clash.next)}.` : ""}{clash.other ? ` ${clash.other.name} is free at your time.` : ""}</span>
                 <span className="flex flex-wrap gap-1.5">
-                  {clash.next !== null && <button type="button" className="rounded-full bg-primary px-3 py-1.5 text-body font-semibold text-primary-on" onClick={() => { const len = (to ?? 0) - (from ?? 0); setFrom(clash.next); setTo((clash.next ?? 0) + len); }}>Move to {hm(clash.next)}</button>}
+                  {clash.next !== null && <button type="button" className="rounded-full bg-primary px-3 py-1.5 text-body font-semibold text-primary-on" onClick={() => { const len = (to ?? 0) - (from ?? 0); setFrom(clash.next); setTo((clash.next ?? 0) + len); }}>Move to {minutesToHhmm(clash.next)}</button>}
                   {clash.other && <button type="button" className="rounded-full bg-primary px-3 py-1.5 text-body font-semibold text-primary-on" onClick={() => setRoomId(clash.other?.id ?? null)}>Use {clash.other.name}</button>}
                 </span>
               </div>

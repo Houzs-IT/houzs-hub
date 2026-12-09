@@ -8,9 +8,9 @@ import { api } from "./kit";
 import { TabStrip } from "./kit";
 import { useRefreshMeetingsUnread } from "./kit";
 import { openLoadedTab } from "./kit";
-import { cn, useMediaQuery } from "./kit";
+import { cn, errorText, useMediaQuery } from "./kit";
 import {
-  DAY, MONTH_NAMES, addDays, atHour, draftBody, draftFrom, emptyDraft, fmtDay, isMeetingsTab, isoDay, isView, VIEWS, VIEW_LABELS, monthGrid, ms, nextStart, peopleOf, readConflict, startOfDay, startOfWeek,
+  DAY, HOUR, MONTH_NAMES, addDays, atHour, draftBody, draftFrom, emptyDraft, fmtDay, isMeetingsTab, isoDay, isView, VIEWS, VIEW_LABELS, monthGrid, ms, nextStart, peopleOf, readConflict, startOfDay, startOfWeek,
   companyColor, meetingColor, type Bootstrap, type CalView, type ColorBy, type ConflictReply, type Draft, type GuestLink, type Meeting, type MeetingsTab, type Notice, type Room, bestRoom } from "./meetings";
 import { ListView, MiniMonth, MonthView, RoomsTimeline, TimeGrid } from "./MeetingsCalendar";
 import { BTN, ConflictDialog, MeetingDetail, MeetingEditor, PersonSearch, PRI, QuickBook, ScopeQuestion, type MeetingFile } from "./MeetingsDialogs";
@@ -23,9 +23,8 @@ const POLL_MS = 60_000;
 const LOG_NEEDS_MANAGE = "You need Manage meeting rooms to see the change log.";
 const COLOR_KEY = "meetings.colorBy";
 const PANEL_KEY = "meetings.panel";
-const fresh = <T,>(path: string) => api.get<T>(path, { signal: new AbortController().signal });
 type GuestLinksReply = { links: GuestLink[]; nextCursor: number | null };
-const message = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong. Please try again.");
+const message = (error: unknown) => errorText(error, "Something went wrong. Please try again.");
 
 function rangeFor(view: CalView, anchor: number, isPhone: boolean): [number, number] {
   if (view === "day" || view === "rooms") return [startOfDay(anchor), startOfDay(anchor) + DAY];
@@ -115,7 +114,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
 
   useEffect(() => {
     let live = true;
-    fresh<Bootstrap>("/api/meetings/bootstrap").then((b) => { if (live) { setBoot(b); setBootError(null); } }).catch((error) => live && setBootError(message(error)));
+    api.get<Bootstrap>("/api/meetings/bootstrap").then((b) => { if (live) { setBoot(b); setBootError(null); } }).catch((error) => live && setBootError(message(error)));
     return () => { live = false; };
   }, [tick]);
 
@@ -123,14 +122,14 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   useEffect(() => {
     let live = true;
     const qs = `from=${encodeURIComponent(new Date(from).toISOString())}&to=${encodeURIComponent(new Date(to).toISOString())}`;
-    fresh<{ meetings: Meeting[] }>(`/api/meetings/calendar?${qs}`).then((calendarReply) => { if (live) { setMeetings(calendarReply.meetings); setCalError(null); setHasLoadedCalendar(true); } }).catch((error) => live && setCalError(message(error)));
+    api.get<{ meetings: Meeting[] }>(`/api/meetings/calendar?${qs}`).then((calendarReply) => { if (live) { setMeetings(calendarReply.meetings); setCalError(null); setHasLoadedCalendar(true); } }).catch((error) => live && setCalError(message(error)));
     return () => { live = false; };
   }, [from, to, tick]);
 
   useEffect(() => {
     if (tab !== "mine") return;
     let live = true;
-    fresh<{ meetings: Meeting[]; notifications: Notice[] }>("/api/meetings/mine")
+    api.get<{ meetings: Meeting[]; notifications: Notice[] }>("/api/meetings/mine")
       .then((r) => { if (!live) return; setMine(r); setMineError(null); if (r.notifications.some((n) => !n.read)) api.post("/api/meetings/notifications/read").then(refreshUnread).catch((error) => console.warn("[meetings] could not mark notifications read", error)); })
       .catch((error) => live && setMineError(message(error)));
     return () => { live = false; };
@@ -138,7 +137,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   useEffect(() => {
     if (tab !== "links") return;
     let live = true;
-    fresh<GuestLinksReply>("/api/meetings/links")
+    api.get<GuestLinksReply>("/api/meetings/links")
       .then((linksReply) => {
         if (!live) return;
         const oldestFreshId = linksReply.links.at(-1)?.id ?? 0;
@@ -156,7 +155,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     if (linksNextCursor === null || isLoadingMoreLinks) return;
     setIsLoadingMoreLinks(true);
     try {
-      const nextPage = await fresh<GuestLinksReply>(`/api/meetings/links?cursor=${linksNextCursor}`);
+      const nextPage = await api.get<GuestLinksReply>(`/api/meetings/links?cursor=${linksNextCursor}`);
       setLinks((current) => [...(current ?? []), ...nextPage.links]);
       setLinksNextCursor(nextPage.nextCursor);
     } catch (error) { showError(error); } finally { setIsLoadingMoreLinks(false); }
@@ -167,7 +166,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     if (tab !== "log" || !hasBooted) return;
     if (!canManageRooms) { setLogError(LOG_NEEDS_MANAGE); return; }
     let live = true;
-    fresh<{ log: { at: string; who: string; text: string }[] }>("/api/meetings/log").then((logReply) => { if (live) { setLog(logReply.log); setLogError(null); } }).catch((error) => live && setLogError(message(error)));
+    api.get<{ log: { at: string; who: string; text: string }[] }>("/api/meetings/log").then((logReply) => { if (live) { setLog(logReply.log); setLogError(null); } }).catch((error) => live && setLogError(message(error)));
     return () => { live = false; };
   }, [tab, tick, hasBooted, canManageRooms]);
 
@@ -199,81 +198,78 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     setPendingFiles([]);
   };
 
-  const save = async (draft: Draft, isNew: boolean, scope: "one" | "following" = "one") => {
+  const runSave = async (task: () => Promise<void>, handleError: (error: unknown) => void = showError) => {
     setSaving(true);
     try {
-      if (isNew) {
-        const result = await api.post<{ ids: number[]; created: number; skipped: number; meetError: string | null }>("/api/meetings/meetings", draftBody(draft));
-        if (result.ids[0]) await uploadFiles(result.ids[0]).catch((error) => flash(`Booked, but the files did not upload: ${message(error)}`));
-        if (result.meetError) flash(`Booked, but Google Meet made no link: ${result.meetError} Open the meeting to paste one.`);
-        else flash(result.created > 1 ? `Booked ${result.created} meetings${result.skipped ? `; ${result.skipped} skipped because a room or person was busy` : ""}` : `Booked ${draft.title || "(No title)"}`);
-      } else {
-        const result = await api.patch<{ changed: number; skipped: number; meetError: string | null }>(`/api/meetings/meetings/${draft.id}`, { ...draftBody(draft), scope });
-        if (draft.id) await uploadFiles(draft.id).catch((error) => flash(`Saved, but the files did not upload: ${message(error)}`));
-        if (result.meetError) flash(`Saved, but Google Meet made no link: ${result.meetError} Paste one instead.`);
-        else flash(result.skipped ? `Saved ${result.changed}; ${result.skipped} later meetings kept their time because someone was busy` : `Saved ${draft.title}`);
-      }
-      setQuick(null);
-      setEditor(null);
-      setConflict(null);
-      reload();
+      await task();
     } catch (error) {
-      const conflictReply = readConflict(error);
-      if (conflictReply) setConflict({ reply: conflictReply, draft, isNew });
-      else showError(error);
+      handleError(error);
     } finally {
       setSaving(false);
     }
   };
 
-  const act = async (m: Meeting, what: "start" | "end" | "cancel", scope: "one" | "following" = "one") => {
-    setSaving(true);
-    try {
-      await api.post(`/api/meetings/meetings/${m.id}/${what}`, what === "cancel" ? { scope } : {});
-      flash(what === "start" ? `Started ${m.title}` : what === "end" ? `Ended ${m.title}. The room is free from now.` : `Cancelled ${m.title}. Everyone in it was told.`);
-      setDetail(null);
-      reload();
-    } catch (error) {
-      showError(error);
-    } finally {
-      setSaving(false);
+  const save = (draft: Draft, isNew: boolean, scope: "one" | "following" = "one") => runSave(async () => {
+    if (isNew) {
+      const result = await api.post<{ ids: number[]; created: number; skipped: number; meetError: string | null }>("/api/meetings/meetings", draftBody(draft));
+      if (result.ids[0]) await uploadFiles(result.ids[0]).catch((error) => flash(`Booked, but the files did not upload: ${message(error)}`));
+      if (result.meetError) flash(`Booked, but Google Meet made no link: ${result.meetError} Open the meeting to paste one.`);
+      else flash(result.created > 1 ? `Booked ${result.created} meetings${result.skipped ? `; ${result.skipped} skipped because a room or person was busy` : ""}` : `Booked ${draft.title || "(No title)"}`);
+    } else {
+      const result = await api.patch<{ changed: number; skipped: number; meetError: string | null }>(`/api/meetings/meetings/${draft.id}`, { ...draftBody(draft), scope });
+      if (draft.id) await uploadFiles(draft.id).catch((error) => flash(`Saved, but the files did not upload: ${message(error)}`));
+      if (result.meetError) flash(`Saved, but Google Meet made no link: ${result.meetError} Paste one instead.`);
+      else flash(result.skipped ? `Saved ${result.changed}; ${result.skipped} later meetings kept their time because someone was busy` : `Saved ${draft.title}`);
     }
-  };
+    setQuick(null);
+    setEditor(null);
+    setConflict(null);
+    reload();
+  }, (error) => {
+    const conflictReply = readConflict(error);
+    if (conflictReply) setConflict({ reply: conflictReply, draft, isNew });
+    else showError(error);
+  });
+
+  const act = (m: Meeting, what: "start" | "end" | "cancel", scope: "one" | "following" = "one") => runSave(async () => {
+    await api.post(`/api/meetings/meetings/${m.id}/${what}`, what === "cancel" ? { scope } : {});
+    flash(what === "start" ? `Started ${m.title}` : what === "end" ? `Ended ${m.title}. The room is free from now.` : `Cancelled ${m.title}. Everyone in it was told.`);
+    setDetail(null);
+    reload();
+  });
 
   const openMeeting = async (m: Meeting, x: number, y: number) => {
     setDetail({ m, x, y, history: null, files: [] });
     try {
-      const r = await fresh<{ meeting: Meeting; history: { at: string; who: string; text: string }[]; files: MeetingFile[] }>(`/api/meetings/meetings/${m.id}`);
+      const r = await api.get<{ meeting: Meeting; history: { at: string; who: string; text: string }[]; files: MeetingFile[] }>(`/api/meetings/meetings/${m.id}`);
       setDetail((cur) => (cur && cur.m.id === m.id ? { ...cur, m: r.meeting, history: r.history, files: r.files } : cur));
     } catch { /* the popover still shows what the calendar had */ }
   };
 
   const newDraft = (startTime?: number, endTime?: number, roomId?: number | null) => {
     const start = startTime ?? nextStart(Date.now(), anchor);
-    const end = endTime ?? start + 3_600_000;
+    const end = endTime ?? start + HOUR;
     return emptyDraft(me, start, end, roomId !== undefined ? roomId : freeRoomFor(start, end));
   };
 
-  const saveRoom = async (formValues: RoomForm) => {
-    setSaving(true);
+  const saveRoom = (formValues: RoomForm) => {
     setDialogError(null);
-    try {
+    return runSave(async () => {
       const body = { name: formValues.name, location: formValues.location, address: formValues.address, floor: formValues.floor, seats: formValues.seats, equipment: formValues.equipment, days: formValues.days, openFrom: formValues.openFrom, openTo: formValues.openTo, color: formValues.color, bufferMin: formValues.bufferMin, maxHours: formValues.maxHours, advanceDays: formValues.advanceDays, active: formValues.active, closures: formValues.closures };
       if (formValues.id) await api.patch(`/api/meetings/rooms/${formValues.id}`, body); else await api.post("/api/meetings/rooms", body);
       flash(`Saved room ${formValues.name}`);
       setRoomEdit(null);
       reload();
-    } catch (error) { setDialogError(message(error)); } finally { setSaving(false); }
+    }, (error) => setDialogError(message(error)));
   };
-  const saveLink = async (linkForm: LinkForm) => {
-    setSaving(true);
+  const saveLink = (linkForm: LinkForm) => {
     setDialogError(null);
-    try {
+    return runSave(async () => {
       await api.post("/api/meetings/links", linkForm);
       flash("Link created. Copy it from the list below.");
       setLinkEdit(false);
       reload();
-    } catch (error) { setDialogError(message(error)); } finally { setSaving(false); }
+    }, (error) => setDialogError(message(error)));
   };
 
   const unread = boot?.unread ?? 0;
@@ -471,7 +467,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
           onPick={(scope) => { const a = scopeAsk; setScopeAsk(null); if (a.act === "cancel") void act(a.m, "cancel", scope); else void save(a.draft, false, scope); }} />
       )}
       {roomEdit && <RoomDialog initial={roomEdit.form} locations={[...new Set(rooms.map((r) => r.location).filter(Boolean))]} futureBookings={roomEdit.future} saving={saving} error={dialogError} onClose={() => setRoomEdit(null)} onSave={(f) => void saveRoom(f)} />}
-      {linkEdit && <LinkDialog rooms={rooms} people={boot?.people ?? []} me={me} saving={saving} error={dialogError} onClose={() => setLinkEdit(false)} onSave={(l) => void saveLink(l)} />}
+      {linkEdit && <LinkDialog people={boot?.people ?? []} saving={saving} error={dialogError} onClose={() => setLinkEdit(false)} onSave={(l) => void saveLink(l)} />}
       {toast && <div role="status" className="fixed bottom-5 left-1/2 z-[60] max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-lg bg-[#2b2f2d] px-4 py-2.5 text-body text-white shadow-lg">{toast}</div>}
     </div>
   );

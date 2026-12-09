@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { X } from "lucide-react";
-import { cn } from "./kit";
+import { RemovableChip, cn } from "./kit";
 import {
-  DAY_NAMES, ROOM_COLORS, addDays, daysLabel, floorLabel, fmtDay, fmtDayLong, fmtTime, guestLinkUrl, isoDay, ms, occupancy, personName, startOfDay, startOfWeek,
+  DAY_NAMES, ROOM_COLORS, STATUS_TONE, addDays, daysLabel, floorLabel, fmtDay, fmtDayLong, fmtMinutes, fmtTime, guestLinkUrl, isoDay, ms, occupancy, personName, startOfDay, startOfWeek,
   type Closure, type GuestLink, type Meeting, type Notice, type Person, type Room,
 } from "./meetings";
 import { BTN, CONTROL, LABEL, PRI, Veil, chip, copyText } from "./MeetingsDialogs";
@@ -27,14 +27,15 @@ export function MyMeetings({ meetings, notices, rooms, people, me, now, onOpen, 
           last = day;
           const room = rooms.find((x) => x.id === meeting.roomId);
           const mine = meeting.organizer === me || meeting.bookedBy === me;
+          const statusLabel = { live: "Live", ended: "Ended", scheduled: mine ? "Organiser" : "Invited" } satisfies Record<Meeting["status"], string>;
           return (
             <div key={meeting.id}>
               {head && <div className="bg-surface-2 px-4 py-2.5 text-label font-semibold uppercase tracking-wide text-ink-muted">{day === startOfDay(now) ? "Today · " : ""}{fmtDayLong(day)}</div>}
               <button type="button" onClick={() => onOpen(meeting)} className={cn("grid w-full grid-cols-[70px_minmax(0,1fr)_auto] items-center gap-3 border-t border-border/60 px-4 py-3 text-left", meeting.status === "ended" && "opacity-60")}>
                 <span className="tabular-nums"><b className="block text-title">{fmtTime(ms(meeting.start))}</b><span className="text-meta text-ink-muted">{fmtTime(ms(meeting.end))}</span></span>
                 <span className="min-w-0"><b>{meeting.title}</b><br /><span className="text-body text-ink-secondary">{room ? room.name : "No room"} · {mine ? "You organise" : `By ${personName(meeting.organizer, people)}`}{meeting.video.url ? " · video" : ""}</span></span>
-                <span className={cn("whitespace-nowrap rounded-full px-2 py-0.5 text-label font-semibold", meeting.status === "live" ? "bg-synced-bg text-synced" : meeting.status === "ended" ? "bg-surface-2 text-ink-secondary" : mine ? "bg-primary-soft text-primary-ink" : "bg-surface-2 text-ink")}>
-                  {meeting.status === "live" ? "Live" : meeting.status === "ended" ? "Ended" : mine ? "Organiser" : "Invited"}
+                <span className={cn("whitespace-nowrap rounded-full px-2 py-0.5 text-label font-semibold", meeting.status === "scheduled" && !mine ? "bg-surface-2 text-ink" : STATUS_TONE[meeting.status])}>
+                  {statusLabel[meeting.status]}
                 </span>
               </button>
             </div>
@@ -207,7 +208,7 @@ export function LinksPage({ links, error, hasMore, isLoadingMore, onRetry, onLoa
                 <tr key={link.id} className="border-t border-border/60 align-middle">
                   <td className="px-3 py-2.5"><b>{link.name}</b><br /><span className="select-all font-mono text-meta text-ink-secondary">{url}</span></td>
                   <td className="px-3 py-2.5">{link.rooms.length ? link.rooms.map((id) => rooms.find((r) => r.id === id)?.name ?? `#${id}`).join(", ") : "All rooms"}</td>
-                  <td className="whitespace-nowrap px-3 py-2.5">{link.length >= 480 ? "Room rules" : `up to ${link.length < 60 ? `${link.length} min` : `${link.length / 60} h`}`}{link.audience === "staff" ? <><br /><span className="text-meta text-ink-muted">staff only</span></> : null}</td>
+                  <td className="whitespace-nowrap px-3 py-2.5">{link.length >= 480 ? "Room rules" : `up to ${fmtMinutes(link.length, "decimal")}`}{link.audience === "staff" ? <><br /><span className="text-meta text-ink-muted">staff only</span></> : null}</td>
                   <td className="px-3 py-2.5">{link.hosts.length ? link.hosts.map((h) => personName(h, people)).join(", ") : <span className="text-ink-muted">Nobody</span>}</td>
                   <td className="whitespace-nowrap px-3 py-2.5">{link.days.length === 7 && link.from === 0 && link.to === 24 ? "Room opening hours" : `${daysLabel(link.days)}, ${link.from}:00 - ${link.to}:00`}<br /><span className="text-meta text-ink-muted">{link.until ? `until ${link.until}` : "no end date"}</span></td>
                   <td className="px-3 py-2.5">{link.booked}</td>
@@ -236,7 +237,7 @@ export type LinkForm = { name: string; until: string | null; hosts: string[]; au
 
 // A booking link presets nothing: the guest picks room, day and time within each room's hours and longest booking.
 export function LinkDialog({ people, saving, error, onClose, onSave }: {
-  rooms: Room[]; people: Person[]; me: string; saving: boolean; error: string | null; onClose: () => void; onSave: (l: LinkForm) => void;
+  people: Person[]; saving: boolean; error: string | null; onClose: () => void; onSave: (l: LinkForm) => void;
 }) {
   const [linkDraft, setLinkDraft] = useState<LinkForm>({ name: "", until: null, hosts: [], audience: "anyone" });
   const [searchText, setSearchText] = useState("");
@@ -280,12 +281,10 @@ export function LinkDialog({ people, saving, error, onClose, onSave }: {
         <div className={LABEL}>Tell someone about each booking (optional)
           {linkDraft.hosts.length > 0 && (
             <div className="flex flex-wrap gap-1.5 normal-case tracking-normal">
-              {linkDraft.hosts.map((hostKey) => { const person = byKey.get(hostKey); return (
-                <span key={hostKey} className="inline-flex items-center gap-1 rounded-full bg-primary-soft py-1 pl-2.5 pr-1 text-meta font-medium text-primary-ink">
-                  {person?.name ?? hostKey}{person?.company ? ` · ${person.company}` : ""}
-                  <button type="button" aria-label={`Remove ${person?.name ?? hostKey}`} className="tap inline-flex items-center justify-center rounded-full p-0.5 hover:bg-surface" onClick={() => toggle(hostKey)}><X size={13} /></button>
-                </span>
-              ); })}
+              {linkDraft.hosts.map((hostKey) => {
+                const person = byKey.get(hostKey);
+                return <RemovableChip key={hostKey} label={`${person?.name ?? hostKey}${person?.company ? ` · ${person.company}` : ""}`} removeLabel={`Remove ${person?.name ?? hostKey}`} onRemove={() => toggle(hostKey)} className="font-medium" />;
+              })}
             </div>
           )}
           <input className={CONTROL} placeholder="Type a name to add someone" value={searchText} onChange={(event) => setSearchText(event.target.value)} />

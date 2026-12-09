@@ -3,14 +3,33 @@ import type { DB } from "../../db/client";
 
 // Every booking passes these rules wherever it comes from, so a guest cannot get what staff cannot. Malaysia has no DST: local is UTC+8.
 
-export const TZ_OFFSET_MS = 8 * 3600_000;
-const MIN = 60_000;
-const HOUR = 3600_000;
-const DAY = 86400_000;
+const TZ_OFFSET_MS = 8 * 3600_000;
+export const MIN = 60_000;
+export const HOUR = 3600_000;
+export const DAY = 86400_000;
+
+export const MEETING_LIMITS = {
+  maxFilesPerUpload: 10,
+  maxFileBytes: 25 * 1024 * 1024,
+  maxMeetingDurationMs: 24 * HOUR,
+  maxAttendees: 200,
+  maxGuestEmails: 50,
+  maxReminders: 5,
+  maxCalendarSpanMs: 62 * DAY,
+  maxDirectoryPeople: 5000,
+  guestBookingsPerDay: 2,
+  guestLeadTimeMs: 4 * HOUR,
+  guestSlotMinStepMs: 30 * MIN,
+  slotGridMs: 15 * MIN,
+  minEndedDurationMs: 5 * MIN,
+  reminderLookaheadMs: 7 * DAY,
+} as const;
+
+export const NOT_CANCELLED = sql`status <> 'cancelled'`;
 
 export class MeetingInputError extends Error {}
 
-type Exec = Pick<DB, "execute">;
+export type Exec = Pick<DB, "execute">;
 // getDb turns fetch_types off, so timestamptz columns arrive as text ("2026-11-24 02:00:00+00").
 const DATE_COLS = new Set(["starts_at", "ends_at", "started_at", "ended_at", "created_at", "updated_at", "read_at", "at", "synced_at", "sent_at"]);
 const pgDate = (text: string) => new Date(text.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00"));
@@ -29,7 +48,7 @@ export const rows = async <T>(db: Exec, query: SQL): Promise<T[]> => {
 };
 const INT_ARRAYS = new Set(["open_days", "room_ids", "days"]);
 const TEXT_ARRAYS = new Set(["equipment", "host_keys", "guest_emails", "to_emails"]);
-export function pgArray(text: string): string[] {
+function pgArray(text: string): string[] {
   const inner = text.replace(/^\{|\}$/g, "");
   if (!inner) return [];
   const elements: string[] = [];
@@ -53,13 +72,13 @@ export function pgArray(text: string): string[] {
 
 const local = (epochMs: number) => new Date(epochMs + TZ_OFFSET_MS);
 export const localDay = (epochMs: number) => local(epochMs).getUTCDay();
-export const localHours = (epochMs: number) => local(epochMs).getUTCHours() + local(epochMs).getUTCMinutes() / 60;
+const localHours = (epochMs: number) => local(epochMs).getUTCHours() + local(epochMs).getUTCMinutes() / 60;
 export const localIso = (epochMs: number) => local(epochMs).toISOString().slice(0, 10);
-export const localDayStart = (epochMs: number) => Date.parse(`${localIso(epochMs)}T00:00:00+08:00`);
+const localDayStart = (epochMs: number) => Date.parse(`${localIso(epochMs)}T00:00:00+08:00`);
 export const atLocal = (iso: string, hour: number, minute = 0) => Date.parse(`${iso}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00+08:00`);
 // A time without a zone would be read as UTC on the Worker, 8 hours off Malaysia time.
 const HAS_UTC_OFFSET = /(Z|[+-]\d{2}:?\d{2})$/i;
-export const isValidTime = (value: unknown) =>
+export const isValidTime = (value: unknown): value is string | number =>
   (typeof value === "number" || (typeof value === "string" && HAS_UTC_OFFSET.test(value.trim()))) && Number.isFinite(new Date(value).getTime());
 
 export type Room = {
@@ -113,6 +132,8 @@ export function effStatus(meeting: { status: string; starts_at: Date; ends_at: D
   return "scheduled";
 }
 
+export const isEnded = (meeting: { status: string; starts_at: Date; ends_at: Date }, now: number): boolean => effStatus(meeting, now) === "ended";
+
 export function personKey(system: string, externalId: string, email: string | null | undefined): string {
   const normalizedEmail = (email ?? "").trim().toLowerCase();
   return /^[^@\s]+@[^@\s]+$/.test(normalizedEmail) ? normalizedEmail : `${system}:${externalId}`;
@@ -138,7 +159,7 @@ export function inHours(room: Room, start: number, end: number): boolean {
   return room.open_days.includes(localDay(start)) && localHours(start) >= room.open_from && (localHours(end) || 24) <= room.open_to && localIso(start) === localIso(end - 1);
 }
 
-export function roomRules(room: Room, start: number, end: number, now: number): string[] {
+function roomRules(room: Room, start: number, end: number, now: number): string[] {
   const violations: string[] = [];
   if (!room.active) violations.push(`${room.name} is not open for booking.`);
   if (localIso(start) !== localIso(end - 1)) violations.push("A booking must start and end on the same day.");
@@ -157,9 +178,9 @@ export async function busyBetween(db: Exec, from: number, to: number, now: numbe
   const meetingRows = await rows<MeetingRow>(
     db,
     sql`SELECT id, title, starts_at, ends_at, room_id, organizer, status FROM meetings
-        WHERE status <> 'cancelled' AND starts_at < ${new Date(to).toISOString()}::timestamptz AND ends_at > ${new Date(from).toISOString()}::timestamptz`,
+        WHERE ${NOT_CANCELLED} AND starts_at < ${new Date(to).toISOString()}::timestamptz AND ends_at > ${new Date(from).toISOString()}::timestamptz`,
   );
-  const live = meetingRows.filter((meeting) => effStatus(meeting, now) !== "ended");
+  const live = meetingRows.filter((meeting) => !isEnded(meeting, now));
   if (!live.length) return [];
   const attendees = await rows<{ meeting_id: number; person_key: string }>(
     db,
@@ -310,3 +331,8 @@ export async function lockPeople(tx: Exec, people: string[]) {
 
 export const toPgIntArray = (numbers: number[]) => sql`string_to_array(${numbers.map((value) => String(Math.trunc(value))).join(",")}, ',')::int[]`;
 export const toPgTextArray = (texts: string[]) => sql`string_to_array(${texts.map((text) => text.replace(/,/g, " ")).join(",")}, ',')::text[]`;
+
+export async function nameOf(db: Exec, key: string): Promise<string> {
+  const [person] = await rows<{ name: string }>(db, sql`SELECT name FROM meeting_people WHERE person_key = ${key} ORDER BY synced_at DESC LIMIT 1`);
+  return person?.name ?? key;
+}
