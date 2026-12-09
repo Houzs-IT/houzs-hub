@@ -1,8 +1,8 @@
 import { asRecord, asRecordList, asText, num, type UnknownRecord } from "./coerce.ts";
+import { MALAYSIA_UTC_OFFSET_MS as MY_MS } from "../malaysia-time.ts";
 
 const cmp = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
 const DAY_MS = 86_400_000;
-const MY_MS = 8 * 3600_000;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 const tally = (rows: UnknownRecord[], key: (row: UnknownRecord) => string): Record<string, number> => {

@@ -2,18 +2,19 @@ import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SysApp } from "../../../types";
 import { getDb } from "../../../db/client";
-import { busyBetween, conflictsIn, effStatus, fmtDay, fmtTime, hasConflict, history, loadRooms, lockRoom, lockPeople, forViewer, inMeetingSql, mayReadMeetingContent, notify, rows, seriesStarts, toPgTextArray, type Draft, type MeetingRow } from "../../../services/meetings";
+import { MEETING_LIMITS, effStatus, history, isEnded, forViewer, inMeetingSql, mayReadMeetingContent, rows, seriesStarts } from "../../../services/meetings";
+import { cancelMeeting } from "../../../services/meetings/cancel-meeting";
 import { fillMeetLink } from "../../../services/meetings/google-meet";
-import { mailCancelled, mailChanged, mailInvites } from "../../../services/meetings/meeting-mail";
-import { DAY, MAX_FILE, MIN, REPEAT, MEETING_COLS, conflictReply, getMeeting, isIsoDate, loadActorKey, mayChange, maySee, msToIso, nameOf, publicMeeting, readDraft } from "./meetings-shared";
+import { createMeetings, updateMeeting } from "../../../services/meetings/save-meeting";
+import { REPEAT, conflictReply, isIsoDate, loadActorKey, loadMeetingFor, loadSeriesFollowing, mayChange, maySee, msToIso, publicMeeting, readDraft } from "./meetings-shared";
 
 const router = new Hono<SysApp>();
 
 router.get("/meetings/:id{[0-9]+}", async (c) => {
   const db = getDb(c.env);
-  const actor = await loadActorKey(c, db);
-  const meeting = await getMeeting(db, Number(c.req.param("id")));
-  if (!meeting || !maySee(meeting, actor)) return c.json({ error: "That meeting is not there any more." }, 404);
+  const loaded = await loadMeetingFor(c, db, Number(c.req.param("id")), maySee);
+  if (loaded instanceof Response) return loaded;
+  const { meeting, actor } = loaded;
   // Files, notes and history are for the people in the meeting only; others see the slot.
   const inside = mayReadMeetingContent(meeting, actor);
   const [historyRows, files] = inside
@@ -32,6 +33,12 @@ router.get("/meetings/:id{[0-9]+}", async (c) => {
 });
 
 const PAST_TIME_ERROR = "That time has passed. Pick a later one.";
+const JOIN_LINK_ERROR = "An online meeting needs a video link. Paste one, or pick a room.";
+
+function missingJoinLinkError(draft: { roomId: number | null; videoUrl: string }, meetError: string | null): string | null {
+  if (draft.roomId !== null || draft.videoUrl) return null;
+  return meetError ? `${meetError} ${JOIN_LINK_ERROR}` : JOIN_LINK_ERROR;
+}
 
 router.post("/meetings", async (c) => {
   const db = getDb(c.env);
@@ -41,7 +48,6 @@ router.post("/meetings", async (c) => {
   const organizer = typeof body.organizer === "string" && body.organizer.trim() ? body.organizer.trim() : actor;
   const repeat = REPEAT.has(String(body.repeat)) ? String(body.repeat) : "none";
   const starts = seriesStarts(meetingDraft.start, repeat, isIsoDate(body.repeatUntil) ? body.repeatUntil : null);
-  const durationMs = meetingDraft.end - meetingDraft.start;
   const now = Date.now();
   if (meetingDraft.end <= now) return c.json({ error: PAST_TIME_ERROR }, 400);
   const people = [organizer, ...meetingDraft.attendees.filter((a) => a !== organizer)];
@@ -52,50 +58,21 @@ router.post("/meetings", async (c) => {
   if (blocked) return blocked;
   const meet = await fillMeetLink(c.env, meetingDraft.videoType, meetingDraft.videoUrl);
   meetingDraft.videoUrl = meet.videoUrl;
+  const joinLinkError = missingJoinLinkError(meetingDraft, meet.meetError);
+  if (joinLinkError) return c.json({ error: joinLinkError }, 400);
 
-  const result = await db.transaction(async (tx) => {
-    await lockRoom(tx, meetingDraft.roomId);
-    await lockPeople(tx, people);
-    const rooms = await loadRooms(tx);
-    const busy = await busyBetween(tx, meetingDraft.start - DAY, starts[starts.length - 1] + durationMs + DAY, now);
-    const ids: number[] = [];
-    let skipped = 0;
-    for (const startMs of starts) {
-      const draft: Draft = { id: null, start: startMs, end: startMs + durationMs, roomId: meetingDraft.roomId, people };
-      if (hasConflict(conflictsIn(busy, rooms, draft, now))) {
-        if (startMs === meetingDraft.start) return { clash: true as const };
-        skipped++;
-        continue;
-      }
-      const [row] = await rows<{ id: number }>(
-        tx,
-        sql`INSERT INTO meetings (title, starts_at, ends_at, room_id, organizer, booked_by, notes, video_type, video_url, reminders, series_id, created_in, guest_emails)
-            VALUES (${meetingDraft.title}, ${msToIso(startMs)}::timestamptz, ${msToIso(startMs + durationMs)}::timestamptz, ${meetingDraft.roomId}, ${organizer}, ${actor}, ${meetingDraft.notes}, ${meetingDraft.videoType}, ${meetingDraft.videoUrl},
-                    ${JSON.stringify(meetingDraft.reminders)}::jsonb, ${seriesId}, ${c.get("systemCode")}, ${toPgTextArray(meetingDraft.guestEmails)}::text[]) RETURNING id`,
-      );
-      for (const a of meetingDraft.attendees.filter((x) => x !== organizer)) await tx.execute(sql`INSERT INTO meeting_attendees (meeting_id, person_key) VALUES (${row.id}, ${a}) ON CONFLICT DO NOTHING`);
-      await history(tx, row.id, actor, organizer === actor ? "booked it" : `booked it for ${organizer}`);
-      busy.push({ id: row.id, title: meetingDraft.title, start: startMs, end: startMs + durationMs, room_id: meetingDraft.roomId, organizer, people });
-      ids.push(row.id);
-    }
-    const room = rooms.find((r) => r.id === meetingDraft.roomId);
-    const when = `${fmtDay(meetingDraft.start)} ${fmtTime(meetingDraft.start)}${room ? ` in ${room.name}` : ""}`;
-    await notify(tx, people.filter((p) => p !== actor), `${await nameOf(tx, actor)} invited you to ${meetingDraft.title}, ${when}${ids.length > 1 ? ` (repeats, ${ids.length} meetings)` : ""}.`, ids[0]);
-    return { ids, skipped };
-  });
-  if ("clash" in result) return (await conflictReply(c, db, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now))!;
-  await mailInvites(c.env, db, result.ids[0], people.filter((p) => p !== actor), actor, meetingDraft.guestEmails);
-  return c.json({ ok: true, ids: result.ids, created: result.ids.length, skipped: result.skipped, meetError: meet.meetError }, 201);
+  const created = await createMeetings(c.env, db, { draft: meetingDraft, actor, organizer, people, starts, seriesId, createdIn: c.get("systemCode"), now });
+  if (created.status === "clash") return (await conflictReply(c, db, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
+  return c.json({ ok: true, ids: created.ids, created: created.ids.length, skipped: created.skipped, meetError: meet.meetError }, 201);
 });
 
 router.patch("/meetings/:id{[0-9]+}", async (c) => {
   const db = getDb(c.env);
-  const actor = await loadActorKey(c, db);
-  const meeting = await getMeeting(db, Number(c.req.param("id")));
-  if (!meeting) return c.json({ error: "That meeting is not there any more." }, 404);
-  if (!mayChange(meeting, actor)) return c.json({ error: "Only the organiser can change this meeting." }, 403);
+  const loaded = await loadMeetingFor(c, db, Number(c.req.param("id")), mayChange, "Only the organiser can change this meeting.");
+  if (loaded instanceof Response) return loaded;
+  const { meeting, actor } = loaded;
   const now = Date.now();
-  if (effStatus(meeting, now) === "ended") return c.json({ error: "This meeting has ended." }, 409);
+  if (isEnded(meeting, now)) return c.json({ error: "This meeting has ended." }, 409);
   if (meeting.guest && meeting.link_id) return c.json({ error: "A guest booking is changed by the guest, or cancelled." }, 409);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const meetingDraft = readDraft({ ...publicMeeting(meeting, now), roomId: meeting.room_id, videoType: meeting.video_type, videoUrl: meeting.video_url, attendees: meeting.people, guestEmails: meeting.guest_emails, ...body });
@@ -108,99 +85,41 @@ router.patch("/meetings/:id{[0-9]+}", async (c) => {
   if (blocked) return blocked;
   const meet = await fillMeetLink(c.env, meetingDraft.videoType, meetingDraft.videoUrl);
   meetingDraft.videoUrl = meet.videoUrl;
+  const joinLinkError = missingJoinLinkError(meetingDraft, meet.meetError);
+  if (joinLinkError) return c.json({ error: joinLinkError }, 400);
 
-  const startShiftMs = meetingDraft.start - meeting.starts_at.getTime();
-  const endShiftMs = meetingDraft.end - meeting.ends_at.getTime();
-  const targets =
-    scope === "following"
-      ? await rows<MeetingRow>(db, sql`SELECT ${MEETING_COLS} FROM meetings WHERE series_id = ${meeting.series_id} AND status <> 'cancelled' AND starts_at >= ${meeting.starts_at.toISOString()}::timestamptz ORDER BY starts_at`)
-      : [meeting];
+  const targets = scope === "following" ? await loadSeriesFollowing(db, meeting) : [meeting];
 
-  const updateResult = await db.transaction(async (tx) => {
-    await lockRoom(tx, meetingDraft.roomId);
-    await lockPeople(tx, people);
-    const rooms = await loadRooms(tx);
-    const last = targets[targets.length - 1];
-    const busy = await busyBetween(tx, meetingDraft.start - DAY, last.ends_at.getTime() + endShiftMs + DAY, now);
-    let changed = 0;
-    let skipped = 0;
-    for (const target of targets) {
-      const startMs = target.starts_at.getTime() + startShiftMs;
-      const endMs = target.ends_at.getTime() + endShiftMs;
-      if (hasConflict(conflictsIn(busy, rooms, { id: target.id, start: startMs, end: endMs, roomId: meetingDraft.roomId, people }, now))) {
-        if (target.id === meeting.id) return { clash: true as const };
-        skipped++;
-        continue;
-      }
-      await tx.execute(sql`UPDATE meetings SET title = ${meetingDraft.title}, starts_at = ${msToIso(startMs)}::timestamptz, ends_at = ${msToIso(endMs)}::timestamptz, room_id = ${meetingDraft.roomId},
-        notes = ${meetingDraft.notes}, video_type = ${meetingDraft.videoType}, video_url = ${meetingDraft.videoUrl}, reminders = ${JSON.stringify(meetingDraft.reminders)}::jsonb,
-        guest_emails = ${toPgTextArray(meetingDraft.guestEmails)}::text[], updated_at = now() WHERE id = ${target.id}`);
-      await tx.execute(sql`DELETE FROM meeting_attendees WHERE meeting_id = ${target.id}`);
-      for (const a of meetingDraft.attendees.filter((x) => x !== meeting.organizer)) await tx.execute(sql`INSERT INTO meeting_attendees (meeting_id, person_key) VALUES (${target.id}, ${a}) ON CONFLICT DO NOTHING`);
-      const busyEntry = busy.find((x) => x.id === target.id);
-      if (busyEntry) Object.assign(busyEntry, { start: startMs, end: endMs, room_id: meetingDraft.roomId, people });
-      changed++;
-    }
-    const roomName = rooms.find((r) => r.id === meetingDraft.roomId)?.name;
-    const moved = startShiftMs !== 0 || endShiftMs !== 0;
-    const roomChanged = meetingDraft.roomId !== meeting.room_id;
-    const what = moved ? `moved it to ${fmtDay(meetingDraft.start)} ${fmtTime(meetingDraft.start)} - ${fmtTime(meetingDraft.end)}` : roomChanged ? `changed the room to ${roomName ?? "no room"}` : meetingDraft.videoUrl !== meeting.video_url && meetingDraft.videoUrl ? "added a video link" : "changed the details";
-    await history(tx, meeting.id, actor, scope === "following" ? `${what} (this and following)` : what);
-    const actorName = await nameOf(tx, actor);
-    const before = [meeting.organizer, ...meeting.people];
-    const added = people.filter((p) => !before.includes(p));
-    const removed = before.filter((p) => !people.includes(p));
-    const stay = people.filter((p) => !added.includes(p) && p !== actor);
-    const when = `${fmtDay(meetingDraft.start)} ${fmtTime(meetingDraft.start)}${roomName ? ` in ${roomName}` : ""}`;
-    await notify(tx, added.filter((p) => p !== actor), `${actorName} invited you to ${meetingDraft.title}, ${when}.`, meeting.id);
-    await notify(tx, removed.filter((p) => p !== actor), `${actorName} removed you from ${meeting.title}.`, meeting.id);
-    await notify(tx, stay, moved || roomChanged ? `${actorName} moved ${meetingDraft.title} to ${when}.` : meetingDraft.videoUrl !== meeting.video_url && meetingDraft.videoUrl ? `${actorName} added a video link to ${meetingDraft.title}: ${meetingDraft.videoUrl}` : `${actorName} updated ${meetingDraft.title} (${when}).`, meeting.id);
-    return { changed, skipped, added, stay, emailStay: moved || roomChanged || (meetingDraft.videoUrl !== meeting.video_url && Boolean(meetingDraft.videoUrl)) };
-  });
-  if ("clash" in updateResult) return (await conflictReply(c, db, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now))!;
-  const newGuests = meetingDraft.guestEmails.filter((e) => !meeting.guest_emails.includes(e));
-  await mailInvites(c.env, db, meeting.id, updateResult.added.filter((p) => p !== actor), actor, newGuests);
-  if (updateResult.emailStay) await mailChanged(c.env, db, meeting.id, updateResult.stay, actor, { start: meeting.starts_at.getTime(), end: meeting.ends_at.getTime() }, meetingDraft.guestEmails.filter((e) => meeting.guest_emails.includes(e)));
-  return c.json({ ok: true, changed: updateResult.changed, skipped: updateResult.skipped, meetError: meet.meetError });
+  const updated = await updateMeeting(c.env, db, { meeting, targets, draft: meetingDraft, actor, scope, people, now });
+  if (updated.status === "clash") return (await conflictReply(c, db, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
+  return c.json({ ok: true, changed: updated.changed, skipped: updated.skipped, meetError: meet.meetError });
 });
 
 router.post("/meetings/:id{[0-9]+}/cancel", async (c) => {
   const db = getDb(c.env);
-  const actor = await loadActorKey(c, db);
-  const meeting = await getMeeting(db, Number(c.req.param("id")));
-  if (!meeting) return c.json({ error: "That meeting is not there any more." }, 404);
-  if (!mayChange(meeting, actor)) return c.json({ error: "Only the organiser can cancel this meeting." }, 403);
+  const loaded = await loadMeetingFor(c, db, Number(c.req.param("id")), mayChange, "Only the organiser can cancel this meeting.");
+  if (loaded instanceof Response) return loaded;
+  const { meeting, actor } = loaded;
   const body = (await c.req.json().catch(() => ({}))) as { scope?: string };
-  const ids =
-    body.scope === "following" && meeting.series_id
-      ? (await rows<{ id: number }>(db, sql`SELECT id FROM meetings WHERE series_id = ${meeting.series_id} AND status <> 'cancelled' AND starts_at >= ${meeting.starts_at.toISOString()}::timestamptz`)).map((r) => r.id)
-      : [meeting.id];
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`UPDATE meetings SET status = 'cancelled', updated_at = now() WHERE id IN ${ids}`);
-    await history(tx, meeting.id, actor, ids.length > 1 ? `cancelled it and ${ids.length - 1} later meetings` : "cancelled it");
-    const actorName = await nameOf(tx, actor);
-    await notify(tx, [meeting.organizer, ...meeting.people].filter((p) => p !== actor), `${actorName} cancelled ${meeting.title} (${fmtDay(meeting.starts_at.getTime())} ${fmtTime(meeting.starts_at.getTime())})${ids.length > 1 ? " and the later meetings in the series" : ""}.`, meeting.id);
-  });
-  await mailCancelled(c.env, db, meeting.id, [meeting.organizer, ...meeting.people].filter((p) => p !== actor), await nameOf(db, actor), meeting.guest?.email ?? null, meeting.guest_emails);
+  const ids = body.scope === "following" && meeting.series_id ? (await loadSeriesFollowing(db, meeting)).map((seriesMeeting) => seriesMeeting.id) : [meeting.id];
+  await cancelMeeting(c.env, db, { meeting, ids, by: { kind: "staff", actor } });
   return c.json({ ok: true, cancelled: ids.length });
 });
 
 router.post("/meetings/:id{[0-9]+}/:act{start|end}", async (c) => {
   const db = getDb(c.env);
-  const actor = await loadActorKey(c, db);
-  const meeting = await getMeeting(db, Number(c.req.param("id")));
-  if (!meeting) return c.json({ error: "That meeting is not there any more." }, 404);
-  if (!mayChange(meeting, actor)) return c.json({ error: "Only the organiser can start or end this meeting." }, 403);
+  const loaded = await loadMeetingFor(c, db, Number(c.req.param("id")), mayChange, "Only the organiser can start or end this meeting.");
+  if (loaded instanceof Response) return loaded;
+  const { meeting, actor } = loaded;
   const now = Date.now();
-  const effectiveStatus = effStatus(meeting, now);
-  if (effectiveStatus === "ended") return c.json({ error: "This meeting has already ended." }, 409);
+  if (isEnded(meeting, now)) return c.json({ error: "This meeting has already ended." }, 409);
   if (c.req.param("act") === "start") {
-    if (effectiveStatus === "live" && meeting.started_at) return c.json({ ok: true });
+    if (effStatus(meeting, now) === "live" && meeting.started_at) return c.json({ ok: true });
     await db.execute(sql`UPDATE meetings SET status = 'live', started_at = now(), updated_at = now() WHERE id = ${meeting.id}`);
     await history(db, meeting.id, actor, "started it");
   } else {
     // Ending early frees the room from now: the end time moves to now.
-    const end = Math.max(meeting.starts_at.getTime() + 5 * MIN, Math.min(meeting.ends_at.getTime(), now));
+    const end = Math.max(meeting.starts_at.getTime() + MEETING_LIMITS.minEndedDurationMs, Math.min(meeting.ends_at.getTime(), now));
     await db.execute(sql`UPDATE meetings SET status = 'ended', ended_at = now(), ends_at = ${msToIso(end)}::timestamptz, updated_at = now() WHERE id = ${meeting.id}`);
     await history(db, meeting.id, actor, "ended it");
   }
@@ -209,16 +128,15 @@ router.post("/meetings/:id{[0-9]+}/:act{start|end}", async (c) => {
 
 router.post("/meetings/:id{[0-9]+}/files", async (c) => {
   const db = getDb(c.env);
-  const actor = await loadActorKey(c, db);
-  const meeting = await getMeeting(db, Number(c.req.param("id")));
-  if (!meeting) return c.json({ error: "That meeting is not there any more." }, 404);
-  if (!mayReadMeetingContent(meeting, actor)) return c.json({ error: "Only people in this meeting can add files." }, 403);
+  const loaded = await loadMeetingFor(c, db, Number(c.req.param("id")), mayReadMeetingContent, "Only people in this meeting can add files.");
+  if (loaded instanceof Response) return loaded;
+  const { meeting, actor } = loaded;
   const form = await c.req.formData().catch(() => null);
   const files = (form?.getAll("files") ?? []).filter((f): f is File => f instanceof File);
   if (!files.length) return c.json({ error: "No file was sent." }, 400);
-  if (files.length > 10) return c.json({ error: "At most 10 files at a time." }, 400);
-  const tooBig = files.find((f) => f.size > MAX_FILE);
-  if (tooBig) return c.json({ error: `${tooBig.name} is larger than 25 MB.` }, 413);
+  if (files.length > MEETING_LIMITS.maxFilesPerUpload) return c.json({ error: `At most ${MEETING_LIMITS.maxFilesPerUpload} files at a time.` }, 400);
+  const tooBig = files.find((f) => f.size > MEETING_LIMITS.maxFileBytes);
+  if (tooBig) return c.json({ error: `${tooBig.name} is larger than ${MEETING_LIMITS.maxFileBytes / 1024 / 1024} MB.` }, 413);
   const saved: { id: number; file_name: string }[] = [];
   for (const file of files) {
     const key = `meetings/${meeting.id}/${crypto.randomUUID()}`;

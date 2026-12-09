@@ -2,10 +2,10 @@ import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SysApp } from "../../../types";
 import { getDb } from "../../../db/client";
-import { loadRooms, forViewer, mayReadMeetingContent, personKey, rows, type MeetingRow } from "../../../services/meetings";
+import { DAY, MEETING_LIMITS, NOT_CANCELLED, loadRooms, forViewer, inMeetingSql, mayReadMeetingContent, personKey, rows, type MeetingRow } from "../../../services/meetings";
 import { createMeetLink, GoogleMeetError, meetConfigured } from "../../../services/meetings/google-meet";
 import { claimMail, reportMail } from "../../../services/meetings/meeting-mail";
-import { DAY, MEETING_COLS, canManage, directory, isValidTime, loadActorKey, msToIso, publicMeeting, visibleTo, withPeople } from "./meetings-shared";
+import { MEETING_COLS, canManage, directory, isValidTime, loadActorKey, msToIso, publicMeeting, visibleTo, withPeople } from "./meetings-shared";
 
 const router = new Hono<SysApp>();
 const DIRECTORY_CHUNK = 500;
@@ -36,7 +36,7 @@ router.post("/meet-link", async (c) => {
 router.put("/directory", async (c) => {
   const system = c.get("systemCode");
   const body = (await c.req.json().catch(() => ({}))) as { people?: unknown };
-  if (!Array.isArray(body.people) || body.people.length > 5000) return c.json({ error: "Send people: [...] (at most 5000)." }, 400);
+  if (!Array.isArray(body.people) || body.people.length > MEETING_LIMITS.maxDirectoryPeople) return c.json({ error: `Send people: [...] (at most ${MEETING_LIMITS.maxDirectoryPeople}).` }, 400);
   const db = getDb(c.env);
   const peopleByExternalId = new Map<string, ReturnType<typeof sql>>();
   for (const personInput of body.people as Record<string, unknown>[]) {
@@ -65,14 +65,14 @@ router.get("/calendar", async (c) => {
   const from = c.req.query("from");
   const to = c.req.query("to");
   if (!isValidTime(from) || !isValidTime(to)) return c.json({ error: "from and to are required" }, 400);
-  const fromMs = new Date(from!).getTime();
-  const toMs = new Date(to!).getTime();
-  if (toMs <= fromMs || toMs - fromMs > 62 * DAY) return c.json({ error: "Ask for at most 62 days at a time." }, 400);
+  const fromMs = new Date(from).getTime();
+  const toMs = new Date(to).getTime();
+  if (toMs <= fromMs || toMs - fromMs > MEETING_LIMITS.maxCalendarSpanMs) return c.json({ error: `Ask for at most ${MEETING_LIMITS.maxCalendarSpanMs / DAY} days at a time.` }, 400);
   const db = getDb(c.env);
   const key = await loadActorKey(c, db);
   const meetingRows = await rows<MeetingRow>(
     db,
-    sql`SELECT ${MEETING_COLS} FROM meetings m WHERE status <> 'cancelled' AND starts_at < ${msToIso(toMs)}::timestamptz AND ends_at > ${msToIso(fromMs)}::timestamptz AND ${visibleTo(key)} ORDER BY starts_at LIMIT 3000`,
+    sql`SELECT ${MEETING_COLS} FROM meetings m WHERE ${NOT_CANCELLED} AND starts_at < ${msToIso(toMs)}::timestamptz AND ends_at > ${msToIso(fromMs)}::timestamptz AND ${visibleTo(key)} ORDER BY starts_at LIMIT 3000`,
   );
   const now = Date.now();
   // Someone outside fromMs room booking sees the slot on the calendar, not its notes.
@@ -96,8 +96,8 @@ router.get("/mine", async (c) => {
   const key = await loadActorKey(c, db);
   const meetingRows = await rows<MeetingRow>(
     db,
-    sql`SELECT ${MEETING_COLS} FROM meetings m WHERE status <> 'cancelled' AND ends_at > now() - interval '1 day'
-        AND (organizer = ${key} OR booked_by = ${key} OR EXISTS (SELECT 1 FROM meeting_attendees a WHERE a.meeting_id = m.id AND a.person_key = ${key}))
+    sql`SELECT ${MEETING_COLS} FROM meetings m WHERE ${NOT_CANCELLED} AND ends_at > now() - interval '1 day'
+        AND ${inMeetingSql(key)}
         ORDER BY starts_at LIMIT 200`,
   );
   const notes = await rows<{ id: number; meeting_id: number | null; text: string; created_at: Date; read_at: Date | null }>(

@@ -2,7 +2,10 @@ import { sql } from "drizzle-orm";
 import type { Context } from "hono";
 import type { DB } from "../../../db/client";
 import {
+  DAY,
+  MEETING_LIMITS,
   MeetingInputError,
+  NOT_CANCELLED,
   busyBetween,
   conflictsIn,
   effStatus,
@@ -19,18 +22,19 @@ import {
   type MeetingRow,
   isValidTime,
 } from "../../../services/meetings";
+import { bookingCode, type LinkRow } from "../../../services/meetings/guest-booking";
 import type { SysApp } from "../../../types";
 
 export type RouteContext = Context<SysApp>;
-export const MIN = 60_000;
-export const HOUR = 3600_000;
-export const DAY = 86400_000;
-export const MAX_FILE = 25 * 1024 * 1024;
-export const VIDEO = new Set(["none", "meet", "zoom", "link"]);
+const MEETING_GONE_ERROR = "That meeting is not there any more.";
+export type MeetingWithPeople = MeetingRow & { people: string[] };
+const VIDEO = new Set(["none", "meet", "zoom", "link"]);
 export const REPEAT = new Set(["none", "daily", "weekdays", "weekly", "monthly"]);
-export const CHANNELS = new Set(["erp", "email", "wa"]);
+const CHANNELS = new Set(["erp", "email", "wa"]);
 
-export const readHeader = (c: RouteContext, name: string, max = 200) => (c.req.header(name) ?? "").trim().slice(0, max);
+export { bookingCode };
+
+const readHeader = (c: RouteContext, name: string, max = 200) => (c.req.header(name) ?? "").trim().slice(0, max);
 export const canManage = (c: RouteContext) => readHeader(c, "X-Can-Manage-Rooms") === "1";
 export const isIsoDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
 export { isValidTime };
@@ -96,10 +100,28 @@ export async function withPeople(db: DB, meetingRows: MeetingRow[]) {
 
 export const MEETING_COLS = sql`id, title, starts_at, ends_at, room_id, organizer, booked_by, notes, video_type, video_url, reminders, status, started_at, ended_at, series_id, created_in, link_id, guest, guest_emails`;
 
-export async function getMeeting(db: DB, id: number) {
-  const [meeting] = await rows<MeetingRow>(db, sql`SELECT ${MEETING_COLS} FROM meetings WHERE id = ${id} AND status <> 'cancelled'`);
+export async function getMeeting(db: DB, id: number): Promise<MeetingWithPeople | null> {
+  const [meeting] = await rows<MeetingRow>(db, sql`SELECT ${MEETING_COLS} FROM meetings WHERE id = ${id} AND ${NOT_CANCELLED}`);
   if (!meeting) return null;
-  return (await withPeople(db, [meeting]))[0];
+  return (await withPeople(db, [meeting]))[0] ?? null;
+}
+
+export async function loadMeetingFor(
+  c: RouteContext,
+  db: DB,
+  id: number,
+  rule: (meeting: MeetingWithPeople, actor: string) => boolean,
+  deniedMessage?: string,
+): Promise<{ meeting: MeetingWithPeople; actor: string } | Response> {
+  const actor = await loadActorKey(c, db);
+  const meeting = await getMeeting(db, id);
+  if (!meeting) return c.json({ error: MEETING_GONE_ERROR }, 404);
+  if (!rule(meeting, actor)) return deniedMessage ? c.json({ error: deniedMessage }, 403) : c.json({ error: MEETING_GONE_ERROR }, 404);
+  return { meeting, actor };
+}
+
+export async function loadSeriesFollowing(db: DB, meeting: Pick<MeetingRow, "series_id" | "starts_at">): Promise<MeetingRow[]> {
+  return rows<MeetingRow>(db, sql`SELECT ${MEETING_COLS} FROM meetings WHERE series_id = ${meeting.series_id} AND ${NOT_CANCELLED} AND starts_at >= ${meeting.starts_at.toISOString()}::timestamptz ORDER BY starts_at`);
 }
 
 export function readDraft(body: Record<string, unknown>) {
@@ -108,15 +130,15 @@ export function readDraft(body: Record<string, unknown>) {
   const start = new Date(body.start as string).getTime();
   const end = new Date(body.end as string).getTime();
   if (end <= start) throw new MeetingInputError("The meeting must end after it starts.");
-  if (end - start > 24 * HOUR) throw new MeetingInputError("A meeting can be at most one day long.");
+  if (end - start > MEETING_LIMITS.maxMeetingDurationMs) throw new MeetingInputError("A meeting can be at most one day long.");
   const roomId = body.roomId == null || body.roomId === "" ? null : Number(body.roomId);
   if (roomId !== null && !Number.isInteger(roomId)) throw new MeetingInputError("Unknown room.");
-  const attendees = Array.isArray(body.attendees) ? [...new Set(body.attendees.map(String).map((s) => s.trim()).filter(Boolean))].slice(0, 200) : [];
+  const attendees = Array.isArray(body.attendees) ? [...new Set(body.attendees.map(String).map((s) => s.trim()).filter(Boolean))].slice(0, MEETING_LIMITS.maxAttendees) : [];
   const videoType = VIDEO.has(String(body.videoType)) ? String(body.videoType) : "none";
   const videoUrl = String(body.videoUrl ?? "").trim().slice(0, 500);
   if (videoUrl && !/^https:\/\//i.test(videoUrl)) throw new MeetingInputError("A video link must start with https://");
   const reminders = (Array.isArray(body.reminders) ? body.reminders : [])
-    .slice(0, 5)
+    .slice(0, MEETING_LIMITS.maxReminders)
     .map((reminder) => ({
       min: Math.max(5, Math.min(10080, Math.trunc(Number((reminder as { min?: unknown }).min) || 15))),
       ch: (Array.isArray((reminder as { ch?: unknown }).ch) ? ((reminder as { ch: unknown[] }).ch.map(String) as string[]) : ["erp"]).filter((x) => CHANNELS.has(x)),
@@ -124,7 +146,7 @@ export function readDraft(body: Record<string, unknown>) {
   const guestEmails = Array.isArray(body.guestEmails) ? [...new Set(body.guestEmails.map((x) => String(x).trim().toLowerCase()).filter(Boolean))] : [];
   const badEmail = guestEmails.find((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
   if (badEmail) throw new MeetingInputError(`${badEmail} is not an email address.`);
-  if (guestEmails.length > 50) throw new MeetingInputError("At most 50 outside guests.");
+  if (guestEmails.length > MEETING_LIMITS.maxGuestEmails) throw new MeetingInputError(`At most ${MEETING_LIMITS.maxGuestEmails} outside guests.`);
   return { title, start, end, roomId, attendees, videoType, videoUrl, guestEmails, notes: String(body.notes ?? "").slice(0, 5000), reminders };
 }
 
@@ -143,11 +165,6 @@ export async function conflictReply(c: RouteContext, db: DB, meetingDraft: Draft
     },
     409,
   );
-}
-
-export async function nameOf(db: Pick<DB, "execute">, key: string): Promise<string> {
-  const [person] = await rows<{ name: string }>(db, sql`SELECT name FROM meeting_people WHERE person_key = ${key} ORDER BY synced_at DESC LIMIT 1`);
-  return person?.name ?? key;
 }
 
 // The rules live in services/meetings/index.ts (pinned by test/meeting-access.test.mjs).
@@ -189,5 +206,5 @@ export function readRoom(roomInput: Record<string, unknown>) {
   };
 }
 
-export type LinkRow = { id: number; code: string; name: string; room_ids: number[]; length_min: number; days: number[]; from_hour: number; to_hour: number; until: string | null; host_keys: string[]; created_in: string; active: boolean; created_by: string; audience: string };
+export type { LinkRow };
 export const LINK_COLS = sql`id, code, name, room_ids, length_min, days, from_hour, to_hour, until::text AS until, host_keys, created_in, active, created_by, audience`;

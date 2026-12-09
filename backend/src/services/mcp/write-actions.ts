@@ -3,6 +3,7 @@
 import type { McpDb } from "./db";
 
 import { asRecord, asText, type UnknownRecord } from "./coerce.ts";
+import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
 export const ACTIONS_PER_DAY = 30;
@@ -221,8 +222,8 @@ const one = (value: unknown, max: number): string => asText(value).replace(/\s+/
 const clip = (text: string, maxLength: number) => (text.length > maxLength ? text.slice(0, maxLength - 1) + "…" : text);
 
 export function myDayStartIso(nowMs: number): string {
-  const malaysiaTime = new Date(nowMs + 8 * 3600_000);
-  return new Date(Date.UTC(malaysiaTime.getUTCFullYear(), malaysiaTime.getUTCMonth(), malaysiaTime.getUTCDate()) - 8 * 3600_000).toISOString();
+  const malaysiaTime = new Date(nowMs + MALAYSIA_UTC_OFFSET_MS);
+  return new Date(Date.UTC(malaysiaTime.getUTCFullYear(), malaysiaTime.getUTCMonth(), malaysiaTime.getUTCDate()) - MALAYSIA_UTC_OFFSET_MS).toISOString();
 }
 
 export function newActionId(): string {

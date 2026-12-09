@@ -11,7 +11,7 @@ export default function ProfileMenu({ me, onSignOut }: { me: User; onSignOut: ()
   const [isOpen, setIsOpen] = useState(false);
   const close = useCallback(() => setIsOpen(false), []);
   const ref = useOutside<HTMLDivElement>(isOpen, close);
-  const itemClass = "tap flex min-h-10 w-full items-center gap-2.5 px-4 text-left text-body hover:bg-hover";
+  const itemClass = "tap flex min-h-11 w-full sm:min-h-10 items-center gap-2.5 px-4 text-left text-body hover:bg-hover";
 
   return (
     <div ref={ref} className="relative">
@@ -25,14 +25,14 @@ export default function ProfileMenu({ me, onSignOut }: { me: User; onSignOut: ()
           <Avatar name={me.name} size={30} />
           <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-loz-green-ink ring-2 ring-surface" />
         </span>
-        <span className="hidden min-w-0 max-w-[160px] text-left sm:block">
+        <span /* ds-allow-hardcode */ className="hidden min-w-0 max-w-[160px] text-left sm:block">
           <span className="block truncate text-body font-bold leading-tight text-ink">{me.name}</span>
           <span className="block truncate text-label leading-tight text-ink-subtle">{me.roleName ?? me.email ?? me.username}</span>
         </span>
       </button>
 
       {isOpen && (
-        <div role="menu" className="absolute right-0 top-full z-50 mt-1 w-[min(240px,calc(100vw-32px))] rounded-[10px] border border-transparent bg-overlay py-1.5 text-ink shadow-overlay max-sm:fixed max-sm:inset-x-4 max-sm:bottom-4 max-sm:top-auto max-sm:w-auto">
+        <div /* ds-allow-hardcode */ role="menu" className="absolute right-0 top-full z-50 mt-1 w-[min(240px,calc(100vw-32px))] rounded-[10px] border border-transparent bg-overlay py-1.5 text-ink shadow-overlay">
           <div className="border-b border-line px-4 pb-2 pt-1">
             <div className="truncate text-body font-semibold">{me.name}</div>
             <div className="truncate text-label text-ink-subtle">{me.email ?? me.username}</div>

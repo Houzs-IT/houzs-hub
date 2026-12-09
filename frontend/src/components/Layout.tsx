@@ -3,9 +3,9 @@ import { useMeetingsUnread } from "../pages/meetings/kit";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, json, type Perm, type User, type SystemRow } from "../api/client";
-import { AnimatePresence } from "motion/react";
+import { AnimatePresence, useMotionValue } from "motion/react";
 import * as m from "motion/react-m";
-import { BACKDROP_TRANSITION, PANEL_TRANSITION, isDismissDrag } from "../lib/motion-presets";
+import { BACKDROP_TRANSITION, PANEL_TRANSITION } from "../lib/motion-presets";
 import { useIsDesktop } from "../lib/use-is-desktop";
 import { useNewVersion } from "../lib/use-new-version";
 import { useSwipeMenu } from "../lib/use-swipe-menu";
@@ -94,7 +94,9 @@ export default function Layout() {
   const isOutdated = useNewVersion();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   useEffect(() => setIsMenuOpen(false), [pathname, search]);
-  useSwipeMenu(isMenuOpen, setIsMenuOpen);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const menuX = useMotionValue(0);
+  useSwipeMenu(isMenuOpen, setIsMenuOpen, menuX, sidebarRef, CLOSED_SIDEBAR_X_PX);
   const isDesktop = useIsDesktop();
   const isMenuShown = isDesktop || isMenuOpen;
   useEffect(() => {
@@ -103,7 +105,6 @@ export default function Layout() {
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [isMenuOpen]);
-  const sidebarRef = useRef<HTMLElement>(null);
   const openMenuButtonRef = useRef<HTMLButtonElement>(null);
   const closeMenuButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -211,7 +212,7 @@ export default function Layout() {
 
   return (
     <HubContext.Provider value={{ ...base, stats, version, changedCode, refresh, setMe }}>
-      <div className="flex h-full">
+      <div className="flex h-full max-lg:touch-pan-y max-lg:touch-pinch-zoom">
         <AnimatePresence>
           {isMenuOpen && !isDesktop && (
             <m.div
@@ -227,15 +228,10 @@ export default function Layout() {
         </AnimatePresence>
         <m.aside
           ref={sidebarRef}
-          data-own-swipe
+          style={{ x: menuX }}
           initial={false}
           animate={isMenuShown ? { x: 0, visibility: "visible" } : { x: CLOSED_SIDEBAR_X_PX, transitionEnd: { visibility: "hidden" } }}
           transition={PANEL_TRANSITION}
-          drag={isMenuShown && !isDesktop ? "x" : false}
-          dragConstraints={{ left: 0, right: 0 }}
-          dragElastic={{ left: 1, right: 0 }}
-          dragMomentum={false}
-          onDragEnd={(_event, drag) => isDismissDrag(-drag.offset.x, -drag.velocity.x) && setIsMenuOpen(false)}
           onAnimationComplete={() => isMenuOpen && !isDesktop && !sidebarRef.current?.contains(document.activeElement) && closeMenuButtonRef.current?.focus()}
           className={`fixed inset-y-0 left-0 z-40 flex w-[min(18rem,calc(100vw-3.5rem))] shrink-0 flex-col bg-sidebar max-lg:h-dvh lg:relative lg:w-60 ${
             isMenuOpen ? "max-lg:shadow-2xl" : ""

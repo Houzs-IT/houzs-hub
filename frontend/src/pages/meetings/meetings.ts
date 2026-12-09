@@ -4,6 +4,10 @@ export const HOUR = 3_600_000;
 export const DAY = 86_400_000;
 export const GRID_FROM = 7;
 export const GRID_TO = 23;
+export const MIN_DRAG_SLOT_MS = 30 * MIN;
+export const DEFAULT_SLOT_MS = HOUR;
+export const DEFAULT_REPEAT_SPAN_DAYS = 56;
+export const MALAYSIA_OFFSET_MS = 8 * HOUR;
 
 export type Closure = { id?: number; from: string; to: string; reason: string };
 export type Room = {
@@ -70,7 +74,7 @@ export type GuestLink = {
   booked: number;
   audience?: string;
 };
-export type Conflict = {
+type Conflict = {
   room: { id: number; title: string; start: number; end: number; organizer: string } | null;
   people: { key: string; meeting: { id: number; title: string; start: number; end: number } }[];
   rules: string[];
@@ -133,14 +137,12 @@ export const isoDay = (timestamp: number) => {
   const date = new Date(timestamp);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
-export const fromIsoDay = (isoDate: string) => {
+const fromIsoDay = (isoDate: string) => {
   const [year, month, day] = isoDate.split("-").map(Number);
   return new Date(year, month - 1, day).getTime();
 };
-export const hhmm = (timestamp: number) => {
-  const date = new Date(timestamp);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-};
+export const minutesToHhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+export const hhmm = (timestamp: number) => minutesToHhmm(minutesOfDay(timestamp));
 export const withTime = (dayIso: string, time: string) => {
   const [hour, minute] = time.split(":").map(Number);
   return atHour(fromIsoDay(dayIso), hour, minute);
@@ -151,14 +153,27 @@ export const minutesOfDay = (timestamp: number) => {
   return date.getHours() * 60 + date.getMinutes();
 };
 
-export function fmtTime(timestamp: number): string {
-  const date = new Date(timestamp);
-  let hour = date.getHours();
-  const minute = date.getMinutes();
-  const meridiem = hour >= 12 ? "pm" : "am";
-  hour = hour % 12 || 12;
-  return minute ? `${hour}:${String(minute).padStart(2, "0")}${meridiem}` : `${hour}${meridiem}`;
+export function minutesToClock(minutesOfDayValue: number): string {
+  const hour = Math.floor(minutesOfDayValue / 60);
+  return `${hour % 12 || 12}:${String(minutesOfDayValue % 60).padStart(2, "0")} ${hour % 24 >= 12 ? "PM" : "AM"}`;
 }
+export const fmtTime = (timestamp: number): string => minutesToClock(minutesOfDay(timestamp));
+export type MinutesStyle = "long" | "compact" | "decimal";
+export function fmtMinutes(minutes: number, style: MinutesStyle): string {
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (style === "decimal") return `${minutes / 60} h`;
+  if (style === "compact") return rest ? `${hours}h ${rest}m` : `${hours}h`;
+  return rest ? `${hours} h ${rest} min` : `${hours} h`;
+}
+export const hourLabel = (hour: number, { isCompact = false }: { isCompact?: boolean } = {}) => `${hour % 12 || 12}${hour < 12 ? (isCompact ? "a" : " AM") : isCompact ? "p" : " PM"}`;
+export function dragRangeToSlot(day: number, startMinute: number, endMinute: number): { start: number; end: number } {
+  const start = atHour(day, 0) + Math.min(startMinute, endMinute) * MIN;
+  const end = atHour(day, 0) + Math.max(startMinute, endMinute) * MIN;
+  return { start, end: end - start < MIN_DRAG_SLOT_MS ? start + DEFAULT_SLOT_MS : end };
+}
+export const floorLabel = (floor: string) => (/^\d+$/.test(floor.trim()) ? `Level ${floor.trim()}` : floor);
 export const fmtRange = (startTime: number, endTime: number) => `${fmtTime(startTime)} - ${fmtTime(endTime)}`;
 export function fmtDay(timestamp: number): string {
   const date = new Date(timestamp);
@@ -234,6 +249,12 @@ export function layoutDay<T extends { start: number; end: number }>(items: T[]):
   flush();
   return out;
 }
+
+export const STATUS_TONE = {
+  live: "bg-synced-bg text-synced",
+  ended: "bg-surface-2 text-ink-secondary",
+  scheduled: "bg-primary-soft text-primary-ink",
+} satisfies Record<Meeting["status"], string>;
 
 export type ColorBy = "room" | "company" | "me";
 // Companies reuse these in order (orange first, so Houzs green and the next company differ).
@@ -335,7 +356,7 @@ export const REMINDER_OPTIONS: [number, string][] = [
 ];
 export const remLabel = (min: number) => REMINDER_OPTIONS.find(([v]) => v === min)?.[1] ?? `${min} minutes before`;
 
-export const MEETINGS_TABS = ["calendar", "mine", "rooms", "links", "email", "log"] as const;
+const MEETINGS_TABS = ["calendar", "mine", "rooms", "links", "email", "log"] as const;
 export type MeetingsTab = (typeof MEETINGS_TABS)[number];
 export const isMeetingsTab = (v: string | null): v is MeetingsTab => !!v && (MEETINGS_TABS as readonly string[]).includes(v);
 export const VIEWS = ["day", "week", "workweek", "month", "rooms", "list"] as const;
