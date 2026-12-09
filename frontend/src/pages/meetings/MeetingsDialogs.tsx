@@ -194,19 +194,45 @@ const REPEAT_OPTIONS = (start: number): [Draft["repeat"], string][] => [
 ];
 
 // Over-full rooms warn but still book.
-function RoomPicker({ rooms, d: draft, busyRooms, onRoom, compact, onOnline }: { rooms: Room[]; d: Draft; busyRooms: Set<number>; onRoom: (id: number | null) => void; compact: boolean; onOnline: (() => void) | null }) {
-  const [online, setOnline] = useState(draft.roomId === null && draft.id !== null);
-  const count = 1 + draft.attendees.length;
-  const best = bestRoom(rooms, count, busyRooms);
-  const room = rooms.find((roomOption) => roomOption.id === draft.roomId);
+function VideoCallField({ draft, canMakeMeet, isOnline, savedMeetUrl, onChange, onRemove }: { draft: Draft; canMakeMeet: boolean; isOnline: boolean; savedMeetUrl: string; onChange: (patch: Partial<Draft>) => void; onRemove: () => void }) {
+  const isMeetMadeOnSave = draft.videoType === "meet" && canMakeMeet && !draft.videoUrl;
+  const pickVideo = (videoType: "meet" | "link"): void => onChange(videoType === "meet" && draft.videoType !== "meet" ? { videoType, videoUrl: savedMeetUrl } : { videoType });
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" className={chip(!online)} onClick={() => { setOnline(false); if (draft.roomId === null) onRoom(best?.id ?? null); }}>In person</button>
-        <button type="button" className={chip(online)} onClick={() => { setOnline(true); onRoom(null); onOnline?.(); }}>Online</button>
-        {online
-          ? <span className="min-w-0 flex-1 text-meta font-normal text-ink-muted">No room. Only people in it can see it.</span>
-          : <select aria-label="Room" className={cn(FIELD_BOX, "field-select min-w-[12rem] flex-1 truncate")} value={draft.roomId ?? ""} onChange={(event) => onRoom(event.target.value ? Number(event.target.value) : null)}>
+        <span className={cn(LABEL_ROW, "text-meta text-ink-secondary")}><Video size={14} className="text-ink-muted" aria-hidden="true" />{isOnline ? "Join by" : "Video call"}</span>
+        <button type="button" className={chip(draft.videoType === "meet")} onClick={() => pickVideo("meet")}>Google Meet</button>
+        <button type="button" className={chip(draft.videoType === "link")} onClick={() => pickVideo("link")}>Paste a link</button>
+        {!isOnline && <button type="button" aria-label="Remove video call" className={ICON_BTN} onClick={onRemove}><X size={15} /></button>}
+        {isMeetMadeOnSave && <span className={FIELD_HINT}>Link made when you save</span>}
+      </div>
+      {draft.videoType !== "none" && !isMeetMadeOnSave && <input className={FIELD_CONTROL} aria-label="Video link" placeholder={draft.videoType === "meet" && !canMakeMeet ? "Meet is not connected here. Paste a Meet link" : "https://... (you can add it later)"} value={draft.videoUrl} onChange={(event) => onChange({ videoUrl: event.target.value })} />}
+    </div>
+  );
+}
+
+function RoomPicker({ rooms, d: draft, busyRooms, compact, canMakeMeet, onChange }: { rooms: Room[]; d: Draft; busyRooms: Set<number>; compact: boolean; canMakeMeet: boolean; onChange: (patch: Partial<Draft>) => void }) {
+  const [online, setOnline] = useState(draft.roomId === null && draft.id !== null);
+  const [isAddingVideo, setIsAddingVideo] = useState(draft.videoType !== "none");
+  const [savedMeetUrl] = useState(draft.videoType === "meet" ? draft.videoUrl : "");
+  const count = 1 + draft.attendees.length;
+  const best = bestRoom(rooms, count, busyRooms);
+  const room = rooms.find((roomOption) => roomOption.id === draft.roomId);
+  const onRoom = (id: number | null): void => onChange({ roomId: id });
+  const startVideo = (): Partial<Draft> => (draft.videoType === "none" ? { videoType: "meet", videoUrl: savedMeetUrl } : {});
+  const handlePickInPerson = (): void => { setOnline(false); setIsAddingVideo(draft.videoType !== "none"); if (draft.roomId === null) onRoom(best?.id ?? null); };
+  const handlePickOnline = (): void => { setOnline(true); onChange({ roomId: null, ...startVideo() }); };
+  const handleAddVideo = (): void => { setIsAddingVideo(true); onChange(startVideo()); };
+  const handleRemoveVideo = (): void => { setIsAddingVideo(false); onChange({ videoType: "none", videoUrl: "" }); };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button type="button" className={chip(!online)} onClick={handlePickInPerson}>In person</button>
+        <button type="button" className={chip(online)} onClick={handlePickOnline}>Online</button>
+      </div>
+      {online
+        ? <span className="text-meta font-normal text-ink-muted">No room. Only people in it can see it.</span>
+        : <select aria-label="Room" className={cn(FIELD_BOX, "field-select w-full min-w-0 truncate")} value={draft.roomId ?? ""} onChange={(event) => onRoom(event.target.value ? Number(event.target.value) : null)}>
             <option value="" disabled>Pick a room</option>
             {rooms.filter((roomOption) => roomOption.active).map((roomOption) => (
               <option key={roomOption.id} value={roomOption.id}>
@@ -214,7 +240,6 @@ function RoomPicker({ rooms, d: draft, busyRooms, onRoom, compact, onOnline }: {
               </option>
             ))}
           </select>}
-      </div>
       {!online && (
         <>
           {room && room.seats < count && (
@@ -231,12 +256,15 @@ function RoomPicker({ rooms, d: draft, busyRooms, onRoom, compact, onOnline }: {
           {room && !inUsualHours(room, draft.start, draft.end) && <div className="text-meta text-warning-text">Outside this room's usual hours ({room.open_from}:00 - {room.open_to}:00). You can still book it; it counts as after hours.</div>}
         </>
       )}
+      {online || isAddingVideo
+        ? <VideoCallField draft={draft} canMakeMeet={canMakeMeet} isOnline={online} savedMeetUrl={savedMeetUrl} onChange={onChange} onRemove={handleRemoveVideo} />
+        : <button type="button" className="tap h-8 self-start text-meta font-semibold text-primary" onClick={handleAddVideo}>+ Add video call</button>}
     </div>
   );
 }
 
 export function QuickBook(props: {
-  draft: Draft; rooms: Room[]; people: Person[]; busyRooms: Set<number>; saving: boolean;
+  draft: Draft; rooms: Room[]; people: Person[]; busyRooms: Set<number>; saving: boolean; canMakeMeet: boolean;
   onClose: () => void; onMore: (draft: Draft) => void; onSave: (draft: Draft) => void;
 }) {
   const [draft, setDraft] = useState(props.draft);
@@ -255,7 +283,7 @@ export function QuickBook(props: {
           </label>
           <div className={cn(LABEL_ROW, "text-body text-ink-secondary")}><Calendar size={14} className="text-ink-muted" aria-hidden="true" />{fmtDayLong(draft.start)} · <b className="font-semibold text-ink">{fmtRange(draft.start, draft.end)}</b></div>
           <div className={FIELD_LABEL}><span className={LABEL_ROW}><MapPin size={14} className="text-ink-muted" aria-hidden="true" />Where</span>
-            <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRooms} onRoom={(id) => setDraft({ ...draft, roomId: id })} compact onOnline={null} />
+            <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRooms} compact canMakeMeet={props.canMakeMeet} onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))} />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <label className={FIELD_LABEL}><span className={LABEL_ROW}><Repeat size={14} className="text-ink-muted" aria-hidden="true" />Repeat</span>
@@ -522,8 +550,6 @@ export function MeetingEditor(props: {
 }) {
   const [draft, setDraft] = useState<Draft>(props.draft);
   const [isChangingOrganiser, setIsChangingOrganiser] = useState(false);
-  const savedMeetUrl = props.draft.videoType === "meet" ? props.draft.videoUrl : "";
-  const isMeetMadeOnSave = draft.videoType === "meet" && props.canMakeMeet && !draft.videoUrl;
   const [tab, setTab] = useState<"people" | "find">("people");
   const [isShowingMoreOptions, setIsShowingMoreOptions] = useState(false);
   const extraRowsHidden = isShowingMoreOptions ? "" : "max-sm:hidden";
@@ -565,15 +591,7 @@ export function MeetingEditor(props: {
             )}
             {!props.isNew && draft.seriesId && <span className="self-start rounded-full bg-surface-2 px-2.5 py-1 text-meta font-semibold">Repeating</span>}
             <div className={FIELD_LABEL}><span className={LABEL_ROW}><MapPin size={14} className="text-ink-muted" aria-hidden="true" />Where</span>
-              <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRoomsFor(draft)} onRoom={(id) => set({ roomId: id })} compact={false}
-                onOnline={() => { if (draft.videoType === "none") set({ videoType: "meet", videoUrl: savedMeetUrl }); }} />
-            </div>
-            <div className={FIELD_LABEL}><span className={LABEL_ROW}><Video size={14} className="text-ink-muted" aria-hidden="true" />Video call</span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {([["meet", "Google Meet"], ["link", "Paste a link"], ["none", "None"]] as const).map(([k, l]) => <button key={k} type="button" className={chip(draft.videoType === k)} onClick={() => set(k === "meet" && draft.videoType !== "meet" ? { videoType: k, videoUrl: savedMeetUrl } : { videoType: k })}>{l}</button>)}
-                {isMeetMadeOnSave && <span className={FIELD_HINT}>Link made when you save</span>}
-              </div>
-              {draft.videoType !== "none" && !isMeetMadeOnSave && <input className={FIELD_CONTROL} aria-label="Video link" placeholder={draft.videoType === "meet" && !props.canMakeMeet ? "Meet is not connected here. Paste a Meet link" : "https://... (you can add it later)"} value={draft.videoUrl} onChange={(event) => set({ videoUrl: event.target.value })} />}
+              <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRoomsFor(draft)} compact={false} canMakeMeet={props.canMakeMeet} onChange={set} />
             </div>
             <RemindersField reminders={draft.reminders} onChange={(reminders) => set({ reminders })} className={extraRowsHidden} />
             <label className={cn(FIELD_LABEL, extraRowsHidden)}><span className={LABEL_ROW}><StickyNote size={14} className="text-ink-muted" aria-hidden="true" />Notes</span>

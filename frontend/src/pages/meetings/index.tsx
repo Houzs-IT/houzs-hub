@@ -180,7 +180,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
           onCancel={() => setScopeAsk({ act: "cancel", draft: draftFrom(detail.m), m: detail.m })}
           onStart={() => void act(detail.m, "start")} onEnd={() => void act(detail.m, "end")} />
       )}
-      {quick && <QuickBook draft={quick} rooms={rooms} people={boot?.people ?? []} busyRooms={busyRoomsFor(quick)} saving={saving} onClose={() => setQuick(null)} onMore={(d) => { setQuick(null); setPendingFiles([]); setEditor({ draft: d, isNew: true }); }} onSave={(d) => void save(d, true)} />}
+      {quick && <QuickBook draft={quick} rooms={rooms} people={boot?.people ?? []} busyRooms={busyRoomsFor(quick)} saving={saving} canMakeMeet={Boolean(boot?.meetConnected)} onClose={() => setQuick(null)} onMore={(d) => { setQuick(null); setPendingFiles([]); setEditor({ draft: d, isNew: true }); }} onSave={(d) => void save(d, true)} />}
       {editor && (
         <MeetingEditor draft={editor.draft} isNew={editor.isNew} me={me} rooms={rooms} people={boot?.people ?? []} peopleMap={people} meetings={meetings} now={now}
           canMakeMeet={Boolean(boot?.meetConnected)}
