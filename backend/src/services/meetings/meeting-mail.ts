@@ -141,12 +141,11 @@ function whereText(meeting: MailMeeting): string {
 const organiserField = (organizer: Person): Row => ["Organiser", esc(organizer.department ? `${organizer.name} (${organizer.department})` : organizer.name)];
 const videoLinkFields = (meeting: MailMeeting): Row[] =>
   !meeting.room && meeting.videoUrl ? [["Link", `<a href="${esc(meeting.videoUrl)}" style="color:#0f5c4c">${esc(meeting.videoUrl)}</a>`]] : [];
+const erpButton = (erp: string | null) => (erp ? { label: "Open in ERP", url: erp } : undefined);
 const joinButton = (meeting: MailMeeting, erp: string | null) =>
   !meeting.room && meeting.videoUrl
     ? { label: meeting.videoType === "meet" ? "Join Google Meet" : meeting.videoType === "zoom" ? "Join Zoom" : "Join the meeting", url: meeting.videoUrl }
-    : erp
-      ? { label: "Open in ERP", url: erp }
-      : undefined;
+    : erpButton(erp);
 const initialsOf = (name: string) => {
   const words = name.trim().split(/\s+/).filter(Boolean);
   return ((words[0]?.[0] ?? "") + (words.length > 1 ? (words.at(-1)?.[0] ?? "") : "")).toUpperCase();
@@ -173,7 +172,7 @@ export function renderInvite(meeting: MailMeeting, by: string, organizer: Person
   if (meeting.notes) facts.push(["Agenda", esc(meeting.notes).replace(/\n/g, "<br>")]);
   const heading = `${by} invited you to ${meeting.title}`;
   const foot = `You'll get a reminder before it starts. Ask ${organizer.name} if you have questions.`;
-  const button = erp ? { label: "Open in ERP", url: erp } : joinButton(meeting, null);
+  const button = erpButton(erp) ?? joinButton(meeting, null);
   return {
     subject: `Invitation: ${meeting.title}, ${shortDay(meeting.start)}, ${time(meeting.start)}`,
     html: card({ brand, pill: { text: "Meeting invitation", tone: "green" }, heading, facts, button, foot }),
@@ -202,7 +201,7 @@ export function renderChanged(meeting: MailMeeting, by: string, before: { start:
   const facts: Row[] = [timeField, whereField(meeting.room, whereText(meeting), brand.assetBase), ...videoLinkFields(meeting)];
   const heading = moved ? `${by} moved ${meeting.title}` : `${by} changed ${meeting.title}`;
   const foot = `Your reminder is now set for the new time. If you can't make it, let ${organizer.name} know.`;
-  const button = erp ? { label: "Open in ERP", url: erp } : undefined;
+  const button = erpButton(erp);
   return {
     subject: moved ? `Moved: ${meeting.title} is now ${shortDay(meeting.start)}, ${time(meeting.start)}` : `Changed: ${meeting.title}, ${shortDay(meeting.start)}, ${time(meeting.start)}`,
     html: card({ brand, pill: { text: moved ? "⚠︎ RESCHEDULED" : "⚠︎ UPDATED", tone: "amber" }, heading, facts, button, foot }),
@@ -249,7 +248,7 @@ export function renderGuestNotice(booking: { guestName: string; company: string;
   ];
   const heading = `${booking.guestName}${booking.company ? ` from ${booking.company}` : ""} booked a room`;
   const foot = "To cancel, open the meeting in the ERP. The guest gets an email when you do.";
-  const button = erp ? { label: "Open in ERP", url: erp } : undefined;
+  const button = erpButton(erp);
   return {
     subject: `Guest booking: ${booking.company || booking.guestName}, ${booking.roomName}, ${shortDay(booking.start)}, ${time(booking.start)}`,
     html: card({ brand, pill: { text: "Guest booking", tone: "green" }, heading, facts, button, foot }),
