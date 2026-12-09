@@ -7,7 +7,7 @@ export const errorText = (error: unknown, fallback?: string): string => (error i
 
 export function RemovableChip({ label, removeLabel, onRemove, className }: { label: ReactNode; removeLabel: string; onRemove: () => void; className?: string }) {
   return (
-    <span className={cn("inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-meta font-normal text-primary-ink", className)}>
+    <span className={cn("inline-flex h-7 items-center gap-1 rounded-full bg-primary-soft pl-2.5 pr-1 text-meta text-primary-ink", className)}>
       {label}
       <button type="button" aria-label={removeLabel} className="tap inline-flex items-center justify-center rounded-full p-0.5" onClick={onRemove}><X size={13} /></button>
     </span>

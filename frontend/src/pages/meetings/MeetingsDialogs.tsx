@@ -267,7 +267,7 @@ export function QuickBook(props: {
           <div className={FIELD_LABEL}><span className={LABEL_ROW}><Users size={14} className="text-ink-muted" aria-hidden="true" />People</span>
             {draft.attendees.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {draft.attendees.map((personKey) => <RemovableChip key={personKey} label={props.people.find((x) => x.key === personKey)?.name ?? personKey} removeLabel={`Remove ${personKey}`} onRemove={() => setDraft({ ...draft, attendees: draft.attendees.filter((a) => a !== personKey) })} />)}
+                {draft.attendees.map((personKey) => <RemovableChip key={personKey} className="font-normal" label={props.people.find((x) => x.key === personKey)?.name ?? personKey} removeLabel={`Remove ${personKey}`} onRemove={() => setDraft({ ...draft, attendees: draft.attendees.filter((a) => a !== personKey) })} />)}
               </div>
             )}
             <PersonSearch people={props.people} exclude={[draft.organizer, ...draft.attendees]} placeholder="Add people by name" onPick={(personKey) => setDraft({ ...draft, attendees: [...draft.attendees, personKey] })} />
