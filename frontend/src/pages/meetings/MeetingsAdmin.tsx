@@ -244,7 +244,7 @@ export function LinkDialog({ people, saving, error, onClose, onSave }: {
   const needle = searchText.trim().toLowerCase();
   // Names appear only while searching, so the dialog is never a wall of names.
   const pool = needle ? people.filter((person) => `${person.name} ${person.company} ${person.department}`.toLowerCase().includes(needle)).slice(0, 30) : [];
-  const toggle = (hostKey: string) => setLinkDraft({ ...linkDraft, hosts: linkDraft.hosts.includes(hostKey) ? linkDraft.hosts.filter((hostKey) => hostKey !== hostKey) : [...linkDraft.hosts, hostKey] });
+  const toggle = (hostKey: string) => setLinkDraft({ ...linkDraft, hosts: linkDraft.hosts.includes(hostKey) ? linkDraft.hosts.filter((existingKey) => existingKey !== hostKey) : [...linkDraft.hosts, hostKey] });
   return (
     <Veil onClose={onClose} label="Guest link">
       <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); if (!saving) onSave(linkDraft); }}>
