@@ -33,6 +33,12 @@ router.get("/meetings/:id{[0-9]+}", async (c) => {
 });
 
 const PAST_TIME_ERROR = "That time has passed. Pick a later one.";
+const JOIN_LINK_ERROR = "An online meeting needs a video link. Paste one, or pick a room.";
+
+function missingJoinLinkError(draft: { roomId: number | null; videoUrl: string }, meetError: string | null): string | null {
+  if (draft.roomId !== null || draft.videoUrl) return null;
+  return meetError ? `${meetError} ${JOIN_LINK_ERROR}` : JOIN_LINK_ERROR;
+}
 
 router.post("/meetings", async (c) => {
   const db = getDb(c.env);
@@ -52,6 +58,8 @@ router.post("/meetings", async (c) => {
   if (blocked) return blocked;
   const meet = await fillMeetLink(c.env, meetingDraft.videoType, meetingDraft.videoUrl);
   meetingDraft.videoUrl = meet.videoUrl;
+  const joinLinkError = missingJoinLinkError(meetingDraft, meet.meetError);
+  if (joinLinkError) return c.json({ error: joinLinkError }, 400);
 
   const created = await createMeetings(c.env, db, { draft: meetingDraft, actor, organizer, people, starts, seriesId, createdIn: c.get("systemCode"), now });
   if (created.status === "clash") return (await conflictReply(c, db, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
@@ -77,6 +85,8 @@ router.patch("/meetings/:id{[0-9]+}", async (c) => {
   if (blocked) return blocked;
   const meet = await fillMeetLink(c.env, meetingDraft.videoType, meetingDraft.videoUrl);
   meetingDraft.videoUrl = meet.videoUrl;
+  const joinLinkError = missingJoinLinkError(meetingDraft, meet.meetError);
+  if (joinLinkError) return c.json({ error: joinLinkError }, 400);
 
   const targets = scope === "following" ? await loadSeriesFollowing(db, meeting) : [meeting];
 

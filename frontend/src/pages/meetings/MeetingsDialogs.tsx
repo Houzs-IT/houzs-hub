@@ -206,7 +206,10 @@ function VideoCallField({ draft, canMakeMeet, isOnline, savedMeetUrl, onChange, 
         {!isOnline && <button type="button" aria-label="Remove video call" className={ICON_BTN} onClick={onRemove}><X size={15} /></button>}
         {isMeetMadeOnSave && <span className={FIELD_HINT}>Link made when you save</span>}
       </div>
-      {draft.videoType !== "none" && !isMeetMadeOnSave && <input className={FIELD_CONTROL} aria-label="Video link" placeholder={draft.videoType === "meet" && !canMakeMeet ? "Meet is not connected here. Paste a Meet link" : "https://... (you can add it later)"} value={draft.videoUrl} onChange={(event) => onChange({ videoUrl: event.target.value })} />}
+      {draft.videoType !== "none" && !isMeetMadeOnSave && <input type="url" required={isOnline} className={FIELD_CONTROL} aria-label="Video link"
+        placeholder={isOnline ? (draft.videoType === "meet" && !canMakeMeet ? "Meet is not connected here. Paste a Meet link" : "https://...") : "https://... (you can add it later)"}
+        value={draft.videoUrl} onChange={(event) => onChange({ videoUrl: event.target.value })} />}
+      {isOnline && !isMeetMadeOnSave && !draft.videoUrl && <span className={FIELD_HINT}>Paste the link people join with. An online meeting needs one.</span>}
     </div>
   );
 }
