@@ -1,16 +1,14 @@
 import { useState, type ReactElement } from "react";
 import { GuestDayPicker } from "./GuestDayPicker";
 import { GuestDetailsSection } from "./GuestDetailsSection";
-import { GuestMeetingSection } from "./GuestMeetingSection";
-import { GuestPreviewAside } from "./GuestPreviewAside";
 import { GuestRoomRows } from "./GuestRoomRows";
 import { GuestShell } from "./GuestShell";
 import { GuestTimeFields } from "./GuestTimeFields";
 import {
   EMPTY_BOOKING_FORM, buildBookingPayload, buildBookingSummary, buildPreviewGroups, countFilledSteps, departmentsFor, findClash, isOurCompany, missingFields,
-  type Booking, type BookingForm, type Company, type LinkInfo,
+  type Booking, type BookingForm, type Company, type LinkInfo, type PreviewGroup,
 } from "./guest-booking";
-import { CARD, STEP } from "./guest-booking-styles";
+import { CARD, FIELD, INPUT, STEP } from "./guest-booking-styles";
 import { useBookRoom } from "./use-guest-booking-actions";
 import { useDayAvailability } from "./use-day-availability";
 import { useRoomTimeSelection } from "./use-room-time-selection";
@@ -67,5 +65,40 @@ export function GuestBookingForm({ code, link, companies, nowMs, onBooked }: Pro
         <button type="button" disabled={!isReady || isSending} onClick={handleBook} className="h-12 shrink-0 rounded-xl bg-primary px-5 font-bold text-primary-on disabled:opacity-50">{isSending ? "Booking..." : "Book"}</button>
       </div>
     </GuestShell>
+  );
+}
+
+function GuestMeetingSection({ bookingForm, onChange }: { bookingForm: BookingForm; onChange: (next: BookingForm) => void }): ReactElement {
+  return (
+    <section className={CARD}>
+      <div className={STEP}>3 · Meeting</div>
+      <label className={FIELD}>Meeting title<input className={INPUT} placeholder="e.g. Delivery schedule review" value={bookingForm.title} onChange={(event) => onChange({ ...bookingForm, title: event.target.value })} /></label>
+      <div className="flex items-center justify-between gap-3">
+        <div><div className="text-ink">How many people</div><div className="text-body text-ink-muted">Including you and any visitors</div></div>
+        <div className="flex h-12 items-center rounded-xl border border-border">
+          <button type="button" aria-label="Fewer people" className="h-full w-12 text-heading-lg" onClick={() => onChange({ ...bookingForm, people: Math.max(1, bookingForm.people - 1) })}>−</button>
+          <output className="min-w-[40px] text-center text-heading font-semibold tabular-nums">{bookingForm.people}</output>
+          <button type="button" aria-label="More people" className="h-full w-12 text-heading-lg" onClick={() => onChange({ ...bookingForm, people: Math.min(200, bookingForm.people + 1) })}>+</button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function GuestPreviewAside({ filledCount, groups }: { filledCount: number; groups: PreviewGroup[] }): ReactElement {
+  return (
+    <aside className={`${CARD} sticky top-4 hidden lg:flex`} aria-label="Preview">
+      <div><div className={STEP}>Preview</div><div className="text-heading-lg font-bold">Your booking</div></div>
+      <div className="flex flex-col gap-1.5">
+        <div className="text-body text-ink-muted">{filledCount} of 9 filled</div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-surface-2"><div className="h-full bg-primary transition-[width]" style={{ width: `${(filledCount / 9) * 100}%` }} /></div>
+      </div>
+      {groups.map(([group, rows]) => (
+        <div key={group} className="flex flex-col gap-1 border-t border-border/60 pt-3">
+          <b>{group}</b>
+          {rows.map(([k, v]) => <div key={k} className="grid grid-cols-[96px_minmax(0,1fr)] gap-2 text-body-lg"><span className="text-ink-muted">{k}</span><span className={v ? "break-words" : "text-ink-muted"}>{v || "Not filled yet"}</span></div>)}
+        </div>
+      ))}
+    </aside>
   );
 }
