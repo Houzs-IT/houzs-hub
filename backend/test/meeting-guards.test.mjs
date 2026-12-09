@@ -7,7 +7,7 @@ const bodyOf = (source, start) => {
   const from = source.indexOf(start);
   assert.ok(from >= 0, `${start} is missing`);
   const rest = source.slice(from);
-  return rest.slice(0, rest.search(/\r?\n\}\r?\n/));
+  return rest.slice(0, rest.search(/\r?\n\}\)?;?\r?\n/));
 };
 
 test("the guest daily limit locks email before phone, then counts", () => {
