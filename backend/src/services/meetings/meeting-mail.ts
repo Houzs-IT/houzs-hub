@@ -80,7 +80,7 @@ function erpUrl(env: Env, system: string): string | null {
   }
 }
 
-type Row = [string, string];
+type Row = [label: string, html: string, text?: string];
 type MailRoom = { name: string; floor: string; location: string; address?: string };
 type Tone = "green" | "blue" | "amber" | "red";
 const TONES: Record<Tone, { background: string; text: string }> = {
@@ -122,9 +122,9 @@ const decodeEntities = (text: string) => text.replace(/&lt;/g, "<").replace(/&gt
 const stripTags = (html: string) => html.replace(/<br>/g, ", ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim();
 const linkToText = (_match: string, href: string, label: string) => (stripTags(label) === href ? href : `${stripTags(label)}: ${href}`);
 const plain = (heading: string, rows: Row[], extra: string[]) =>
-  [heading, "", ...rows.map(([label, value]) => `${label}: ${decodeEntities(stripTags(value.replace(/<a href="([^"]+)"[^>]*>(.*?)<\/a>/g, linkToText)))}`), "", ...extra].join("\n");
+  [heading, "", ...rows.map(([label, value, text]) => `${label}: ${text ?? decodeEntities(stripTags(value.replace(/<a href="([^"]+)"[^>]*>(.*?)<\/a>/g, linkToText)))}`), "", ...extra].join("\n");
 
-const timeRange = (span: { start: number; end: number }) => `${esc(day(span.start))} · ${time(span.start)} - ${time(span.end)}`;
+const timeRange = (span: { start: number; end: number }) => `${esc(day(span.start))}<br>${time(span.start)} - ${time(span.end)}`;
 const whenField = (span: { start: number; end: number }): Row => ["When", `${timeRange(span)} (Malaysia time)`];
 const mapsUrl = (address: string) => `https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(address)}`;
 const mapLink = (address: string, assetBase: string) =>
@@ -147,6 +147,23 @@ const joinButton = (meeting: MailMeeting, erp: string | null) =>
     : erp
       ? { label: "Open in the ERP", url: erp }
       : undefined;
+const initialsOf = (name: string) => {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  return ((words[0]?.[0] ?? "") + (words.length > 1 ? (words.at(-1)?.[0] ?? "") : "")).toUpperCase();
+};
+const contactLink = (href: string, icon: string, label: string, assetBase: string) =>
+  `<div><a href="${esc(href)}" style="display:inline-block;padding:11px 0;line-height:22px;color:#0f5c4c;font-size:14px;text-decoration:none"><img src="${esc(assetBase)}/${icon}" width="14" height="14" alt="" style="display:inline-block;border:0;width:14px;height:14px;vertical-align:-2px">&nbsp;&nbsp;${esc(label)}</a></div>`;
+function guestField(guest: { guestName: string; company: string; phone: string; email: string }, assetBase: string): Row {
+  const dialNumber = guest.phone.replace(/[^\d+]/g, "");
+  const details = [
+    `<div style="font-weight:bold">${esc(guest.guestName)}</div>`,
+    guest.company ? `<div style="font-size:14px;color:#5b655f">${esc(guest.company)}</div>` : "",
+    dialNumber ? contactLink(`tel:${dialNumber}`, "phone.png", guest.phone, assetBase) : "",
+    guest.email ? contactLink(`mailto:${encodeURIComponent(guest.email).replace("%40", "@")}`,"mail.png", guest.email, assetBase) : "",
+  ].join("");
+  const html = `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="36" style="width:36px;vertical-align:top;padding-right:12px"><div style="width:36px;height:36px;line-height:36px;border-radius:18px;background:#e3f1ea;color:#0f5c4c;font-size:13px;font-weight:bold;text-align:center">${esc(initialsOf(guest.guestName))}</div></td><td style="vertical-align:top">${details}</td></tr></table>`;
+  return ["Guest", html, [guest.guestName, guest.company, guest.phone, guest.email].filter(Boolean).join(", ")];
+}
 const buttonLine = (button: { label: string; url: string } | undefined) => (button ? `${button.label}: ${button.url}` : "");
 
 export function renderInvite(meeting: MailMeeting, by: string, organizer: Person, people: Person[], erp: string | null, brand: Brand): Rendered {
@@ -155,7 +172,7 @@ export function renderInvite(meeting: MailMeeting, by: string, organizer: Person
   facts.push(...videoLinkFields(meeting));
   if (meeting.notes) facts.push(["Agenda", esc(meeting.notes).replace(/\n/g, "<br>")]);
   const heading = `${by} invited you to ${meeting.title}`;
-  const foot = `You are in this meeting, so you will get a reminder before it starts. Questions? Contact ${organizer.name}, the organiser.`;
+  const foot = `You'll get a reminder before it starts. Ask ${organizer.name} if you have questions.`;
   const button = erp ? { label: "Open in the ERP", url: erp } : joinButton(meeting, null);
   return {
     subject: `Invitation: ${meeting.title}, ${shortDay(meeting.start)}, ${time(meeting.start)}`,
@@ -169,7 +186,7 @@ export function renderReminder(meeting: MailMeeting, minutes: number, organizer:
   const isOnline = !meeting.room && Boolean(meeting.videoUrl);
   const facts: Row[] = [whenField(meeting), whereField(meeting.room, whereText(meeting), brand.assetBase), organiserField(organizer)];
   const button = joinButton(meeting, erp);
-  const foot = `Sent because you are in this meeting. Cannot make it? Tell ${organizer.name}, the organiser.`;
+  const foot = `You're getting this because you're in the meeting. If you can't make it, let ${organizer.name} know.`;
   return {
     subject: `Starts in ${lead}: ${meeting.title}, ${time(meeting.start)}`,
     html: card({ brand, pill: { text: `Starts in ${lead}`, tone: isOnline ? "blue" : "green" }, heading: meeting.title, facts, button, under: isOnline ? { text: meeting.videoUrl.replace(/^https:\/\//, ""), url: meeting.videoUrl } : undefined, foot }),
@@ -184,7 +201,7 @@ export function renderChanged(meeting: MailMeeting, by: string, before: { start:
     : whenField(meeting);
   const facts: Row[] = [timeField, whereField(meeting.room, whereText(meeting), brand.assetBase), ...videoLinkFields(meeting)];
   const heading = moved ? `${by} moved ${meeting.title}` : `${by} changed ${meeting.title}`;
-  const foot = `Your reminder moves with it. If this does not work for you, tell ${organizer.name}, the organiser.`;
+  const foot = `Your reminder is now set for the new time. If you can't make it, let ${organizer.name} know.`;
   const button = erp ? { label: "Open in the ERP", url: erp } : undefined;
   return {
     subject: moved ? `Moved: ${meeting.title} is now ${shortDay(meeting.start)}, ${time(meeting.start)}` : `Changed: ${meeting.title}, ${shortDay(meeting.start)}, ${time(meeting.start)}`,
@@ -194,10 +211,10 @@ export function renderChanged(meeting: MailMeeting, by: string, before: { start:
 }
 
 export function renderCancelled(meeting: MailMeeting, by: string, brand: Brand): Rendered {
-  const facts: Row[] = [["Was", `<span style="text-decoration:line-through">${timeRange(meeting)}</span>`]];
-  if (meeting.room) facts.push(["Status", `${esc(meeting.room.name)} is free again`]);
+  const facts: Row[] = [whenField(meeting)];
+  if (meeting.room) facts.push(["Room", `${esc(meeting.room.name)} is free again`]);
   const heading = `${by} cancelled ${meeting.title}`;
-  const foot = `Nothing to do. The reminder is cancelled too.`;
+  const foot = `You don't need to do anything. Your reminder is cancelled too.`;
   return {
     subject: `Cancelled: ${meeting.title}, ${shortDay(meeting.start)}, ${time(meeting.start)}`,
     html: card({ brand, bar: "#b42318", pill: { text: "✕ CANCELLED", tone: "red" }, heading, facts, factsBackground: "#fdf1f0", foot }),
@@ -213,7 +230,7 @@ export function renderGuestConfirm(booking: { code: string; guestName: string; t
     ["Meeting", esc(`${booking.title}, ${booking.people} ${booking.people === 1 ? "person" : "people"}`)],
   ];
   const heading = `You are booked, ${booking.guestName}`;
-  const foot = `Need to change the time? Cancel with the button above and book again with the same link.`;
+  const foot = `To change the time, cancel with the button above and book again with the same link.`;
   const button = viewUrl ? { label: "View or cancel your booking", url: viewUrl } : undefined;
   return {
     subject: `Booked: ${booking.room.name}, ${shortDay(booking.start)}, ${time(booking.start)} (${booking.code})`,
@@ -227,11 +244,11 @@ export function renderGuestNotice(booking: { guestName: string; company: string;
     whenField(booking),
     ["Room", esc(booking.roomName)],
     ["Meeting", esc(`${booking.title}, ${booking.people} ${booking.people === 1 ? "person" : "people"}`)],
-    ["Guest", `${esc([booking.guestName, booking.company].filter(Boolean).join(", "))}<br>${esc([booking.phone, booking.email].filter(Boolean).join(" · "))}`],
+    guestField(booking, brand.assetBase),
     ["Link", esc(booking.linkName)],
   ];
   const heading = `${booking.guestName}${booking.company ? ` from ${booking.company}` : ""} booked a room`;
-  const foot = "You can cancel it from the meeting in the ERP; the guest is told.";
+  const foot = "To cancel, open the meeting in the ERP. The guest gets an email when you do.";
   const button = erp ? { label: "Open in the ERP", url: erp } : undefined;
   return {
     subject: `Guest booking: ${booking.company || booking.guestName}, ${booking.roomName}, ${shortDay(booking.start)}, ${time(booking.start)}`,
