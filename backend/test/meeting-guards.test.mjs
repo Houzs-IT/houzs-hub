@@ -1,0 +1,47 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const readSource = (path) => fs.readFileSync(new URL(path, import.meta.url), "utf8");
+const bodyOf = (source, start) => {
+  const from = source.indexOf(start);
+  assert.ok(from >= 0, `${start} is missing`);
+  const rest = source.slice(from);
+  return rest.slice(0, rest.search(/\r?\n\}\r?\n/));
+};
+
+test("the guest daily limit locks email before phone, then counts", () => {
+  const limit = bodyOf(readSource("../src/services/meetings/guest-booking.ts"), "async function hasReachedDailyLimit(");
+  const emailLock = limit.indexOf("hub-meeting-guest:");
+  const phoneLock = limit.indexOf("hub-meeting-guest-phone:");
+  const count = limit.indexOf("count(*)");
+  assert.ok(emailLock >= 0 && phoneLock > emailLock, "email is locked first so two bookings cannot deadlock");
+  assert.ok(count > phoneLock, "the count runs after both locks");
+  assert.match(limit, /guestBookingsPerDay/, "the limit comes from MEETING_LIMITS");
+});
+
+test("both guest paths check the daily limit inside their transaction, before the insert", () => {
+  const guestBooking = readSource("../src/services/meetings/guest-booking.ts");
+  for (const [start, insertCall] of [["async function bookGuestRoom(", "insertRoomBooking(tx,"], ["async function bookGuestSlot(", "INSERT INTO meetings"]]) {
+    const book = bodyOf(guestBooking, start);
+    const transaction = book.indexOf("db.transaction(");
+    const check = book.indexOf("hasReachedDailyLimit(tx, guest)");
+    const insert = book.indexOf(insertCall);
+    assert.ok(transaction >= 0 && check > transaction, `${start} checks the limit inside the transaction`);
+    assert.ok(insert > check, `${start} inserts only after the limit check`);
+  }
+});
+
+test("create and edit refuse an online meeting with no join link", () => {
+  const bookings = readSource("../src/routes/sys/meetings/bookings.ts");
+  const guard = bodyOf(bookings, "function missingJoinLinkError(");
+  assert.match(guard, /draft\.roomId !== null \|\| draft\.videoUrl/, "a room or a link is enough");
+  for (const route of ['router.post("/meetings", ', 'router.patch("/meetings/:id{[0-9]+}", ']) {
+    const handler = bodyOf(bookings, route);
+    const fill = handler.indexOf("fillMeetLink(");
+    const check = handler.indexOf("missingJoinLinkError(meetingDraft, meet.meetError)");
+    const save = Math.max(handler.indexOf("createMeetings("), handler.indexOf("updateMeeting("));
+    assert.ok(fill >= 0 && check > fill, `${route} checks after Meet had its chance to make a link`);
+    assert.ok(save > check, `${route} checks before saving`);
+  }
+});

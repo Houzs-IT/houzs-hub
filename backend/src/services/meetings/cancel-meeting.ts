@@ -25,7 +25,7 @@ export async function cancelMeeting(
       return true;
     }
     await tx.execute(sql`UPDATE meetings SET status = 'cancelled', updated_at = now() WHERE id IN ${ids}`);
-    await history(tx, meeting.id, by.actor, ids.length > 1 ? `cancelled it and ${ids.length - 1} later meetings` : "cancelled it");
+    await history(tx, meeting.id, by.actor, ids.length > 1 ? `cancelled it and ${ids.length - 1} later ${ids.length === 2 ? "meeting" : "meetings"}` : "cancelled it");
     const actorName = await nameOf(tx, by.actor);
     await notify(tx, insiders.filter((person) => person !== by.actor), `${actorName} cancelled ${meeting.title} (${startLabel})${ids.length > 1 ? " and the later meetings in the series" : ""}.`, meeting.id);
     return true;
