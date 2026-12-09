@@ -7,7 +7,7 @@ import {
   type Meeting, type Person, type Room,
 } from "./meetings";
 import { TimeGridEvent, TimeGridOverflowChip } from "./TimeGridEvent";
-import { HH, timeToGridTop, useTimeGridDrag } from "./use-time-grid-drag";
+import { HOUR_HEIGHT_PX, timeToGridTop, useTimeGridDrag } from "./use-time-grid-drag";
 
 type CalProps = {
   meetings: Meeting[];
@@ -59,21 +59,20 @@ export function MiniMonth({ anchor, onPick, week }: { anchor: number; onPick: (d
 export function TimeGrid(props: CalProps & {
   days: number[];
   me: string;
-  canChange: (m: Meeting) => boolean;
+  canChange: (meeting: Meeting) => boolean;
   onCreate: (start: number, end: number) => void;
-  onMove: (m: Meeting, start: number, end: number) => void;
+  onMove: (meeting: Meeting, start: number, end: number) => void;
 }) {
   const { days, meetings, rooms, now } = props;
   const scroller = useRef<HTMLDivElement>(null);
-  const { drag, hoverSlot, columnRefs, clearHover, trackHover, begin, grab } = useTimeGridDrag({ days, now, canChange: props.canChange, onCreate: props.onCreate, onMove: props.onMove, onOpen: props.onOpen });
+  const { drag, hoverSlot, columnRefs, clearHover, trackHover, startCreateDrag, startMeetingDrag } = useTimeGridDrag({ days, now, canChange: props.canChange, onCreate: props.onCreate, onMove: props.onMove, onOpen: props.onOpen });
   const today = startOfDay(now);
   const earliestMeetingMinute = meetings.reduce((earliest, meeting) => (days.includes(startOfDay(ms(meeting.start))) ? Math.min(earliest, minutesOfDay(ms(meeting.start))) : earliest), Infinity);
   useEffect(() => {
     const targetHour = Math.min(Math.floor(earliestMeetingMinute / 60), days.includes(today) ? new Date().getHours() - 1 : Infinity);
     const scrollHour = Math.max(GRID_FROM, Number.isFinite(targetHour) ? targetHour : 8);
-    if (scroller.current) scroller.current.scrollTop = (scrollHour - GRID_FROM) * HH;
+    if (scroller.current) scroller.current.scrollTop = (scrollHour - GRID_FROM) * HOUR_HEIGHT_PX;
   }, [days[0], days.length, earliestMeetingMinute]);
-  const top = timeToGridTop;
   const template = `60px repeat(${days.length}, minmax(0, 1fr))`;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -87,54 +86,54 @@ export function TimeGrid(props: CalProps & {
         ))}
       </div>
       <div ref={scroller} className="relative max-h-[70dvh] flex-1 overflow-auto lg:max-h-none">
-        <div className="relative grid" style={{ gridTemplateColumns: template, height: (GRID_TO - GRID_FROM) * HH, backgroundImage: `repeating-linear-gradient(to bottom, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${HH}px)` }}>
+        <div className="relative grid" style={{ gridTemplateColumns: template, height: (GRID_TO - GRID_FROM) * HOUR_HEIGHT_PX, backgroundImage: `repeating-linear-gradient(to bottom, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${HOUR_HEIGHT_PX}px)` }}>
           <div className="bg-surface pr-3 text-right text-meta text-ink-muted">
-            {Array.from({ length: GRID_TO - GRID_FROM }, (_, i) => GRID_FROM + i).map((hourOfDay) => (
-              <div key={hourOfDay} style={{ height: HH, transform: "translateY(-8px)" }}>{hourOfDay === GRID_FROM ? "" : hourLabel(hourOfDay)}</div>
+            {Array.from({ length: GRID_TO - GRID_FROM }, (_, hourOffset) => GRID_FROM + hourOffset).map((hourOfDay) => (
+              <div key={hourOfDay} style={{ height: HOUR_HEIGHT_PX, transform: "translateY(-8px)" }}>{hourOfDay === GRID_FROM ? "" : hourLabel(hourOfDay)}</div>
             ))}
           </div>
-          {days.map((day, di) => {
-            const evs = meetings.filter((m) => startOfDay(ms(m.start)) === day && !(drag?.type === "move" && drag.id === m.id)).map((m) => ({ m, start: ms(m.start), end: ms(m.end) }));
-            const laid = layoutDay(evs);
-            const dow = new Date(day).getDay();
+          {days.map((day, dayIndex) => {
+            const dayMeetings = meetings.filter((meeting) => startOfDay(ms(meeting.start)) === day && !(drag?.type === "move" && drag.id === meeting.id)).map((meeting) => ({ m: meeting, start: ms(meeting.start), end: ms(meeting.end) }));
+            const laidOut = layoutDay(dayMeetings);
+            const weekday = new Date(day).getDay();
             return (
-              <div key={day} ref={(el) => { columnRefs.current[di] = el; }} onPointerDown={(event) => begin(event, di)}
-                onPointerMove={(event) => trackHover(event, di)} onPointerLeave={clearHover}
-                className={cn("relative border-l border-border/60", day < today ? "cursor-default bg-surface-dim/70" : "cursor-pointer", day >= today && (dow === 0 || dow === 6) && "bg-surface-2/40")} style={{ touchAction: "pan-y" }}>
-                {day === today && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 bg-surface-dim/70" style={{ height: Math.max(0, top(now)) }} />}
-                {hoverSlot?.di === di && !drag && (
+              <div key={day} ref={(column) => { columnRefs.current[dayIndex] = column; }} onPointerDown={(event) => startCreateDrag(event, dayIndex)}
+                onPointerMove={(event) => trackHover(event, dayIndex)} onPointerLeave={clearHover}
+                className={cn("relative border-l border-border/60", day < today ? "cursor-default bg-surface-dim/70" : "cursor-pointer", day >= today && (weekday === 0 || weekday === 6) && "bg-surface-2/40")} style={{ touchAction: "pan-y" }}>
+                {day === today && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 bg-surface-dim/70" style={{ height: Math.max(0, timeToGridTop(now)) }} />}
+                {hoverSlot?.dayIndex === dayIndex && !drag && (
                   <div aria-hidden="true" className="pointer-events-none absolute left-1 right-1 rounded-md border border-dashed border-primary/60 bg-primary-soft/70 overflow-hidden px-2 py-1 text-meta leading-4 text-primary-ink"
-                    style={{ top: ((hoverSlot.minute - GRID_FROM * 60) / 60) * HH + 2, height: HH - 4 }}>
+                    style={{ top: ((hoverSlot.minute - GRID_FROM * 60) / 60) * HOUR_HEIGHT_PX + 2, height: HOUR_HEIGHT_PX - 4 }}>
                     <b className="block truncate font-semibold">+ {fmtTime(atHour(day, 0) + hoverSlot.minute * MIN)}</b>
                     <span className="block truncate">Quick book</span>
                   </div>
                 )}
-                {laid.map(({ item, lane, lanes: n0, cluster }) => {
-                  const m = item.m;
-                  if (n0 > 4 && lane > 3) return null;
-                  if (n0 > 4 && lane === 3) {
-                    const extra = laid.filter((x) => x.cluster === cluster && x.lane >= 3).length;
-                    return <TimeGridOverflowChip key={m.id} meeting={m} start={item.start} extraCount={extra} onOpen={props.onOpen} />;
+                {laidOut.map(({ item, lane, lanes: laneTotal, cluster }) => {
+                  const meeting = item.m;
+                  if (laneTotal > 4 && lane > 3) return null;
+                  if (laneTotal > 4 && lane === 3) {
+                    const hiddenCount = laidOut.filter((placed) => placed.cluster === cluster && placed.lane >= 3).length;
+                    return <TimeGridOverflowChip key={meeting.id} meeting={meeting} start={item.start} extraCount={hiddenCount} onOpen={props.onOpen} />;
                   }
                   return (
-                    <TimeGridEvent key={m.id} meeting={m} start={item.start} end={item.end} lane={lane} laneCount={Math.min(n0, 4)}
-                      room={rooms.find((r) => r.id === m.roomId)} people={props.people} color={props.colorOf(m)}
-                      isResizable={!m.guest && m.status !== "ended" && props.canChange(m)} onGrab={grab} onOpen={props.onOpen} />
+                    <TimeGridEvent key={meeting.id} meeting={meeting} start={item.start} end={item.end} lane={lane} laneCount={Math.min(laneTotal, 4)}
+                      room={rooms.find((room) => room.id === meeting.roomId)} people={props.people} color={props.colorOf(meeting)}
+                      isResizable={!meeting.guest && meeting.status !== "ended" && props.canChange(meeting)} onGrab={startMeetingDrag} onOpen={props.onOpen} />
                   );
                 })}
-                {drag?.type === "new" && drag.di === di && (
+                {drag?.type === "new" && drag.dayIndex === dayIndex && (
                   <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-label text-primary-on opacity-85"
-                    style={{ top: ((Math.min(drag.a, drag.b) - GRID_FROM * 60) / 60) * HH, height: (Math.abs(drag.b - drag.a) / 60) * HH }}>
-                    <b className="block">(No title)</b>{fmtRange(atHour(day, 0) + Math.min(drag.a, drag.b) * MIN, atHour(day, 0) + Math.max(drag.a, drag.b) * MIN)}
+                    style={{ top: ((Math.min(drag.startMinute, drag.endMinute) - GRID_FROM * 60) / 60) * HOUR_HEIGHT_PX, height: (Math.abs(drag.endMinute - drag.startMinute) / 60) * HOUR_HEIGHT_PX }}>
+                    <b className="block">(No title)</b>{fmtRange(atHour(day, 0) + Math.min(drag.startMinute, drag.endMinute) * MIN, atHour(day, 0) + Math.max(drag.startMinute, drag.endMinute) * MIN)}
                   </div>
                 )}
-                {drag?.type === "move" && startOfDay(drag.s) === day && (
-                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-label text-primary-on opacity-85" style={{ top: top(drag.s), height: ((drag.e - drag.s) / HOUR) * HH }}>
-                    <b className="block truncate">{meetings.find((x) => x.id === drag.id)?.title}</b>{fmtRange(drag.s, drag.e)}
+                {drag?.type === "move" && startOfDay(drag.start) === day && (
+                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-label text-primary-on opacity-85" style={{ top: timeToGridTop(drag.start), height: ((drag.end - drag.start) / HOUR) * HOUR_HEIGHT_PX }}>
+                    <b className="block truncate">{meetings.find((meeting) => meeting.id === drag.id)?.title}</b>{fmtRange(drag.start, drag.end)}
                   </div>
                 )}
                 {day === today && new Date(now).getHours() >= GRID_FROM && new Date(now).getHours() < GRID_TO && (
-                  <div className="pointer-events-none absolute -left-px right-0 z-[3] h-0.5 bg-[#ea4335]" style={{ top: top(now) }}>
+                  <div className="pointer-events-none absolute -left-px right-0 z-[3] h-0.5 bg-[#ea4335]" style={{ top: timeToGridTop(now) }}>
                     <span className="absolute -left-1.5 -top-[5px] h-3 w-3 rounded-full bg-[#ea4335]" />
                   </div>
                 )}
