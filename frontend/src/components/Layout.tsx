@@ -3,9 +3,9 @@ import { useMeetingsUnread } from "../pages/meetings/kit";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, json, type Perm, type User, type SystemRow } from "../api/client";
-import { AnimatePresence, useMotionValue } from "motion/react";
+import { useMotionValue, useTransform } from "motion/react";
 import * as m from "motion/react-m";
-import { BACKDROP_TRANSITION, PANEL_TRANSITION } from "../lib/motion-presets";
+import { PANEL_TRANSITION } from "../lib/motion-presets";
 import { useIsDesktop } from "../lib/use-is-desktop";
 import { useNewVersion } from "../lib/use-new-version";
 import { useSwipeMenu } from "../lib/use-swipe-menu";
@@ -22,6 +22,7 @@ import TeamActivity from "./layout/TeamActivity";
 const IT_PATH = /^\/($|tickets|board|queue|notifications|reports)/;
 // Pixels, not "-100%": Motion drag cannot turn a percent x into pixels before it has measured the layout, so the drawer froze under the finger.
 const CLOSED_SIDEBAR_X_PX = -340;
+const PHONE_SIDEBAR_WIDTH_PX = 288;
 
 export { pageLabel } from "./layout/page-label";
 
@@ -97,6 +98,7 @@ export default function Layout() {
   const sidebarRef = useRef<HTMLElement>(null);
   const menuX = useMotionValue(0);
   useSwipeMenu(isMenuOpen, setIsMenuOpen, menuX, sidebarRef, CLOSED_SIDEBAR_X_PX);
+  const backdropOpacity = useTransform(menuX, [-PHONE_SIDEBAR_WIDTH_PX, 0], [0, 1]);
   const isDesktop = useIsDesktop();
   const isMenuShown = isDesktop || isMenuOpen;
   useEffect(() => {
@@ -213,19 +215,14 @@ export default function Layout() {
   return (
     <HubContext.Provider value={{ ...base, stats, version, changedCode, refresh, setMe }}>
       <div className="flex h-full max-lg:touch-pan-y max-lg:touch-pinch-zoom">
-        <AnimatePresence>
-          {isMenuOpen && !isDesktop && (
-            <m.div
-              key="menu-backdrop"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={BACKDROP_TRANSITION}
-              className="fixed inset-0 z-30 bg-black/50"
-              onClick={() => setIsMenuOpen(false)}
-            />
-          )}
-        </AnimatePresence>
+        {!isDesktop && (
+          <m.div
+            aria-hidden="true"
+            style={{ opacity: backdropOpacity }}
+            className={`fixed inset-0 z-30 bg-black/50 ${isMenuOpen ? "" : "pointer-events-none"}`}
+            onClick={() => setIsMenuOpen(false)}
+          />
+        )}
         <m.aside
           ref={sidebarRef}
           style={{ x: menuX }}
