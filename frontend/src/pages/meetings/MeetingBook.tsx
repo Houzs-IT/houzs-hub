@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { DAY_NAMES, fmtDay, fmtRange, ms } from "./meetings";
+import { DAY_NAMES, floorLabel, fmtDay, fmtRange, ms } from "./meetings";
 
 // Public booking page, no login: each room shows only its taken start and end times, never what the meeting is or who booked it.
 // Times are Malaysia time (UTC+8).
@@ -257,7 +257,7 @@ export function MeetingBook() {
               <div>
                 {[
                   ["When", `${fmtDay(ms(booking.start))}, ${fmtRange(ms(booking.start), ms(booking.end))}`],
-                  ["Where", [bookedRoom?.name, bookedRoom?.floor, bookedRoom?.location].filter(Boolean).join(", ")],
+                  ["Where", [bookedRoom?.name, floorLabel(bookedRoom?.floor ?? ""), bookedRoom?.location].filter(Boolean).join(", ")],
                   ...(booking.people ? [["People", String(booking.people)]] : []),
                   ["Booking no.", booking.code],
                 ].map(([label, value]) => (
@@ -384,7 +384,7 @@ export function MeetingBook() {
                 {room && (
                   <p className="mx-2 mt-1 border-t border-border pt-2 text-meta text-ink-secondary">
                     <b className="text-ink">{room.name}</b>
-                    {[room.seats ? `${room.seats} seats` : "", [room.floor, room.location].filter(Boolean).join(", "), room.equipment.join(", "), closedOf(room.id) || `open ${hm(dayRoom(room.id)?.from ?? open)}-${hm(winOf(room.id)[1])}`].filter(Boolean).map((detail) => ` · ${detail}`).join("")}
+                    {[room.seats ? `${room.seats} seats` : "", [floorLabel(room.floor), room.location].filter(Boolean).join(", "), room.equipment.join(", "), closedOf(room.id) || `open ${hm(dayRoom(room.id)?.from ?? open)}-${hm(winOf(room.id)[1])}`].filter(Boolean).map((detail) => ` · ${detail}`).join("")}
                   </p>
                 )}
               </div>

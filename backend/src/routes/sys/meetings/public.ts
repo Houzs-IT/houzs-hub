@@ -28,7 +28,7 @@ async function guestSlots(db: DB, link: LinkRow, dayIso: string, now: number) {
   const step = Math.max(30, link.length_min) * MIN;
   for (let slotStartMs = atLocal(dayIso, link.from_hour); slotStartMs + slotLengthMs <= atLocal(dayIso, link.to_hour); slotStartMs += step) {
     if (slotStartMs < now + 4 * HOUR) continue;
-    const room = rooms.find((r) => !hasConflict(conflictsIn(busy, rooms, { id: null, start: slotStartMs, end: slotStartMs + slotLengthMs, roomId: r.id, people: [] }, now)));
+    const room = rooms.find((r) => inHours(r, slotStartMs, slotStartMs + slotLengthMs) && !hasConflict(conflictsIn(busy, rooms, { id: null, start: slotStartMs, end: slotStartMs + slotLengthMs, roomId: r.id, people: [] }, now)));
     const host = link.host_keys.find((h) => !busy.some((b) => b.people.includes(h) && b.start < slotStartMs + slotLengthMs && slotStartMs < b.end));
     if (room && host) openSlots.push({ start: msToIso(slotStartMs), end: msToIso(slotStartMs + slotLengthMs), roomId: room.id, host });
   }
@@ -237,9 +237,15 @@ router.post("/public/bookings/:token{[0-9a-f]{64}}/cancel", async (c) => {
   const db = getDb(c.env);
   const [meeting] = await rows<MeetingRow>(db, sql`SELECT ${MEETING_COLS} FROM meetings WHERE guest_token = ${c.req.param("token")} AND status <> 'cancelled'`);
   if (!meeting) return c.json({ error: "Booking not found or already cancelled" }, 404);
-  await db.execute(sql`UPDATE meetings SET status = 'cancelled', updated_at = now() WHERE id = ${meeting.id}`);
-  await history(db, meeting.id, "guest", "the guest cancelled it");
-  await notify(db, [meeting.organizer], `Guest ${meeting.guest?.name ?? ""} cancelled ${fmtDay(meeting.starts_at.getTime())} ${fmtTime(meeting.starts_at.getTime())}.`, meeting.id);
+  const isCancelledNow = await db.transaction(async (tx) => {
+    // Two cancel clicks can both pass the SELECT above; only the one whose UPDATE lands writes history and notices.
+    const cancelled = await rows<{ id: number }>(tx, sql`UPDATE meetings SET status = 'cancelled', updated_at = now() WHERE id = ${meeting.id} AND status <> 'cancelled' RETURNING id`);
+    if (!cancelled.length) return false;
+    await history(tx, meeting.id, "guest", "the guest cancelled it");
+    await notify(tx, [meeting.organizer], `Guest ${meeting.guest?.name ?? ""} cancelled ${fmtDay(meeting.starts_at.getTime())} ${fmtTime(meeting.starts_at.getTime())}.`, meeting.id);
+    return true;
+  });
+  if (!isCancelledNow) return c.json({ error: "Booking not found or already cancelled" }, 404);
   await mailCancelled(c.env, db, meeting.id, [meeting.organizer], `Guest ${meeting.guest?.name ?? ""}`.trim(), null, []);
   return c.json({ ok: true });
 });

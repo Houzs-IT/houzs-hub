@@ -3,7 +3,7 @@ import { Calendar, MapPin, Paperclip, Pencil, Repeat, StickyNote, Trash2, Users,
 import { cn } from "./kit";
 import { DateField } from "./kit";
 import {
-  DAY, DAY_NAMES, HOUR, MIN, REMINDER_OPTIONS, addDays, atHour, busySentences, directoryTree, fmtDay, fmtDayLong, fmtRange, fmtTime,
+  DAY, DAY_NAMES, HOUR, MIN, REMINDER_OPTIONS, addDays, atHour, busySentences, directoryTree, floorLabel, fmtDay, fmtDayLong, fmtRange, fmtTime,
   hhmm, inUsualHours, isoDay, minutesOfDay, ms, peopleOf, personLine, personName, remLabel, snapMinutes, startOfDay, withTime,
   type ConflictReply, type Draft, type Meeting, type Person, type Room, bestRoom } from "./meetings";
 import { prefersReducedMotion } from "../tickets/board-motion";
@@ -140,7 +140,7 @@ export function MeetingDetail(props: {
                 : <span className="rounded-full bg-primary-soft px-2 py-0.5 text-label font-semibold text-primary-ink">Coming up</span>}
             </div>
           </div>
-          {row(<MapPin size={17} />, room ? [room.name, room.floor, `${room.seats} seats`].filter(Boolean).join(" · ") : "No room")}
+          {row(<MapPin size={17} />, room ? [room.name, floorLabel(room.floor), `${room.seats} seats`].filter(Boolean).join(" · ") : "No room")}
           {meeting.video.url && row(<Video size={17} />, <>
             <a href={meeting.video.url} target="_blank" rel="noopener noreferrer" className={cn(PRI, "h-8 no-underline")}>Join {meeting.video.type === "meet" ? "Google Meet" : meeting.video.type === "zoom" ? "Zoom" : "video call"}</a>
             <div className="mt-1 break-all text-meta text-ink-muted">{meeting.video.url}</div>
@@ -253,7 +253,7 @@ export function QuickBook(props: {
         </div>
         <div className="flex min-h-0 flex-col gap-3 overflow-auto p-4">
           <label className={FIELD_LABEL}><span className={LABEL_ROW}><Pencil size={14} className="text-ink-muted" aria-hidden="true" />Title</span>
-            <input autoFocus className={FIELD_CONTROL} placeholder="Weekly IT sync" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
+            <input autoFocus required className={FIELD_CONTROL} placeholder="Weekly IT sync" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
           </label>
           <div className={cn(LABEL_ROW, "text-body text-ink-secondary")}><Calendar size={14} className="text-ink-muted" aria-hidden="true" />{fmtDayLong(draft.start)} · <b className="font-semibold text-ink">{fmtRange(draft.start, draft.end)}</b></div>
           <div className={FIELD_LABEL}><span className={LABEL_ROW}><MapPin size={14} className="text-ink-muted" aria-hidden="true" />Where</span>
@@ -319,7 +319,7 @@ export function ConflictDialog(props: {
               <div key={a.id} className={cn("flex items-center gap-3 rounded-xl border p-3", i === 0 ? "border-primary bg-primary-soft/40" : "border-border")}>
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: props.rooms.find((x) => x.id === a.id)?.color }} />
                 <div className="flex-1"><b>{a.name}</b>{i === 0 && <span className="ml-1.5 rounded-full bg-synced-bg px-2 py-0.5 text-label font-semibold text-synced">Best fit</span>}
-                  <div className="text-meta text-ink-secondary">{[`${a.seats} seats`, a.equipment.join(", ") || "No equipment", a.floor].filter(Boolean).join(" · ")}</div></div>
+                  <div className="text-meta text-ink-secondary">{[`${a.seats} seats`, a.equipment.join(", ") || "No equipment", floorLabel(a.floor)].filter(Boolean).join(" · ")}</div></div>
                 <button type="button" className={i === 0 ? PRI : BTN} onClick={() => props.onApply({ ...draft, roomId: a.id })}>Use {a.name}</button>
               </div>
             ))}
@@ -350,7 +350,19 @@ function Alert({ tone, title, children }: { tone: "warn" | "err"; title: string;
   );
 }
 
-export function ScopeQuestion({ title, act, onClose, onPick }: { title: string; act: "save" | "cancel"; onClose: () => void; onPick: (scope: "one" | "following") => void }) {
+export function ScopeQuestion({ title, act, isRepeating, onClose, onPick }: { title: string; act: "save" | "cancel"; isRepeating: boolean; onClose: () => void; onPick: (scope: "one" | "following") => void }) {
+  if (!isRepeating) {
+    return (
+      <Veil onClose={onClose} label="Cancel meeting">
+        <h3 className="text-heading font-bold">Cancel this meeting?</h3>
+        <p className="my-2 text-ink-secondary">{title} is cancelled and everyone in it gets an email.</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className={BTN} onClick={onClose}>Keep it</button>
+          <button type="button" className={PRI} onClick={() => onPick("one")}>Cancel meeting</button>
+        </div>
+      </Veil>
+    );
+  }
   return (
     <Veil onClose={onClose} label="Repeating meeting">
       <h3 className="text-heading font-bold">{act === "cancel" ? "Cancel repeating meeting" : "Change repeating meeting"}</h3>
@@ -532,7 +544,7 @@ export function MeetingEditor(props: {
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)]">
           <div className="flex min-w-0 flex-col gap-3 p-4">
             <label className={FIELD_LABEL}><span className={LABEL_ROW}><Pencil size={14} className="text-ink-muted" aria-hidden="true" />Title</span>
-              <input autoFocus className={FIELD_CONTROL} placeholder="Weekly IT sync" value={draft.title} onChange={(event) => set({ title: event.target.value })} />
+              <input autoFocus required className={FIELD_CONTROL} placeholder="Weekly IT sync" value={draft.title} onChange={(event) => set({ title: event.target.value })} />
             </label>
             <label className={FIELD_LABEL}><span className={LABEL_ROW}><Calendar size={14} className="text-ink-muted" aria-hidden="true" />Date</span>
               <DateField fullWidth min={isoDay(Date.now())} value={day} onChange={(pickedDay) => { if (!pickedDay) return; set({ start: withTime(pickedDay, hhmm(draft.start)), end: withTime(pickedDay, hhmm(draft.end)) }); }} />
@@ -545,6 +557,7 @@ export function MeetingEditor(props: {
                 <input type="time" step={900} className={FIELD_CONTROL} value={hhmm(draft.end)} onChange={(event) => { const en = withTime(day, event.target.value); if (en > draft.start) set({ end: en }); }} />
               </label>
             </div>
+            {draft.start < props.now && <span role="status" className="text-meta font-medium text-warning-text">This start time has already passed.</span>}
             {props.isNew && (
               <div className="grid grid-cols-2 gap-2.5">
                 <label className={FIELD_LABEL}><span className={LABEL_ROW}><Repeat size={14} className="text-ink-muted" aria-hidden="true" />Repeat</span>

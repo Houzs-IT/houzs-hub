@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "./kit";
 import {
   DAY, DAY_NAMES, GRID_FROM, GRID_TO, HOUR, MIN, MONTH_NAMES, WEEK_DAY_NAMES, addDays, atHour, fmtDay, fmtDayHeading, fmtRange, fmtTime,
-  layoutDay, minutesOfDay, monthGrid, ms, peopleOf, personName, snapMinutes, startOfDay, startOfWeek,
+  floorLabel, layoutDay, minutesOfDay, monthGrid, ms, peopleOf, personName, snapMinutes, startOfDay, startOfWeek,
   type Meeting, type Person, type Room,
 } from "./meetings";
 
@@ -190,7 +190,7 @@ export function TimeGrid(props: CalProps & {
         <div className="relative grid" style={{ gridTemplateColumns: template, height: (GRID_TO - GRID_FROM) * HH, backgroundImage: `repeating-linear-gradient(to bottom, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${HH}px)` }}>
           <div className="bg-surface pr-3 text-right text-meta text-ink-muted">
             {Array.from({ length: GRID_TO - GRID_FROM }, (_, i) => GRID_FROM + i).map((hourOfDay) => (
-              <div key={hourOfDay} style={{ height: HH, transform: "translateY(-8px)" }}>{hourOfDay === GRID_FROM ? "" : `${hourOfDay % 12 || 12} ${hourOfDay < 12 ? "am" : "pm"}`}</div>
+              <div key={hourOfDay} style={{ height: HH, transform: "translateY(-8px)" }}>{hourOfDay === GRID_FROM ? "" : hourLabel(hourOfDay)}</div>
             ))}
           </div>
           {days.map((day, di) => {
@@ -413,7 +413,7 @@ function RoomCard({ room, bookings, day, fromHour, toHour, now, colorOf, onOpen 
         <span className="min-w-0 flex-1 truncate font-semibold text-ink">{room.name}</span>
         <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-label font-medium", status.tone)}>{status.label}</span>
       </div>
-      <div className="text-meta text-ink-secondary">{[room.floor, `${room.seats} seats`, room.equipment.join(", ")].filter(Boolean).join(" · ")}</div>
+      <div className="text-meta text-ink-secondary">{[floorLabel(room.floor), `${room.seats} seats`, room.equipment.join(", ")].filter(Boolean).join(" · ")}</div>
       <div className="relative h-6 overflow-hidden rounded bg-surface-2">
         {bookings.map((meeting) => (
           <button key={meeting.id} type="button" aria-label={`${meeting.title}, ${fmtRange(ms(meeting.start), ms(meeting.end))}`} onClick={(event) => onOpen(meeting, event.clientX, event.clientY)}
@@ -481,7 +481,7 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
           <div key={room.id} className="grid grid-cols-[110px_1fr] sm:grid-cols-[190px_1fr]">
             <div className="border-t border-border/60 px-3.5 py-3">
               <div className="flex items-center gap-2 font-semibold text-ink"><span className="h-2.5 w-2.5 rounded-full" style={{ background: room.color }} />{room.name}</div>
-              <div className="mt-0.5 text-meta text-ink-muted">{[room.floor, `${room.seats} seats`].filter(Boolean).join(" · ")}</div>
+              <div className="mt-0.5 text-meta text-ink-muted">{[floorLabel(room.floor), `${room.seats} seats`].filter(Boolean).join(" · ")}</div>
             </div>
             <div className="relative h-[84px] border-t border-border/60" onPointerDown={(event) => begin(event, room)}
               style={{ backgroundImage: `repeating-linear-gradient(to right, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${100 / hours}%)` }}>
@@ -527,7 +527,7 @@ export function ListView(props: CalProps & { query: string; me: string }) {
     <div className="flex-1 overflow-auto px-3 pb-24 pt-2 sm:px-6">
       <div className="max-w-[1100px]">
       {props.query && <p className="px-2 text-ink-secondary">{items.length} result{items.length === 1 ? "" : "s"} for "{props.query}"</p>}
-      {items.length === 0 && <p className="px-2 py-8 text-ink-muted">Nothing found.</p>}
+      {items.length === 0 && <p className="px-2 py-8 text-ink-muted">{props.query ? "Try another word, or check the spelling." : "Nothing booked from today on. Earlier meetings are in Day, Week and Month."}</p>}
       {dayGroups.map(({ day, dayMeetings }, groupIndex) => (
         <section key={day} aria-label={fmtDayHeading(day, props.now)}
           className={cn("grid grid-cols-[36px_minmax(0,1fr)] gap-2 py-3 md:grid-cols-[56px_minmax(0,1fr)] md:gap-4 md:py-4", groupIndex > 0 && "border-t border-border")}>

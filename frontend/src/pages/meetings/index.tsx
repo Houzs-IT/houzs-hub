@@ -10,7 +10,7 @@ import { useRefreshMeetingsUnread } from "./kit";
 import { openLoadedTab } from "./kit";
 import { cn, useMediaQuery } from "./kit";
 import {
-  DAY, MONTH_NAMES, addDays, atHour, draftBody, draftFrom, emptyDraft, fmtDay, fmtDayLong, isMeetingsTab, isoDay, isView, VIEWS, VIEW_LABELS, monthGrid, ms, nextStart, peopleOf, readConflict, startOfDay, startOfWeek,
+  DAY, MONTH_NAMES, addDays, atHour, draftBody, draftFrom, emptyDraft, fmtDay, isMeetingsTab, isoDay, isView, VIEWS, VIEW_LABELS, monthGrid, ms, nextStart, peopleOf, readConflict, startOfDay, startOfWeek,
   companyColor, meetingColor, type Bootstrap, type CalView, type ColorBy, type ConflictReply, type Draft, type GuestLink, type Meeting, type MeetingsTab, type Notice, type Room, bestRoom } from "./meetings";
 import { ListView, MiniMonth, MonthView, RoomsTimeline, TimeGrid } from "./MeetingsCalendar";
 import { BTN, ConflictDialog, MeetingDetail, MeetingEditor, PersonSearch, PRI, QuickBook, ScopeQuestion, type MeetingFile } from "./MeetingsDialogs";
@@ -291,7 +291,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   };
   const titleMonth = MONTH_NAMES[new Date(view === "week" || view === "workweek" ? startOfWeek(anchor) + 3 * DAY : anchor).getMonth()];
   const isDayTitle = view === "day" || view === "rooms";
-  const title = isDayTitle ? (isPhone ? fmtDay(anchor) : fmtDayLong(anchor)) : `${isPhone ? titleMonth.slice(0, 3) : titleMonth} ${new Date(anchor).getFullYear()}`;
+  const title = isDayTitle ? (isPhone ? `${new Date(anchor).getDate()} ${MONTH_NAMES[new Date(anchor).getMonth()].slice(0, 3)}` : fmtDay(anchor)) : `${isPhone ? titleMonth.slice(0, 3) : titleMonth} ${new Date(anchor).getFullYear()}`;
   const days = view === "day" ? [startOfDay(anchor)]
     : view === "week" && isPhone ? Array.from({ length: 3 }, (_, i) => addDays(startOfDay(anchor), i))
     : Array.from({ length: view === "workweek" ? 5 : 7 }, (_, i) => addDays(startOfWeek(anchor), i));
@@ -346,7 +346,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
             <button type="button" className={cn(BTN, "hidden sm:inline-flex sm:h-9")} onClick={() => setAnchor(startOfDay(Date.now()))}>Today</button>
             <button type="button" aria-label="Previous" className="inline-flex min-h-11 min-w-11 flex-none items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={() => step(-1)}><ChevronLeft size={18} /></button>
             <button type="button" aria-label="Next" className="inline-flex min-h-11 min-w-11 flex-none items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={() => step(1)}><ChevronRight size={18} /></button>
-            <button type="button" aria-haspopup="dialog" aria-expanded={datePickerOpen} aria-label="Pick a date" className="ml-1 flex h-11 min-w-0 flex-1 items-center gap-1 sm:flex-none rounded-lg px-1 text-title-lg font-medium text-ink hover:bg-surface-2 sm:h-9 sm:text-heading" onClick={() => setDatePickerOpen(!datePickerOpen)}>
+            <button type="button" aria-haspopup="dialog" aria-expanded={datePickerOpen} aria-label="Pick a date" className="ml-1 flex h-11 min-w-0 flex-1 items-center gap-1 sm:flex-initial rounded-lg px-1 text-title-lg font-medium text-ink hover:bg-surface-2 sm:h-9 sm:text-heading" onClick={() => setDatePickerOpen(!datePickerOpen)}>
               <span className="min-w-0 truncate">{title}</span><ChevronDown size={14} className="flex-none" />
             </button>
             {datePickerOpen && (
@@ -427,7 +427,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
               {view === "list" && <ListView {...cal} query={query} me={me} />}
             </section>
           </div>
-          <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-4 z-30 h-12 shadow-lg lg:hidden")}>+ Book a room</button>
+          <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-4 z-30 min-h-12 shadow-lg lg:hidden")}>+ Book a room</button>
         </div>
       )}
       {tab !== "calendar" && (
@@ -451,7 +451,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
           canChange={canChange(detail.m)} busy={saving} onClose={() => setDetail(null)}
           onFile={(f) => { openLoadedTab(() => api.fetchBlobUrl(`/api/meetings/meetings/${detail.m.id}/files/${f.id}`, f.mime_type), 60_000).catch((error) => showError(error)); }}
           onEdit={() => { setPendingFiles([]); setEditor({ draft: draftFrom(detail.m), isNew: false }); setDetail(null); }}
-          onCancel={() => (detail.m.seriesId ? setScopeAsk({ act: "cancel", draft: draftFrom(detail.m), m: detail.m }) : void act(detail.m, "cancel"))}
+          onCancel={() => setScopeAsk({ act: "cancel", draft: draftFrom(detail.m), m: detail.m })}
           onStart={() => void act(detail.m, "start")} onEnd={() => void act(detail.m, "end")} />
       )}
       {quick && <QuickBook draft={quick} rooms={rooms} people={boot?.people ?? []} busyRooms={busyRoomsFor(quick)} saving={saving} onClose={() => setQuick(null)} onMore={(d) => { setQuick(null); setPendingFiles([]); setEditor({ draft: d, isNew: true }); }} onSave={(d) => void save(d, true)} />}
@@ -467,7 +467,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
       )}
       {conflict && <ConflictDialog reply={conflict.reply} draft={conflict.draft} rooms={rooms} people={people} onClose={() => setConflict(null)} onApply={(d) => void save(d, conflict.isNew)} />}
       {scopeAsk && (
-        <ScopeQuestion title={scopeAsk.m.title} act={scopeAsk.act} onClose={() => setScopeAsk(null)}
+        <ScopeQuestion title={scopeAsk.m.title} act={scopeAsk.act} isRepeating={Boolean(scopeAsk.m.seriesId)} onClose={() => setScopeAsk(null)}
           onPick={(scope) => { const a = scopeAsk; setScopeAsk(null); if (a.act === "cancel") void act(a.m, "cancel", scope); else void save(a.draft, false, scope); }} />
       )}
       {roomEdit && <RoomDialog initial={roomEdit.form} locations={[...new Set(rooms.map((r) => r.location).filter(Boolean))]} futureBookings={roomEdit.future} saving={saving} error={dialogError} onClose={() => setRoomEdit(null)} onSave={(f) => void saveRoom(f)} />}
