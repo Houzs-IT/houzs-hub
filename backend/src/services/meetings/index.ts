@@ -1,9 +1,9 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { DB } from "../../db/client";
+import { MALAYSIA_UTC_OFFSET_MS as TZ_OFFSET_MS } from "../malaysia-time.ts";
 
 // Every booking passes these rules wherever it comes from, so a guest cannot get what staff cannot. Malaysia has no DST: local is UTC+8.
 
-const TZ_OFFSET_MS = 8 * 3600_000;
 export const MIN = 60_000;
 export const HOUR = 3600_000;
 export const DAY = 86400_000;
@@ -296,9 +296,9 @@ export function fmtTime(epochMs: number): string {
   const localDate = local(epochMs);
   let hour = localDate.getUTCHours();
   const minute = localDate.getUTCMinutes();
-  const meridiem = hour >= 12 ? "pm" : "am";
+  const meridiem = hour >= 12 ? "PM" : "AM";
   hour = hour % 12 || 12;
-  return minute ? `${hour}:${String(minute).padStart(2, "0")}${meridiem}` : `${hour}${meridiem}`;
+  return `${hour}:${String(minute).padStart(2, "0")} ${meridiem}`;
 }
 export function fmtDay(epochMs: number): string {
   const localDate = local(epochMs);

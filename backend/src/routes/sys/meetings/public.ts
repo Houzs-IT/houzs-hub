@@ -2,40 +2,17 @@ import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SysApp } from "../../../types";
 import { getDb, type DB } from "../../../db/client";
-import { DAY, HOUR, MEETING_LIMITS, MIN, NOT_CANCELLED, atLocal, busyBetween, conflictsIn, fmtDay, fmtTime, hasConflict, history, inHours, loadRooms, localDay, localIso, lockRoom, notify, rows, type Exec, type MeetingRow } from "../../../services/meetings";
+import { DAY, HOUR, NOT_CANCELLED, atLocal, busyBetween, loadRooms, localDay, localIso, rows, type MeetingRow } from "../../../services/meetings";
 import { cancelMeeting } from "../../../services/meetings/cancel-meeting";
-import { enqueue, erpUrl, peopleByKey, renderGuestConfirm, renderGuestNotice, withFrom } from "../../../services/meetings/meeting-mail";
-import { MEETING_COLS, bookingCode, isIsoDate, isValidTime, msToIso, type LinkRow, LINK_COLS } from "./meetings-shared";
+import { bookGuest, guestSlots, linkHas } from "../../../services/meetings/guest-booking";
+import { MEETING_COLS, bookingCode, isIsoDate, msToIso, type LinkRow, LINK_COLS } from "./meetings-shared";
 
 const router = new Hono<SysApp>();
-
-const GUEST_DEFAULT_REMINDERS = '[{"min":60,"ch":["erp"]}]';
-
-// Every room when the link lists none (rooms added later included).
-const linkHas = (link: LinkRow, roomId: number) => link.room_ids.length === 0 || link.room_ids.includes(roomId);
 
 async function openLink(db: DB, code: string): Promise<LinkRow | null> {
   const [link] = await rows<LinkRow>(db, sql`SELECT ${LINK_COLS} FROM meeting_links WHERE code = ${code}`);
   if (!link || !link.active || (link.until && link.until < localIso(Date.now()))) return null;
   return link;
-}
-
-// A slot needs a free host, a free allowed room, and a start at least 4 hours from now.
-async function guestSlots(db: Exec, link: LinkRow, dayIso: string, now: number) {
-  const rooms = (await loadRooms(db)).filter((r) => linkHas(link, r.id));
-  const dayStart = atLocal(dayIso, 0);
-  const busy = await busyBetween(db, dayStart - DAY, dayStart + 2 * DAY, now);
-  const slotLengthMs = link.length_min * MIN;
-  const openSlots: { start: string; end: string; roomId: number; host: string }[] = [];
-  if (!link.days.includes(localDay(dayStart + 12 * HOUR)) || (link.until && dayIso > link.until)) return openSlots;
-  const step = Math.max(MEETING_LIMITS.guestSlotMinStepMs, link.length_min * MIN);
-  for (let slotStartMs = atLocal(dayIso, link.from_hour); slotStartMs + slotLengthMs <= atLocal(dayIso, link.to_hour); slotStartMs += step) {
-    if (slotStartMs < now + MEETING_LIMITS.guestLeadTimeMs) continue;
-    const room = rooms.find((r) => inHours(r, slotStartMs, slotStartMs + slotLengthMs) && !hasConflict(conflictsIn(busy, rooms, { id: null, start: slotStartMs, end: slotStartMs + slotLengthMs, roomId: r.id, people: [] }, now)));
-    const host = link.host_keys.find((h) => !busy.some((b) => b.people.includes(h) && b.start < slotStartMs + slotLengthMs && slotStartMs < b.end));
-    if (room && host) openSlots.push({ start: msToIso(slotStartMs), end: msToIso(slotStartMs + slotLengthMs), roomId: room.id, host });
-  }
-  return openSlots;
 }
 
 router.get("/public/links/:code", async (c) => {
@@ -119,111 +96,9 @@ router.post("/public/links/:code/book", async (c) => {
   const link = await openLink(db, c.req.param("code"));
   if (!link) return c.json({ error: "This booking link is not active." }, 404);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-  const guest = {
-    name: String(body.name ?? "").trim().slice(0, 100),
-    phone: String(body.phone ?? "").trim().slice(0, 40),
-    email: String(body.email ?? "").trim().slice(0, 200),
-    company: String(body.company ?? "").trim().slice(0, 120),
-    department: String(body.department ?? "").trim().slice(0, 120),
-    people: Math.max(1, Math.min(200, Math.trunc(Number(body.people) || 1))),
-  };
-  if (!guest.name || !guest.phone || !/^[^@\s]+@[^@\s]+$/.test(guest.email)) return c.json({ error: "Fill in your name, phone and a valid email." }, 400);
-  if (!isValidTime(body.start)) return c.json({ error: "Pick a time." }, 400);
-  const start = new Date(body.start as string).getTime();
-  const now = Date.now();
-  const picked = body.roomId !== undefined || body.end !== undefined;
-  const title = String(body.title ?? "").trim().slice(0, 200);
-  let end = 0;
-  let roomId = 0;
-  if (picked) {
-    if (!isValidTime(body.end)) return c.json({ error: "Pick an end time." }, 400);
-    end = new Date(body.end as string).getTime();
-    roomId = Math.trunc(Number(body.roomId));
-    const day = localIso(start);
-    const problems = [
-      !linkHas(link, roomId) && "That room is not open through this link.",
-      !title && "Give the meeting a title.",
-      !guest.company && "Fill in your company.",
-      start <= now && "That time has passed. Pick a later one.",
-      !(end > start) && "The end must be after the start.",
-      end - start > link.length_min * MIN && `A booking through this link is at most ${link.length_min >= 60 ? `${link.length_min / 60} hours` : `${link.length_min} minutes`}.`,
-      (start % MEETING_LIMITS.slotGridMs !== 0 || end % MEETING_LIMITS.slotGridMs !== 0) && "Pick times on the quarter hour.",
-      (!link.days.includes(localDay(start)) || (link.until && day > link.until)) && "This link is not open on that day.",
-      (start < atLocal(day, link.from_hour) || end > atLocal(day, link.to_hour)) && `This link is open ${link.from_hour}:00 to ${link.to_hour}:00.`,
-    ].filter(Boolean) as string[];
-    if (problems.length) return c.json({ error: problems[0] }, 400);
-    if (link.audience === "staff") {
-      const [known] = await rows<{ n: number }>(db, sql`SELECT count(*)::int AS n FROM meeting_people WHERE active AND company = ${guest.company}`);
-      if (!known?.n) return c.json({ error: "This link is for our staff. Choose your company from the list." }, 400);
-    }
-  }
-  // Spam guard: one person at most guestBookingsPerDay bookings a day through links.
-  const [recent] = await rows<{ n: number }>(
-    db,
-    sql`SELECT count(*)::int AS n FROM meetings WHERE link_id IS NOT NULL AND ${NOT_CANCELLED} AND created_at > now() - interval '1 day'
-        AND (lower(guest->>'email') = ${guest.email.toLowerCase()} OR regexp_replace(guest->>'phone', '[^0-9]', '', 'g') = ${guest.phone.replace(/[^0-9]/g, "")})`,
-  );
-  if ((recent?.n ?? 0) >= MEETING_LIMITS.guestBookingsPerDay) return c.json({ error: "You already booked twice today. Please contact us to book more." }, 429);
-  const token = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
-  if (picked) {
-    // Nobody to tell: the person who made the link owns the booking (can change or cancel it) and is told.
-    const hosts = link.host_keys.length ? link.host_keys : [link.created_by];
-    const bookingTxResult = await db.transaction(async (tx) => {
-      await lockRoom(tx, roomId);
-      const rooms = await loadRooms(tx);
-      const room = rooms.find((r) => r.id === roomId);
-      if (!room || !room.active) return { error: "That room is not open for booking.", status: 409 as const };
-      if (room.seats && guest.people > room.seats) return { error: `${room.name} seats ${room.seats}. Pick a bigger room or fewer people.`, status: 400 as const };
-      if (!inHours(room, start, end)) return { error: `${room.name} is open ${room.open_from}:00 to ${room.open_to}:00 on its open days. Pick a time inside those hours.`, status: 400 as const };
-      const busy = await busyBetween(tx, start - DAY, end + DAY, now);
-      const conflict = conflictsIn(busy, rooms, { id: null, start, end, roomId, people: [] }, now);
-      if (conflict.room) return { error: `${room.name} is taken ${fmtTime(conflict.room.start)} - ${fmtTime(conflict.room.end)} (with the gap the room keeps between meetings). Pick another time or room.`, status: 409 as const };
-      if (conflict.rules.length) return { error: conflict.rules[0], status: 409 as const };
-      const organizer = hosts[0];
-      const [row] = await rows<{ id: number }>(
-        tx,
-        sql`INSERT INTO meetings (title, starts_at, ends_at, room_id, organizer, booked_by, created_in, link_id, guest, guest_token, reminders)
-            VALUES (${title}, ${msToIso(start)}::timestamptz, ${msToIso(end)}::timestamptz, ${roomId}, ${organizer}, ${"guest"}, ${link.created_in}, ${link.id},
-                    ${JSON.stringify(guest)}::jsonb, ${token}, ${GUEST_DEFAULT_REMINDERS}::jsonb) RETURNING id`,
-      );
-      for (const hostKey of hosts.slice(1)) await tx.execute(sql`INSERT INTO meeting_attendees (meeting_id, person_key) VALUES (${row.id}, ${hostKey}) ON CONFLICT DO NOTHING`);
-      await history(tx, row.id, "guest", `${guest.name} (${guest.company}) booked it through the link ${link.name}`);
-      {
-        await notify(tx, hosts, `${guest.name} (${guest.company}${guest.department ? `, ${guest.department}` : ""}) booked ${room.name} through the link ${link.name}: ${title}, ${fmtDay(start)} ${fmtTime(start)} - ${fmtTime(end)}, ${guest.people} people.`, row.id);
-      }
-      return { id: row.id, title, people: guest.people, start: msToIso(start), end: msToIso(end), room: { name: room.name, floor: room.floor, location: room.location, address: room.address } };
-    });
-    if ("error" in bookingTxResult) return c.json({ error: bookingTxResult.error }, bookingTxResult.status);
-    const code = bookingCode(bookingTxResult.id);
-    const base = erpUrl(c.env, link.created_in)?.replace(/\/meetings$/, "") ?? null;
-    if (guest.email) {
-      await enqueue(db, bookingTxResult.id, "guest_confirm", [guest.email],
-        withFrom(c.env, link.created_in, (sender) => renderGuestConfirm({ code, guestName: guest.name, title: bookingTxResult.title, people: bookingTxResult.people, start, end, room: bookingTxResult.room }, base ? `${base}/book/${encodeURIComponent(link.code)}?b=${token}` : null, { ...sender, name: sender.name.replace(/ Meetings$/, "") })));
-    }
-    const hostPeople = await peopleByKey(db, hosts);
-    for (const hostPerson of hostPeople.values()) {
-      if (hostPerson.email) await enqueue(db, bookingTxResult.id, "guest_notice", [hostPerson.email],
-        withFrom(c.env, link.created_in, (sender) => renderGuestNotice({ guestName: guest.name, company: guest.company, phone: guest.phone, email: guest.email, title: bookingTxResult.title, people: bookingTxResult.people, start, end, roomName: bookingTxResult.room.name, linkName: link.name }, erpUrl(c.env, hostPerson.system), sender)));
-    }
-    return c.json({ ok: true, token, booking: { ...bookingTxResult, code } }, 201);
-  }
-  const bookingResult = await db.transaction(async (tx) => {
-    for (const lockedRoomId of link.room_ids.length ? link.room_ids : (await loadRooms(tx)).map((r) => r.id)) await lockRoom(tx, lockedRoomId);
-    const slot = (await guestSlots(tx, link, localIso(start), now)).find((s) => Date.parse(s.start) === start);
-    if (!slot) return null;
-    const [row] = await rows<{ id: number }>(
-      tx,
-      sql`INSERT INTO meetings (title, starts_at, ends_at, room_id, organizer, booked_by, created_in, link_id, guest, guest_token, reminders)
-          VALUES (${`${link.name}: ${guest.name}`}, ${slot.start}::timestamptz, ${slot.end}::timestamptz, ${slot.roomId}, ${slot.host}, ${"guest"}, ${link.created_in}, ${link.id},
-                  ${JSON.stringify(guest)}::jsonb, ${token}, ${GUEST_DEFAULT_REMINDERS}::jsonb) RETURNING id`,
-    );
-    await history(tx, row.id, "guest", `${guest.name} booked it through the link ${link.name}`);
-    const room = (await loadRooms(tx)).find((r) => r.id === slot.roomId);
-    await notify(tx, [slot.host], `A guest booked ${room?.name ?? "a room"} through the link ${link.name}: ${guest.name}${guest.company ? ` (${guest.company})` : ""}, ${fmtDay(start)} ${fmtTime(start)}. You host.`, row.id);
-    return { id: row.id, start: slot.start, end: slot.end, room: room ? { name: room.name, floor: room.floor, location: room.location } : null };
-  });
-  if (!bookingResult) return c.json({ error: "Someone just took that time. Pick another one." }, 409);
-  return c.json({ ok: true, token, booking: { ...bookingResult, code: bookingCode(bookingResult.id) } }, 201);
+  const booked = await bookGuest(c.env, db, link, body);
+  if (booked.status === "rejected") return c.json({ error: booked.error }, booked.httpStatus);
+  return c.json({ ok: true, token: booked.token, booking: booked.booking }, 201);
 });
 
 router.get("/public/bookings/:token{[0-9a-f]{64}}", async (c) => {

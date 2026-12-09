@@ -1,4 +1,5 @@
 import { asRecord, asRecordList, asText, num, type UnknownRecord } from "./coerce.ts";
+import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
 
 
 // ISO timestamps sort as plain strings; localeCompare is far slower over 2,000+ health checks.
@@ -8,7 +9,7 @@ const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
 
 export function myToday(now: Date = new Date()): string {
-  return new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
+  return new Date(now.getTime() + MALAYSIA_UTC_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 export function shiftMonth(ym: string, monthsBack: number): string {

@@ -153,14 +153,11 @@ export const minutesOfDay = (timestamp: number) => {
   return date.getHours() * 60 + date.getMinutes();
 };
 
-export function fmtTime(timestamp: number): string {
-  const date = new Date(timestamp);
-  let hour = date.getHours();
-  const minute = date.getMinutes();
-  const meridiem = hour >= 12 ? "pm" : "am";
-  hour = hour % 12 || 12;
-  return minute ? `${hour}:${String(minute).padStart(2, "0")}${meridiem}` : `${hour}${meridiem}`;
+export function minutesToClock(minutesOfDayValue: number): string {
+  const hour = Math.floor(minutesOfDayValue / 60);
+  return `${hour % 12 || 12}:${String(minutesOfDayValue % 60).padStart(2, "0")} ${hour % 24 >= 12 ? "PM" : "AM"}`;
 }
+export const fmtTime = (timestamp: number): string => minutesToClock(minutesOfDay(timestamp));
 export type MinutesStyle = "long" | "compact" | "decimal";
 export function fmtMinutes(minutes: number, style: MinutesStyle): string {
   if (minutes < 60) return `${minutes} min`;
@@ -170,7 +167,7 @@ export function fmtMinutes(minutes: number, style: MinutesStyle): string {
   if (style === "compact") return rest ? `${hours}h ${rest}m` : `${hours}h`;
   return rest ? `${hours} h ${rest} min` : `${hours} h`;
 }
-export const hourLabel = (hour: number, { isCompact = false }: { isCompact?: boolean } = {}) => `${hour % 12 || 12}${hour < 12 ? (isCompact ? "a" : "am") : isCompact ? "p" : "pm"}`;
+export const hourLabel = (hour: number, { isCompact = false }: { isCompact?: boolean } = {}) => `${hour % 12 || 12}${hour < 12 ? (isCompact ? "a" : " AM") : isCompact ? "p" : " PM"}`;
 export function dragRangeToSlot(day: number, startMinute: number, endMinute: number): { start: number; end: number } {
   const start = atHour(day, 0) + Math.min(startMinute, endMinute) * MIN;
   const end = atHour(day, 0) + Math.max(startMinute, endMinute) * MIN;

@@ -22,6 +22,7 @@ import {
   type MeetingRow,
   isValidTime,
 } from "../../../services/meetings";
+import { bookingCode, type LinkRow } from "../../../services/meetings/guest-booking";
 import type { SysApp } from "../../../types";
 
 export type RouteContext = Context<SysApp>;
@@ -31,7 +32,7 @@ const VIDEO = new Set(["none", "meet", "zoom", "link"]);
 export const REPEAT = new Set(["none", "daily", "weekdays", "weekly", "monthly"]);
 const CHANNELS = new Set(["erp", "email", "wa"]);
 
-export const bookingCode = (id: number): string => `MTG-${String(id).padStart(4, "0")}`;
+export { bookingCode };
 
 const readHeader = (c: RouteContext, name: string, max = 200) => (c.req.header(name) ?? "").trim().slice(0, max);
 export const canManage = (c: RouteContext) => readHeader(c, "X-Can-Manage-Rooms") === "1";
@@ -205,5 +206,5 @@ export function readRoom(roomInput: Record<string, unknown>) {
   };
 }
 
-export type LinkRow = { id: number; code: string; name: string; room_ids: number[]; length_min: number; days: number[]; from_hour: number; to_hour: number; until: string | null; host_keys: string[]; created_in: string; active: boolean; created_by: string; audience: string };
+export type { LinkRow };
 export const LINK_COLS = sql`id, code, name, room_ids, length_min, days, from_hour, to_hour, until::text AS until, host_keys, created_in, active, created_by, audience`;

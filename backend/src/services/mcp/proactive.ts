@@ -1,5 +1,6 @@
 import { asRecord, num, type UnknownRecord } from "./coerce.ts";
 import { escapeHtml } from "./html.ts";
+import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
 
 export { escapeHtml };
 
@@ -37,7 +38,7 @@ export type MytNow = { day: string; hhmm: string; minutes: number; weekday: numb
 
 // Malaysia wall-clock parts (UTC+8, no daylight saving). weekday: 0 = Sunday ... 6 = Saturday.
 export function mytNow(nowMs: number = Date.now()): MytNow {
-  const malaysiaTime = new Date(nowMs + 8 * 3600_000);
+  const malaysiaTime = new Date(nowMs + MALAYSIA_UTC_OFFSET_MS);
   const hours = malaysiaTime.getUTCHours();
   const minutes = malaysiaTime.getUTCMinutes();
   return { day: malaysiaTime.toISOString().slice(0, 10), hhmm: `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`, minutes: hours * 60 + minutes, weekday: malaysiaTime.getUTCDay() };

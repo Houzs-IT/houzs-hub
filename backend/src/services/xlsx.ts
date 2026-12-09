@@ -1,3 +1,4 @@
+import { MALAYSIA_UTC_OFFSET_MS } from "./malaysia-time.ts";
 // No dependency: an .xlsx is a zip of XML; strings are written inline so every reader opens it; deflate-raw with a stored fallback.
 
 export type XlsxColumn = {
@@ -34,7 +35,7 @@ export function myDateTime(value: unknown): string {
   const timestampMs = Date.parse(raw);
   if (!Number.isFinite(timestampMs) || !/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw;
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw; // a plain date stays a date
-  return new Date(timestampMs + 8 * 3600_000).toISOString().slice(0, 16).replace("T", " ");
+  return new Date(timestampMs + MALAYSIA_UTC_OFFSET_MS).toISOString().slice(0, 16).replace("T", " ");
 }
 
 const cellText = (value: unknown): string => {

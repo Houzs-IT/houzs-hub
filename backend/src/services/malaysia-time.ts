@@ -1,0 +1,1 @@
+export const MALAYSIA_UTC_OFFSET_MS = 8 * 3600_000;

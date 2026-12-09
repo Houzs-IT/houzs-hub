@@ -54,8 +54,9 @@ test("the routes use these rules (source pins)", () => {
   assert.doesNotMatch(dl.slice(0, dl.indexOf("\n});")), /visibleTo\(key\)/, "not merely someone who can see the room booking");
   const detail = src.slice(src.indexOf('router.get("/meetings/:id{[0-9]+}", '));
   assert.match(detail.slice(0, detail.indexOf("\n});")), /mayReadMeetingContent\(meeting, actor\)/, "the detail hides files, notes and history from outsiders");
-  const post = src.slice(src.indexOf('router.post("/meetings", '));
-  assert.match(post.slice(0, post.indexOf("\n});")), /lockRoom\(tx, meetingDraft\.roomId\);\s*await lockPeople\(tx, people\);/, "a new booking locks its room, then its people");
-  const patch = src.slice(src.indexOf('router.patch("/meetings/:id{[0-9]+}"'));
-  assert.match(patch.slice(0, patch.indexOf("\n});")), /await lockPeople\(tx, people\);/, "a change locks its people");
+  const saving = fs.readFileSync(new URL("../src/services/meetings/save-meeting.ts", import.meta.url), "utf8");
+  const create = saving.slice(saving.indexOf("export async function createMeetings("));
+  assert.match(create.slice(0, create.indexOf("\n}\n")), /lockRoom\(tx, draft\.roomId\);\s*await lockPeople\(tx, people\);/, "a new booking locks its room, then its people");
+  const update = saving.slice(saving.indexOf("export async function updateMeeting("));
+  assert.match(update.slice(0, update.indexOf("\n}\n")), /await lockPeople\(tx, people\);/, "a change locks its people");
 });

@@ -1,9 +1,9 @@
 import { asRecord, asRecordList, num, type UnknownRecord } from "./coerce.ts";
+import { MALAYSIA_UTC_OFFSET_MS as MY_MS } from "../malaysia-time.ts";
 
 const asText = (value: unknown): string => (value === undefined || value === null ? "" : value instanceof Date ? value.toISOString() : String(value));
 const cmp = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
 const DAY_MS = 86_400_000;
-const MY_MS = 8 * 3600_000;
 
 const ageDays = (createdAt: unknown, nowMs: number): number => {
   const createdMs = Date.parse(asText(createdAt));

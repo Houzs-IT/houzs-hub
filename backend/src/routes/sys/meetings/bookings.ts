@@ -2,10 +2,10 @@ import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SysApp } from "../../../types";
 import { getDb } from "../../../db/client";
-import { DAY, MEETING_LIMITS, busyBetween, conflictsIn, fmtDay, fmtTime, effStatus, hasConflict, history, isEnded, loadRooms, lockRoom, lockPeople, forViewer, inMeetingSql, mayReadMeetingContent, nameOf, notify, rows, seriesStarts, toPgTextArray, type Draft } from "../../../services/meetings";
+import { MEETING_LIMITS, effStatus, history, isEnded, forViewer, inMeetingSql, mayReadMeetingContent, rows, seriesStarts } from "../../../services/meetings";
 import { cancelMeeting } from "../../../services/meetings/cancel-meeting";
 import { fillMeetLink } from "../../../services/meetings/google-meet";
-import { mailChanged, mailInvites } from "../../../services/meetings/meeting-mail";
+import { createMeetings, updateMeeting } from "../../../services/meetings/save-meeting";
 import { REPEAT, conflictReply, isIsoDate, loadActorKey, loadMeetingFor, loadSeriesFollowing, mayChange, maySee, msToIso, publicMeeting, readDraft } from "./meetings-shared";
 
 const router = new Hono<SysApp>();
@@ -42,7 +42,6 @@ router.post("/meetings", async (c) => {
   const organizer = typeof body.organizer === "string" && body.organizer.trim() ? body.organizer.trim() : actor;
   const repeat = REPEAT.has(String(body.repeat)) ? String(body.repeat) : "none";
   const starts = seriesStarts(meetingDraft.start, repeat, isIsoDate(body.repeatUntil) ? body.repeatUntil : null);
-  const durationMs = meetingDraft.end - meetingDraft.start;
   const now = Date.now();
   if (meetingDraft.end <= now) return c.json({ error: PAST_TIME_ERROR }, 400);
   const people = [organizer, ...meetingDraft.attendees.filter((a) => a !== organizer)];
@@ -54,39 +53,9 @@ router.post("/meetings", async (c) => {
   const meet = await fillMeetLink(c.env, meetingDraft.videoType, meetingDraft.videoUrl);
   meetingDraft.videoUrl = meet.videoUrl;
 
-  const result = await db.transaction(async (tx) => {
-    await lockRoom(tx, meetingDraft.roomId);
-    await lockPeople(tx, people);
-    const rooms = await loadRooms(tx);
-    const busy = await busyBetween(tx, meetingDraft.start - DAY, starts[starts.length - 1] + durationMs + DAY, now);
-    const ids: number[] = [];
-    let skipped = 0;
-    for (const startMs of starts) {
-      const draft: Draft = { id: null, start: startMs, end: startMs + durationMs, roomId: meetingDraft.roomId, people };
-      if (hasConflict(conflictsIn(busy, rooms, draft, now))) {
-        if (startMs === meetingDraft.start) return { clash: true as const };
-        skipped++;
-        continue;
-      }
-      const [row] = await rows<{ id: number }>(
-        tx,
-        sql`INSERT INTO meetings (title, starts_at, ends_at, room_id, organizer, booked_by, notes, video_type, video_url, reminders, series_id, created_in, guest_emails)
-            VALUES (${meetingDraft.title}, ${msToIso(startMs)}::timestamptz, ${msToIso(startMs + durationMs)}::timestamptz, ${meetingDraft.roomId}, ${organizer}, ${actor}, ${meetingDraft.notes}, ${meetingDraft.videoType}, ${meetingDraft.videoUrl},
-                    ${JSON.stringify(meetingDraft.reminders)}::jsonb, ${seriesId}, ${c.get("systemCode")}, ${toPgTextArray(meetingDraft.guestEmails)}::text[]) RETURNING id`,
-      );
-      for (const a of meetingDraft.attendees.filter((x) => x !== organizer)) await tx.execute(sql`INSERT INTO meeting_attendees (meeting_id, person_key) VALUES (${row.id}, ${a}) ON CONFLICT DO NOTHING`);
-      await history(tx, row.id, actor, organizer === actor ? "booked it" : `booked it for ${organizer}`);
-      busy.push({ id: row.id, title: meetingDraft.title, start: startMs, end: startMs + durationMs, room_id: meetingDraft.roomId, organizer, people });
-      ids.push(row.id);
-    }
-    const room = rooms.find((r) => r.id === meetingDraft.roomId);
-    const when = `${fmtDay(meetingDraft.start)} ${fmtTime(meetingDraft.start)}${room ? ` in ${room.name}` : ""}`;
-    await notify(tx, people.filter((p) => p !== actor), `${await nameOf(tx, actor)} invited you to ${meetingDraft.title}, ${when}${ids.length > 1 ? ` (repeats, ${ids.length} meetings)` : ""}.`, ids[0]);
-    return { ids, skipped };
-  });
-  if ("clash" in result) return (await conflictReply(c, db, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
-  await mailInvites(c.env, db, result.ids[0], people.filter((p) => p !== actor), actor, meetingDraft.guestEmails);
-  return c.json({ ok: true, ids: result.ids, created: result.ids.length, skipped: result.skipped, meetError: meet.meetError }, 201);
+  const created = await createMeetings(c.env, db, { draft: meetingDraft, actor, organizer, people, starts, seriesId, createdIn: c.get("systemCode"), now });
+  if (created.status === "clash") return (await conflictReply(c, db, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
+  return c.json({ ok: true, ids: created.ids, created: created.ids.length, skipped: created.skipped, meetError: meet.meetError }, 201);
 });
 
 router.patch("/meetings/:id{[0-9]+}", async (c) => {
@@ -109,56 +78,11 @@ router.patch("/meetings/:id{[0-9]+}", async (c) => {
   const meet = await fillMeetLink(c.env, meetingDraft.videoType, meetingDraft.videoUrl);
   meetingDraft.videoUrl = meet.videoUrl;
 
-  const startShiftMs = meetingDraft.start - meeting.starts_at.getTime();
-  const endShiftMs = meetingDraft.end - meeting.ends_at.getTime();
   const targets = scope === "following" ? await loadSeriesFollowing(db, meeting) : [meeting];
 
-  const updateResult = await db.transaction(async (tx) => {
-    await lockRoom(tx, meetingDraft.roomId);
-    await lockPeople(tx, people);
-    const rooms = await loadRooms(tx);
-    const last = targets[targets.length - 1];
-    const busy = await busyBetween(tx, meetingDraft.start - DAY, last.ends_at.getTime() + endShiftMs + DAY, now);
-    let changed = 0;
-    let skipped = 0;
-    for (const target of targets) {
-      const startMs = target.starts_at.getTime() + startShiftMs;
-      const endMs = target.ends_at.getTime() + endShiftMs;
-      if (hasConflict(conflictsIn(busy, rooms, { id: target.id, start: startMs, end: endMs, roomId: meetingDraft.roomId, people }, now))) {
-        if (target.id === meeting.id) return { clash: true as const };
-        skipped++;
-        continue;
-      }
-      await tx.execute(sql`UPDATE meetings SET title = ${meetingDraft.title}, starts_at = ${msToIso(startMs)}::timestamptz, ends_at = ${msToIso(endMs)}::timestamptz, room_id = ${meetingDraft.roomId},
-        notes = ${meetingDraft.notes}, video_type = ${meetingDraft.videoType}, video_url = ${meetingDraft.videoUrl}, reminders = ${JSON.stringify(meetingDraft.reminders)}::jsonb,
-        guest_emails = ${toPgTextArray(meetingDraft.guestEmails)}::text[], updated_at = now() WHERE id = ${target.id}`);
-      await tx.execute(sql`DELETE FROM meeting_attendees WHERE meeting_id = ${target.id}`);
-      for (const a of meetingDraft.attendees.filter((x) => x !== meeting.organizer)) await tx.execute(sql`INSERT INTO meeting_attendees (meeting_id, person_key) VALUES (${target.id}, ${a}) ON CONFLICT DO NOTHING`);
-      const busyEntry = busy.find((x) => x.id === target.id);
-      if (busyEntry) Object.assign(busyEntry, { start: startMs, end: endMs, room_id: meetingDraft.roomId, people });
-      changed++;
-    }
-    const roomName = rooms.find((r) => r.id === meetingDraft.roomId)?.name;
-    const moved = startShiftMs !== 0 || endShiftMs !== 0;
-    const roomChanged = meetingDraft.roomId !== meeting.room_id;
-    const what = moved ? `moved it to ${fmtDay(meetingDraft.start)} ${fmtTime(meetingDraft.start)} - ${fmtTime(meetingDraft.end)}` : roomChanged ? `changed the room to ${roomName ?? "no room"}` : meetingDraft.videoUrl !== meeting.video_url && meetingDraft.videoUrl ? "added a video link" : "changed the details";
-    await history(tx, meeting.id, actor, scope === "following" ? `${what} (this and following)` : what);
-    const actorName = await nameOf(tx, actor);
-    const before = [meeting.organizer, ...meeting.people];
-    const added = people.filter((p) => !before.includes(p));
-    const removed = before.filter((p) => !people.includes(p));
-    const stay = people.filter((p) => !added.includes(p) && p !== actor);
-    const when = `${fmtDay(meetingDraft.start)} ${fmtTime(meetingDraft.start)}${roomName ? ` in ${roomName}` : ""}`;
-    await notify(tx, added.filter((p) => p !== actor), `${actorName} invited you to ${meetingDraft.title}, ${when}.`, meeting.id);
-    await notify(tx, removed.filter((p) => p !== actor), `${actorName} removed you from ${meeting.title}.`, meeting.id);
-    await notify(tx, stay, moved || roomChanged ? `${actorName} moved ${meetingDraft.title} to ${when}.` : meetingDraft.videoUrl !== meeting.video_url && meetingDraft.videoUrl ? `${actorName} added a video link to ${meetingDraft.title}: ${meetingDraft.videoUrl}` : `${actorName} updated ${meetingDraft.title} (${when}).`, meeting.id);
-    return { changed, skipped, added, stay, emailStay: moved || roomChanged || (meetingDraft.videoUrl !== meeting.video_url && Boolean(meetingDraft.videoUrl)) };
-  });
-  if ("clash" in updateResult) return (await conflictReply(c, db, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
-  const newGuests = meetingDraft.guestEmails.filter((e) => !meeting.guest_emails.includes(e));
-  await mailInvites(c.env, db, meeting.id, updateResult.added.filter((p) => p !== actor), actor, newGuests);
-  if (updateResult.emailStay) await mailChanged(c.env, db, meeting.id, updateResult.stay, actor, { start: meeting.starts_at.getTime(), end: meeting.ends_at.getTime() }, meetingDraft.guestEmails.filter((e) => meeting.guest_emails.includes(e)));
-  return c.json({ ok: true, changed: updateResult.changed, skipped: updateResult.skipped, meetError: meet.meetError });
+  const updated = await updateMeeting(c.env, db, { meeting, targets, draft: meetingDraft, actor, scope, people, now });
+  if (updated.status === "clash") return (await conflictReply(c, db, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
+  return c.json({ ok: true, changed: updated.changed, skipped: updated.skipped, meetError: meet.meetError });
 });
 
 router.post("/meetings/:id{[0-9]+}/cancel", async (c) => {

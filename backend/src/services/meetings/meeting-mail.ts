@@ -2,7 +2,7 @@
 // A claim with no report is offered again after 10 minutes, at most 5 tries.
 import { sql } from "drizzle-orm";
 import type { Env } from "../../types";
-import { MEETING_LIMITS, MIN, notify, rows, type Exec } from "./";
+import { MEETING_LIMITS, MIN, fmtTime as time, notify, rows, type Exec } from "./";
 
 export type Person = { key: string; name: string; email: string | null; system: string; company: string; department: string };
 export type MailMeeting = {
@@ -25,7 +25,6 @@ type Mail = Rendered & { from: string; via: string };
 const TZ = "Asia/Kuala_Lumpur";
 const day = (epochMs: number) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(epochMs);
 const shortDay = (epochMs: number) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(epochMs);
-const time = (epochMs: number) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(epochMs);
 const esc = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function senderFor(env: Env, system: string): string {
