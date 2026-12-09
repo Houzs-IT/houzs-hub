@@ -16,6 +16,7 @@ export const LABEL = "flex flex-col gap-1 text-label font-semibold uppercase tra
 const FIELD_CONTROL = cn(FIELD_BOX, "w-full");
 const FIELD_SELECT = cn(FIELD_CONTROL, "field-select");
 const PRI = "tap inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-body font-semibold text-primary-on hover:opacity-90 disabled:opacity-50";
+const DANGER = "tap inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-loz-red-ink px-4 text-body font-semibold text-surface hover:opacity-90 disabled:opacity-50";
 export { BTN, PRI, chip };
 
 export function Veil({ onClose, children, label, wide }: { onClose: () => void; children: ReactNode; label: string; wide?: boolean }) {
@@ -355,7 +356,7 @@ export function ScopeQuestion({ title, act, isRepeating, onClose, onPick }: { ti
         <p className="my-2 text-ink-secondary">{title} is cancelled and everyone in it gets an email.</p>
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className={BTN} onClick={onClose}>Keep it</button>
-          <button type="button" className={PRI} onClick={() => onPick("one")}>Cancel meeting</button>
+          <button type="button" className={DANGER} onClick={() => onPick("one")}>Cancel meeting</button>
         </div>
       </Veil>
     );
@@ -367,7 +368,7 @@ export function ScopeQuestion({ title, act, isRepeating, onClose, onPick }: { ti
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className={BTN} onClick={onClose}>Back</button>
         <button type="button" className={BTN} onClick={() => onPick("one")}>This meeting</button>
-        <button type="button" className={PRI} onClick={() => onPick("following")}>This and following</button>
+        <button type="button" className={act === "cancel" ? DANGER : PRI} onClick={() => onPick("following")}>This and following</button>
       </div>
     </Veil>
   );
