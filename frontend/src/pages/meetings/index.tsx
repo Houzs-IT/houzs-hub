@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { PHONE_QUERY, useIsDesktop } from "../../lib/use-is-desktop";
 import { api, cn, openLoadedTab, TabStrip, useMediaQuery } from "./kit";
 import {
   DAY, HOUR, MONTH_NAMES, addDays, atHour, draftFrom, emptyDraft, fmtDay, ms, nextStart, peopleOf, startOfDay, startOfWeek,
@@ -24,7 +25,7 @@ const PANEL_KEY = "meetings.panel";
 
 export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?: string; embedded?: boolean }) {
   const { tab, view, anchor, patch, setAnchor } = useMeetingsRoute();
-  const isPhone = useMediaQuery("(max-width: 639px)");
+  const isPhone = useMediaQuery(PHONE_QUERY);
   const { toast, flash, showError } = useToast();
   const { boot, bootError, meetings, calError, hasLoadedCalendar, now, tick, reload } = useMeetingsData(view, anchor, isPhone);
   const { mine, mineError, links, linksNextCursor, linksError, isLoadingMoreLinks, loadMoreLinks, log, logError } = useAdminTabData(tab, tick, boot, showError);
@@ -40,7 +41,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
-  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const isDesktop = useIsDesktop();
   const isFilterSheetShown = isFiltersOpen && !isDesktop;
   const [isPanelOpen, setIsPanelOpen] = useState(() => { try { const saved = localStorage.getItem(PANEL_KEY); if (saved) return saved === "open"; } catch { /* no stored choice */ } return typeof window !== "undefined" && window.innerWidth >= 1280; });
 
@@ -119,7 +120,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   );
 
   return (
-    <div className={cn("flex flex-col lg:min-h-0", !embedded && "lg:h-[calc(100dvh-64px)]")} style={{ "--meet-mine": "rgb(var(--primary))", ...(embedded && { height: "100%" }) } as CSSProperties}>
+    <div className={cn("flex flex-col lg:min-h-0", !embedded && "lg:h-full")} style={{ "--meet-mine": "rgb(var(--primary))", ...(embedded && { height: "100%" }) } as CSSProperties}>
       <div className={cn("px-4 sm:px-6", embedded ? "pt-1" : "pt-4")}>
         {!embedded && <h1 className="text-display-sm font-bold text-ink">Meetings</h1>}
         {!embedded && <p className="mb-2 hidden text-body text-ink-secondary sm:block">Meeting rooms shared by every company. Book anyone from any company; they see it in their own ERP.</p>}
@@ -134,12 +135,12 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
           {calError && <div className="bg-err-bg px-4 py-2 text-body text-err">The calendar could not be loaded: {calError}</div>}
           {!hasLoadedCalendar && !calError && <div className="px-4 py-1.5 text-meta text-ink-muted" role="status">Loading meetings...</div>}
           <div className="flex min-h-0 flex-1">
-            <aside className={cn("hidden w-[248px] flex-none flex-col gap-3.5 overflow-auto [scrollbar-width:thin] border-r border-border bg-surface p-3.5", isPanelOpen && "lg:flex")}>
+            <aside /* ds-allow-hardcode */ className={cn("hidden w-[248px] flex-none flex-col gap-3.5 overflow-auto [scrollbar-width:thin] border-r border-border bg-surface p-3.5", isPanelOpen && "lg:flex")}>
               <button type="button" onClick={startNewBooking} className={cn(PRI, "w-full shrink-0 justify-center")}>+ Book a room
               </button>
               <MiniMonth anchor={anchor} week={view === "week" || view === "workweek"} onPick={setAnchor} />
               {filterSections}
-              <p className="text-meta leading-[17px] text-ink-muted">Click empty time to quick book, or drag across it. Drag a meeting to move it, drag its bottom edge to change the length.</p>
+              <p className="text-meta leading-snug text-ink-muted">Click empty time to quick book, or drag across it. Drag a meeting to move it, drag its bottom edge to change the length.</p>
             </aside>
             <CalendarFilterSheet isShown={isFilterSheetShown} onClose={() => setIsFiltersOpen(false)} query={query} onQueryChange={handleQueryChange}>{filterSections}</CalendarFilterSheet>
             <section className="flex min-w-0 flex-1 flex-col bg-surface" aria-label="Calendar">

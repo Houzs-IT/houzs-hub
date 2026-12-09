@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 
-const DESKTOP_QUERY = "(min-width: 1024px)";
+// Tailwind's sm and lg breakpoints, for code that has to know the layout in JS.
+export const PHONE_QUERY = "(max-width: 639px)"; // ds-allow-hardcode
+const DESKTOP_QUERY = "(min-width: 1024px)"; // ds-allow-hardcode
 
 function subscribeToDesktopQuery(onChange: () => void): () => void {
   const query = window.matchMedia(DESKTOP_QUERY);
