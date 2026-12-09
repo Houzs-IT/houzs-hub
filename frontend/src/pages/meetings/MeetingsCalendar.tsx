@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { cn } from "./kit";
 import {
   DAY, DAY_NAMES, GRID_FROM, GRID_TO, HOUR, MIN, MONTH_NAMES, WEEK_DAY_NAMES, addDays, atHour, dragRangeToSlot, fmtDay, fmtDayHeading, fmtMinutes, fmtRange, fmtTime,
@@ -8,6 +8,16 @@ import {
 } from "./meetings";
 import { TimeGridEvent, TimeGridOverflowChip } from "./TimeGridEvent";
 import { HOUR_HEIGHT_PX, timeToGridTop, useTimeGridDrag } from "./use-time-grid-drag";
+
+export type RoomColumn = { id: number | null; name: string; color: string; openHours?: { days: number[]; fromHour: number; toHour: number } };
+
+const CLOSED_STRIPES = "repeating-linear-gradient(135deg, rgb(var(--border)) 0, rgb(var(--border)) 1px, transparent 1px, transparent 8px)";
+
+function closedHourBands(openHours: RoomColumn["openHours"], day: number): [number, number][] {
+  if (!openHours) return [];
+  if (!openHours.days.includes(new Date(day).getDay())) return [[GRID_FROM, GRID_TO]];
+  return ([[GRID_FROM, openHours.fromHour], [openHours.toHour, GRID_TO]] satisfies [number, number][]).filter(([fromHour, toHour]) => toHour > fromHour);
+}
 
 type CalProps = {
   meetings: Meeting[];
@@ -58,14 +68,18 @@ export function MiniMonth({ anchor, onPick, week }: { anchor: number; onPick: (d
 
 export function TimeGrid(props: CalProps & {
   days: number[];
+  roomColumns?: RoomColumn[];
   me: string;
   canChange: (meeting: Meeting) => boolean;
-  onCreate: (start: number, end: number) => void;
-  onMove: (meeting: Meeting, start: number, end: number) => void;
+  onCreate: (start: number, end: number, roomId?: number | null) => void;
+  onMove: (meeting: Meeting, start: number, end: number, roomId?: number | null) => void;
 }) {
-  const { days, meetings, rooms, now } = props;
+  const { meetings, rooms, now } = props;
+  const roomColumns = props.roomColumns?.length ? props.roomColumns : undefined;
+  const days = roomColumns ? roomColumns.map(() => props.days[0]) : props.days;
+  const columnRoomIds = roomColumns?.map((roomColumn) => roomColumn.id);
   const scroller = useRef<HTMLDivElement>(null);
-  const { drag, hoverSlot, columnRefs, clearHover, trackHover, startCreateDrag, startMeetingDrag } = useTimeGridDrag({ days, now, canChange: props.canChange, onCreate: props.onCreate, onMove: props.onMove, onOpen: props.onOpen });
+  const { drag, hoverSlot, columnRefs, clearHover, trackHover, startCreateDrag, startMeetingDrag } = useTimeGridDrag({ days, columnRoomIds, now, canChange: props.canChange, onCreate: props.onCreate, onMove: props.onMove, onOpen: props.onOpen });
   const today = startOfDay(now);
   const earliestMeetingMinute = meetings.reduce((earliest, meeting) => (days.includes(startOfDay(ms(meeting.start))) ? Math.min(earliest, minutesOfDay(ms(meeting.start))) : earliest), Infinity);
   useEffect(() => {
@@ -78,7 +92,12 @@ export function TimeGrid(props: CalProps & {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="grid border-b border-border pr-2" style={{ gridTemplateColumns: template }}>
         <div className="self-center text-center text-micro text-ink-muted">GMT+8</div>
-        {days.map((day) => (
+        {roomColumns ? roomColumns.map((roomColumn) => (
+          <div key={roomColumn.id ?? "online"} className="flex min-w-0 items-center gap-2 border-l border-border/60 px-3 py-3 text-body font-medium text-ink">
+            <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: roomColumn.color }} />
+            <span className="min-w-0 break-words">{roomColumn.name}</span>
+          </div>
+        )) : days.map((day) => (
           <div key={day} className="flex items-center justify-center gap-1.5 py-3 text-body">
             <span className={day === today ? "text-primary" : "text-ink-muted"}>{DAY_NAMES[new Date(day).getDay()]}</span>
             <span className={cn("rounded-md px-1.5 py-0.5 font-semibold tabular-nums", day === today ? "bg-primary text-primary-on" : day < today ? "text-ink-muted" : "text-ink")}>{new Date(day).getDate()}</span>
@@ -93,13 +112,16 @@ export function TimeGrid(props: CalProps & {
             ))}
           </div>
           {days.map((day, dayIndex) => {
-            const dayMeetings = meetings.filter((meeting) => startOfDay(ms(meeting.start)) === day && !(drag?.type === "move" && drag.id === meeting.id)).map((meeting) => ({ m: meeting, start: ms(meeting.start), end: ms(meeting.end) }));
+            const dayMeetings = meetings.filter((meeting) => startOfDay(ms(meeting.start)) === day && (!columnRoomIds || (meeting.roomId ?? null) === columnRoomIds[dayIndex]) && !(drag?.type === "move" && drag.id === meeting.id)).map((meeting) => ({ m: meeting, start: ms(meeting.start), end: ms(meeting.end) }));
             const laidOut = layoutDay(dayMeetings);
             const weekday = new Date(day).getDay();
             return (
-              <div key={day} ref={(column) => { columnRefs.current[dayIndex] = column; }} onPointerDown={(event) => startCreateDrag(event, dayIndex)}
+              <div key={columnRoomIds ? `${columnRoomIds[dayIndex] ?? "online"}` : day} ref={(column) => { columnRefs.current[dayIndex] = column; }} onPointerDown={(event) => startCreateDrag(event, dayIndex)}
                 onPointerMove={(event) => trackHover(event, dayIndex)} onPointerLeave={clearHover}
                 className={cn("relative border-l border-border/60", day < today ? "cursor-default bg-surface-dim/70" : "cursor-pointer", day >= today && (weekday === 0 || weekday === 6) && "bg-surface-2/40")} style={{ touchAction: "pan-y" }}>
+                {closedHourBands(roomColumns?.[dayIndex].openHours, day).map(([fromHour, toHour]) => (
+                  <div key={fromHour} aria-hidden="true" className="pointer-events-none absolute inset-x-0 bg-surface-2/60" style={{ top: (fromHour - GRID_FROM) * HOUR_HEIGHT_PX, height: (toHour - fromHour) * HOUR_HEIGHT_PX, backgroundImage: CLOSED_STRIPES }} />
+                ))}
                 {day === today && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 bg-surface-dim/70" style={{ height: Math.max(0, timeToGridTop(now)) }} />}
                 {hoverSlot?.dayIndex === dayIndex && !drag && (
                   <div aria-hidden="true" className="pointer-events-none absolute left-1 right-1 rounded-md border border-dashed border-primary/60 bg-primary-soft/70 overflow-hidden px-2 py-1 text-meta leading-4 text-primary-ink"
@@ -117,7 +139,7 @@ export function TimeGrid(props: CalProps & {
                   }
                   return (
                     <TimeGridEvent key={meeting.id} meeting={meeting} start={item.start} end={item.end} lane={lane} laneCount={Math.min(laneTotal, 4)}
-                      room={rooms.find((room) => room.id === meeting.roomId)} people={props.people} color={props.colorOf(meeting)}
+                      room={roomColumns ? undefined : rooms.find((room) => room.id === meeting.roomId)} people={props.people} color={props.colorOf(meeting)}
                       isResizable={!meeting.guest && meeting.status !== "ended" && props.canChange(meeting)} onGrab={startMeetingDrag} onOpen={props.onOpen} />
                   );
                 })}
@@ -127,7 +149,7 @@ export function TimeGrid(props: CalProps & {
                     <b className="block">(No title)</b>{fmtRange(atHour(day, 0) + Math.min(drag.startMinute, drag.endMinute) * MIN, atHour(day, 0) + Math.max(drag.startMinute, drag.endMinute) * MIN)}
                   </div>
                 )}
-                {drag?.type === "move" && startOfDay(drag.start) === day && (
+                {drag?.type === "move" && (columnRoomIds ? drag.columnIndex === dayIndex : startOfDay(drag.start) === day) && (
                   <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-label text-primary-on opacity-85" style={{ top: timeToGridTop(drag.start), height: ((drag.end - drag.start) / HOUR) * HOUR_HEIGHT_PX }}>
                     <b className="block truncate">{meetings.find((meeting) => meeting.id === drag.id)?.title}</b>{fmtRange(drag.start, drag.end)}
                   </div>
@@ -147,8 +169,70 @@ export function TimeGrid(props: CalProps & {
   );
 }
 
+export function buildRoomColumns(rooms: Room[], meetings: Meeting[], days: number[]): RoomColumn[] {
+  const shownMeetings = meetings.filter((meeting) => days.includes(startOfDay(ms(meeting.start))));
+  const hasOnlineMeetings = shownMeetings.some((meeting) => !meeting.roomId);
+  return [
+    ...rooms.filter((room) => room.active || shownMeetings.some((meeting) => meeting.roomId === room.id))
+      .map((room) => ({ id: room.id, name: room.name, color: room.color, openHours: { days: room.open_days, fromHour: room.open_from, toHour: room.open_to } })),
+    ...(hasOnlineMeetings ? [{ id: null, name: "Online", color: "rgb(var(--ink-muted))" }] : []),
+  ];
+}
 
-const countLabel = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+export function RoomWeek(props: CalProps & { days: number[]; onCreate: (day: number, roomId: number | null) => void }) {
+  const { days, meetings, now } = props;
+  const today = startOfDay(now);
+  const roomRows = buildRoomColumns(props.rooms, meetings, days);
+  const template = `minmax(7rem, 11rem) repeat(${days.length}, minmax(5.5rem, 1fr))`;
+  const bookingsIn = (roomId: number | null, day: number) => meetings.filter((meeting) => (meeting.roomId ?? null) === roomId && startOfDay(ms(meeting.start)) === day).sort((x, y) => ms(x.start) - ms(y.start));
+  if (roomRows.length === 0) return <p className="px-4 py-10 text-center text-ink-muted">No rooms yet. Someone with Manage meeting rooms adds them under Rooms.</p>;
+  return (
+    <div className="min-h-0 flex-1 overflow-auto pb-24 lg:pb-0">
+      <div className="grid" style={{ gridTemplateColumns: template }}>
+        <div className="sticky left-0 top-0 z-20 border-b border-border bg-surface" />
+        {days.map((day) => (
+          <div key={day} className="sticky top-0 z-10 flex flex-col items-center gap-0.5 border-b border-border bg-surface py-2">
+            <span className={cn("text-meta", day === today ? "text-primary" : "text-ink-muted")}>{DAY_NAMES[new Date(day).getDay()]}</span>
+            <span className={cn("flex h-9 w-9 items-center justify-center rounded-full text-heading tabular-nums", day === today ? "bg-primary font-semibold text-primary-on" : day < today ? "text-ink-muted" : "text-ink")}>{new Date(day).getDate()}</span>
+          </div>
+        ))}
+        {roomRows.map((room) => (
+          <div key={room.id ?? "online"} className="contents">
+            <div className="sticky left-0 z-10 flex min-h-16 items-start gap-2 border-b border-border bg-surface px-3 py-3">
+              <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: room.color }} />
+              <span className="min-w-0 text-body font-medium text-ink">{room.name}</span>
+            </div>
+            {days.map((day) => {
+              const isPast = day < today;
+              return (
+                <div key={day} className={cn("group/cell flex min-h-16 min-w-0 flex-col gap-0.5 border-b border-l border-border/60 p-1", isPast ? "bg-surface-dim/70" : "cursor-pointer hover:bg-primary-soft/40")}
+                  onClick={(event) => { if (event.target === event.currentTarget && !isPast) props.onCreate(day, room.id); }}>
+                  {bookingsIn(room.id, day).map((meeting) => (
+                    <button key={meeting.id} type="button" title={`${fmtRange(ms(meeting.start), ms(meeting.end))} ${meeting.title}`} onClick={(event) => props.onOpen(meeting, event.clientX, event.clientY)}
+                      className={cn("min-h-11 rounded px-1.5 py-0.5 text-left text-label leading-4 text-white lg:min-h-0", meeting.status === "ended" && "opacity-55", meeting.status === "live" && "ring-2 ring-synced ring-offset-1")}
+                      style={{ background: props.colorOf(meeting) }}>
+                      <b className="block font-semibold tabular-nums">{fmtRange(ms(meeting.start), ms(meeting.end), true)}</b>
+                      <span className="block break-words">{meeting.status === "live" ? "Live · " : ""}{meeting.title || "(No title)"}</span>
+                    </button>
+                  ))}
+                  {!isPast && (
+                    <button type="button" aria-label={`Book ${room.name} on ${fmtDay(day)}`} onClick={() => props.onCreate(day, room.id)}
+                      className="mt-auto inline-flex min-h-11 min-w-11 items-center justify-center self-end rounded-md text-primary opacity-0 transition-opacity hover:bg-primary-soft focus-visible:opacity-100 group-hover/cell:opacity-100 lg:min-h-7 lg:min-w-7 [@media(hover:none)]:opacity-100">
+                      <Plus size={18} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <p className="m-0 hidden border-t border-border bg-surface-2 px-4 py-3 text-body text-ink-muted md:block">Click an empty box to quick book that room on that day. Use Day to move or resize a meeting.</p>
+    </div>
+  );
+}
+
+const countLabel =(count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 const durationLabel = (durationMs: number) => fmtMinutes(Math.max(1, Math.round(durationMs / MIN)), "compact");
 const minuteOfShownDay = (timestamp: number, day: number) => (startOfDay(timestamp) > day ? 24 * 60 : minutesOfDay(timestamp));
 const dayPercent = (timestamp: number, day: number, fromHour: number, rangeMinutes: number) => ((minuteOfShownDay(timestamp, day) - fromHour * 60) / rangeMinutes) * 100;

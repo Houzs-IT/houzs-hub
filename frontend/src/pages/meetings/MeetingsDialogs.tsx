@@ -3,10 +3,11 @@ import { Calendar, MapPin, Paperclip, Pencil, Repeat, StickyNote, Trash2, Users,
 import { RemovableChip, cn } from "./kit";
 import { DateField } from "./kit";
 import {
-  DAY, DAY_NAMES, DEFAULT_REPEAT_SPAN_DAYS, HOUR, MIN, STATUS_TONE, addDays, atHour, busySentences, directoryTree, floorLabel, fmtDay, fmtDayLong, fmtMinutes, fmtRange, fmtTime,
+  DAY, DAY_NAMES, DEFAULT_REPEAT_SPAN_DAYS, GRID_FROM, GRID_TO, HOUR, minutesToClock, MIN, STATUS_TONE, addDays, atHour, busySentences, directoryTree, floorLabel, fmtDay, fmtDayLong, fmtMinutes, fmtRange, fmtTime,
   hhmm, hourLabel, inUsualHours, isoDay, minutesOfDay, ms, peopleOf, personLine, personName, remLabel, snapMinutes, startOfDay, withTime,
   type ConflictReply, type Draft, type Meeting, type Person, type Room, bestRoom } from "./meetings";
 import { AttachmentsField, RemindersField } from "./MeetingEditorFields";
+import { listEndMinutes, listStartMinutes } from "./guest-booking";
 import { BTN, CHIP, FIELD_BOX, FIELD_HINT, FIELD_LABEL, ICON_BTN, LABEL_ROW, chip } from "./meeting-styles";
 import { prefersReducedMotion } from "../tickets/board-motion";
 
@@ -266,11 +267,34 @@ function RoomPicker({ rooms, d: draft, busyRooms, compact, canMakeMeet, onChange
   );
 }
 
+const BOOKED_END_HINT_COUNT = 2;
+
 export function QuickBook(props: {
-  draft: Draft; rooms: Room[]; people: Person[]; busyRooms: Set<number>; saving: boolean; canMakeMeet: boolean;
+  draft: Draft; rooms: Room[]; people: Person[]; busyRoomsFor: (draft: Draft) => Set<number>; saving: boolean; canMakeMeet: boolean;
   onClose: () => void; onMore: (draft: Draft) => void; onSave: (draft: Draft) => void;
 }) {
   const [draft, setDraft] = useState(props.draft);
+  const startMinute = minutesOfDay(draft.start);
+  const atMinute = (minute: number): number => atHour(draft.start, 0) + minute * MIN;
+  const isTaken = (fromMinute: number, toMinute: number): boolean => draft.roomId !== null && props.busyRoomsFor({ ...draft, start: atMinute(fromMinute), end: atMinute(toMinute) }).has(draft.roomId);
+  const freeEndsFrom = (fromMinute: number): number[] => {
+    const freeEnds: number[] = [];
+    for (const endMinute of listEndMinutes(fromMinute, GRID_TO * 60, (GRID_TO - GRID_FROM) * 60)) {
+      if (isTaken(fromMinute, endMinute)) break;
+      freeEnds.push(endMinute);
+    }
+    return freeEnds;
+  };
+  const endMinute = minutesOfDay(draft.end);
+  const freeEnds = freeEndsFrom(startMinute);
+  const shownEnds = listEndMinutes(startMinute, GRID_TO * 60, (GRID_TO - GRID_FROM) * 60).slice(0, freeEnds.length + BOOKED_END_HINT_COUNT);
+  const endChoices = shownEnds.includes(endMinute) ? shownEnds : [...shownEnds, endMinute];
+  const handleStartChange = (newStartMinute: number): void => {
+    const lengthMinutes = endMinute - startMinute;
+    const newFreeEnds = freeEndsFrom(newStartMinute);
+    const newEndMinute = newFreeEnds.length ? Math.min(newStartMinute + lengthMinutes, newFreeEnds[newFreeEnds.length - 1]) : Math.min(GRID_TO * 60, newStartMinute + lengthMinutes);
+    setDraft({ ...draft, start: atMinute(newStartMinute), end: atMinute(newEndMinute) });
+  };
   return (
     <>
       <div className="fixed inset-0 z-[39]" onPointerDown={props.onClose} />
@@ -284,9 +308,22 @@ export function QuickBook(props: {
           <label className={FIELD_LABEL}><span className={LABEL_ROW}><Pencil size={14} className="text-ink-muted" aria-hidden="true" />Title</span>
             <input autoFocus required className={FIELD_CONTROL} placeholder="Weekly IT sync" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
           </label>
-          <div className={cn(LABEL_ROW, "text-body text-ink-secondary")}><Calendar size={14} className="text-ink-muted" aria-hidden="true" />{fmtDayLong(draft.start)} · <b className="font-semibold text-ink">{fmtRange(draft.start, draft.end)}</b></div>
+          <div className={FIELD_LABEL}><span className={LABEL_ROW}><Calendar size={14} className="text-ink-muted" aria-hidden="true" />{fmtDayLong(draft.start)}</span>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className={FIELD_LABEL}>From
+                <select /* ds-allow-native-select */ className={FIELD_SELECT} value={startMinute} onChange={(event) => handleStartChange(Number(event.target.value))}>
+                  {listStartMinutes(GRID_FROM * 60, GRID_TO * 60).map((minute) => <option key={minute} value={minute} disabled={isTaken(minute, minute + 15)}>{minutesToClock(minute)}{isTaken(minute, minute + 15) ? " (booked)" : ""}</option>)}
+                </select>
+              </label>
+              <label className={FIELD_LABEL}>To
+                <select /* ds-allow-native-select */ className={FIELD_SELECT} value={endMinute} onChange={(event) => setDraft({ ...draft, end: atMinute(Number(event.target.value)) })}>
+                  {endChoices.map((minute) => <option key={minute} value={minute} disabled={isTaken(startMinute, minute)}>{minutesToClock(minute)} ({isTaken(startMinute, minute) ? "booked" : fmtMinutes(minute - startMinute, "long")})</option>)}
+                </select>
+              </label>
+            </div>
+          </div>
           <div className={FIELD_LABEL}><span className={LABEL_ROW}><MapPin size={14} className="text-ink-muted" aria-hidden="true" />Where</span>
-            <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRooms} compact canMakeMeet={props.canMakeMeet} onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))} />
+            <RoomPicker rooms={props.rooms} d={draft} busyRooms={props.busyRoomsFor(draft)} compact canMakeMeet={props.canMakeMeet} onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))} />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <label className={FIELD_LABEL}><span className={LABEL_ROW}><Repeat size={14} className="text-ink-muted" aria-hidden="true" />Repeat</span>

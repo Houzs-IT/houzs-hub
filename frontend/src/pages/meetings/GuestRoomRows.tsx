@@ -28,7 +28,10 @@ export function GuestRoomRows({ rooms, room, roomId, from, to, people, isLoading
     <div className="flex flex-col gap-1 rounded-xl border border-border p-1.5">
       <div className={ROOM_ROW_GRID}>
         <span />
-        <div className="flex justify-between font-mono text-label text-ink-muted" aria-hidden="true">{ticks.map((t) => <span key={t}>{minutesToClock(t)}</span>)}</div>
+        <div className="relative font-mono text-label text-ink-muted" aria-hidden="true">
+          <span className="invisible">0</span>
+          {ticks.map((t, index) => <span key={t} className={`absolute top-0 whitespace-nowrap ${index === 0 ? "" : index === ticks.length - 1 ? "-translate-x-full" : "-translate-x-1/2"}`} style={{ left: pct(t) }}>{minutesToClock(t)}</span>)}
+        </div>
       </div>
       {rooms.map((r) => {
         const busy = busyOf(r.id);

@@ -12,16 +12,17 @@ export const timeToGridTop = (timestamp: number): number => ((minutesOfDay(times
 
 export type TimeGridDrag =
   | { type: "new"; dayIndex: number; startMinute: number; endMinute: number }
-  | { type: "move"; id: number; start: number; end: number }
+  | { type: "move"; id: number; start: number; end: number; columnIndex: number }
   | null;
 export type HoverSlot = { dayIndex: number; minute: number } | null;
 
 type UseTimeGridDragParams = {
   days: number[];
+  columnRoomIds?: (number | null)[];
   now: number;
   canChange: (meeting: Meeting) => boolean;
-  onCreate: (start: number, end: number) => void;
-  onMove: (meeting: Meeting, start: number, end: number) => void;
+  onCreate: (start: number, end: number, roomId?: number | null) => void;
+  onMove: (meeting: Meeting, start: number, end: number, roomId?: number | null) => void;
   onOpen: (meeting: Meeting, x: number, y: number) => void;
 };
 
@@ -43,7 +44,7 @@ function slotMinuteAt(column: HTMLElement, clientY: number): number {
   return Math.min(Math.max(GRID_FROM * 60, Math.floor(rawMinute / HOVER_SLOT_MINUTES) * HOVER_SLOT_MINUTES), GRID_TO * 60 - 60);
 }
 
-export function useTimeGridDrag({ days, now, canChange, onCreate, onMove, onOpen }: UseTimeGridDragParams): UseTimeGridDragResult {
+export function useTimeGridDrag({ days, columnRoomIds, now, canChange, onCreate, onMove, onOpen }: UseTimeGridDragParams): UseTimeGridDragResult {
   const columnRefs = useRef<(HTMLDivElement | null)[]>([]);
   const removeActiveListeners = useRef<(() => void) | null>(null);
   const [drag, setDrag] = useState<TimeGridDrag>(null);
@@ -84,7 +85,8 @@ export function useTimeGridDrag({ days, now, canChange, onCreate, onMove, onOpen
     if (isPastSlot(dayIndex, slotMinuteAt(event.currentTarget, event.clientY))) return;
     const column = event.currentTarget;
     const startY = event.clientY;
-    const bookTappedHour = (): void => { const slotStart = atHour(days[dayIndex], 0) + slotMinuteAt(column, startY) * MIN; onCreate(slotStart, slotStart + HOUR); };
+    const columnRoomId = columnRoomIds?.[dayIndex];
+    const bookTappedHour = (): void => { const slotStart = atHour(days[dayIndex], 0) + slotMinuteAt(column, startY) * MIN; onCreate(slotStart, slotStart + HOUR, columnRoomId); };
     if (event.pointerType === "touch") {
       // On a phone a drag scrolls the page; a tap books an hour.
       listenUntilRelease(null, (upEvent) => { if (Math.abs(upEvent.clientY - startY) < TAP_SLOP_PX) bookTappedHour(); });
@@ -103,7 +105,7 @@ export function useTimeGridDrag({ days, now, canChange, onCreate, onMove, onOpen
       setDrag(null);
       if (!didDrag) { bookTappedHour(); return; }
       const slot = dragRangeToSlot(days[range.dayIndex], range.startMinute, range.endMinute);
-      onCreate(slot.start, slot.end);
+      onCreate(slot.start, slot.end, columnRoomId);
     });
   };
 
@@ -121,24 +123,26 @@ export function useTimeGridDrag({ days, now, canChange, onCreate, onMove, onOpen
     event.preventDefault();
     const originalStart = ms(meeting.start);
     const originalEnd = ms(meeting.end);
-    const originalDayIndex = days.findIndex((day) => day === startOfDay(originalStart));
-    const span = { start: originalStart, end: originalEnd };
+    const originalColumnIndex = columnRoomIds ? columnRoomIds.indexOf(meeting.roomId ?? null) : days.findIndex((day) => day === startOfDay(originalStart));
+    const span = { start: originalStart, end: originalEnd, columnIndex: originalColumnIndex };
     let didMove = false;
     listenUntilRelease((moveEvent) => {
       if (!didMove && distanceFromStart(moveEvent) < DRAG_SLOP_PX) return;
       didMove = true;
       const deltaMinutes = snapMinutes(((moveEvent.clientY - startY) / HOUR_HEIGHT_PX) * 60);
       if (mode === "move") {
-        const columnIndex = columnIndexAt(moveEvent.clientX);
-        const dayOffset = columnIndex >= 0 && originalDayIndex >= 0 ? columnIndex - originalDayIndex : 0;
+        const pointerColumnIndex = columnIndexAt(moveEvent.clientX);
+        span.columnIndex = pointerColumnIndex >= 0 && originalColumnIndex >= 0 ? pointerColumnIndex : originalColumnIndex;
+        const dayOffset = columnRoomIds ? 0 : span.columnIndex - originalColumnIndex;
         span.start = addDays(originalStart, dayOffset) + deltaMinutes * MIN;
         span.end = addDays(originalEnd, dayOffset) + deltaMinutes * MIN;
       } else span.end = Math.max(originalStart + MIN_DRAG_MINUTES * MIN, originalEnd + deltaMinutes * MIN);
-      setDrag({ type: "move", id: meeting.id, start: span.start, end: span.end });
+      setDrag({ type: "move", id: meeting.id, start: span.start, end: span.end, columnIndex: span.columnIndex });
     }, (upEvent) => {
       setDrag(null);
       if (!didMove) { onOpen(meeting, upEvent.clientX, upEvent.clientY); return; }
-      if (span.start !== originalStart || span.end !== originalEnd) onMove(meeting, span.start, span.end);
+      const movedRoomId = columnRoomIds && span.columnIndex !== originalColumnIndex ? columnRoomIds[span.columnIndex] : undefined;
+      if (span.start !== originalStart || span.end !== originalEnd || movedRoomId !== undefined) onMove(meeting, span.start, span.end, movedRoomId);
     });
   };
 

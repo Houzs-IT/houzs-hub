@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "r
 import { PHONE_QUERY, useIsDesktop } from "../../lib/use-is-desktop";
 import { api, cn, openLoadedTab, TabStrip, useMediaQuery } from "./kit";
 import {
-  DAY, HOUR, MONTH_NAMES, addDays, atHour, draftFrom, emptyDraft, fmtDay, ms, nextStart, peopleOf, startOfDay, startOfWeek,
+  DAY, GRID_TO, HOUR, MIN, MONTH_NAMES, addDays, atHour, draftFrom, emptyDraft, fmtDay, ms, nextStart, peopleOf, startOfDay, startOfWeek,
   meetingColor, type ColorBy, type Draft, type Meeting, type Room, bestRoom } from "./meetings";
-import { ListView, MiniMonth, MonthView, RoomsTimeline, TimeGrid } from "./MeetingsCalendar";
+import { ListView, MiniMonth, MonthView, RoomWeek, RoomsTimeline, TimeGrid, buildRoomColumns } from "./MeetingsCalendar";
 import { BTN, ConflictDialog, MeetingDetail, MeetingEditor, PRI, QuickBook, ScopeQuestion } from "./MeetingsDialogs";
 import { EmailPage, LinkDialog, LinksPage, LogPage, MyMeetings, RoomDialog, RoomsPage, roomForm } from "./MeetingsAdmin";
 import { CalendarFilters } from "./CalendarFilters";
@@ -144,10 +144,16 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
             </aside>
             <CalendarFilterSheet isShown={isFilterSheetShown} onClose={() => setIsFiltersOpen(false)} query={query} onQueryChange={handleQueryChange}>{filterSections}</CalendarFilterSheet>
             <section className="flex min-w-0 flex-1 flex-col bg-surface" aria-label="Calendar">
-              {(view === "day" || view === "week" || view === "workweek") && (
+              {view === "week" && <RoomWeek {...cal} rooms={rooms.filter((room) => roomFilter[room.id] !== false)} days={days} onCreate={(day, roomId) => {
+                let start = nextStart(Date.now(), day);
+                while (roomId !== null && start < atHour(day, GRID_TO - 1) && busyRoomsFor(newDraft(start, start + HOUR, roomId)).has(roomId)) start += 30 * MIN;
+                setQuick(newDraft(start, start + HOUR, roomId));
+              }} />}
+              {(view === "day" || view === "workweek") && (
                 <TimeGrid {...cal} days={days} me={me} canChange={canChange}
-                  onCreate={(s, e) => setQuick(newDraft(s, e))}
-                  onMove={(m, s, e) => void save({ ...draftFrom(m), start: s, end: e }, false)} />
+                  roomColumns={view === "day" && !isPhone ? buildRoomColumns(rooms.filter((room) => roomFilter[room.id] !== false), shown, days) : undefined}
+                  onCreate={(s, e, roomId) => setQuick(newDraft(s, e, roomId))}
+                  onMove={(m, s, e, roomId) => void save({ ...draftFrom(m), start: s, end: e, ...(roomId !== undefined && { roomId }) }, false)} />
               )}
               {view === "month" && <MonthView {...cal} me={me} anchor={anchor} compact={isPhone} onDay={(d) => { setAnchor(d); patch({ view: "day" }); }} onCreate={(d) => setEditor({ draft: newDraft(atHour(d, 10), atHour(d, 11)), isNew: true })} />}
               {view === "rooms" && <RoomsTimeline {...cal} day={startOfDay(anchor)} compact={isPhone} onCreate={(s, e, rid) => setQuick(newDraft(s, e, rid))} />}
@@ -181,7 +187,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
           onCancel={() => setScopeAsk({ act: "cancel", draft: draftFrom(detail.m), m: detail.m })}
           onStart={() => void act(detail.m, "start")} onEnd={() => void act(detail.m, "end")} />
       )}
-      {quick && <QuickBook draft={quick} rooms={rooms} people={boot?.people ?? []} busyRooms={busyRoomsFor(quick)} saving={saving} canMakeMeet={Boolean(boot?.meetConnected)} onClose={() => setQuick(null)} onMore={(d) => { setQuick(null); setPendingFiles([]); setEditor({ draft: d, isNew: true }); }} onSave={(d) => void save(d, true)} />}
+      {quick && <QuickBook draft={quick} rooms={rooms} people={boot?.people ?? []} busyRoomsFor={busyRoomsFor} saving={saving} canMakeMeet={Boolean(boot?.meetConnected)} onClose={() => setQuick(null)} onMore={(d) => { setQuick(null); setPendingFiles([]); setEditor({ draft: d, isNew: true }); }} onSave={(d) => void save(d, true)} />}
       {editor && (
         <MeetingEditor draft={editor.draft} isNew={editor.isNew} me={me} rooms={rooms} people={boot?.people ?? []} peopleMap={people} meetings={meetings} now={now}
           canMakeMeet={Boolean(boot?.meetConnected)}
