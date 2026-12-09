@@ -17,7 +17,7 @@ export type RoomTimeSelection = {
 };
 
 export function useRoomTimeSelection(rooms: LinkRoom[], linkMax: number, availability: DayAvailability): RoomTimeSelection {
-  const { open, close, windowOf, closedOf } = availability;
+  const { open, close, windowOf, busyOf, closedOf } = availability;
   const [roomId, setRoomId] = useState<number | null>(null);
   const [from, setFrom] = useState<number | null>(null);
   const [to, setTo] = useState<number | null>(null);
@@ -30,7 +30,7 @@ export function useRoomTimeSelection(rooms: LinkRoom[], linkMax: number, availab
     if (closedOf(rid)) return;
     const [a0, b0] = windowOf(rid);
     // Keep the chosen time when it fits this room; otherwise start at its first free hour, so a tap is a usable choice.
-    if (from !== null && to !== null && from >= a0 && to <= b0 && to - from <= maxOf(rid)) return;
+    if (from !== null && to !== null && from >= a0 && to <= b0 && to - from <= maxOf(rid) && !busyOf(rid).some(([a, b]) => from < b && a < to)) return;
     const slotStart = findFirstFreeStart(availability, rid, Math.min(60, maxOf(rid)));
     if (slotStart !== null) { setFrom(slotStart); setTo(slotStart + Math.min(60, maxOf(rid))); }
   };
@@ -44,12 +44,15 @@ export function useRoomTimeSelection(rooms: LinkRoom[], linkMax: number, availab
     if (closedOf(rid)) return;
     const [a0, b0] = windowOf(rid);
     if (b0 - a0 < 15) return;
-    const startMinute = Math.max(a0, Math.min(minAt(event.currentTarget, event.clientX), b0 - 15));
+    const busy = busyOf(rid);
+    let startMinute = Math.max(a0, minAt(event.currentTarget, event.clientX));
+    for (let hit = busy.find(([a, b]) => startMinute >= a && startMinute < b); hit; hit = busy.find(([a, b]) => startMinute >= a && startMinute < b)) startMinute = hit[1];
+    if (startMinute > b0 - 15) return;
     drag.current = { el: event.currentTarget, start: startMinute, rid };
     event.currentTarget.setPointerCapture(event.pointerId);
     setRoomId(rid);
     setFrom(startMinute);
-    setTo(Math.min(b0, startMinute + Math.min(60, maxOf(rid))));
+    setTo(Math.min(b0, startMinute + Math.min(60, maxOf(rid)), ...busy.map(([bookedStart]) => bookedStart).filter((bookedStart) => bookedStart > startMinute)));
   };
   const handleBarPointerMove = (event: RPointerEvent<HTMLDivElement>): void => {
     const dragState = drag.current;
@@ -57,6 +60,8 @@ export function useRoomTimeSelection(rooms: LinkRoom[], linkMax: number, availab
     const [a0, b0] = windowOf(dragState.rid);
     const maxLength = maxOf(dragState.rid);
     const pointerMinute = minAt(dragState.el, event.clientX);
+    // A finger tap jitters a few pixels; without this the default hour collapses to 15 minutes.
+    if (pointerMinute === dragState.start) return;
     let a = Math.max(a0, Math.min(dragState.start, pointerMinute));
     let b = Math.min(b0, Math.max(dragState.start + 15, pointerMinute));
     if (b - a > maxLength) { if (pointerMinute < dragState.start) a = b - maxLength; else b = a + maxLength; }
