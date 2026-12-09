@@ -159,6 +159,7 @@ export function fmtTime(timestamp: number): string {
   hour = hour % 12 || 12;
   return minute ? `${hour}:${String(minute).padStart(2, "0")}${meridiem}` : `${hour}${meridiem}`;
 }
+export const floorLabel = (floor: string) => (/^\d+$/.test(floor.trim()) ? `Level ${floor.trim()}` : floor);
 export const fmtRange = (startTime: number, endTime: number) => `${fmtTime(startTime)} - ${fmtTime(endTime)}`;
 export function fmtDay(timestamp: number): string {
   const date = new Date(timestamp);

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import { cn } from "./kit";
 import {
-  DAY_NAMES, ROOM_COLORS, addDays, daysLabel, fmtDay, fmtDayLong, fmtTime, guestLinkUrl, isoDay, ms, occupancy, personName, startOfDay, startOfWeek,
+  DAY_NAMES, ROOM_COLORS, addDays, daysLabel, floorLabel, fmtDay, fmtDayLong, fmtTime, guestLinkUrl, isoDay, ms, occupancy, personName, startOfDay, startOfWeek,
   type Closure, type GuestLink, type Meeting, type Notice, type Person, type Room,
 } from "./meetings";
 import { BTN, CONTROL, LABEL, PRI, Veil, chip, copyText } from "./MeetingsDialogs";
@@ -84,7 +84,7 @@ export function RoomsPage({ rooms, meetings, now, canManage, onEdit, onAdd, onBo
                   <div className="h-1.5" style={{ background: room.color }} />
                   <div className="flex flex-col gap-2.5 p-4">
                     <div className="flex items-start">
-                      <div className="flex-1"><div className="text-heading font-bold">{room.name}</div><div className="text-body text-ink-secondary">{room.floor || "No floor set"}</div></div>
+                      <div className="flex-1"><div className="text-heading font-bold">{room.name}</div><div className="text-body text-ink-secondary">{floorLabel(room.floor) || "No floor set"}</div></div>
                       <div className="text-right"><div className="text-display-sm font-bold leading-none">{room.seats}</div><div className="text-label text-ink-muted">seats</div></div>
                     </div>
                     {room.closures.filter((closure) => closure.to >= isoDay(now)).map((closure, i) => <span key={i} className="self-start rounded-full bg-warning-bg px-2 py-0.5 text-label font-semibold text-warning-text">Closed {closure.from === closure.to ? closure.from : `${closure.from} to ${closure.to}`}{closure.reason ? ` · ${closure.reason}` : ""}</span>)}
@@ -317,8 +317,8 @@ export function EmailPage({ erpName }: { erpName: string }) {
   return (
     <section className={cn(CARD, "p-5")}>
       <b>Email and WhatsApp for {erpName}</b>
-      <p className="mt-2 text-ink-secondary">Not connected yet. Meeting invitations, changes and reminders reach people as the bell notification in their own ERP and in My meetings.</p>
-      <p className="mt-2 text-ink-secondary">Sending them by email from this ERP's Gmail, and reminders by WhatsApp through Houzs Connect, is switched on here once the Google setup for the company mailboxes is finished. Each ERP sets its own sending address.</p>
+      <p className="mt-2 text-ink-secondary">Invitations, changes, cancellations and reminders go out by email from {erpName}'s Mail Center, from its own sending address. They also show as the bell notification in the ERP and in My meetings.</p>
+      <p className="mt-2 text-ink-secondary">WhatsApp reminders through Houzs Connect are not set up yet.</p>
     </section>
   );
 }
