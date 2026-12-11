@@ -1,13 +1,17 @@
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SysApp } from "../../../types";
-import { getDb, type DB } from "../../../db/client";
-import { localIso, rows, toPgIntArray, toPgTextArray } from "../../../services/meetings";
+import { getDb } from "../../../db/client";
+import { NOT_CANCELLED, localIso, rows, toPgIntArray, toPgTextArray, type Exec } from "../../../services/meetings";
 import { canManage, isIsoDate, loadActorKey, readRoom, type LinkRow, LINK_COLS } from "./meetings-shared";
 
 const router = new Hono<SysApp>();
 
-async function saveClosures(tx: Pick<DB, "execute">, roomId: number, closures: { from: string; to: string; reason: string }[]) {
+async function logAdmin(db: Exec, who: string, text: string): Promise<void> {
+  await db.execute(sql`INSERT INTO meeting_admin_log (who, text) VALUES (${who}, ${text})`);
+}
+
+async function saveClosures(tx: Exec, roomId: number, closures: { from: string; to: string; reason: string }[]) {
   await tx.execute(sql`DELETE FROM meeting_room_closures WHERE room_id = ${roomId}`);
   for (const x of closures) await tx.execute(sql`INSERT INTO meeting_room_closures (room_id, from_date, to_date, reason) VALUES (${roomId}, ${x.from}::date, ${x.to}::date, ${x.reason})`);
 }
@@ -24,7 +28,7 @@ router.post("/rooms", async (c) => {
           VALUES (${parsedRoom.name}, ${parsedRoom.location}, ${parsedRoom.address}, ${parsedRoom.floor}, ${parsedRoom.seats}, ${toPgTextArray(parsedRoom.equipment)}, ${toPgIntArray(parsedRoom.days)}, ${parsedRoom.from}, ${parsedRoom.to}, ${parsedRoom.color}, ${parsedRoom.buffer}, ${parsedRoom.maxHours}, ${parsedRoom.advance}, ${parsedRoom.active}, ${actor}) RETURNING id`,
     );
     await saveClosures(tx, row.id, parsedRoom.closures);
-    await tx.execute(sql`INSERT INTO meeting_admin_log (who, text) VALUES (${actor}, ${`Added room ${parsedRoom.name} (${parsedRoom.seats} seats${parsedRoom.location ? `, ${parsedRoom.location}` : ""}${parsedRoom.floor ? `, ${parsedRoom.floor}` : ""})`})`);
+    await logAdmin(tx, actor, `Added room ${parsedRoom.name} (${parsedRoom.seats} seats${parsedRoom.location ? `, ${parsedRoom.location}` : ""}${parsedRoom.floor ? `, ${parsedRoom.floor}` : ""})`);
     return row.id;
   });
   return c.json({ ok: true, id }, 201);
@@ -45,11 +49,11 @@ router.patch("/rooms/:id{[0-9]+}", async (c) => {
     );
     if (!updatedRows.length) return false;
     await saveClosures(tx, id, parsedRoom.closures);
-    await tx.execute(sql`INSERT INTO meeting_admin_log (who, text) VALUES (${actor}, ${`Changed room ${parsedRoom.name} (${parsedRoom.seats} seats, ${parsedRoom.active ? "open" : "closed"} for booking)`})`);
+    await logAdmin(tx, actor, `Changed room ${parsedRoom.name} (${parsedRoom.seats} seats, ${parsedRoom.active ? "open" : "closed"} for booking)`);
     return true;
   });
   if (!found) return c.json({ error: "Room not found" }, 404);
-  const [futureRow] = await rows<{ n: number }>(db, sql`SELECT count(*)::int AS n FROM meetings WHERE room_id = ${id} AND status <> 'cancelled' AND starts_at > now()`);
+  const [futureRow] = await rows<{ n: number }>(db, sql`SELECT count(*)::int AS n FROM meetings WHERE room_id = ${id} AND ${NOT_CANCELLED} AND starts_at > now()`);
   return c.json({ ok: true, futureBookings: futureRow?.n ?? 0 });
 });
 
@@ -104,7 +108,7 @@ router.post("/links", async (c) => {
     sql`INSERT INTO meeting_links (code, name, room_ids, length_min, days, from_hour, to_hour, until, host_keys, created_in, created_by, audience)
         VALUES (${code}, ${name}, ${toPgIntArray(roomIds)}, ${lengthMinutes}, ${toPgIntArray([...new Set(days)])}, ${from}, ${to}, ${until}::date, ${toPgTextArray(hosts)}, ${c.get("systemCode")}, ${actor}, ${audience}) RETURNING id`,
   );
-  await db.execute(sql`INSERT INTO meeting_admin_log (who, text) VALUES (${actor}, ${`Created guest link ${name}${until ? ` until ${until}` : " with no end date"}`})`);
+  await logAdmin(db, actor, `Created guest link ${name}${until ? ` until ${until}` : " with no end date"}`);
   return c.json({ ok: true, id: row.id, code }, 201);
 });
 
@@ -116,7 +120,7 @@ router.patch("/links/:id{[0-9]+}", async (c) => {
   if (!link) return c.json({ error: "Link not found" }, 404);
   if (link.created_by !== actor && !link.host_keys.includes(actor) && !canManage(c)) return c.json({ error: "Only the person who made the link, its hosts or a room manager can change it." }, 403);
   await db.execute(sql`UPDATE meeting_links SET active = ${body.active !== false} WHERE id = ${link.id}`);
-  await db.execute(sql`INSERT INTO meeting_admin_log (who, text) VALUES (${actor}, ${`${body.active !== false ? "Turned on" : "Turned off"} guest link ${link.name}`})`);
+  await logAdmin(db, actor, `${body.active !== false ? "Turned on" : "Turned off"} guest link ${link.name}`);
   return c.json({ ok: true });
 });
 

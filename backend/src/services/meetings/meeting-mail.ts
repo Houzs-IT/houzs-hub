@@ -1,11 +1,8 @@
 // The hub writes meeting emails into meeting_mail; the ERP the meeting was made in claims and sends them via its Mail Center.
 // A claim with no report is offered again after 10 minutes, at most 5 tries.
 import { sql } from "drizzle-orm";
-import type { DB } from "../../db/client";
 import type { Env } from "../../types";
-import { notify, rows } from "./";
-
-type Exec = Pick<DB, "execute">;
+import { MEETING_LIMITS, MIN, fmtTime as time, notify, rows, type Exec } from "./";
 
 export type Person = { key: string; name: string; email: string | null; system: string; company: string; department: string };
 export type MailMeeting = {
@@ -28,7 +25,6 @@ type Mail = Rendered & { from: string; via: string };
 const TZ = "Asia/Kuala_Lumpur";
 const day = (epochMs: number) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(epochMs);
 const shortDay = (epochMs: number) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(epochMs);
-const time = (epochMs: number) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(epochMs);
 const esc = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function senderFor(env: Env, system: string): string {
@@ -44,19 +40,22 @@ const brandOf = (from: string) => from.replace(/\s*<[^>]*>\s*$/, "").trim() || "
 
 export type Brand = { name: string; logo: { url: string; width: number; height: number } | null; assetBase: string };
 // PNG (Gmail and Outlook do not show SVG), sized at half the file's pixels so the logo stays sharp on phones.
+const HC_LOGO = { file: "hc.png", width: 137, height: 40 };
 const LOGOS: Record<string, { file: string; width: number; height: number }> = {
-  HC: { file: "hc.png", width: 137, height: 40 },
-  IT: { file: "hc.png", width: 137, height: 40 },
-  HR: { file: "hc.png", width: 137, height: 40 },
+  HC: HC_LOGO,
+  IT: HC_LOGO,
+  HR: HC_LOGO,
   HK: { file: "hk.png", width: 115, height: 48 },
   CARRES: { file: "carres.png", width: 181, height: 32 },
   CONTS: { file: "conts.png", width: 68, height: 56 },
 };
 export function brandFor(env: Env, system: string): Brand {
-  const logo = LOGOS[system] ?? LOGOS.HC!;
+  const logo = LOGOS[system] ?? HC_LOGO;
   const base = (env.MEETING_LOGO_BASE ?? "https://support.houzscentury.com/mail").replace(/\/+$/, "");
   return { name: brandOf(senderFor(env, system)), logo: { url: `${base}/${logo.file}`, width: logo.width, height: logo.height }, assetBase: base };
 }
+
+const fallbackPerson = (key: string): Person => ({ key, name: key, email: key.includes("@") ? key : null, system: "", company: "", department: "" });
 
 export async function peopleByKey(db: Exec, keys: string[]): Promise<Map<string, Person>> {
   const people = new Map<string, Person>();
@@ -67,7 +66,7 @@ export async function peopleByKey(db: Exec, keys: string[]): Promise<Map<string,
     sql`SELECT DISTINCT ON (person_key) person_key, name, email, system_code, company, department FROM meeting_people WHERE person_key IN ${uniqueKeys} ORDER BY person_key, synced_at DESC`,
   );
   for (const person of personRows) people.set(person.person_key, { key: person.person_key, name: person.name, email: person.email || (person.person_key.includes("@") ? person.person_key : null), system: person.system_code, company: person.company, department: person.department });
-  for (const personKey of uniqueKeys) if (!people.has(personKey)) people.set(personKey, { key: personKey, name: personKey, email: personKey.includes("@") ? personKey : null, system: "", company: "", department: "" });
+  for (const personKey of uniqueKeys) if (!people.has(personKey)) people.set(personKey, fallbackPerson(personKey));
   return people;
 }
 
@@ -80,7 +79,7 @@ function erpUrl(env: Env, system: string): string | null {
   }
 }
 
-type Row = [string, string];
+type Row = [label: string, html: string, text?: string];
 type MailRoom = { name: string; floor: string; location: string; address?: string };
 type Tone = "green" | "blue" | "amber" | "red";
 const TONES: Record<Tone, { background: string; text: string }> = {
@@ -122,9 +121,9 @@ const decodeEntities = (text: string) => text.replace(/&lt;/g, "<").replace(/&gt
 const stripTags = (html: string) => html.replace(/<br>/g, ", ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim();
 const linkToText = (_match: string, href: string, label: string) => (stripTags(label) === href ? href : `${stripTags(label)}: ${href}`);
 const plain = (heading: string, rows: Row[], extra: string[]) =>
-  [heading, "", ...rows.map(([label, value]) => `${label}: ${decodeEntities(stripTags(value.replace(/<a href="([^"]+)"[^>]*>(.*?)<\/a>/g, linkToText)))}`), "", ...extra].join("\n");
+  [heading, "", ...rows.map(([label, value, text]) => `${label}: ${text ?? decodeEntities(stripTags(value.replace(/<a href="([^"]+)"[^>]*>(.*?)<\/a>/g, linkToText)))}`), "", ...extra].join("\n");
 
-const timeRange = (span: { start: number; end: number }) => `${esc(day(span.start))} · ${time(span.start)} - ${time(span.end)}`;
+const timeRange = (span: { start: number; end: number }) => `${esc(day(span.start))}<br>${time(span.start)} - ${time(span.end)}`;
 const whenField = (span: { start: number; end: number }): Row => ["When", `${timeRange(span)} (Malaysia time)`];
 const mapsUrl = (address: string) => `https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(address)}`;
 const mapLink = (address: string, assetBase: string) =>
@@ -141,12 +140,28 @@ function whereText(meeting: MailMeeting): string {
 const organiserField = (organizer: Person): Row => ["Organiser", esc(organizer.department ? `${organizer.name} (${organizer.department})` : organizer.name)];
 const videoLinkFields = (meeting: MailMeeting): Row[] =>
   !meeting.room && meeting.videoUrl ? [["Link", `<a href="${esc(meeting.videoUrl)}" style="color:#0f5c4c">${esc(meeting.videoUrl)}</a>`]] : [];
+const erpButton = (erp: string | null) => (erp ? { label: "Open in ERP", url: erp } : undefined);
 const joinButton = (meeting: MailMeeting, erp: string | null) =>
   !meeting.room && meeting.videoUrl
     ? { label: meeting.videoType === "meet" ? "Join Google Meet" : meeting.videoType === "zoom" ? "Join Zoom" : "Join the meeting", url: meeting.videoUrl }
-    : erp
-      ? { label: "Open in the ERP", url: erp }
-      : undefined;
+    : erpButton(erp);
+const initialsOf = (name: string) => {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  return ((words[0]?.[0] ?? "") + (words.length > 1 ? (words.at(-1)?.[0] ?? "") : "")).toUpperCase();
+};
+const contactLink = (href: string, icon: string, label: string, assetBase: string) =>
+  `<div><a href="${esc(href)}" style="display:inline-block;padding:11px 0;line-height:22px;color:#0f5c4c;font-size:14px;text-decoration:none"><img src="${esc(assetBase)}/${icon}" width="14" height="14" alt="" style="display:inline-block;border:0;width:14px;height:14px;vertical-align:-2px">&nbsp;&nbsp;${esc(label)}</a></div>`;
+function guestField(guest: { guestName: string; company: string; phone: string; email: string }, assetBase: string): Row {
+  const dialNumber = guest.phone.replace(/[^\d+]/g, "");
+  const details = [
+    `<div style="font-weight:bold">${esc(guest.guestName)}</div>`,
+    guest.company ? `<div style="font-size:14px;color:#5b655f">${esc(guest.company)}</div>` : "",
+    dialNumber ? contactLink(`tel:${dialNumber}`, "phone.png", guest.phone, assetBase) : "",
+    guest.email ? contactLink(`mailto:${encodeURIComponent(guest.email).replace("%40", "@")}`,"mail.png", guest.email, assetBase) : "",
+  ].join("");
+  const html = `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="36" style="width:36px;vertical-align:top;padding-right:12px"><div style="width:36px;height:36px;line-height:36px;border-radius:18px;background:#e3f1ea;color:#0f5c4c;font-size:13px;font-weight:bold;text-align:center">${esc(initialsOf(guest.guestName))}</div></td><td style="vertical-align:top">${details}</td></tr></table>`;
+  return ["Guest", html, [guest.guestName, guest.company, guest.phone, guest.email].filter(Boolean).join(", ")];
+}
 const buttonLine = (button: { label: string; url: string } | undefined) => (button ? `${button.label}: ${button.url}` : "");
 
 export function renderInvite(meeting: MailMeeting, by: string, organizer: Person, people: Person[], erp: string | null, brand: Brand): Rendered {
@@ -155,8 +170,8 @@ export function renderInvite(meeting: MailMeeting, by: string, organizer: Person
   facts.push(...videoLinkFields(meeting));
   if (meeting.notes) facts.push(["Agenda", esc(meeting.notes).replace(/\n/g, "<br>")]);
   const heading = `${by} invited you to ${meeting.title}`;
-  const foot = `You are in this meeting, so you will get a reminder before it starts. Questions? Contact ${organizer.name}, the organiser.`;
-  const button = erp ? { label: "Open in the ERP", url: erp } : joinButton(meeting, null);
+  const foot = `You'll get a reminder before it starts. Ask ${organizer.name} if you have questions.`;
+  const button = erpButton(erp) ?? joinButton(meeting, null);
   return {
     subject: `Invitation: ${meeting.title}, ${shortDay(meeting.start)}, ${time(meeting.start)}`,
     html: card({ brand, pill: { text: "Meeting invitation", tone: "green" }, heading, facts, button, foot }),
@@ -169,7 +184,7 @@ export function renderReminder(meeting: MailMeeting, minutes: number, organizer:
   const isOnline = !meeting.room && Boolean(meeting.videoUrl);
   const facts: Row[] = [whenField(meeting), whereField(meeting.room, whereText(meeting), brand.assetBase), organiserField(organizer)];
   const button = joinButton(meeting, erp);
-  const foot = `Sent because you are in this meeting. Cannot make it? Tell ${organizer.name}, the organiser.`;
+  const foot = `You're getting this because you're in the meeting. If you can't make it, let ${organizer.name} know.`;
   return {
     subject: `Starts in ${lead}: ${meeting.title}, ${time(meeting.start)}`,
     html: card({ brand, pill: { text: `Starts in ${lead}`, tone: isOnline ? "blue" : "green" }, heading: meeting.title, facts, button, under: isOnline ? { text: meeting.videoUrl.replace(/^https:\/\//, ""), url: meeting.videoUrl } : undefined, foot }),
@@ -184,8 +199,8 @@ export function renderChanged(meeting: MailMeeting, by: string, before: { start:
     : whenField(meeting);
   const facts: Row[] = [timeField, whereField(meeting.room, whereText(meeting), brand.assetBase), ...videoLinkFields(meeting)];
   const heading = moved ? `${by} moved ${meeting.title}` : `${by} changed ${meeting.title}`;
-  const foot = `Your reminder moves with it. If this does not work for you, tell ${organizer.name}, the organiser.`;
-  const button = erp ? { label: "Open in the ERP", url: erp } : undefined;
+  const foot = `Your reminder is now set for the new time. If you can't make it, let ${organizer.name} know.`;
+  const button = erpButton(erp);
   return {
     subject: moved ? `Moved: ${meeting.title} is now ${shortDay(meeting.start)}, ${time(meeting.start)}` : `Changed: ${meeting.title}, ${shortDay(meeting.start)}, ${time(meeting.start)}`,
     html: card({ brand, pill: { text: moved ? "⚠︎ RESCHEDULED" : "⚠︎ UPDATED", tone: "amber" }, heading, facts, button, foot }),
@@ -194,10 +209,10 @@ export function renderChanged(meeting: MailMeeting, by: string, before: { start:
 }
 
 export function renderCancelled(meeting: MailMeeting, by: string, brand: Brand): Rendered {
-  const facts: Row[] = [["Was", `<span style="text-decoration:line-through">${timeRange(meeting)}</span>`]];
-  if (meeting.room) facts.push(["Status", `${esc(meeting.room.name)} is free again`]);
+  const facts: Row[] = [whenField(meeting)];
+  if (meeting.room) facts.push(["Room", `${esc(meeting.room.name)} is free again`]);
   const heading = `${by} cancelled ${meeting.title}`;
-  const foot = `Nothing to do. The reminder is cancelled too.`;
+  const foot = `You don't need to do anything. Your reminder is cancelled too.`;
   return {
     subject: `Cancelled: ${meeting.title}, ${shortDay(meeting.start)}, ${time(meeting.start)}`,
     html: card({ brand, bar: "#b42318", pill: { text: "✕ CANCELLED", tone: "red" }, heading, facts, factsBackground: "#fdf1f0", foot }),
@@ -213,7 +228,7 @@ export function renderGuestConfirm(booking: { code: string; guestName: string; t
     ["Meeting", esc(`${booking.title}, ${booking.people} ${booking.people === 1 ? "person" : "people"}`)],
   ];
   const heading = `You are booked, ${booking.guestName}`;
-  const foot = `Need to change the time? Cancel with the button above and book again with the same link.`;
+  const foot = `To change the time, cancel with the button above and book again with the same link.`;
   const button = viewUrl ? { label: "View or cancel your booking", url: viewUrl } : undefined;
   return {
     subject: `Booked: ${booking.room.name}, ${shortDay(booking.start)}, ${time(booking.start)} (${booking.code})`,
@@ -227,12 +242,12 @@ export function renderGuestNotice(booking: { guestName: string; company: string;
     whenField(booking),
     ["Room", esc(booking.roomName)],
     ["Meeting", esc(`${booking.title}, ${booking.people} ${booking.people === 1 ? "person" : "people"}`)],
-    ["Guest", `${esc([booking.guestName, booking.company].filter(Boolean).join(", "))}<br>${esc([booking.phone, booking.email].filter(Boolean).join(" · "))}`],
+    guestField(booking, brand.assetBase),
     ["Link", esc(booking.linkName)],
   ];
   const heading = `${booking.guestName}${booking.company ? ` from ${booking.company}` : ""} booked a room`;
-  const foot = "You can cancel it from the meeting in the ERP; the guest is told.";
-  const button = erp ? { label: "Open in the ERP", url: erp } : undefined;
+  const foot = "To cancel, open the meeting in the ERP. The guest gets an email when you do.";
+  const button = erpButton(erp);
   return {
     subject: `Guest booking: ${booking.company || booking.guestName}, ${booking.roomName}, ${shortDay(booking.start)}, ${time(booking.start)}`,
     html: card({ brand, pill: { text: "Guest booking", tone: "green" }, heading, facts, button, foot }),
@@ -314,7 +329,7 @@ export async function sendDueReminders(env: Env, db: Exec, now = Date.now()): Pr
     db,
     sql`SELECT m.id, m.created_in, m.guest_emails, m.title, m.starts_at, m.ends_at, m.organizer, m.notes, m.video_type, m.video_url, m.reminders, m.room_id, r.name AS room_name, r.floor, r.location, r.address, r.seats
         FROM meetings m LEFT JOIN meeting_rooms r ON r.id = m.room_id
-        WHERE m.status = 'scheduled' AND m.starts_at > ${new Date(now).toISOString()}::timestamptz AND m.starts_at <= ${new Date(now + 7 * 86400_000).toISOString()}::timestamptz`,
+        WHERE m.status = 'scheduled' AND m.starts_at > ${new Date(now).toISOString()}::timestamptz AND m.starts_at <= ${new Date(now + MEETING_LIMITS.reminderLookaheadMs).toISOString()}::timestamptz`,
   );
   let sentCount = 0;
   for (const row of dueRows) {
@@ -322,7 +337,7 @@ export async function sendDueReminders(env: Env, db: Exec, now = Date.now()): Pr
     const start = new Date(row.starts_at).getTime();
     for (const reminderSetting of reminderSettings) {
       const minutesBefore = Number(reminderSetting.min);
-      if (!Number.isFinite(minutesBefore) || now < start - minutesBefore * 60_000) continue;
+      if (!Number.isFinite(minutesBefore) || now < start - minutesBefore * MIN) continue;
       const claimed = await rows<{ meeting_id: number }>(
         db,
         sql`INSERT INTO meeting_reminders_sent (meeting_id, minutes, starts_at) VALUES (${row.id}, ${minutesBefore}, ${new Date(row.starts_at).toISOString()}::timestamptz) ON CONFLICT DO NOTHING RETURNING meeting_id`,
@@ -334,7 +349,7 @@ export async function sendDueReminders(env: Env, db: Exec, now = Date.now()): Pr
       if (channels.includes("erp")) await notify(db, mailMeeting.people, `Starts at ${time(mailMeeting.start)}: ${mailMeeting.title}${mailMeeting.room ? ` in ${mailMeeting.room.name}` : mailMeeting.videoUrl ? `, ${mailMeeting.videoUrl}` : ""}.`, mailMeeting.id);
       if (channels.includes("email")) {
         const personByKey = await peopleByKey(db, mailMeeting.people);
-        const organizerPerson = personByKey.get(mailMeeting.organizer)!;
+        const organizerPerson = personByKey.get(mailMeeting.organizer) ?? fallbackPerson(mailMeeting.organizer);
         for (const person of personByKey.values()) if (person.email) await enqueue(db, mailMeeting.id, "reminder", [person.email], withFrom(env, mailMeeting.system, (brand) => renderReminder(mailMeeting, minutesBefore, organizerPerson, erpUrl(env, person.system), brand)));
         if (mailMeeting.guestEmails.length) await enqueue(db, mailMeeting.id, "reminder", mailMeeting.guestEmails, withFrom(env, mailMeeting.system, (brand) => renderReminder(mailMeeting, minutesBefore, organizerPerson, null, brand)));
       }
@@ -344,27 +359,40 @@ export async function sendDueReminders(env: Env, db: Exec, now = Date.now()): Pr
   return sentCount;
 }
 
-export async function mailInvites(env: Env, db: Exec, meetingId: number, to: string[], byKey: string, guests: string[]): Promise<void> {
+type FanOutContext = { mailMeeting: MailMeeting; personByKey: Map<string, Person>; byName: string; organizer: Person };
+
+async function fanOutMail(
+  env: Env,
+  db: Exec,
+  meetingId: number,
+  to: string[],
+  byKey: string,
+  guests: string[],
+  kind: string,
+  render: (context: FanOutContext, recipient: Person | null, brand: Brand) => Rendered,
+): Promise<void> {
   const mailMeeting = await loadMailMeeting(db, meetingId);
   if (!mailMeeting || (!to.length && !guests.length)) return;
   const personByKey = await peopleByKey(db, [...mailMeeting.people, byKey, ...to]);
-  const others = (recipientKey: string) => mailMeeting.people.filter((x) => x !== recipientKey && x !== mailMeeting.organizer).map((x) => personByKey.get(x)!).filter(Boolean);
+  const context: FanOutContext = { mailMeeting, personByKey, byName: personByKey.get(byKey)?.name ?? byKey, organizer: personByKey.get(mailMeeting.organizer) ?? fallbackPerson(mailMeeting.organizer) };
   for (const recipientKey of to) {
     const person = personByKey.get(recipientKey);
-    if (person?.email) await enqueue(db, mailMeeting.id, "invite", [person.email], withFrom(env, mailMeeting.system, (brand) => renderInvite(mailMeeting, personByKey.get(byKey)?.name ?? byKey, personByKey.get(mailMeeting.organizer)!, others(recipientKey), erpUrl(env, person.system), brand)));
+    if (person?.email) await enqueue(db, mailMeeting.id, kind, [person.email], withFrom(env, mailMeeting.system, (brand) => render(context, person, brand)));
   }
-  if (guests.length) await enqueue(db, mailMeeting.id, "invite", guests, withFrom(env, mailMeeting.system, (brand) => renderInvite(mailMeeting, personByKey.get(byKey)?.name ?? byKey, personByKey.get(mailMeeting.organizer)!, others(""), null, brand)));
+  if (guests.length) await enqueue(db, mailMeeting.id, kind, guests, withFrom(env, mailMeeting.system, (brand) => render(context, null, brand)));
+}
+
+export async function mailInvites(env: Env, db: Exec, meetingId: number, to: string[], byKey: string, guests: string[]): Promise<void> {
+  await fanOutMail(env, db, meetingId, to, byKey, guests, "invite", ({ mailMeeting, personByKey, byName, organizer }, recipient, brand) => {
+    const others = mailMeeting.people.filter((key) => key !== (recipient?.key ?? "") && key !== mailMeeting.organizer).map((key) => personByKey.get(key)).filter((person): person is Person => Boolean(person));
+    return renderInvite(mailMeeting, byName, organizer, others, recipient ? erpUrl(env, recipient.system) : null, brand);
+  });
 }
 
 export async function mailChanged(env: Env, db: Exec, meetingId: number, to: string[], byKey: string, before: { start: number; end: number }, guests: string[]): Promise<void> {
-  const mailMeeting = await loadMailMeeting(db, meetingId);
-  if (!mailMeeting || (!to.length && !guests.length)) return;
-  const personByKey = await peopleByKey(db, [...mailMeeting.people, byKey, ...to]);
-  for (const recipientKey of to) {
-    const person = personByKey.get(recipientKey);
-    if (person?.email) await enqueue(db, mailMeeting.id, "changed", [person.email], withFrom(env, mailMeeting.system, (brand) => renderChanged(mailMeeting, personByKey.get(byKey)?.name ?? byKey, before, personByKey.get(mailMeeting.organizer)!, erpUrl(env, person.system), brand)));
-  }
-  if (guests.length) await enqueue(db, mailMeeting.id, "changed", guests, withFrom(env, mailMeeting.system, (brand) => renderChanged(mailMeeting, personByKey.get(byKey)?.name ?? byKey, before, personByKey.get(mailMeeting.organizer)!, null, brand)));
+  await fanOutMail(env, db, meetingId, to, byKey, guests, "changed", ({ mailMeeting, byName, organizer }, recipient, brand) =>
+    renderChanged(mailMeeting, byName, before, organizer, recipient ? erpUrl(env, recipient.system) : null, brand),
+  );
 }
 
 export async function mailCancelled(env: Env, db: Exec, meetingId: number, to: string[], byName: string, guestEmail: string | null, guests: string[]): Promise<void> {

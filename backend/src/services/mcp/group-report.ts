@@ -3,6 +3,7 @@
 
 import { asRecord, type UnknownRecord } from "./coerce.ts";
 import { escapeHtml } from "./html.ts";
+import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
 
 export type CompanyCall = { company: string; args: (month: string) => UnknownRecord; shape: Shape };
 export type GroupSystem = { key: string; name: string; mcpUrl: string; calls: CompanyCall[] };
@@ -49,7 +50,7 @@ export function shiftMonth(ym: string, by: number): string {
 }
 
 const mytParts = (nowMs: number) => {
-  const malaysiaTime = new Date(nowMs + 8 * 3600_000);
+  const malaysiaTime = new Date(nowMs + MALAYSIA_UTC_OFFSET_MS);
   return { ym: malaysiaTime.toISOString().slice(0, 7), day: malaysiaTime.getUTCDate(), hour: malaysiaTime.getUTCHours() };
 };
 

@@ -1,15 +1,25 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { cn } from "./kit";
 import {
-  DAY, DAY_NAMES, GRID_FROM, GRID_TO, HOUR, MIN, MONTH_NAMES, WEEK_DAY_NAMES, addDays, atHour, fmtDay, fmtDayHeading, fmtRange, fmtTime,
-  layoutDay, minutesOfDay, monthGrid, ms, peopleOf, personName, snapMinutes, startOfDay, startOfWeek,
+  DAY, DAY_NAMES, countLabel, GRID_FROM, GRID_TO, HOUR, MIN, MONTH_NAMES, WEEK_DAY_NAMES, addDays, atHour, dragRangeToSlot, fmtDay, fmtDayHeading, fmtMinutes, fmtRange, fmtTime,
+  floorLabel, hourLabel, layoutDay, minutesOfDay, monthGrid, ms, peopleOf, personName, snapMinutes, startOfDay, startOfWeek,
   type Meeting, type Person, type Room,
 } from "./meetings";
+import { TimeGridEvent, TimeGridOverflowChip } from "./TimeGridEvent";
+import { HOUR_HEIGHT_PX, timeToGridTop, useTimeGridDrag } from "./use-time-grid-drag";
 
-const HH = 56; // pixels per hour in the time grid
+export type RoomColumn = { id: number | null; name: string; color: string; openHours?: { days: number[]; fromHour: number; toHour: number } };
 
-export type CalProps = {
+const CLOSED_STRIPES = "repeating-linear-gradient(135deg, rgb(var(--border)) 0, rgb(var(--border)) 1px, transparent 1px, transparent 8px)";
+
+function closedHourBands(openHours: RoomColumn["openHours"], day: number): [number, number][] {
+  if (!openHours) return [];
+  if (!openHours.days.includes(new Date(day).getDay())) return [[GRID_FROM, GRID_TO]];
+  return ([[GRID_FROM, openHours.fromHour], [openHours.toHour, GRID_TO]] satisfies [number, number][]).filter(([fromHour, toHour]) => toHour > fromHour);
+}
+
+type CalProps = {
   meetings: Meeting[];
   rooms: Room[];
   people: Map<string, Person>;
@@ -56,137 +66,39 @@ export function MiniMonth({ anchor, onPick, week }: { anchor: number; onPick: (d
   );
 }
 
-type Drag = { type: "new"; di: number; a: number; b: number } | { type: "move"; id: number; s: number; e: number } | null;
-
 export function TimeGrid(props: CalProps & {
   days: number[];
+  roomColumns?: RoomColumn[];
   me: string;
-  canChange: (m: Meeting) => boolean;
-  onCreate: (start: number, end: number) => void;
-  onMove: (m: Meeting, start: number, end: number) => void;
+  canChange: (meeting: Meeting) => boolean;
+  onCreate: (start: number, end: number, roomId?: number | null) => void;
+  onMove: (meeting: Meeting, start: number, end: number, roomId?: number | null) => void;
 }) {
-  const { days, meetings, rooms, now } = props;
+  const { meetings, rooms, now } = props;
+  const roomColumns = props.roomColumns?.length ? props.roomColumns : undefined;
+  const days = roomColumns ? roomColumns.map(() => props.days[0]) : props.days;
+  const columnRoomIds = roomColumns?.map((roomColumn) => roomColumn.id);
   const scroller = useRef<HTMLDivElement>(null);
-  const cols = useRef<(HTMLDivElement | null)[]>([]);
-  const [drag, setDrag] = useState<Drag>(null);
-  const [hoverSlot, setHoverSlot] = useState<{ di: number; minute: number } | null>(null);
+  const { drag, hoverSlot, quickBookSlot, columnRefs, clearHover, trackHover, startCreateDrag, startMeetingDrag } = useTimeGridDrag({ days, meetings, columnRoomIds, now, canChange: props.canChange, onCreate: props.onCreate, onMove: props.onMove, onOpen: props.onOpen });
   const today = startOfDay(now);
   const earliestMeetingMinute = meetings.reduce((earliest, meeting) => (days.includes(startOfDay(ms(meeting.start))) ? Math.min(earliest, minutesOfDay(ms(meeting.start))) : earliest), Infinity);
   useEffect(() => {
     const targetHour = Math.min(Math.floor(earliestMeetingMinute / 60), days.includes(today) ? new Date().getHours() - 1 : Infinity);
     const scrollHour = Math.max(GRID_FROM, Number.isFinite(targetHour) ? targetHour : 8);
-    if (scroller.current) scroller.current.scrollTop = (scrollHour - GRID_FROM) * HH;
+    if (scroller.current) scroller.current.scrollTop = (scrollHour - GRID_FROM) * HOUR_HEIGHT_PX;
   }, [days[0], days.length, earliestMeetingMinute]);
-  const yToMin = (el: HTMLElement, y: number) => snapMinutes(GRID_FROM * 60 + ((y - el.getBoundingClientRect().top) / HH) * 60);
-  const slotMinuteAt = (el: HTMLElement, y: number) => {
-    const rawMinute = GRID_FROM * 60 + ((y - el.getBoundingClientRect().top) / HH) * 60;
-    return Math.min(Math.max(GRID_FROM * 60, Math.floor(rawMinute / 30) * 30), GRID_TO * 60 - 60);
-  };
-  const quickBookSlot = (di: number, minute: number) => {
-    const slotStart = atHour(days[di], 0) + minute * MIN;
-    const start = meetings.reduce((latest, meeting) => (ms(meeting.start) <= slotStart && ms(meeting.end) > latest ? ms(meeting.end) : latest), slotStart);
-    const end = meetings.reduce((earliest, meeting) => { const meetingStart = ms(meeting.start); return meetingStart > start && meetingStart < earliest ? meetingStart : earliest; }, start + HOUR);
-    return { start, end };
-  };
-  const isPastSlot = (di: number, minute: number) => atHour(days[di], 0) + (minute + 30) * MIN <= now;
-  const trackHover = (event: RPointerEvent<HTMLDivElement>, di: number) => {
-    const minute = slotMinuteAt(event.currentTarget, event.clientY);
-    if (event.pointerType !== "mouse" || drag || event.target !== event.currentTarget || isPastSlot(di, minute)) { if (hoverSlot) setHoverSlot(null); return; }
-    if (hoverSlot?.di !== di || hoverSlot.minute !== minute) setHoverSlot({ di, minute });
-  };
-  const colAt = (x: number) => cols.current.findIndex((c) => { if (!c) return false; const r = c.getBoundingClientRect(); return x >= r.left && x < r.right; });
-
-  const begin = (event: RPointerEvent<HTMLDivElement>, di: number) => {
-    if (event.button !== 0 || event.target !== event.currentTarget) return;
-    if (isPastSlot(di, slotMinuteAt(event.currentTarget, event.clientY))) return;
-    const col = event.currentTarget;
-    if (event.pointerType === "touch") {
-      // On a phone a drag scrolls the page; a tap books an hour.
-      const y0 = event.clientY;
-      const m1 = slotMinuteAt(col, event.clientY);
-      const up = (ev: PointerEvent) => {
-        window.removeEventListener("pointerup", up);
-        if (Math.abs(ev.clientY - y0) < 10) { const slot = quickBookSlot(di, m1); props.onCreate(slot.start, slot.end); }
-      };
-      window.addEventListener("pointerup", up);
-      return;
-    }
-    event.preventDefault();
-    setHoverSlot(null);
-    const y0 = event.clientY;
-    const cur = { type: "new" as const, di, a: yToMin(col, event.clientY), b: yToMin(col, event.clientY) + 30 };
-    let didDrag = false;
-    const mv = (ev: PointerEvent) => {
-      if (!didDrag && Math.abs(ev.clientY - y0) < 5) return;
-      didDrag = true;
-      cur.b = Math.max(cur.a + 15, yToMin(col, ev.clientY));
-      setDrag({ ...cur });
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", mv);
-      window.removeEventListener("pointerup", up);
-      setDrag(null);
-      if (!didDrag) { const slot = quickBookSlot(di, slotMinuteAt(col, y0)); props.onCreate(slot.start, slot.end); return; }
-      const s = atHour(days[cur.di], 0) + Math.min(cur.a, cur.b) * MIN;
-      let en = atHour(days[cur.di], 0) + Math.max(cur.a, cur.b) * MIN;
-      if (en - s < 30 * MIN) en = s + HOUR;
-      props.onCreate(s, en);
-    };
-    window.addEventListener("pointermove", mv);
-    window.addEventListener("pointerup", up);
-  };
-
-  const grab = (event: RPointerEvent<HTMLElement>, m: Meeting, mode: "move" | "resize") => {
-    if (event.button !== 0) return;
-    event.stopPropagation();
-    const x0 = event.clientX;
-    const y0 = event.clientY;
-    const movable = props.canChange(m) && !m.guest && m.status !== "ended";
-    if (event.pointerType === "touch" || !movable) {
-      const up = (ev: PointerEvent) => {
-        window.removeEventListener("pointerup", up);
-        if (Math.abs(ev.clientY - y0) + Math.abs(ev.clientX - x0) < 8) props.onOpen(m, ev.clientX, ev.clientY);
-      };
-      window.addEventListener("pointerup", up);
-      return;
-    }
-    event.preventDefault();
-    const s0 = ms(m.start);
-    const e0 = ms(m.end);
-    const di0 = days.findIndex((day) => day === startOfDay(s0));
-    const cur = { s: s0, e: e0 };
-    let moved = false;
-    const mv = (ev: PointerEvent) => {
-      if (!moved && Math.abs(ev.clientY - y0) + Math.abs(ev.clientX - x0) < 5) return;
-      moved = true;
-      const dmin = snapMinutes(((ev.clientY - y0) / HH) * 60);
-      if (mode === "move") {
-        const ci = colAt(ev.clientX);
-        const dd = ci >= 0 && di0 >= 0 ? ci - di0 : 0;
-        cur.s = addDays(s0, dd) + dmin * MIN;
-        cur.e = addDays(e0, dd) + dmin * MIN;
-      } else cur.e = Math.max(s0 + 15 * MIN, e0 + dmin * MIN);
-      setDrag({ type: "move", id: m.id, s: cur.s, e: cur.e });
-    };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", mv);
-      window.removeEventListener("pointerup", up);
-      setDrag(null);
-      if (!moved) { props.onOpen(m, ev.clientX, ev.clientY); return; }
-      if (cur.s !== s0 || cur.e !== e0) props.onMove(m, cur.s, cur.e);
-    };
-    window.addEventListener("pointermove", mv);
-    window.addEventListener("pointerup", up);
-  };
-
-  const top = (t: number) => ((minutesOfDay(t) - GRID_FROM * 60) / 60) * HH;
   const isNowOnGrid = new Date(now).getHours() >= GRID_FROM && new Date(now).getHours() < GRID_TO;
   const template = `60px repeat(${days.length}, minmax(0, 1fr))`;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="grid border-b border-border pr-2" style={{ gridTemplateColumns: template }}>
         <div className="self-center text-center text-micro text-ink-muted">GMT+8</div>
-        {days.map((day) => (
+        {roomColumns ? roomColumns.map((roomColumn) => (
+          <div key={roomColumn.id ?? "online"} className="flex min-w-0 items-center gap-2 border-l border-border/60 px-3 py-3 text-body font-medium text-ink">
+            <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: roomColumn.color }} />
+            <span className="min-w-0 break-words">{roomColumn.name}</span>
+          </div>
+        )) : days.map((day) => (
           <div key={day} className="flex items-center justify-center gap-1.5 py-3 text-body">
             <span className={day === today ? "text-primary" : "text-ink-muted"}>{DAY_NAMES[new Date(day).getDay()]}</span>
             <span className={cn("rounded-md px-1.5 py-0.5 font-semibold tabular-nums", day === today ? "bg-primary text-primary-on" : day < today ? "text-ink-muted" : "text-ink")}>{new Date(day).getDate()}</span>
@@ -194,81 +106,67 @@ export function TimeGrid(props: CalProps & {
         ))}
       </div>
       <div ref={scroller} className="relative max-h-[70dvh] flex-1 overflow-auto lg:max-h-none">
-        <div className="relative grid" style={{ gridTemplateColumns: template, height: (GRID_TO - GRID_FROM) * HH, backgroundImage: `repeating-linear-gradient(to bottom, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${HH}px)` }}>
+        <div className="relative grid" style={{ gridTemplateColumns: template, height: (GRID_TO - GRID_FROM) * HOUR_HEIGHT_PX, backgroundImage: `repeating-linear-gradient(to bottom, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${HOUR_HEIGHT_PX}px)` }}>
           <div className="bg-surface pr-3 text-right text-meta text-ink-muted">
-            {Array.from({ length: GRID_TO - GRID_FROM }, (_, i) => GRID_FROM + i).map((hourOfDay) => (
-              <div key={hourOfDay} style={{ height: HH, transform: "translateY(-8px)" }}>{hourOfDay === GRID_FROM ? "" : `${hourOfDay % 12 || 12} ${hourOfDay < 12 ? "am" : "pm"}`}</div>
+            {Array.from({ length: GRID_TO - GRID_FROM }, (_, hourOffset) => GRID_FROM + hourOffset).map((hourOfDay) => (
+              <div key={hourOfDay} style={{ height: HOUR_HEIGHT_PX, transform: "translateY(-8px)" }}>{hourOfDay === GRID_FROM ? "" : hourLabel(hourOfDay)}</div>
             ))}
           </div>
-          {days.map((day, di) => {
-            const evs = meetings.filter((m) => startOfDay(ms(m.start)) === day && !(drag?.type === "move" && drag.id === m.id)).map((m) => ({ m, start: ms(m.start), end: ms(m.end) }));
-            const laid = layoutDay(evs);
-            const dow = new Date(day).getDay();
+          {days.map((day, dayIndex) => {
+            const dayMeetings = meetings.filter((meeting) => startOfDay(ms(meeting.start)) === day && (!columnRoomIds || (meeting.roomId ?? null) === columnRoomIds[dayIndex]) && !(drag?.type === "move" && drag.id === meeting.id)).map((meeting) => ({ m: meeting, start: ms(meeting.start), end: ms(meeting.end) }));
+            const laidOut = layoutDay(dayMeetings);
+            const weekday = new Date(day).getDay();
             return (
-              <div key={day} ref={(el) => { cols.current[di] = el; }} onPointerDown={(event) => begin(event, di)}
-                onPointerMove={(event) => trackHover(event, di)} onPointerLeave={() => setHoverSlot(null)}
-                className={cn("relative border-l border-border/60", day < today ? "cursor-default bg-surface-dim/70" : "cursor-pointer", day >= today && (dow === 0 || dow === 6) && "bg-surface-2/40")} style={{ touchAction: "pan-y" }}>
-                {day === today && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 bg-surface-dim/70" style={{ height: Math.max(0, top(now)) }} />}
-                {hoverSlot?.di === di && !drag && (() => {
-                  const slot = quickBookSlot(di, hoverSlot.minute);
+              <div key={columnRoomIds ? `${columnRoomIds[dayIndex] ?? "online"}` : day} ref={(column) => { columnRefs.current[dayIndex] = column; }} onPointerDown={(event) => startCreateDrag(event, dayIndex)}
+                onPointerMove={(event) => trackHover(event, dayIndex)} onPointerLeave={clearHover}
+                className={cn("relative border-l border-border/60", day < today ? "cursor-default bg-surface-dim/70" : "cursor-pointer", day >= today && (weekday === 0 || weekday === 6) && "bg-surface-2/40")} style={{ touchAction: "pan-y" }}>
+                {closedHourBands(roomColumns?.[dayIndex].openHours, day).map(([fromHour, toHour]) => (
+                  <div key={fromHour} aria-hidden="true" className="pointer-events-none absolute inset-x-0 bg-surface-2/60" style={{ top: (fromHour - GRID_FROM) * HOUR_HEIGHT_PX, height: (toHour - fromHour) * HOUR_HEIGHT_PX, backgroundImage: CLOSED_STRIPES }} />
+                ))}
+                {day === today && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 bg-surface-dim/70" style={{ height: Math.max(0, timeToGridTop(now)) }} />}
+                {hoverSlot?.dayIndex === dayIndex && !drag && (() => {
+                  const slot = quickBookSlot(dayIndex, hoverSlot.minute);
                   const isFullHour = slot.end - slot.start >= HOUR;
                   return (
                     <div aria-hidden="true" className={cn("pointer-events-none absolute left-1 right-1 rounded-md border border-dashed border-primary/60 bg-primary-soft/70 overflow-hidden px-2 text-meta leading-4 text-primary-ink", isFullHour ? "py-1" : "py-0.5")}
-                      style={{ top: top(slot.start) + 2, height: ((slot.end - slot.start) / HOUR) * HH - 4 }}>
+                      style={{ top: timeToGridTop(slot.start) + 2, height: ((slot.end - slot.start) / HOUR) * HOUR_HEIGHT_PX - 4 }}>
                       <b className="block truncate font-semibold">+ {fmtTime(slot.start)}</b>
                       {isFullHour && <span className="block truncate">Quick book</span>}
                     </div>
                   );
                 })()}
-                {laid.map(({ item, lane, lanes: n0, cluster }) => {
-                  const n = Math.min(n0, 4);
-                  const m = item.m;
-                  if (n0 > 4 && lane > 3) return null;
-                  if (n0 > 4 && lane === 3) {
-                    const extra = laid.filter((x) => x.cluster === cluster && x.lane >= 3).length;
-                    return (
-                      <button key={m.id} type="button" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => props.onOpen(m, event.clientX, event.clientY)}
-                        className="absolute h-[22px] rounded-md bg-surface-2 text-center text-label font-semibold text-ink" style={{ top: top(item.start) + 2, left: "calc(75% + 2px)", width: "calc(25% - 6px)" }}>+{extra}</button>
-                    );
+                {laidOut.map(({ item, lane, lanes: laneTotal, cluster }) => {
+                  const meeting = item.m;
+                  if (laneTotal > 4 && lane > 3) return null;
+                  if (laneTotal > 4 && lane === 3) {
+                    const hiddenCount = laidOut.filter((placed) => placed.cluster === cluster && placed.lane >= 3).length;
+                    return <TimeGridOverflowChip key={meeting.id} meeting={meeting} start={item.start} extraCount={hiddenCount} onOpen={props.onOpen} />;
                   }
-                  const blockHeightPx = Math.max(18, ((item.end - item.start) / HOUR) * HH);
-                  const room = rooms.find((r) => r.id === m.roomId);
-                  const org = props.people.get(m.organizer);
                   return (
-                    <div key={m.id} role="button" tabIndex={0} aria-label={`${m.title}, ${fmtRange(item.start, item.end)}`}
-                      onPointerDown={(event) => grab(event, m, "move")}
-                      onKeyDown={(event) => { if (event.key === "Enter") { const r = event.currentTarget.getBoundingClientRect(); props.onOpen(m, r.right, r.top); } }}
-                      className={cn("absolute cursor-pointer select-none overflow-hidden rounded-md px-2 py-1.5 text-meta leading-4 text-white", blockHeightPx < 34 && "py-0.5", m.status === "ended" && "opacity-55", m.status === "live" && "ring-2 ring-synced ring-offset-1")}
-                      style={{ top: top(item.start) + 2, height: blockHeightPx - 4, left: `calc(${(lane / n) * 100}% + 4px)`, width: `calc(${100 / n}% - 8px)`, background: props.colorOf(m), touchAction: "pan-y" }}>
-                      <b className="block truncate text-meta font-medium">{m.status === "live" ? "Live · " : ""}{m.title || "(No title)"}</b>
-                      {blockHeightPx > 34 && <span className="flex flex-wrap gap-x-1 opacity-80"><span className="whitespace-nowrap">{fmtTime(item.start)} -</span><span className="whitespace-nowrap">{fmtTime(item.end)}</span></span>}
-                      {blockHeightPx > 46 && room && <span className="block truncate">{room.name}</span>}
-                      {blockHeightPx > 62 && <span className="block truncate opacity-90">{m.guest ? `Guest · host ${personName(m.organizer, props.people)}` : [org?.company, org?.department].filter(Boolean).join(" · ")}</span>}
-                      {!m.guest && m.status !== "ended" && props.canChange(m) && (
-                        <div className="absolute inset-x-0 bottom-0 h-[7px] cursor-ns-resize" onPointerDown={(event) => grab(event, m, "resize")} />
-                      )}
-                    </div>
+                    <TimeGridEvent key={meeting.id} meeting={meeting} start={item.start} end={item.end} lane={lane} laneCount={Math.min(laneTotal, 4)}
+                      room={roomColumns ? undefined : rooms.find((room) => room.id === meeting.roomId)} people={props.people} color={props.colorOf(meeting)}
+                      isResizable={!meeting.guest && meeting.status !== "ended" && props.canChange(meeting)} onGrab={startMeetingDrag} onOpen={props.onOpen} />
                   );
                 })}
-                {drag?.type === "new" && drag.di === di && (
+                {drag?.type === "new" && drag.dayIndex === dayIndex && (
                   <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-label text-primary-on opacity-85"
-                    style={{ top: ((Math.min(drag.a, drag.b) - GRID_FROM * 60) / 60) * HH, height: (Math.abs(drag.b - drag.a) / 60) * HH }}>
-                    <b className="block">(No title)</b>{fmtRange(atHour(day, 0) + Math.min(drag.a, drag.b) * MIN, atHour(day, 0) + Math.max(drag.a, drag.b) * MIN)}
+                    style={{ top: ((Math.min(drag.startMinute, drag.endMinute) - GRID_FROM * 60) / 60) * HOUR_HEIGHT_PX, height: (Math.abs(drag.endMinute - drag.startMinute) / 60) * HOUR_HEIGHT_PX }}>
+                    <b className="block">(No title)</b>{fmtRange(atHour(day, 0) + Math.min(drag.startMinute, drag.endMinute) * MIN, atHour(day, 0) + Math.max(drag.startMinute, drag.endMinute) * MIN)}
                   </div>
                 )}
-                {drag?.type === "move" && startOfDay(drag.s) === day && (
-                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-label text-primary-on opacity-85" style={{ top: top(drag.s), height: ((drag.e - drag.s) / HOUR) * HH }}>
-                    <b className="block truncate">{meetings.find((x) => x.id === drag.id)?.title}</b>{fmtRange(drag.s, drag.e)}
+                {drag?.type === "move" && (columnRoomIds ? drag.columnIndex === dayIndex : startOfDay(drag.start) === day) && (
+                  <div className="pointer-events-none absolute left-1 right-1 rounded-md bg-primary px-1.5 py-0.5 text-label text-primary-on opacity-85" style={{ top: timeToGridTop(drag.start), height: ((drag.end - drag.start) / HOUR) * HOUR_HEIGHT_PX }}>
+                    <b className="block truncate">{meetings.find((meeting) => meeting.id === drag.id)?.title}</b>{fmtRange(drag.start, drag.end)}
                   </div>
                 )}
                 {day === today && isNowOnGrid && (
-                  <div className="pointer-events-none absolute -left-px right-0 z-[3] h-0.5 bg-[#ea4335]" style={{ top: top(now) }} />
+                  <div className="pointer-events-none absolute -left-px right-0 z-[3] h-0.5 bg-[#ea4335]" style={{ top: timeToGridTop(now) }} />
                 )}
               </div>
             );
           })}
           {days.includes(today) && isNowOnGrid && (
-            <span aria-hidden="true" className="pointer-events-none absolute left-[60px] z-[3] h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ea4335]" style={{ top: top(now) + 1 }} />
+            <span aria-hidden="true" className="pointer-events-none absolute left-[60px] z-[3] h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ea4335]" style={{ top: timeToGridTop(now) + 1 }} />
           )}
         </div>
       </div>
@@ -277,14 +175,70 @@ export function TimeGrid(props: CalProps & {
   );
 }
 
+export function buildRoomColumns(rooms: Room[], meetings: Meeting[], days: number[]): RoomColumn[] {
+  const shownMeetings = meetings.filter((meeting) => days.includes(startOfDay(ms(meeting.start))));
+  const hasOnlineMeetings = shownMeetings.some((meeting) => !meeting.roomId);
+  return [
+    ...rooms.filter((room) => room.active || shownMeetings.some((meeting) => meeting.roomId === room.id))
+      .map((room) => ({ id: room.id, name: room.name, color: room.color, openHours: { days: room.open_days, fromHour: room.open_from, toHour: room.open_to } })),
+    ...(hasOnlineMeetings ? [{ id: null, name: "Online", color: "rgb(var(--ink-muted))" }] : []),
+  ];
+}
 
-export const countLabel = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
-const durationLabel = (durationMs: number) => {
-  const minutes = Math.max(1, Math.round(durationMs / MIN));
-  if (minutes < 60) return `${minutes} min`;
-  return minutes % 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes / 60}h`;
-};
-const hourLabel = (hour: number) => `${hour % 12 || 12}${hour < 12 ? "am" : "pm"}`;
+export function RoomWeek(props: CalProps & { days: number[]; onCreate: (day: number, roomId: number | null) => void }) {
+  const { days, meetings, now } = props;
+  const today = startOfDay(now);
+  const roomRows = buildRoomColumns(props.rooms, meetings, days);
+  const template = `minmax(7rem, 11rem) repeat(${days.length}, minmax(5.5rem, 1fr))`;
+  const bookingsIn = (roomId: number | null, day: number) => meetings.filter((meeting) => (meeting.roomId ?? null) === roomId && startOfDay(ms(meeting.start)) === day).sort((x, y) => ms(x.start) - ms(y.start));
+  if (roomRows.length === 0) return <p className="px-4 py-10 text-center text-ink-muted">No rooms yet. Someone with Manage meeting rooms adds them under Rooms.</p>;
+  return (
+    <div className="min-h-0 flex-1 overflow-auto pb-24 lg:pb-0">
+      <div className="grid" style={{ gridTemplateColumns: template }}>
+        <div className="sticky left-0 top-0 z-20 border-b border-border bg-surface" />
+        {days.map((day) => (
+          <div key={day} className="sticky top-0 z-10 flex flex-col items-center gap-0.5 border-b border-border bg-surface py-2">
+            <span className={cn("text-meta", day === today ? "text-primary" : "text-ink-muted")}>{DAY_NAMES[new Date(day).getDay()]}</span>
+            <span className={cn("flex h-9 w-9 items-center justify-center rounded-full text-heading tabular-nums", day === today ? "bg-primary font-semibold text-primary-on" : day < today ? "text-ink-muted" : "text-ink")}>{new Date(day).getDate()}</span>
+          </div>
+        ))}
+        {roomRows.map((room) => (
+          <div key={room.id ?? "online"} className="contents">
+            <div className="sticky left-0 z-10 flex min-h-16 items-start gap-2 border-b border-border bg-surface px-3 py-3">
+              <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: room.color }} />
+              <span className="min-w-0 text-body font-medium text-ink">{room.name}</span>
+            </div>
+            {days.map((day) => {
+              const isPast = day < today;
+              return (
+                <div key={day} className={cn("group/cell flex min-h-16 min-w-0 flex-col gap-0.5 border-b border-l border-border/60 p-1", isPast ? "bg-surface-dim/70" : "cursor-pointer hover:bg-primary-soft/40")}
+                  onClick={(event) => { if (event.target === event.currentTarget && !isPast) props.onCreate(day, room.id); }}>
+                  {bookingsIn(room.id, day).map((meeting) => (
+                    <button key={meeting.id} type="button" title={`${fmtRange(ms(meeting.start), ms(meeting.end))} ${meeting.title}`} onClick={(event) => props.onOpen(meeting, event.clientX, event.clientY)}
+                      className={cn("min-h-11 rounded px-1.5 py-0.5 text-left text-label leading-4 text-white lg:min-h-0", meeting.status === "ended" && "opacity-55", meeting.status === "live" && "ring-2 ring-synced ring-offset-1")}
+                      style={{ background: props.colorOf(meeting) }}>
+                      <b className="block font-semibold tabular-nums">{fmtRange(ms(meeting.start), ms(meeting.end), true)}</b>
+                      <span className="block break-words">{meeting.status === "live" ? "Live · " : ""}{meeting.title || "(No title)"}</span>
+                    </button>
+                  ))}
+                  {!isPast && (
+                    <button type="button" aria-label={`Book ${room.name} on ${fmtDay(day)}`} onClick={() => props.onCreate(day, room.id)}
+                      className="mt-auto inline-flex min-h-11 min-w-11 items-center justify-center self-end rounded-md text-primary opacity-0 transition-opacity hover:bg-primary-soft focus-visible:opacity-100 group-hover/cell:opacity-100 lg:min-h-7 lg:min-w-7 [@media(hover:none)]:opacity-100">
+                      <Plus size={18} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <p className="m-0 hidden border-t border-border bg-surface-2 px-4 py-3 text-body text-ink-muted md:block">Click an empty box to quick book that room on that day. Use Day to move or resize a meeting.</p>
+    </div>
+  );
+}
+
+const durationLabel = (durationMs: number) => fmtMinutes(Math.max(1, Math.round(durationMs / MIN)), "compact");
 const minuteOfShownDay = (timestamp: number, day: number) => (startOfDay(timestamp) > day ? 24 * 60 : minutesOfDay(timestamp));
 const dayPercent = (timestamp: number, day: number, fromHour: number, rangeMinutes: number) => ((minuteOfShownDay(timestamp, day) - fromHour * 60) / rangeMinutes) * 100;
 
@@ -425,7 +379,7 @@ function RoomCard({ room, bookings, day, fromHour, toHour, now, colorOf, onOpen 
         <span className="min-w-0 flex-1 truncate font-semibold text-ink">{room.name}</span>
         <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-label font-medium", status.tone)}>{status.label}</span>
       </div>
-      <div className="text-meta text-ink-secondary">{[room.floor, `${room.seats} seats`, room.equipment.join(", ")].filter(Boolean).join(" · ")}</div>
+      <div className="text-meta text-ink-secondary">{[floorLabel(room.floor), `${room.seats} seats`, room.equipment.join(", ")].filter(Boolean).join(" · ")}</div>
       <div className="relative h-6 overflow-hidden rounded bg-surface-2">
         {bookings.map((meeting) => (
           <button key={meeting.id} type="button" aria-label={`${meeting.title}, ${fmtRange(ms(meeting.start), ms(meeting.end))}`} onClick={(event) => onOpen(meeting, event.clientX, event.clientY)}
@@ -470,10 +424,8 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
       window.removeEventListener("pointermove", mv);
       window.removeEventListener("pointerup", up);
       setDrag(null);
-      const s = atHour(props.day, 0) + cur.a * MIN;
-      let en = atHour(props.day, 0) + cur.b * MIN;
-      if (en - s < 30 * MIN) en = s + HOUR;
-      props.onCreate(s, en, cur.rid);
+      const slot = dragRangeToSlot(props.day, cur.a, cur.b);
+      props.onCreate(slot.start, slot.end, cur.rid);
     };
     window.addEventListener("pointermove", mv);
     window.addEventListener("pointerup", up);
@@ -493,7 +445,7 @@ export function RoomsTimeline(props: CalProps & { day: number; onCreate: (s: num
           <div key={room.id} className="grid grid-cols-[110px_1fr] sm:grid-cols-[190px_1fr]">
             <div className="border-t border-border/60 px-3.5 py-3">
               <div className="flex items-center gap-2 font-semibold text-ink"><span className="h-2.5 w-2.5 rounded-full" style={{ background: room.color }} />{room.name}</div>
-              <div className="mt-0.5 text-meta text-ink-muted">{[room.floor, `${room.seats} seats`].filter(Boolean).join(" · ")}</div>
+              <div className="mt-0.5 text-meta text-ink-muted">{[floorLabel(room.floor), `${room.seats} seats`].filter(Boolean).join(" · ")}</div>
             </div>
             <div className="relative h-[84px] border-t border-border/60" onPointerDown={(event) => begin(event, room)}
               style={{ backgroundImage: `repeating-linear-gradient(to right, rgb(var(--border) / 0.6) 0, rgb(var(--border) / 0.6) 1px, transparent 1px, transparent ${100 / hours}%)` }}>
@@ -539,7 +491,7 @@ export function ListView(props: CalProps & { query: string; me: string }) {
     <div className="flex-1 overflow-auto px-3 pb-24 pt-2 sm:px-6">
       <div className="max-w-[1100px]">
       {props.query && <p className="px-2 text-ink-secondary">{items.length} result{items.length === 1 ? "" : "s"} for "{props.query}"</p>}
-      {items.length === 0 && <p className="px-2 py-8 text-ink-muted">Nothing found.</p>}
+      {items.length === 0 && <p className="px-2 py-8 text-ink-muted">{props.query ? "Try another word, or check the spelling." : "Nothing booked from today on. Earlier meetings are in Day, Week and Month."}</p>}
       {dayGroups.map(({ day, dayMeetings }, groupIndex) => (
         <section key={day} aria-label={fmtDayHeading(day, props.now)}
           className={cn("grid grid-cols-[36px_minmax(0,1fr)] gap-2 py-3 md:grid-cols-[56px_minmax(0,1fr)] md:gap-4 md:py-4", groupIndex > 0 && "border-t border-border")}>

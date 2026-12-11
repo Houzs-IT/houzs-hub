@@ -1,11 +1,11 @@
 import { sql } from "drizzle-orm";
 import type { DB } from "../db/client";
+import { MALAYSIA_UTC_OFFSET_MS as MY_OFFSET } from "./malaysia-time.ts";
 
 // Durations skip tickets imported from the old Sheet (legacy_code set): most carry resolved_at = created_at, reading as "fixed instantly".
 
 export type ReportRange = "this" | "last" | 6 | 12;
 
-const MY_OFFSET = 8 * 3600_000;
 const MY = "Asia/Kuala_Lumpur";
 
 const CREATED = sql`t.created_at::timestamptz`;

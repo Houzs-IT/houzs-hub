@@ -282,10 +282,10 @@ body {
   .input,
   .inline-select,
   .tap {
-    min-height: 2.5rem;
+    min-height: 2.75rem;
   }
   .tap {
-    min-width: 2.5rem;
+    min-width: 2.75rem;
   }
 }
 
