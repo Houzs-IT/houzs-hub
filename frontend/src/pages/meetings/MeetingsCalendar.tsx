@@ -82,9 +82,11 @@ export function TimeGrid(props: CalProps & {
     const rawMinute = GRID_FROM * 60 + ((y - el.getBoundingClientRect().top) / HH) * 60;
     return Math.min(Math.max(GRID_FROM * 60, Math.floor(rawMinute / 30) * 30), GRID_TO * 60 - 60);
   };
-  const quickBookEnd = (di: number, minute: number) => {
+  const quickBookSlot = (di: number, minute: number) => {
     const slotStart = atHour(days[di], 0) + minute * MIN;
-    return meetings.reduce((earliest, meeting) => { const start = ms(meeting.start); return start > slotStart && start < earliest ? start : earliest; }, slotStart + HOUR);
+    const start = meetings.reduce((latest, meeting) => (ms(meeting.start) <= slotStart && ms(meeting.end) > latest ? ms(meeting.end) : latest), slotStart);
+    const end = meetings.reduce((earliest, meeting) => { const meetingStart = ms(meeting.start); return meetingStart > start && meetingStart < earliest ? meetingStart : earliest; }, start + HOUR);
+    return { start, end };
   };
   const isPastSlot = (di: number, minute: number) => atHour(days[di], 0) + (minute + 30) * MIN <= now;
   const trackHover = (event: RPointerEvent<HTMLDivElement>, di: number) => {
@@ -104,7 +106,7 @@ export function TimeGrid(props: CalProps & {
       const m1 = slotMinuteAt(col, event.clientY);
       const up = (ev: PointerEvent) => {
         window.removeEventListener("pointerup", up);
-        if (Math.abs(ev.clientY - y0) < 10) props.onCreate(atHour(days[di], 0) + m1 * MIN, quickBookEnd(di, m1));
+        if (Math.abs(ev.clientY - y0) < 10) { const slot = quickBookSlot(di, m1); props.onCreate(slot.start, slot.end); }
       };
       window.addEventListener("pointerup", up);
       return;
@@ -124,7 +126,7 @@ export function TimeGrid(props: CalProps & {
       window.removeEventListener("pointermove", mv);
       window.removeEventListener("pointerup", up);
       setDrag(null);
-      if (!didDrag) { const slotMinute = slotMinuteAt(col, y0); props.onCreate(atHour(days[di], 0) + slotMinute * MIN, quickBookEnd(di, slotMinute)); return; }
+      if (!didDrag) { const slot = quickBookSlot(di, slotMinuteAt(col, y0)); props.onCreate(slot.start, slot.end); return; }
       const s = atHour(days[cur.di], 0) + Math.min(cur.a, cur.b) * MIN;
       let en = atHour(days[cur.di], 0) + Math.max(cur.a, cur.b) * MIN;
       if (en - s < 30 * MIN) en = s + HOUR;
@@ -208,13 +210,12 @@ export function TimeGrid(props: CalProps & {
                 className={cn("relative border-l border-border/60", day < today ? "cursor-default bg-surface-dim/70" : "cursor-pointer", day >= today && (dow === 0 || dow === 6) && "bg-surface-2/40")} style={{ touchAction: "pan-y" }}>
                 {day === today && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 bg-surface-dim/70" style={{ height: Math.max(0, top(now)) }} />}
                 {hoverSlot?.di === di && !drag && (() => {
-                  const slotStart = atHour(day, 0) + hoverSlot.minute * MIN;
-                  const slotEnd = quickBookEnd(di, hoverSlot.minute);
-                  const isFullHour = slotEnd - slotStart >= HOUR;
+                  const slot = quickBookSlot(di, hoverSlot.minute);
+                  const isFullHour = slot.end - slot.start >= HOUR;
                   return (
                     <div aria-hidden="true" className={cn("pointer-events-none absolute left-1 right-1 rounded-md border border-dashed border-primary/60 bg-primary-soft/70 overflow-hidden px-2 text-meta leading-4 text-primary-ink", isFullHour ? "py-1" : "py-0.5")}
-                      style={{ top: ((hoverSlot.minute - GRID_FROM * 60) / 60) * HH + 2, height: ((slotEnd - slotStart) / HOUR) * HH - 4 }}>
-                      <b className="block truncate font-semibold">+ {fmtTime(slotStart)}</b>
+                      style={{ top: top(slot.start) + 2, height: ((slot.end - slot.start) / HOUR) * HH - 4 }}>
+                      <b className="block truncate font-semibold">+ {fmtTime(slot.start)}</b>
                       {isFullHour && <span className="block truncate">Quick book</span>}
                     </div>
                   );
@@ -240,7 +241,7 @@ export function TimeGrid(props: CalProps & {
                       className={cn("absolute cursor-pointer select-none overflow-hidden rounded-md px-2 py-1.5 text-meta leading-4 text-white", blockHeightPx < 34 && "py-0.5", m.status === "ended" && "opacity-55", m.status === "live" && "ring-2 ring-synced ring-offset-1")}
                       style={{ top: top(item.start) + 2, height: blockHeightPx - 4, left: `calc(${(lane / n) * 100}% + 4px)`, width: `calc(${100 / n}% - 8px)`, background: props.colorOf(m), touchAction: "pan-y" }}>
                       <b className="block truncate text-meta font-medium">{m.status === "live" ? "Live · " : ""}{m.title || "(No title)"}</b>
-                      {blockHeightPx > 34 && <span className="block truncate opacity-80">{fmtTime(item.start)}</span>}
+                      {blockHeightPx > 34 && <span className="flex flex-wrap gap-x-1 opacity-80"><span className="whitespace-nowrap">{fmtTime(item.start)} -</span><span className="whitespace-nowrap">{fmtTime(item.end)}</span></span>}
                       {blockHeightPx > 46 && room && <span className="block truncate">{room.name}</span>}
                       {blockHeightPx > 62 && <span className="block truncate opacity-90">{m.guest ? `Guest · host ${personName(m.organizer, props.people)}` : [org?.company, org?.department].filter(Boolean).join(" · ")}</span>}
                       {!m.guest && m.status !== "ended" && props.canChange(m) && (

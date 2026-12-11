@@ -23,6 +23,10 @@ const POLL_MS = 60_000;
 const LOG_NEEDS_MANAGE = "You need Manage meeting rooms to see the change log.";
 const COLOR_KEY = "meetings.colorBy";
 const PANEL_KEY = "meetings.panel";
+const TOAST_MS = 8000;
+// Two problems joined in one toast need more reading time.
+const LONG_TOAST_CHARS = 120;
+const LONG_TOAST_MS = 14000;
 const fresh = <T,>(path: string) => api.get<T>(path, { signal: new AbortController().signal });
 type GuestLinksReply = { links: GuestLink[]; nextCursor: number | null };
 const message = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong. Please try again.");
@@ -95,7 +99,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
 
   const flash = useCallback((text: string) => setToast(text), []);
   const showError = useCallback((error: unknown) => setToast(message(error)), []);
-  useEffect(() => { if (!toast) return; const timeoutId = setTimeout(() => setToast(null), 8000); return () => clearTimeout(timeoutId); }, [toast]);
+  useEffect(() => { if (!toast) return; const timeoutId = setTimeout(() => setToast(null), toast.length > LONG_TOAST_CHARS ? LONG_TOAST_MS : TOAST_MS); return () => clearTimeout(timeoutId); }, [toast]);
   useEffect(() => { try { localStorage.setItem(COLOR_KEY, colorBy); } catch { /* a private window keeps the default */ } }, [colorBy]);
   useEffect(() => { try { localStorage.setItem(PANEL_KEY, isPanelOpen ? "open" : "closed"); } catch { /* a private window keeps the default */ } }, [isPanelOpen]);
   useEffect(() => {
@@ -215,8 +219,8 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
         const result = await api.patch<{ changed: number; skipped: number; meetError: string | null }>(`/api/meetings/meetings/${draft.id}`, { ...draftBody(draft), scope });
         const uploadError = draft.id ? await uploadFiles(draft.id).then(() => null, (error: unknown) => message(error)) : null;
         const problems = [
-          uploadError && `Saved, but the files did not upload: ${uploadError}`,
-          result.meetError && `Saved, but Google Meet made no link: ${result.meetError} Paste one instead.`,
+          uploadError && `Meeting saved, but attachments failed to upload: ${uploadError}`,
+          result.meetError && `Meeting saved, but couldn't create the Google Meet link: ${result.meetError} Paste one instead.`,
         ].filter(Boolean);
         if (problems.length) flash(problems.join(" "));
         else flash(result.skipped ? `Saved ${result.changed}; ${result.skipped} later meetings kept their time because someone was busy` : `Saved ${draft.title}`);
