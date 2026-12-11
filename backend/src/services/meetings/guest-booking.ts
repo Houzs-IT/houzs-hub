@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { DB } from "../../db/client";
 import type { Env } from "../../types";
-import { DAY, HOUR, MEETING_LIMITS, MIN, NOT_CANCELLED, atLocal, busyBetween, conflictsIn, fmtDay, fmtTime, hasConflict, history, inHours, isValidTime, loadRooms, localDay, localIso, lockRoom, notify, rows, type Exec } from "./";
+import { DAY, HOUR, MEETING_LIMITS, MIN, NOT_CANCELLED, atLocal, busyBetween, conflictsIn, fmtDay, fmtTime, hasConflict, history, inHours, isValidTime, loadRooms, localDay, localIso, lockPeople, lockRoom, notify, rows, type Exec } from "./";
 import { enqueue, erpUrl, peopleByKey, renderGuestConfirm, renderGuestNotice, withFrom } from "./meeting-mail";
 
 export type LinkRow = { id: number; code: string; name: string; room_ids: number[]; length_min: number; days: number[]; from_hour: number; to_hour: number; until: string | null; host_keys: string[]; created_in: string; active: boolean; created_by: string; audience: string };
@@ -133,15 +133,17 @@ type InsertRoomInput = { link: LinkRow; guest: GuestDetails; hosts: string[]; ti
 async function insertRoomBooking(tx: Exec, input: InsertRoomInput): Promise<RoomBookingResult> {
   const { link, guest, hosts, title, token, start, end, roomId, now } = input;
   await lockRoom(tx, roomId);
+  await lockPeople(tx, hosts);
   const rooms = await loadRooms(tx);
   const room = rooms.find((r) => r.id === roomId);
   if (!room || !room.active) return reject("That room is not open for booking.", 409);
   if (room.seats && guest.people > room.seats) return reject(`${room.name} seats ${room.seats}. Pick a bigger room or fewer people.`, 400);
   if (!inHours(room, start, end)) return reject(`${room.name} is open ${room.open_from}:00 to ${room.open_to}:00 on its open days. Pick a time inside those hours.`, 400);
   const busy = await busyBetween(tx, start - DAY, end + DAY, now);
-  const conflict = conflictsIn(busy, rooms, { id: null, start, end, roomId, people: [] }, now);
+  const conflict = conflictsIn(busy, rooms, { id: null, start, end, roomId, people: hosts }, now);
   if (conflict.room) return reject(`${room.name} is taken ${fmtTime(conflict.room.start)} - ${fmtTime(conflict.room.end)} (with the gap the room keeps between meetings). Pick another time or room.`, 409);
   if (conflict.rules.length) return reject(conflict.rules[0], 409);
+  if (conflict.people.length) return reject("Our host is busy at that time. Pick another time.", 409);
   const [row] = await rows<{ id: number }>(
     tx,
     sql`INSERT INTO meetings (title, starts_at, ends_at, room_id, organizer, booked_by, created_in, link_id, guest, guest_token, reminders)
@@ -177,6 +179,7 @@ async function bookGuestSlot(db: DB, input: { link: LinkRow; guest: GuestDetails
   return db.transaction(async (tx): Promise<GuestBookingResult> => {
     if (await hasReachedDailyLimit(tx, guest)) return reject(GUEST_LIMIT_ERROR, 429);
     for (const lockedRoomId of link.room_ids.length ? link.room_ids : (await loadRooms(tx)).map((r) => r.id)) await lockRoom(tx, lockedRoomId);
+    await lockPeople(tx, link.host_keys);
     const slot = (await guestSlots(tx, link, localIso(start), now)).find((s) => Date.parse(s.start) === start);
     if (!slot) return reject(SLOT_TAKEN_ERROR, 409);
     const [row] = await rows<{ id: number }>(
