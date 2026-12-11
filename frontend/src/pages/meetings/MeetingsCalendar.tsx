@@ -160,14 +160,13 @@ export function TimeGrid(props: CalProps & {
                   </div>
                 )}
                 {day === today && isNowOnGrid && (
-                  <div className="pointer-events-none absolute -left-px right-0 z-[3] h-0.5 bg-[#ea4335]" style={{ top: timeToGridTop(now) }} />
+                  <div className="pointer-events-none absolute -left-px right-0 z-[3] h-0.5 bg-[#ea4335]" style={{ top: timeToGridTop(now) }}>
+                    {dayIndex === days.indexOf(today) && <span aria-hidden="true" className="absolute left-0 top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ea4335]" />}
+                  </div>
                 )}
               </div>
             );
           })}
-          {days.includes(today) && isNowOnGrid && (
-            <span aria-hidden="true" className="pointer-events-none absolute left-[60px] z-[3] h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ea4335]" style={{ top: timeToGridTop(now) + 1 }} />
-          )}
         </div>
       </div>
       <p className="m-0 hidden border-t border-border bg-surface-2 px-4 py-3 text-body text-ink-muted md:block">Click the grid to quick book an hour, or drag to block out time. Drag a meeting to move it, or its bottom edge to resize.</p>
