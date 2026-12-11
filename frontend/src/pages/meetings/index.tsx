@@ -4,7 +4,8 @@ import { api, cn, openLoadedTab, TabStrip, useMediaQuery } from "./kit";
 import {
   DAY, GRID_TO, HOUR, MIN, MONTH_NAMES, addDays, atHour, draftFrom, emptyDraft, fmtDay, ms, nextStart, peopleOf, startOfDay, startOfWeek,
   meetingColor, type ColorBy, type Draft, type Meeting, type Room, bestRoom } from "./meetings";
-import { ListView, MiniMonth, MonthView, RoomWeek, RoomsTimeline, TimeGrid, buildRoomColumns } from "./MeetingsCalendar";
+import { ListView, MiniMonth, MonthView, RoomsTimeline, TimeGrid, buildRoomColumns } from "./MeetingsCalendar";
+import { RoomWeek } from "./RoomWeek";
 import { BTN, ConflictDialog, MeetingDetail, MeetingEditor, PRI, QuickBook, ScopeQuestion } from "./MeetingsDialogs";
 import { EmailPage, LinkDialog, LinksPage, LogPage, MyMeetings, RoomDialog, RoomsPage, roomForm } from "./MeetingsAdmin";
 import { CalendarFilters } from "./CalendarFilters";
@@ -144,11 +145,9 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
             </aside>
             <CalendarFilterSheet isShown={isFilterSheetShown} onClose={() => setIsFiltersOpen(false)} query={query} onQueryChange={handleQueryChange}>{filterSections}</CalendarFilterSheet>
             <section className="flex min-w-0 flex-1 flex-col bg-surface" aria-label="Calendar">
-              {view === "week" && <RoomWeek {...cal} rooms={rooms.filter((room) => roomFilter[room.id] !== false)} days={days} onCreate={(day, roomId) => {
-                let start = nextStart(Date.now(), day);
-                while (roomId !== null && start < atHour(day, GRID_TO - 1) && busyRoomsFor(newDraft(start, start + HOUR, roomId)).has(roomId)) start += 30 * MIN;
-                setQuick(newDraft(start, start + HOUR, roomId));
-              }} />}
+              {view === "week" && <RoomWeek {...cal} rooms={rooms.filter((room) => roomFilter[room.id] !== false)} days={days} me={me} canChange={canChange}
+                onCreate={(s, e, roomId) => setQuick(newDraft(s, e, roomId))}
+                onMove={(m, s, e) => void save({ ...draftFrom(m), start: s, end: e }, false)} />}
               {(view === "day" || view === "workweek") && (
                 <TimeGrid {...cal} days={days} me={me} canChange={canChange}
                   roomColumns={view === "day" && !isPhone ? buildRoomColumns(rooms.filter((room) => roomFilter[room.id] !== false), shown, days) : undefined}
