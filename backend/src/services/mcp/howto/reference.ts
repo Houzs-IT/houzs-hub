@@ -135,7 +135,7 @@ export const ONBOARDING: OnboardingPath[] = [
       { day: "Day 2", goals: ["Pick up and triage new tickets", "Talk to reporters"], guides: ["triage-ticket", "follow-up-ticket"], pages: ["/board"] },
       { day: "Day 3", goals: ["Move tickets to Done and close them", "Hand tickets over"], guides: ["change-ticket-status", "assign-ticket", "close-ticket"], pages: ["/queue"] },
       { day: "Day 4", goals: ["Log walk-in requests", "Follow the whole ticket flow"], guides: ["report-it-problem", "flow-ticket-lifecycle"], pages: ["/tickets"] },
-      { day: "Day 5", goals: ["Read the Reports page", "Book a room, connect the AI"], guides: ["use-sla-view", "book-meeting-room", "connect-ai-connector"], pages: ["/reports", "/meetings", "/ai-connector"] },
+      { day: "Day 5", goals: ["Read the Reports page", "Book a meeting room, connect the AI"], guides: ["use-sla-view", "book-meeting-room", "connect-ai-connector"], pages: ["/reports", "/meetings", "/ai-connector"] },
     ],
     contact: "The IT team lead.",
   },

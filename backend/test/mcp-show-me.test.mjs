@@ -87,7 +87,7 @@ test("RBAC: no picture of a page or button the person may not use", () => {
   assert.equal(mayUse(del, { perms: ["it", "delete_tickets"] }), true);
   const charge = resolveShot({ path: "/billing?tab=register", label: "Add charge" });
   assert.equal(mayUse(charge, { perms: ["billing_view"] }), false);
-  assert.equal(mayUse(resolveShot({ label: "Book a room" }), { perms: [] }), true);
+  assert.equal(mayUse(resolveShot({ label: "Book a meeting room" }), { perms: [] }), true);
   assert.match(noPermissionText(pick).note, /don't have permission/);
 });
 

@@ -36,7 +36,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     ],
     steps: [
       { do: "Click \"Meetings\" in the sidebar.", page: "/meetings", highlight: "Meetings", then: "The \"Calendar\" tab opens on today." },
-      { do: "Click \"Book a room\" (top left, wide screens), or click an empty time on the calendar for a quick booking.", page: "/meetings", highlight: "Book a room" },
+      { do: "Click \"Book a meeting room\" (top left, wide screens), or click an empty time on the calendar for a quick booking.", page: "/meetings", highlight: "Book a meeting room" },
       { do: "Type a title in \"Title\", then set the date, start and end." },
       { do: "Under \"Where\", choose \"In person\" and pick the room (\"Pick a room\"), or choose \"Online\".", check: "A room marked busy or against its rules cannot be booked at that time." },
       { do: "Under \"People\", type names in \"Add people by name\". In the full editor (\"More options\" from a quick booking), add \"Outside guests\", a video link (\"Google Meet\", made when you save, or \"Paste a link\"), \"Notes\" and reminders, or use \"Find a time\" to see when everyone is free." },
@@ -58,7 +58,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
       { mistake: "Booking across midnight.", fix: "A room booking must start and end on the same day; split it." },
       { mistake: "Forgetting outside guests in a quick booking.", fix: "Use \"More options\" for guests, video and notes." },
     ],
-    workedExample: "Monday stand-up: \"Meetings\" → \"Book a room\" → \"Weekly IT stand-up\", Mon 10:00 to 10:30, Repeat weekly until 31 Dec → In person, Boardroom → People: Lim, Ravi → \"Save\".",
+    workedExample: "Monday stand-up: \"Meetings\" → \"Book a meeting room\" → \"Weekly IT stand-up\", Mon 10:00 to 10:30, Repeat weekly until 31 Dec → In person, Boardroom → People: Lim, Ravi → \"Save\".",
     related: ["change-cancel-meeting", "guest-booking-link", "manage-meeting-rooms"],
     nextStep: null,
     contact: IT_CONTACT,

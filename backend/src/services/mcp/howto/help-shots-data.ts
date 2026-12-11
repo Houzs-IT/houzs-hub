@@ -151,7 +151,7 @@ export const HELP_SHOTS: Record<string, Shot> = {
     992,
     33
    ],
-   "Book a room": [
+   "Book a meeting room": [
     254,
     231,
     147,

@@ -82,6 +82,10 @@ export function TimeGrid(props: CalProps & {
     const rawMinute = GRID_FROM * 60 + ((y - el.getBoundingClientRect().top) / HH) * 60;
     return Math.min(Math.max(GRID_FROM * 60, Math.floor(rawMinute / 30) * 30), GRID_TO * 60 - 60);
   };
+  const quickBookEnd = (di: number, minute: number) => {
+    const slotStart = atHour(days[di], 0) + minute * MIN;
+    return meetings.reduce((earliest, meeting) => { const start = ms(meeting.start); return start > slotStart && start < earliest ? start : earliest; }, slotStart + HOUR);
+  };
   const isPastSlot = (di: number, minute: number) => atHour(days[di], 0) + (minute + 30) * MIN <= now;
   const trackHover = (event: RPointerEvent<HTMLDivElement>, di: number) => {
     const minute = slotMinuteAt(event.currentTarget, event.clientY);
@@ -100,7 +104,7 @@ export function TimeGrid(props: CalProps & {
       const m1 = slotMinuteAt(col, event.clientY);
       const up = (ev: PointerEvent) => {
         window.removeEventListener("pointerup", up);
-        if (Math.abs(ev.clientY - y0) < 10) { const s = atHour(days[di], 0) + m1 * MIN; props.onCreate(s, s + HOUR); }
+        if (Math.abs(ev.clientY - y0) < 10) props.onCreate(atHour(days[di], 0) + m1 * MIN, quickBookEnd(di, m1));
       };
       window.addEventListener("pointerup", up);
       return;
@@ -120,7 +124,7 @@ export function TimeGrid(props: CalProps & {
       window.removeEventListener("pointermove", mv);
       window.removeEventListener("pointerup", up);
       setDrag(null);
-      if (!didDrag) { const slotStart = atHour(days[di], 0) + slotMinuteAt(col, y0) * MIN; props.onCreate(slotStart, slotStart + HOUR); return; }
+      if (!didDrag) { const slotMinute = slotMinuteAt(col, y0); props.onCreate(atHour(days[di], 0) + slotMinute * MIN, quickBookEnd(di, slotMinute)); return; }
       const s = atHour(days[cur.di], 0) + Math.min(cur.a, cur.b) * MIN;
       let en = atHour(days[cur.di], 0) + Math.max(cur.a, cur.b) * MIN;
       if (en - s < 30 * MIN) en = s + HOUR;
@@ -174,6 +178,7 @@ export function TimeGrid(props: CalProps & {
   };
 
   const top = (t: number) => ((minutesOfDay(t) - GRID_FROM * 60) / 60) * HH;
+  const isNowOnGrid = new Date(now).getHours() >= GRID_FROM && new Date(now).getHours() < GRID_TO;
   const template = `60px repeat(${days.length}, minmax(0, 1fr))`;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -202,13 +207,18 @@ export function TimeGrid(props: CalProps & {
                 onPointerMove={(event) => trackHover(event, di)} onPointerLeave={() => setHoverSlot(null)}
                 className={cn("relative border-l border-border/60", day < today ? "cursor-default bg-surface-dim/70" : "cursor-pointer", day >= today && (dow === 0 || dow === 6) && "bg-surface-2/40")} style={{ touchAction: "pan-y" }}>
                 {day === today && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 bg-surface-dim/70" style={{ height: Math.max(0, top(now)) }} />}
-                {hoverSlot?.di === di && !drag && (
-                  <div aria-hidden="true" className="pointer-events-none absolute left-1 right-1 rounded-md border border-dashed border-primary/60 bg-primary-soft/70 overflow-hidden px-2 py-1 text-meta leading-4 text-primary-ink"
-                    style={{ top: ((hoverSlot.minute - GRID_FROM * 60) / 60) * HH + 2, height: HH - 4 }}>
-                    <b className="block truncate font-semibold">+ {fmtTime(atHour(day, 0) + hoverSlot.minute * MIN)}</b>
-                    <span className="block truncate">Quick book</span>
-                  </div>
-                )}
+                {hoverSlot?.di === di && !drag && (() => {
+                  const slotStart = atHour(day, 0) + hoverSlot.minute * MIN;
+                  const slotEnd = quickBookEnd(di, hoverSlot.minute);
+                  const isFullHour = slotEnd - slotStart >= HOUR;
+                  return (
+                    <div aria-hidden="true" className={cn("pointer-events-none absolute left-1 right-1 rounded-md border border-dashed border-primary/60 bg-primary-soft/70 overflow-hidden px-2 text-meta leading-4 text-primary-ink", isFullHour ? "py-1" : "py-0.5")}
+                      style={{ top: ((hoverSlot.minute - GRID_FROM * 60) / 60) * HH + 2, height: ((slotEnd - slotStart) / HOUR) * HH - 4 }}>
+                      <b className="block truncate font-semibold">+ {fmtTime(slotStart)}</b>
+                      {isFullHour && <span className="block truncate">Quick book</span>}
+                    </div>
+                  );
+                })()}
                 {laid.map(({ item, lane, lanes: n0, cluster }) => {
                   const n = Math.min(n0, 4);
                   const m = item.m;
@@ -250,14 +260,15 @@ export function TimeGrid(props: CalProps & {
                     <b className="block truncate">{meetings.find((x) => x.id === drag.id)?.title}</b>{fmtRange(drag.s, drag.e)}
                   </div>
                 )}
-                {day === today && new Date(now).getHours() >= GRID_FROM && new Date(now).getHours() < GRID_TO && (
-                  <div className="pointer-events-none absolute -left-px right-0 z-[3] h-0.5 bg-[#ea4335]" style={{ top: top(now) }}>
-                    <span className="absolute -left-1.5 -top-[5px] h-3 w-3 rounded-full bg-[#ea4335]" />
-                  </div>
+                {day === today && isNowOnGrid && (
+                  <div className="pointer-events-none absolute -left-px right-0 z-[3] h-0.5 bg-[#ea4335]" style={{ top: top(now) }} />
                 )}
               </div>
             );
           })}
+          {days.includes(today) && isNowOnGrid && (
+            <span aria-hidden="true" className="pointer-events-none absolute left-[60px] z-[3] h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ea4335]" style={{ top: top(now) + 1 }} />
+          )}
         </div>
       </div>
       <p className="m-0 hidden border-t border-border bg-surface-2 px-4 py-3 text-body text-ink-muted md:block">Click the grid to quick book an hour, or drag to block out time. Drag a meeting to move it, or its bottom edge to resize.</p>
@@ -266,7 +277,7 @@ export function TimeGrid(props: CalProps & {
 }
 
 
-const countLabel = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+export const countLabel = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 const durationLabel = (durationMs: number) => {
   const minutes = Math.max(1, Math.round(durationMs / MIN));
   if (minutes < 60) return `${minutes} min`;

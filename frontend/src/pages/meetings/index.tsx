@@ -12,7 +12,7 @@ import { cn, useMediaQuery } from "./kit";
 import {
   DAY, MONTH_NAMES, addDays, atHour, draftBody, draftFrom, emptyDraft, fmtDay, fmtDayLong, isMeetingsTab, isoDay, isView, VIEWS, VIEW_LABELS, monthGrid, ms, nextStart, peopleOf, readConflict, startOfDay, startOfWeek,
   companyColor, meetingColor, type Bootstrap, type CalView, type ColorBy, type ConflictReply, type Draft, type GuestLink, type Meeting, type MeetingsTab, type Notice, type Room, bestRoom } from "./meetings";
-import { ListView, MiniMonth, MonthView, RoomsTimeline, TimeGrid } from "./MeetingsCalendar";
+import { countLabel, ListView, MiniMonth, MonthView, RoomsTimeline, TimeGrid } from "./MeetingsCalendar";
 import { BTN, ConflictDialog, MeetingDetail, MeetingEditor, PersonSearch, PRI, QuickBook, ScopeQuestion, type MeetingFile } from "./MeetingsDialogs";
 import { EmailPage, LinkDialog, LinksPage, LogPage, MyMeetings, RoomDialog, RoomsPage, roomForm, type LinkForm, type RoomForm } from "./MeetingsAdmin";
 
@@ -204,13 +204,21 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     try {
       if (isNew) {
         const result = await api.post<{ ids: number[]; created: number; skipped: number; meetError: string | null }>("/api/meetings/meetings", draftBody(draft));
-        if (result.ids[0]) await uploadFiles(result.ids[0]).catch((error) => flash(`Booked, but the files did not upload: ${message(error)}`));
-        if (result.meetError) flash(`Booked, but Google Meet made no link: ${result.meetError} Open the meeting to paste one.`);
-        else flash(result.created > 1 ? `Booked ${result.created} meetings${result.skipped ? `; ${result.skipped} skipped because a room or person was busy` : ""}` : `Booked ${draft.title || "(No title)"}`);
+        const uploadError = result.ids[0] ? await uploadFiles(result.ids[0]).then(() => null, (error: unknown) => message(error)) : null;
+        const problems = [
+          uploadError && `Meeting booked, but attachments failed to upload: ${uploadError}`,
+          result.meetError && `Meeting booked, but couldn't create the Google Meet link: ${result.meetError} Open the meeting to paste one.`,
+        ].filter(Boolean);
+        if (problems.length) flash(problems.join(" "));
+        else flash(result.created > 1 || result.skipped ? `Booked ${countLabel(result.created, "meeting")}${result.skipped ? ` (${result.skipped} skipped due to a room or attendee conflict)` : ""}` : `Booked "${draft.title || "(No title)"}"`);
       } else {
         const result = await api.patch<{ changed: number; skipped: number; meetError: string | null }>(`/api/meetings/meetings/${draft.id}`, { ...draftBody(draft), scope });
-        if (draft.id) await uploadFiles(draft.id).catch((error) => flash(`Saved, but the files did not upload: ${message(error)}`));
-        if (result.meetError) flash(`Saved, but Google Meet made no link: ${result.meetError} Paste one instead.`);
+        const uploadError = draft.id ? await uploadFiles(draft.id).then(() => null, (error: unknown) => message(error)) : null;
+        const problems = [
+          uploadError && `Saved, but the files did not upload: ${uploadError}`,
+          result.meetError && `Saved, but Google Meet made no link: ${result.meetError} Paste one instead.`,
+        ].filter(Boolean);
+        if (problems.length) flash(problems.join(" "));
         else flash(result.skipped ? `Saved ${result.changed}; ${result.skipped} later meetings kept their time because someone was busy` : `Saved ${draft.title}`);
       }
       setQuick(null);
@@ -342,7 +350,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="relative flex items-center gap-1.5 border-b border-border bg-surface px-3 py-2 sm:px-4">
             <button type="button" aria-label={isPanelOpen ? "Hide panel" : "Show panel"} aria-pressed={isPanelOpen} className="hidden h-9 w-9 flex-none items-center justify-center rounded-lg border border-border text-ink-secondary hover:bg-surface-2 lg:inline-flex" onClick={() => setIsPanelOpen(!isPanelOpen)}><PanelLeft size={16} /></button>
-            {!isPanelOpen && <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "hidden lg:inline-flex")}>+ Book a room</button>}
+            {!isPanelOpen && <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "hidden lg:inline-flex")}>+ Book a meeting room</button>}
             <button type="button" className={cn(BTN, "hidden sm:inline-flex sm:h-9")} onClick={() => setAnchor(startOfDay(Date.now()))}>Today</button>
             <button type="button" aria-label="Previous" className="inline-flex min-h-11 min-w-11 flex-none items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={() => step(-1)}><ChevronLeft size={18} /></button>
             <button type="button" aria-label="Next" className="inline-flex min-h-11 min-w-11 flex-none items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={() => step(1)}><ChevronRight size={18} /></button>
@@ -387,7 +395,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
           {!hasLoadedCalendar && !calError && <div className="px-4 py-1.5 text-meta text-ink-muted" role="status">Loading meetings...</div>}
           <div className="flex min-h-0 flex-1">
             <aside className={cn("hidden w-[248px] flex-none flex-col gap-3.5 overflow-auto [scrollbar-width:thin] border-r border-border bg-surface p-3.5", isPanelOpen && "lg:flex")}>
-              <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "w-full shrink-0 justify-center")}>+ Book a room
+              <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "w-full shrink-0 justify-center")}>+ Book a meeting room
               </button>
               <MiniMonth anchor={anchor} week={view === "week" || view === "workweek"} onPick={setAnchor} />
               {filterSections}
@@ -427,7 +435,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
               {view === "list" && <ListView {...cal} query={query} me={me} />}
             </section>
           </div>
-          <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-4 z-30 h-12 shadow-lg lg:hidden")}>+ Book a room</button>
+          <button type="button" onClick={() => setEditor({ draft: newDraft(), isNew: true })} className={cn(PRI, "fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-4 z-30 h-12 shadow-lg lg:hidden")}>+ Book a meeting room</button>
         </div>
       )}
       {tab !== "calendar" && (
