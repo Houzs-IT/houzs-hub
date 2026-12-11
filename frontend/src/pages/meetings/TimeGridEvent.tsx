@@ -20,16 +20,21 @@ type TimeGridEventProps = {
 export function TimeGridEvent({ meeting, start, end, lane, laneCount, room, people, color, isResizable, onGrab, onOpen }: TimeGridEventProps): JSX.Element {
   const blockHeightPx = Math.max(18, ((end - start) / HOUR) * HOUR_HEIGHT_PX);
   const organizer = people.get(meeting.organizer);
+  const [rangeStart, rangeEnd] = fmtRange(start, end, true).split(" - ");
   return (
     <div role="button" tabIndex={0} aria-label={`${meeting.title}, ${fmtRange(start, end)}`}
       onPointerDown={(event) => onGrab(event, meeting, "move")}
       onKeyDown={(event) => { if (event.key === "Enter") { const blockRect = event.currentTarget.getBoundingClientRect(); onOpen(meeting, blockRect.right, blockRect.top); } }}
       className={cn("absolute cursor-pointer select-none overflow-hidden rounded-md px-2 py-1.5 text-meta leading-4 text-white", blockHeightPx < 34 && "py-0.5", meeting.status === "ended" && "opacity-55", meeting.status === "live" && "ring-2 ring-synced ring-offset-1")}
       style={{ top: timeToGridTop(start) + 2, height: blockHeightPx - 4, left: `calc(${(lane / laneCount) * 100}% + 4px)`, width: `calc(${100 / laneCount}% - 8px)`, background: color, touchAction: "pan-y" }}>
-      <span className={cn("truncate", blockHeightPx > 34 ? "block" : "flex gap-1.5")}>
-        <b className="block shrink-0 font-semibold tabular-nums">{fmtRange(start, end, true)}</b>
-        {blockHeightPx <= 34 && <span className="truncate">{meeting.title || "(No title)"}</span>}
-      </span>
+      {blockHeightPx > 34 ? (
+        <b className="flex flex-wrap gap-x-1 font-semibold tabular-nums"><span className="whitespace-nowrap">{rangeStart} -</span><span className="whitespace-nowrap">{rangeEnd}</span></b>
+      ) : (
+        <span className="flex gap-1.5 truncate">
+          <b className="block shrink-0 font-semibold tabular-nums">{fmtRange(start, end, true)}</b>
+          <span className="truncate">{meeting.title || "(No title)"}</span>
+        </span>
+      )}
       {blockHeightPx > 34 && <span className="block truncate">{meeting.status === "live" ? "Live · " : ""}{meeting.title || "(No title)"}</span>}
       {blockHeightPx > 46 && room && <span className="block truncate">{room.name}</span>}
       {blockHeightPx > 62 && <span className="block truncate opacity-90">{meeting.guest ? `Guest · host ${personName(meeting.organizer, people)}` : [organizer?.company, organizer?.department].filter(Boolean).join(" · ")}</span>}

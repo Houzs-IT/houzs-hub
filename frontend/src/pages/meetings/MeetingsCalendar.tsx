@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { cn } from "./kit";
 import {
-  DAY, DAY_NAMES, GRID_FROM, GRID_TO, HOUR, MIN, MONTH_NAMES, WEEK_DAY_NAMES, addDays, atHour, dragRangeToSlot, fmtDay, fmtDayHeading, fmtMinutes, fmtRange, fmtTime,
+  DAY, DAY_NAMES, countLabel, GRID_FROM, GRID_TO, HOUR, MIN, MONTH_NAMES, WEEK_DAY_NAMES, addDays, atHour, dragRangeToSlot, fmtDay, fmtDayHeading, fmtMinutes, fmtRange, fmtTime,
   floorLabel, hourLabel, layoutDay, minutesOfDay, monthGrid, ms, peopleOf, personName, snapMinutes, startOfDay, startOfWeek,
   type Meeting, type Person, type Room,
 } from "./meetings";
@@ -79,7 +79,7 @@ export function TimeGrid(props: CalProps & {
   const days = roomColumns ? roomColumns.map(() => props.days[0]) : props.days;
   const columnRoomIds = roomColumns?.map((roomColumn) => roomColumn.id);
   const scroller = useRef<HTMLDivElement>(null);
-  const { drag, hoverSlot, columnRefs, clearHover, trackHover, startCreateDrag, startMeetingDrag } = useTimeGridDrag({ days, columnRoomIds, now, canChange: props.canChange, onCreate: props.onCreate, onMove: props.onMove, onOpen: props.onOpen });
+  const { drag, hoverSlot, quickBookSlot, columnRefs, clearHover, trackHover, startCreateDrag, startMeetingDrag } = useTimeGridDrag({ days, meetings, columnRoomIds, now, canChange: props.canChange, onCreate: props.onCreate, onMove: props.onMove, onOpen: props.onOpen });
   const today = startOfDay(now);
   const earliestMeetingMinute = meetings.reduce((earliest, meeting) => (days.includes(startOfDay(ms(meeting.start))) ? Math.min(earliest, minutesOfDay(ms(meeting.start))) : earliest), Infinity);
   useEffect(() => {
@@ -87,6 +87,7 @@ export function TimeGrid(props: CalProps & {
     const scrollHour = Math.max(GRID_FROM, Number.isFinite(targetHour) ? targetHour : 8);
     if (scroller.current) scroller.current.scrollTop = (scrollHour - GRID_FROM) * HOUR_HEIGHT_PX;
   }, [days[0], days.length, earliestMeetingMinute]);
+  const isNowOnGrid = new Date(now).getHours() >= GRID_FROM && new Date(now).getHours() < GRID_TO;
   const template = `60px repeat(${days.length}, minmax(0, 1fr))`;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -123,13 +124,17 @@ export function TimeGrid(props: CalProps & {
                   <div key={fromHour} aria-hidden="true" className="pointer-events-none absolute inset-x-0 bg-surface-2/60" style={{ top: (fromHour - GRID_FROM) * HOUR_HEIGHT_PX, height: (toHour - fromHour) * HOUR_HEIGHT_PX, backgroundImage: CLOSED_STRIPES }} />
                 ))}
                 {day === today && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 bg-surface-dim/70" style={{ height: Math.max(0, timeToGridTop(now)) }} />}
-                {hoverSlot?.dayIndex === dayIndex && !drag && (
-                  <div aria-hidden="true" className="pointer-events-none absolute left-1 right-1 rounded-md border border-dashed border-primary/60 bg-primary-soft/70 overflow-hidden px-2 py-1 text-meta leading-4 text-primary-ink"
-                    style={{ top: ((hoverSlot.minute - GRID_FROM * 60) / 60) * HOUR_HEIGHT_PX + 2, height: HOUR_HEIGHT_PX - 4 }}>
-                    <b className="block truncate font-semibold">+ {fmtTime(atHour(day, 0) + hoverSlot.minute * MIN)}</b>
-                    <span className="block truncate">Quick book</span>
-                  </div>
-                )}
+                {hoverSlot?.dayIndex === dayIndex && !drag && (() => {
+                  const slot = quickBookSlot(dayIndex, hoverSlot.minute);
+                  const isFullHour = slot.end - slot.start >= HOUR;
+                  return (
+                    <div aria-hidden="true" className={cn("pointer-events-none absolute left-1 right-1 rounded-md border border-dashed border-primary/60 bg-primary-soft/70 overflow-hidden px-2 text-meta leading-4 text-primary-ink", isFullHour ? "py-1" : "py-0.5")}
+                      style={{ top: timeToGridTop(slot.start) + 2, height: ((slot.end - slot.start) / HOUR) * HOUR_HEIGHT_PX - 4 }}>
+                      <b className="block truncate font-semibold">+ {fmtTime(slot.start)}</b>
+                      {isFullHour && <span className="block truncate">Quick book</span>}
+                    </div>
+                  );
+                })()}
                 {laidOut.map(({ item, lane, lanes: laneTotal, cluster }) => {
                   const meeting = item.m;
                   if (laneTotal > 4 && lane > 3) return null;
@@ -154,14 +159,15 @@ export function TimeGrid(props: CalProps & {
                     <b className="block truncate">{meetings.find((meeting) => meeting.id === drag.id)?.title}</b>{fmtRange(drag.start, drag.end)}
                   </div>
                 )}
-                {day === today && new Date(now).getHours() >= GRID_FROM && new Date(now).getHours() < GRID_TO && (
-                  <div className="pointer-events-none absolute -left-px right-0 z-[3] h-0.5 bg-[#ea4335]" style={{ top: timeToGridTop(now) }}>
-                    <span className="absolute -left-1.5 -top-[5px] h-3 w-3 rounded-full bg-[#ea4335]" />
-                  </div>
+                {day === today && isNowOnGrid && (
+                  <div className="pointer-events-none absolute -left-px right-0 z-[3] h-0.5 bg-[#ea4335]" style={{ top: timeToGridTop(now) }} />
                 )}
               </div>
             );
           })}
+          {days.includes(today) && isNowOnGrid && (
+            <span aria-hidden="true" className="pointer-events-none absolute left-[60px] z-[3] h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ea4335]" style={{ top: timeToGridTop(now) + 1 }} />
+          )}
         </div>
       </div>
       <p className="m-0 hidden border-t border-border bg-surface-2 px-4 py-3 text-body text-ink-muted md:block">Click the grid to quick book an hour, or drag to block out time. Drag a meeting to move it, or its bottom edge to resize.</p>
@@ -232,7 +238,6 @@ export function RoomWeek(props: CalProps & { days: number[]; onCreate: (day: num
   );
 }
 
-const countLabel =(count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 const durationLabel = (durationMs: number) => fmtMinutes(Math.max(1, Math.round(durationMs / MIN)), "compact");
 const minuteOfShownDay = (timestamp: number, day: number) => (startOfDay(timestamp) > day ? 24 * 60 : minutesOfDay(timestamp));
 const dayPercent = (timestamp: number, day: number, fromHour: number, rangeMinutes: number) => ((minuteOfShownDay(timestamp, day) - fromHour * 60) / rangeMinutes) * 100;

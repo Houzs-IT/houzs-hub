@@ -123,11 +123,11 @@ export const SCREENS: Screen[] = [
     keywords: ["meetings", "calendar", "rooms", "booking"],
     purpose: "The shared meeting rooms and your meetings: a calendar (day, week, month, list), your meetings, rooms, guest booking links; room managers also see Email and WhatsApp and Change log.",
     parts: [
-      { name: "Left column (wide screens)", what: "Book a room, a mini month, Rooms, colour by room / company / me, Only my meetings, add a colleague's calendar, Make a guest booking link." },
+      { name: "Left column (wide screens)", what: "Book a meeting room, a mini month, Rooms, colour by room / company / me, Only my meetings, add a colleague's calendar, Make a guest booking link." },
       { name: "Calendar", what: "Click an empty time for a quick booking; click a meeting for its details." },
     ],
     actions: [
-      { label: "Book a room", what: "Open the full meeting editor.", guide: "book-meeting-room" },
+      { label: "Book a meeting room", what: "Open the full meeting editor.", guide: "book-meeting-room" },
       { label: "Today", what: "Jump to today." },
       { label: "Make a guest booking link", what: "Go to Guest links.", guide: "guest-booking-link" },
       { label: "Add room", what: "Add a meeting room.", need: perm("meeting_rooms"), guide: "manage-meeting-rooms" },

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "./kit";
-import { draftBody, readConflict, type Draft, type GuestLink, type Meeting } from "./meetings";
+import { countLabel, draftBody, readConflict, type Draft, type GuestLink, type Meeting } from "./meetings";
 import type { LinkForm, RoomForm } from "./MeetingsAdmin";
 import type { MeetingFile } from "./MeetingsDialogs";
 import type { LogEntry } from "./use-admin-tab-data";
@@ -45,13 +45,21 @@ export function useMeetingActions(dialogs: MeetingDialogs, flash: (text: string)
   const save = (draft: Draft, isNew: boolean, scope: SaveScope = "one") => runSave(async () => {
     if (isNew) {
       const result = await api.post<{ ids: number[]; created: number; skipped: number; meetError: string | null }>("/api/meetings/meetings", draftBody(draft));
-      if (result.ids[0]) await uploadFiles(result.ids[0]).catch((error) => flash(`Booked, but the files did not upload: ${errorMessage(error)}`));
-      if (result.meetError) flash(`Booked, but Google Meet made no link: ${result.meetError} Open the meeting to paste one.`);
-      else flash(result.created > 1 ? `Booked ${result.created} meetings${result.skipped ? `; ${result.skipped} skipped because a room or person was busy` : ""}` : `Booked ${draft.title || "(No title)"}`);
+      const uploadError = result.ids[0] ? await uploadFiles(result.ids[0]).then(() => null, (error: unknown) => errorMessage(error)) : null;
+      const problems = [
+        uploadError && `Meeting booked, but attachments failed to upload: ${uploadError}`,
+        result.meetError && `Meeting booked, but couldn't create the Google Meet link: ${result.meetError} Open the meeting to paste one.`,
+      ].filter(Boolean);
+      if (problems.length) flash(problems.join(" "));
+      else flash(result.created > 1 || result.skipped ? `Booked ${countLabel(result.created, "meeting")}${result.skipped ? ` (${result.skipped} skipped due to a room or attendee conflict)` : ""}` : `Booked "${draft.title || "(No title)"}"`);
     } else {
       const result = await api.patch<{ changed: number; skipped: number; meetError: string | null }>(`/api/meetings/meetings/${draft.id}`, { ...draftBody(draft), scope });
-      if (draft.id) await uploadFiles(draft.id).catch((error) => flash(`Saved, but the files did not upload: ${errorMessage(error)}`));
-      if (result.meetError) flash(`Saved, but Google Meet made no link: ${result.meetError} Paste one instead.`);
+      const uploadError = draft.id ? await uploadFiles(draft.id).then(() => null, (error: unknown) => errorMessage(error)) : null;
+      const problems = [
+        uploadError && `Meeting saved, but attachments failed to upload: ${uploadError}`,
+        result.meetError && `Meeting saved, but couldn't create the Google Meet link: ${result.meetError} Paste one instead.`,
+      ].filter(Boolean);
+      if (problems.length) flash(problems.join(" "));
       else flash(result.skipped ? `Saved ${result.changed}; ${result.skipped} later meetings kept their time because someone was busy` : `Saved ${draft.title}`);
     }
     setQuick(null);

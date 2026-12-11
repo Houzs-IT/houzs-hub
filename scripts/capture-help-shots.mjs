@@ -121,7 +121,11 @@ for (const [path, labelSet] of pages) {
         if (rect.width < 2 || rect.height < 2 || rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth) continue;
         const x = Math.max(0, Math.round(rect.left));
         const y = Math.max(0, Math.round(rect.top));
-        out[label] = [x, y, Math.round(Math.min(rect.right, innerWidth) - x), Math.round(Math.min(rect.bottom, innerHeight) - y)];
+        const visibleWidth = Math.round(Math.min(rect.right, innerWidth) - x);
+        const visibleHeight = Math.round(Math.min(rect.bottom, innerHeight) - y);
+        const MIN_VISIBLE_PX = 8;
+        if (visibleWidth < MIN_VISIBLE_PX || visibleHeight < MIN_VISIBLE_PX) continue;
+        out[label] = [x, y, visibleWidth, visibleHeight];
       }
       return out;
     }, labels);
