@@ -17,10 +17,14 @@ type TimeGridEventProps = {
   onOpen: (meeting: Meeting, x: number, y: number) => void;
 };
 
+export function StackedTimeRange({ start, end }: { start: number; end: number }): JSX.Element {
+  const [rangeStart, rangeEnd] = fmtRange(start, end, true).split(" - ");
+  return <b className="flex flex-wrap gap-x-1 font-semibold tabular-nums"><span className="whitespace-nowrap">{rangeStart} -</span><span className="whitespace-nowrap">{rangeEnd}</span></b>;
+}
+
 export function TimeGridEvent({ meeting, start, end, lane, laneCount, room, people, color, isResizable, onGrab, onOpen }: TimeGridEventProps): JSX.Element {
   const blockHeightPx = Math.max(18, ((end - start) / HOUR) * HOUR_HEIGHT_PX);
   const organizer = people.get(meeting.organizer);
-  const [rangeStart, rangeEnd] = fmtRange(start, end, true).split(" - ");
   return (
     <div role="button" tabIndex={0} aria-label={`${meeting.title}, ${fmtRange(start, end)}`}
       onPointerDown={(event) => onGrab(event, meeting, "move")}
@@ -28,7 +32,7 @@ export function TimeGridEvent({ meeting, start, end, lane, laneCount, room, peop
       className={cn("absolute cursor-pointer select-none overflow-hidden rounded-md px-2 py-1.5 text-meta leading-4 text-white", blockHeightPx < 34 && "py-0.5", meeting.status === "ended" && "opacity-55", meeting.status === "live" && "ring-2 ring-synced ring-offset-1")}
       style={{ top: timeToGridTop(start) + 2, height: blockHeightPx - 4, left: `calc(${(lane / laneCount) * 100}% + 4px)`, width: `calc(${100 / laneCount}% - 8px)`, background: color, touchAction: "pan-y" }}>
       {blockHeightPx > 34 ? (
-        <b className="flex flex-wrap gap-x-1 font-semibold tabular-nums"><span className="whitespace-nowrap">{rangeStart} -</span><span className="whitespace-nowrap">{rangeEnd}</span></b>
+        <StackedTimeRange start={start} end={end} />
       ) : (
         <span className="flex gap-1.5 truncate">
           <b className="block shrink-0 font-semibold tabular-nums">{fmtRange(start, end, true)}</b>

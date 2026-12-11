@@ -6,7 +6,7 @@ import {
   floorLabel, hourLabel, layoutDay, minutesOfDay, monthGrid, ms, peopleOf, personName, snapMinutes, startOfDay, startOfWeek,
   type Meeting, type Person, type Room,
 } from "./meetings";
-import { TimeGridEvent, TimeGridOverflowChip } from "./TimeGridEvent";
+import { StackedTimeRange, TimeGridEvent, TimeGridOverflowChip } from "./TimeGridEvent";
 import { HOUR_HEIGHT_PX, timeToGridTop, useTimeGridDrag } from "./use-time-grid-drag";
 
 export type RoomColumn = { id: number | null; name: string; color: string; openHours?: { days: number[]; fromHour: number; toHour: number } };
@@ -213,14 +213,18 @@ export function RoomWeek(props: CalProps & { days: number[]; onCreate: (day: num
               return (
                 <div key={day} className={cn("group/cell flex min-h-16 min-w-0 flex-col gap-0.5 border-b border-l border-border/60 p-1", isPast ? "bg-surface-dim/70" : "cursor-pointer hover:bg-primary-soft/40")}
                   onClick={(event) => { if (event.target === event.currentTarget && !isPast) props.onCreate(day, room.id); }}>
-                  {bookingsIn(room.id, day).map((meeting) => (
-                    <button key={meeting.id} type="button" title={`${fmtRange(ms(meeting.start), ms(meeting.end))} ${meeting.title}`} onClick={(event) => props.onOpen(meeting, event.clientX, event.clientY)}
-                      className={cn("min-h-11 rounded px-1.5 py-0.5 text-left text-label leading-4 text-white lg:min-h-0", meeting.status === "ended" && "opacity-55", meeting.status === "live" && "ring-2 ring-synced ring-offset-1")}
-                      style={{ background: props.colorOf(meeting) }}>
-                      <b className="block font-semibold tabular-nums">{fmtRange(ms(meeting.start), ms(meeting.end), true)}</b>
-                      <span className="block break-words">{meeting.status === "live" ? "Live · " : ""}{meeting.title || "(No title)"}</span>
-                    </button>
-                  ))}
+                  {bookingsIn(room.id, day).map((meeting) => {
+                    const booker = meeting.guest ? `${meeting.guest.name} · Guest` : personName(meeting.organizer, props.people);
+                    return (
+                      <button key={meeting.id} type="button" title={`${meeting.title} · ${booker} · ${fmtRange(ms(meeting.start), ms(meeting.end))}`} onClick={(event) => props.onOpen(meeting, event.clientX, event.clientY)}
+                        className={cn("min-h-11 rounded px-1.5 py-0.5 text-left text-label leading-4 text-white lg:min-h-0", meeting.status === "ended" && "opacity-55", meeting.status === "live" && "ring-2 ring-synced ring-offset-1")}
+                        style={{ background: props.colorOf(meeting) }}>
+                        <StackedTimeRange start={ms(meeting.start)} end={ms(meeting.end)} />
+                        <span className="block break-words">{meeting.status === "live" ? "Live · " : ""}{meeting.title || "(No title)"}</span>
+                        <span className="block break-words opacity-90">{booker}</span>
+                      </button>
+                    );
+                  })}
                   {!isPast && (
                     <button type="button" aria-label={`Book ${room.name} on ${fmtDay(day)}`} onClick={() => props.onCreate(day, room.id)}
                       className="mt-auto inline-flex min-h-11 min-w-11 items-center justify-center self-end rounded-md text-primary opacity-0 transition-opacity hover:bg-primary-soft focus-visible:opacity-100 group-hover/cell:opacity-100 lg:min-h-7 lg:min-w-7 [@media(hover:none)]:opacity-100">

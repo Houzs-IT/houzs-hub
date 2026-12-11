@@ -32,6 +32,15 @@ test("both guest paths check the daily limit inside their transaction, before th
   }
 });
 
+test("a link that tells nobody does not ping its maker on booking, reminder or guest cancel", () => {
+  const guestBooking = readSource("../src/services/meetings/guest-booking.ts");
+  assert.match(bodyOf(guestBooking, "async function insertRoomBooking("), /if \(isAnyoneTold\) await notify\(/);
+  assert.match(bodyOf(guestBooking, "async function bookGuestRoom("), /hosts: isAnyoneTold \? hosts : \[\]/, "no host notice email");
+  assert.match(bodyOf(readSource("../src/services/meetings/meeting-mail.ts"), "export async function sendDueReminders("), /cardinality\(l\.host_keys\) = 0/, "no reminder");
+  const cancel = bodyOf(readSource("../src/services/meetings/cancel-meeting.ts"), "export async function cancelMeeting(");
+  assert.equal(cancel.match(/isLinkTellingSomeone\(/g)?.length, 2, "no cancel notice or email");
+});
+
 test("create and edit refuse an online meeting with no join link", () => {
   const bookings = readSource("../src/routes/sys/meetings/bookings.ts");
   const guard = bodyOf(bookings, "function missingJoinLinkError(");
