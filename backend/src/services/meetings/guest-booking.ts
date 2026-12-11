@@ -117,21 +117,22 @@ async function bookGuestRoom(env: Env, db: DB, input: RoomBookingInput): Promise
   if (link.audience === "staff" && !(await isKnownStaffCompany(db, guest.company))) return reject("This link is for our staff. Choose your company from the list.", 400);
   const title = String(body.title ?? "").trim().slice(0, 200);
   const token = newGuestToken();
-  // Nobody to tell: the person who made the link owns the booking (can change or cancel it) and is told.
-  const hosts = link.host_keys.length ? link.host_keys : [link.created_by];
+  // Told: Nobody. The person who made the link owns the booking (can change or cancel it) but is not pinged.
+  const isAnyoneTold = link.host_keys.length > 0;
+  const hosts = isAnyoneTold ? link.host_keys : [link.created_by];
   const booked = await db.transaction(async (tx): Promise<RoomBookingResult> => {
     if (await hasReachedDailyLimit(tx, guest)) return reject(GUEST_LIMIT_ERROR, 429);
-    return insertRoomBooking(tx, { link, guest, hosts, title, token, start, end: request.end, roomId: request.roomId, now });
+    return insertRoomBooking(tx, { link, guest, hosts, isAnyoneTold, title, token, start, end: request.end, roomId: request.roomId, now });
   });
   if (booked.status === "rejected") return booked;
-  await queueGuestMails(env, db, { link, guest, hosts, token, start, end: request.end, booking: booked.booking });
+  await queueGuestMails(env, db, { link, guest, hosts: isAnyoneTold ? hosts : [], token, start, end: request.end, booking: booked.booking });
   return booked;
 }
 
-type InsertRoomInput = { link: LinkRow; guest: GuestDetails; hosts: string[]; title: string; token: string; start: number; end: number; roomId: number; now: number };
+type InsertRoomInput = { link: LinkRow; guest: GuestDetails; hosts: string[]; isAnyoneTold: boolean; title: string; token: string; start: number; end: number; roomId: number; now: number };
 
 async function insertRoomBooking(tx: Exec, input: InsertRoomInput): Promise<RoomBookingResult> {
-  const { link, guest, hosts, title, token, start, end, roomId, now } = input;
+  const { link, guest, hosts, isAnyoneTold, title, token, start, end, roomId, now } = input;
   await lockRoom(tx, roomId);
   const rooms = await loadRooms(tx);
   const room = rooms.find((r) => r.id === roomId);
@@ -150,7 +151,7 @@ async function insertRoomBooking(tx: Exec, input: InsertRoomInput): Promise<Room
   );
   for (const hostKey of hosts.slice(1)) await tx.execute(sql`INSERT INTO meeting_attendees (meeting_id, person_key) VALUES (${row.id}, ${hostKey}) ON CONFLICT DO NOTHING`);
   await history(tx, row.id, "guest", `${guest.name} (${guest.company}) booked it through the link ${link.name}`);
-  await notify(tx, hosts, `${guest.name} (${guest.company}${guest.department ? `, ${guest.department}` : ""}) booked ${room.name} through the link ${link.name}: ${title}, ${fmtDay(start)} ${fmtTime(start)} - ${fmtTime(end)}, ${guest.people} people.`, row.id);
+  if (isAnyoneTold) await notify(tx, hosts, `${guest.name} (${guest.company}${guest.department ? `, ${guest.department}` : ""}) booked ${room.name} through the link ${link.name}: ${title}, ${fmtDay(start)} ${fmtTime(start)} - ${fmtTime(end)}, ${guest.people} people.`, row.id);
   return { status: "ok", token, booking: { id: row.id, title, people: guest.people, start: toIso(start), end: toIso(end), room: { name: room.name, floor: room.floor, location: room.location, address: room.address }, code: bookingCode(row.id) } };
 }
 
