@@ -604,12 +604,12 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const file = ticketFiles(readResult.value).find((f) => f.id === ref.attachmentId);
       if (!file) return { result: text("That file is not on this ticket (or no longer is). Call get_document again for the current list.", true), status: 404, note: "not listed", target };
       const link = `${originOf(c)}/api/v1/dev/attachments/${file.id}`;
-      const info = { name: file.name, mimeType: file.mimeType, sizeKB: Math.round(file.size / 1024), downloadUrl: link };
-      if (file.size > FILE_EMBED_MAX_BYTES) return ok({ ...info, attached: false, note: "Over 15 MB: open the link while signed in to the hub." }, target);
+      const fileSummary = { name: file.name, mimeType: file.mimeType, sizeKB: Math.round(file.size / 1024), downloadUrl: link };
+      if (file.size > FILE_EMBED_MAX_BYTES) return ok({ ...fileSummary, attached: false, note: "Over 15 MB: open the link while signed in to the hub." }, target);
       const fileResponse = await innerGet(c, token, `/api/v1/dev/attachments/${file.id}`);
       if (fileResponse.status !== 200) return { result: text(`The file could not be read (HTTP ${fileResponse.status}).`, true), status: fileResponse.status, note: "file read failed", target };
       const bytes = new Uint8Array(await fileResponse.arrayBuffer());
-      return { result: { content: [{ type: "text", text: JSON.stringify({ ...info, attached: true }) }, fileItem(link, file.mimeType, bytes)] }, status: 200, note: `${info.sizeKB}KB`, target };
+      return { result: { content: [{ type: "text", text: JSON.stringify({ ...fileSummary, attached: true }) }, fileItem(link, file.mimeType, bytes)] }, status: 200, note: `${fileSummary.sizeKB}KB`, target };
     }
     case "fetch": {
       const code = String(args.id ?? "").trim();
