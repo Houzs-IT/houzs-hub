@@ -54,3 +54,12 @@ test("create and edit refuse an online meeting with no join link", () => {
     assert.ok(save > check, `${route} checks before saving`);
   }
 });
+
+test("an opened meeting file keeps its type only for png, jpeg and pdf; anything else downloads", () => {
+  const open = bodyOf(readSource("../../frontend/src/pages/meetings/kit.tsx"), "async fetchBlobUrl(");
+  const allowed = open.match(/\[([^\]]*)\]\.includes\(/);
+  assert.ok(allowed, "the type is checked against an allowlist");
+  assert.deepEqual(allowed[1].split(",").map((type) => type.trim().replace(/"/g, "")).sort(), ["application/pdf", "image/jpeg", "image/png"]);
+  assert.match(open, /"application\/octet-stream"/, "other types (HTML, SVG) become a download");
+  assert.doesNotMatch(open, /createObjectURL\(\s*blob\s*\)|\{ type: mime \}/, "neither the server's type nor the upload's type opens as is");
+});
