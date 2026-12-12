@@ -11,6 +11,7 @@ import { HOWTO_PROMPTS, HOWTO_TOOLS, isHowtoTool, redactQuestion, runHowtoTool, 
 import { annotatedHtml, mayUse, noPermissionText, resolveShot, SHOW_ME_TOOL, showMeContent, showMeText } from "../../../services/mcp/show-me";
 import { ACTION_PERMISSION, ACTION_TOOLS, armConfirmedAction, cancelAction, confirmAction, MCP_ACTION_HEADER, mcpActionStore, proposeAction, TOOL_ACTION, WRITE_ACTIONS, type ActionDeps } from "../../../services/mcp/write-actions";
 import { AnswerCache, CACHEABLE_TOOLS, needLabel, PROMPT_TOOLS, QUICK_OUTPUT_SCHEMA, ROLE_PROMPTS, STRUCTURED_TOOLS, toolAllowed, withHubLinks, type Switches } from "../../../services/mcp/visibility";
+import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../../../services/mcp/all-pages";
 import { classifyPath, moduleCatalog, readablePaths, redactSecrets, type RouteInfo } from "../../../services/mcp/access";
 import { countRecentCalls, logCall, randomToken, sha256Hex } from "../../../services/mcp/store";
 import { originOf, text, firstText, EXPORT_TTL_MS, EXPORT_PREFIX, SHOT_PREFIX, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
@@ -25,7 +26,7 @@ export function mcpAppRoutes(): RouteInfo[] {
   return appRef?.routes ?? [];
 }
 
-export const MAX_RESULT_CHARS = 30_000;
+export const MAX_RESULT_CHARS = 100_000;
 
 const NO_ARGS = { type: "object", properties: {}, additionalProperties: false };
 const RO = { readOnlyHint: true, openWorldHint: false };
@@ -162,13 +163,14 @@ export const TOOLS = [
   {
     name: "erp_get",
     title: "Read from the hub",
-    description: `Read one hub endpoint as the signed-in person (GET only) and return its JSON. Pass "fields" to keep only the keys you need; replies over ${MAX_RESULT_CHARS} characters are cut.`,
+    description: `Read one hub endpoint as the signed-in person (GET only) and return its JSON. Pass "fields" to keep only the keys you need; replies over ${MAX_RESULT_CHARS} characters are cut. For a paged list set all_pages to read every page in one call (up to ${ALL_PAGES_MAX_ROWS} rows, one lookup).`,
     inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", description: "Endpoint path without query string, with real ids in place of :id, e.g. /api/v1/dev/tickets" },
         query: { type: "object", description: "Query parameters, e.g. {\"status\":\"active\",\"system\":\"HC\",\"page_size\":20}", additionalProperties: { type: ["string", "number", "boolean"] } },
         fields: { type: "array", items: { type: "string" }, description: "Only keep these keys (at any depth), e.g. [\"code\",\"title\",\"status\",\"assignee_name\"]. Makes big replies small and fast." },
+        all_pages: { type: "boolean", description: `Read page 1, 2, 3... of a paged list (query "page") and join the rows, up to ${ALL_PAGES_MAX_ROWS} rows. Keep page_size at its largest. The reply starts with allPages: rowsRead, total, nextPage (continue from there with query.page) and why reading stopped.` },
       },
       required: ["path"],
       additionalProperties: false,
@@ -271,6 +273,37 @@ export async function readEndpoint(
   if (readResult.removed.size) notes.push(`Credential fields removed: ${[...readResult.removed].join(", ")}.`);
   if (wasCut) notes.push(`Reply cut at ${MAX_RESULT_CHARS} characters - pass "fields" and narrow it with query parameters (filters, page_size), or use a quick answer (ticket_summary, health_summary, search).`);
   return { result: text((notes.length ? notes.join(" ") + "\n" : "") + replyText), status: readResult.status, note: "", target: readResult.target, body: readResult.value, removed: [...readResult.removed] };
+}
+
+/** erp_get with all_pages: every page of one list endpoint, each read as the person, joined and cut at a whole row. */
+async function readAllPagesEndpoint(c: Context<HonoEnv>, token: string, rawPath: string, query: Record<string, unknown> | undefined, fields: string[]): Promise<Outcome> {
+  const startPage = Math.max(1, Math.floor(Number(query?.page ?? 1)) || 1);
+  let target = rawPath;
+  const removed = new Set<string>();
+  const pages = await readAllPages(async (page) => {
+    const v = await readValue(c, token, rawPath, { ...(query ?? {}), page });
+    if (page === startPage) target = v.target;
+    if (!v.ok) return v;
+    for (const k of v.removed) removed.add(k);
+    return { ok: true, value: v.value };
+  }, startPage);
+  if (!pages.ok) return { result: text(pages.message, true), status: pages.status, note: pages.note, target };
+  const picked = pages.rows.map((row) => pickFields(row, fields));
+  const render = (n: number): string => {
+    const joined = joinedReply({ ...pages, rows: picked.slice(0, n) }) as { allPages: Record<string, unknown> };
+    if (n < picked.length) joined.allPages = { ...joined.allPages, rowsReturned: n, cutBecause: `reply over ${MAX_RESULT_CHARS} characters: pass fields, or continue with query.page` };
+    return JSON.stringify(fields.length ? { allPages: joined.allPages, ...(pickFields(joined, fields) as Record<string, unknown>) } : joined);
+  };
+  let low = 0;
+  let high = picked.length;
+  if (render(high).length <= MAX_RESULT_CHARS) low = high;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (render(mid).length <= MAX_RESULT_CHARS) low = mid;
+    else high = mid - 1;
+  }
+  const removedNote = removed.size ? `Credential fields removed: ${[...removed].join(", ")}.\n` : "";
+  return { result: text(removedNote + render(low)), status: 200, note: `all_pages: ${pages.pagesRead} pages, ${pages.rows.length} rows`, target: `${target} [all_pages]` };
 }
 
 const failed = (read: Extract<ReadValue, { ok: false }>, target: string): Outcome => ({ result: text(read.message, true), status: read.status, note: read.note, target });
@@ -579,7 +612,9 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     }
     case "erp_get": {
       const fields = Array.isArray(args.fields) ? (args.fields as unknown[]).map(String).filter(Boolean).slice(0, 40) : [];
-      const readResult = await readEndpoint(c, token, String(args.path ?? ""), (args.query as Record<string, unknown> | undefined) ?? undefined, fields);
+      const query = (args.query as Record<string, unknown> | undefined) ?? undefined;
+      if (args.all_pages === true) return readAllPagesEndpoint(c, token, String(args.path ?? ""), query, fields);
+      const readResult = await readEndpoint(c, token, String(args.path ?? ""), query, fields);
       return { result: readResult.result, status: readResult.status, note: readResult.note, target: readResult.target };
     }
     default: {
