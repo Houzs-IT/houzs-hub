@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ticketFiles, planEmbeds, fileItem, EMBED_FILES_MAX, EMBED_TOTAL_MAX_BYTES } from "../src/services/mcp/get-document.ts";
+import { ticketFiles, fileItem, ticketFileList, parseTicketFileId } from "../src/services/mcp/get-document.ts";
 import { toolAllowed } from "../src/services/mcp/visibility.ts";
 
 test("get_document: every event's attachments, in order", () => {
@@ -17,12 +17,12 @@ test("get_document: every event's attachments, in order", () => {
   assert.deepEqual(ticketFiles(null), []);
 });
 
-test("get_document: at most 10 files / 15 MB attached, the rest as links", () => {
-  const many = Array.from({ length: 12 }, (_, i) => ({ id: i, size: 100 }));
-  assert.equal(planEmbeds(many).embed.length, EMBED_FILES_MAX);
-  const big = planEmbeds([{ id: 1, size: EMBED_TOTAL_MAX_BYTES + 1 }, { id: 2, size: 5 }]);
-  assert.deepEqual(big.embed.map((f) => f.id), [2]);
-  assert.deepEqual(big.linkOnly.map((f) => f.id), [1]);
+test("get_document lists the files (no bytes); fileId names the ticket and the attachment", () => {
+  const files = [{ id: 7, name: "screen.png", mimeType: "image/png", size: 2048 }];
+  assert.deepEqual(ticketFileList("HC-0042", files), [{ fileId: "HC-0042:7", name: "screen.png", mimeType: "image/png", sizeKB: 2 }]);
+  assert.deepEqual(parseTicketFileId("hc-0042:7"), { code: "HC-0042", attachmentId: 7 });
+  assert.equal(parseTicketFileId("7"), null);
+  assert.equal(parseTicketFileId("HC-0042:../7"), null);
 });
 
 test("get_document: image -> image content; PDF / other -> embedded resource", () => {
@@ -39,7 +39,13 @@ test("get_document: IT staff only (same as fetch); reads the ticket as the perso
   assert.equal(toolAllowed("get_document", ["it"], sw, write), true);
   assert.equal(toolAllowed("get_document", [], sw, write), false);
   const src = readFileSync(new URL("../src/routes/mcp/connector/tools.ts", import.meta.url), "utf8");
-  const block = src.slice(src.indexOf('case "get_document"'), src.indexOf('case "fetch"'));
-  assert.ok(block.indexOf("readValue(c, token, `/api/v1/dev/tickets/") < block.indexOf("innerGet(c, token, `/api/v1/dev/attachments/"));
-  assert.match(block, /if \(!readResult\.ok\) return failed/);
+  const doc = src.slice(src.indexOf('case "get_document"'), src.indexOf('case "get_file"'));
+  assert.match(doc, /if \(!readResult\.ok\) return failed/);
+  assert.doesNotMatch(doc, /innerGet\(/, "get_document never fetches file bytes");
+  const file = src.slice(src.indexOf('case "get_file"'), src.indexOf('case "fetch"'));
+  assert.ok(file.indexOf("readValue(c, token, `/api/v1/dev/tickets/") < file.indexOf("innerGet(c, token, `/api/v1/dev/attachments/"));
+  assert.match(file, /if \(!readResult\.ok\) return failed/);
+  assert.match(file, /\.find\(\(f\) => f\.id === ref\.attachmentId\)/, "only an attachment on the ticket");
+  assert.equal(toolAllowed("get_file", ["it"], sw, write), true);
+  assert.equal(toolAllowed("get_file", [], sw, write), false);
 });

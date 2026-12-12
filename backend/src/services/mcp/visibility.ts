@@ -12,6 +12,7 @@ export const TOOL_NEEDS: Record<string, string[][] | null> = {
   search: [["it"]],
   fetch: [["it"]],
   get_document: [["it"]],
+  get_file: [["it"]],
   tickets_overdue: [["it"]],
   ticket_digest: [["it"]],
   health_summary: [["health_view"], ["health_edit"]],

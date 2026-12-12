@@ -55,7 +55,8 @@ Ordered fastest first. "Reads" is the hub endpoint the tool calls as the person,
 | `meetings_today {date?}` | `/meetings/mine` + `/meetings/calendar` | My meetings that day, and every room booking |
 | `daily_brief` | My tickets, unassigned high-priority tickets, `/meetings/mine`, unread `/dev/notifications` | Everything that is mine today |
 | `export_excel {list: "tickets", status?, priority?, system?, type?, assignee?, q?, from?, to?, fields?}` | `/dev/tickets`, 200 at a time | An `.xlsx` file and a download link valid for 15 minutes. Up to 5,000 rows (`truncated` says if there were more) |
-| `get_document {number, attachments?}` | `/dev/tickets/:code`, then `/dev/attachments/:id` per file, as the person | The ticket and its conversation, every attachment in the reply (images as image content, other files as embedded resources) with a link to each; 10 files / 15 MB per reply, the rest as links |
+| `get_document {number, attachments?}` | `/dev/tickets/:code`, as the person | The ticket and its conversation, and a list of its attachments (name, type, size, fileId); no file bytes |
+| `get_file {id}` | `/dev/tickets/:code` again as the person, then `/dev/attachments/:id` only if the file is on that ticket | One attachment: an image as image content, anything else as an embedded resource, with a link; over 15 MB link only |
 | `whoami`, `list_modules`, `list_endpoints`, `erp_get {path, query?, fields?, all_pages?}` | Any readable GET | The general-purpose path. `fields` keeps only the named keys; replies are cut at 100,000 characters. `all_pages` reads query `page` 1, 2, 3... (each page as the person) and joins up to 2,000 rows in one lookup, cut at a whole row (`backend/src/services/mcp/all-pages.ts`) |
 
 ### What "overdue" means
