@@ -275,7 +275,6 @@ export async function readEndpoint(
   return { result: text((notes.length ? notes.join(" ") + "\n" : "") + replyText), status: readResult.status, note: "", target: readResult.target, body: readResult.value, removed: [...readResult.removed] };
 }
 
-/** erp_get with all_pages: every page of one list endpoint, each read as the person, joined and cut at a whole row. */
 async function readAllPagesEndpoint(c: Context<HonoEnv>, token: string, rawPath: string, query: Record<string, unknown> | undefined, fields: string[]): Promise<Outcome> {
   const startPage = Math.max(1, Math.floor(Number(query?.page ?? 1)) || 1);
   let target = rawPath;
