@@ -23,7 +23,7 @@ router.get("/public/links/:code", async (c) => {
   // A guest sees the link, its rooms and our company / department names, never who else has booked.
   const orgs = await rows<{ company: string; department: string }>(
     db,
-    sql`SELECT DISTINCT company, department FROM meeting_people WHERE active AND company <> '' ORDER BY company, department`,
+    sql`SELECT DISTINCT company, department FROM meeting_people WHERE active AND system_code = ${link.created_in} AND company <> '' ORDER BY company, department`,
   );
   const companies: { name: string; departments: string[] }[] = [];
   for (const orgRow of orgs) {
