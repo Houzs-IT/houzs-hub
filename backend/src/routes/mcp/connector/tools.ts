@@ -14,7 +14,7 @@ import { AnswerCache, CACHEABLE_TOOLS, needLabel, PROMPT_TOOLS, QUICK_OUTPUT_SCH
 import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../../../services/mcp/all-pages";
 import { classifyPath, moduleCatalog, readablePaths, redactSecrets, type RouteInfo } from "../../../services/mcp/access";
 import { countRecentCalls, logCall, randomToken, sha256Hex } from "../../../services/mcp/store";
-import { fileItem, planEmbeds, ticketFiles } from "../../../services/mcp/get-document";
+import { FILE_EMBED_MAX_BYTES, fileItem, parseTicketFileId, ticketFileList, ticketFiles } from "../../../services/mcp/get-document";
 import { originOf, text, firstText, EXPORT_TTL_MS, EXPORT_PREFIX, SHOT_PREFIX, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
 
 // The whole app, for in-process tool calls; set by index.ts (importing it here would be circular).
@@ -154,9 +154,16 @@ export const TOOLS = [
   ...ACTION_TOOLS,
   {
     name: "get_document",
-    title: "Get a ticket by its code (data + attachments)",
-    description: "A ticket by its code (e.g. HC-0042): its details and conversation, with every attachment (screenshots as images, other files embedded) and a link to each. Only tickets this person may open.",
-    inputSchema: { type: "object", properties: { number: { type: "string", description: "The ticket code, e.g. HC-0042" }, attachments: { type: "boolean", description: "Attach the files too. Default true." } }, required: ["number"], additionalProperties: false },
+    title: "Get a ticket by its code (data + attachment list)",
+    description: "A ticket by its code (e.g. HC-0042): its details and conversation, and a list of its attachments (name, type, size, fileId). Get one with get_file. Only tickets this person may open.",
+    inputSchema: { type: "object", properties: { number: { type: "string", description: "The ticket code, e.g. HC-0042" }, attachments: { type: "boolean", description: "List the attachments too. Default true." } }, required: ["number"], additionalProperties: false },
+    annotations: RO,
+  },
+  {
+    name: "get_file",
+    title: "One attachment of a ticket",
+    description: "One attachment from get_document's files list, by its fileId: an image comes back as an image, anything else (PDF, Excel, Word, video) as an attached file, with a link. Over 15 MB: link only.",
+    inputSchema: { type: "object", properties: { id: { type: "string", description: "A fileId from get_document, e.g. HC-0042:17" } }, required: ["id"], additionalProperties: false },
     annotations: RO,
   },
   { name: "whoami", title: "Who am I connected as", description: "The hub account this connection uses and its roles.", inputSchema: NO_ARGS, annotations: RO },
@@ -581,28 +588,28 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       if (!TICKET_CODE.test(code)) return bad("Give a ticket code, e.g. HC-0042.", target);
       const readResult = await readValue(c, token, `/api/v1/dev/tickets/${encodeURIComponent(code)}`, undefined);
       if (!readResult.ok) return failed(readResult, target);
-      const origin = originOf(c);
       const files = args.attachments === false ? [] : ticketFiles(readResult.value);
-      const { embed, linkOnly } = planEmbeds(files);
-      const items: ToolResult["content"] = [];
-      const listed: Record<string, unknown>[] = [];
-      for (const f of [...embed, ...linkOnly]) {
-        const link = `${origin}/api/v1/dev/attachments/${f.id}`;
-        let attached = false;
-        if (embed.includes(f)) {
-          const fileResponse = await innerGet(c, token, `/api/v1/dev/attachments/${f.id}`);
-          if (fileResponse.status === 200) {
-            items.push(fileItem(link, f.mimeType, new Uint8Array(await fileResponse.arrayBuffer())));
-            attached = true;
-          }
-        }
-        listed.push({ name: f.name, mimeType: f.mimeType, sizeKB: Math.round(f.size / 1024), attached, downloadUrl: link });
-      }
-      const doc = ticketDocument(readResult.value, origin, MAX_RESULT_CHARS);
-      const body = { ...doc, files: listed, filesNote: linkOnly.length ? `${linkOnly.length} file(s) not attached (at most 10 files / 15 MB per reply); open their links while signed in to the hub.` : undefined };
+      const doc = ticketDocument(readResult.value, originOf(c), MAX_RESULT_CHARS);
+      const body = { ...doc, files: ticketFileList(code, files), filesNote: files.length ? "Attachments are listed, not attached. Call get_file {id: fileId} for the one the person wants." : undefined };
       let textBody = JSON.stringify(body);
       if (textBody.length > MAX_RESULT_CHARS) textBody = textBody.slice(0, MAX_RESULT_CHARS);
-      return { result: { content: [{ type: "text", text: textBody }, ...items] }, status: 200, note: `${listed.length} files`, target };
+      return { result: text(textBody), status: 200, note: `${files.length} files listed`, target };
+    }
+    case "get_file": {
+      const ref = parseTicketFileId(args.id);
+      const target = `file:${String(args.id ?? "")}`.slice(0, 120);
+      if (!ref || !TICKET_CODE.test(ref.code)) return bad("Give a fileId from get_document's files list.", target);
+      const readResult = await readValue(c, token, `/api/v1/dev/tickets/${encodeURIComponent(ref.code)}`, undefined);
+      if (!readResult.ok) return failed(readResult, target);
+      const file = ticketFiles(readResult.value).find((f) => f.id === ref.attachmentId);
+      if (!file) return { result: text("That file is not on this ticket (or no longer is). Call get_document again for the current list.", true), status: 404, note: "not listed", target };
+      const link = `${originOf(c)}/api/v1/dev/attachments/${file.id}`;
+      const info = { name: file.name, mimeType: file.mimeType, sizeKB: Math.round(file.size / 1024), downloadUrl: link };
+      if (file.size > FILE_EMBED_MAX_BYTES) return ok({ ...info, attached: false, note: "Over 15 MB: open the link while signed in to the hub." }, target);
+      const fileResponse = await innerGet(c, token, `/api/v1/dev/attachments/${file.id}`);
+      if (fileResponse.status !== 200) return { result: text(`The file could not be read (HTTP ${fileResponse.status}).`, true), status: fileResponse.status, note: "file read failed", target };
+      const bytes = new Uint8Array(await fileResponse.arrayBuffer());
+      return { result: { content: [{ type: "text", text: JSON.stringify({ ...info, attached: true }) }, fileItem(link, file.mimeType, bytes)] }, status: 200, note: `${info.sizeKB}KB`, target };
     }
     case "fetch": {
       const code = String(args.id ?? "").trim();

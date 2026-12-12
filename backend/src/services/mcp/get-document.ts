@@ -1,8 +1,7 @@
 // get_document (owner 2026-12-12): a ticket by its code, with its data and every attachment
 // attached to the reply - images as MCP image content, anything else as an embedded resource.
 
-export const EMBED_FILES_MAX = 10;
-export const EMBED_TOTAL_MAX_BYTES = 15 * 1024 * 1024;
+export const FILE_EMBED_MAX_BYTES = 15 * 1024 * 1024;
 
 export type TicketFile = { id: number; name: string; mimeType: string; size: number };
 
@@ -21,17 +20,17 @@ export function ticketFiles(body: unknown): TicketFile[] {
   return out;
 }
 
-export function planEmbeds<T extends { size: number }>(files: T[]): { embed: T[]; linkOnly: T[] } {
-  const embed: T[] = [];
-  const linkOnly: T[] = [];
-  let total = 0;
-  for (const f of files) {
-    if (embed.length < EMBED_FILES_MAX && f.size > 0 && total + f.size <= EMBED_TOTAL_MAX_BYTES) {
-      embed.push(f);
-      total += f.size;
-    } else linkOnly.push(f);
-  }
-  return { embed, linkOnly };
+export function ticketFileId(code: string, file: TicketFile): string {
+  return `${code}:${file.id}`;
+}
+
+export function parseTicketFileId(raw: unknown): { code: string; attachmentId: number } | null {
+  const match = /^([A-Z]{1,6}-\d{1,8}):(\d{1,12})$/.exec(String(raw ?? "").trim().toUpperCase());
+  return match ? { code: match[1], attachmentId: Number(match[2]) } : null;
+}
+
+export function ticketFileList(code: string, files: TicketFile[]): { fileId: string; name: string; mimeType: string; sizeKB: number }[] {
+  return files.map((f) => ({ fileId: ticketFileId(code, f), name: f.name, mimeType: f.mimeType, sizeKB: Math.round(f.size / 1024) }));
 }
 
 export function toBase64(bytes: Uint8Array): string {
