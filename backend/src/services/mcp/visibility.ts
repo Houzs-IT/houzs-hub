@@ -11,6 +11,7 @@ export const TOOL_NEEDS: Record<string, string[][] | null> = {
   export_excel: [["it"]],
   search: [["it"]],
   fetch: [["it"]],
+  get_document: [["it"]],
   tickets_overdue: [["it"]],
   ticket_digest: [["it"]],
   health_summary: [["health_view"], ["health_edit"]],

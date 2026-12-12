@@ -14,6 +14,7 @@ import { AnswerCache, CACHEABLE_TOOLS, needLabel, PROMPT_TOOLS, QUICK_OUTPUT_SCH
 import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../../../services/mcp/all-pages";
 import { classifyPath, moduleCatalog, readablePaths, redactSecrets, type RouteInfo } from "../../../services/mcp/access";
 import { countRecentCalls, logCall, randomToken, sha256Hex } from "../../../services/mcp/store";
+import { fileItem, planEmbeds, ticketFiles } from "../../../services/mcp/get-document";
 import { originOf, text, firstText, EXPORT_TTL_MS, EXPORT_PREFIX, SHOT_PREFIX, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
 
 // The whole app, for in-process tool calls; set by index.ts (importing it here would be circular).
@@ -151,6 +152,13 @@ export const TOOLS = [
   },
   ...ROUND4_TOOLS,
   ...ACTION_TOOLS,
+  {
+    name: "get_document",
+    title: "Get a ticket by its code (data + attachments)",
+    description: "A ticket by its code (e.g. HC-0042): its details and conversation, with every attachment (screenshots as images, other files embedded) and a link to each. Only tickets this person may open.",
+    inputSchema: { type: "object", properties: { number: { type: "string", description: "The ticket code, e.g. HC-0042" }, attachments: { type: "boolean", description: "Attach the files too. Default true." } }, required: ["number"], additionalProperties: false },
+    annotations: RO,
+  },
   { name: "whoami", title: "Who am I connected as", description: "The hub account this connection uses and its roles.", inputSchema: NO_ARGS, annotations: RO },
   { name: "list_modules", title: "List hub modules", description: "The hub's modules (API path prefixes) with how many read endpoints each has. Only when no quick answer fits.", inputSchema: NO_ARGS, annotations: RO },
   {
@@ -566,6 +574,35 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const readResult = await readValue(c, token, "/api/v1/dev/tickets", { q: searchText, status: "all", sort: "updated", page_size: 10, page: 1 });
       if (!readResult.ok) return failed(readResult, target);
       return ok({ results: ticketSearchResults(readResult.value, originOf(c)) }, target);
+    }
+    case "get_document": {
+      const code = String(args.number ?? args.code ?? "").trim().toUpperCase();
+      const target = `document:${code}`;
+      if (!TICKET_CODE.test(code)) return bad("Give a ticket code, e.g. HC-0042.", target);
+      const readResult = await readValue(c, token, `/api/v1/dev/tickets/${encodeURIComponent(code)}`, undefined);
+      if (!readResult.ok) return failed(readResult, target);
+      const origin = originOf(c);
+      const files = args.attachments === false ? [] : ticketFiles(readResult.value);
+      const { embed, linkOnly } = planEmbeds(files);
+      const items: ToolResult["content"] = [];
+      const listed: Record<string, unknown>[] = [];
+      for (const f of [...embed, ...linkOnly]) {
+        const link = `${origin}/api/v1/dev/attachments/${f.id}`;
+        let attached = false;
+        if (embed.includes(f)) {
+          const fileResponse = await innerGet(c, token, `/api/v1/dev/attachments/${f.id}`);
+          if (fileResponse.status === 200) {
+            items.push(fileItem(link, f.mimeType, new Uint8Array(await fileResponse.arrayBuffer())));
+            attached = true;
+          }
+        }
+        listed.push({ name: f.name, mimeType: f.mimeType, sizeKB: Math.round(f.size / 1024), attached, downloadUrl: link });
+      }
+      const doc = ticketDocument(readResult.value, origin, MAX_RESULT_CHARS);
+      const body = { ...doc, files: listed, filesNote: linkOnly.length ? `${linkOnly.length} file(s) not attached (at most 10 files / 15 MB per reply); open their links while signed in to the hub.` : undefined };
+      let textBody = JSON.stringify(body);
+      if (textBody.length > MAX_RESULT_CHARS) textBody = textBody.slice(0, MAX_RESULT_CHARS);
+      return { result: { content: [{ type: "text", text: textBody }, ...items] }, status: 200, note: `${listed.length} files`, target };
     }
     case "fetch": {
       const code = String(args.id ?? "").trim();
