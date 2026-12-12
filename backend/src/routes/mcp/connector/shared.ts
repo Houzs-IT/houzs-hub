@@ -14,7 +14,8 @@ export const plain = (message: string, status: 400 | 403 = 400) =>
 export type Identity = { tokenId: string; clientId: string; user: DevUser };
 // show_me adds an image item after the JSON text (never SVG); every other tool answers text only.
 export type ImageItem = { type: "image"; data: string; mimeType: string };
-export type ToolResult = { content: ({ type: "text"; text: string } | ImageItem)[]; isError?: boolean; structuredContent?: Record<string, unknown> };
+export type ResourceItem = { type: "resource"; resource: { uri: string; mimeType: string; blob: string } };
+export type ToolResult = { content: ({ type: "text"; text: string } | ImageItem | ResourceItem)[]; isError?: boolean; structuredContent?: Record<string, unknown> };
 export const firstText = (result: ToolResult): string => result.content.find((x): x is { type: "text"; text: string } => x.type === "text")?.text ?? "";
 export const text = (textContent: string, isError = false): ToolResult => ({ content: [{ type: "text", text: textContent }], ...(isError ? { isError: true } : {}) });
 

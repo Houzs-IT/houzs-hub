@@ -31,6 +31,7 @@ type RpcReq = { jsonrpc?: string; id?: string | number | null; method?: string; 
 const INSTRUCTIONS = `You are connected to the Houzs IT Hub (the group's IT desk: IT tickets from Hookka, Houzs Century, 2990s, Conts, Houzs Connect and Carres; reports; system health; account ownership and system billing; meeting rooms) as the signed-in IT staff member.
 Everything is limited to what this person may see and do in the hub. Reading is free; changes are only the actions below, each confirmed by the person. Never guess figures a call did not return.
 ANSWER FAST - use a quick answer first; each is ONE call and already summarised:
+- A ticket by its code with its attachments ("send me HC-0042"): get_document {number}.
 - Tickets (how many open / in progress / waiting on the reporter, by system or person; new vs resolved; oldest; high priority): ticket_summary {from?, to?, system?} (default: this month to today, all systems).
 - Today at the desk (opened / resolved today by system and category, still open, urgent, overdue): tickets_today {system?, overdueDays?}.
 - What do I need to look at today (my tickets, unassigned high priority, my meetings, unread notifications): daily_brief.
