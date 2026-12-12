@@ -55,7 +55,7 @@ Ordered fastest first. "Reads" is the hub endpoint the tool calls as the person,
 | `meetings_today {date?}` | `/meetings/mine` + `/meetings/calendar` | My meetings that day, and every room booking |
 | `daily_brief` | My tickets, unassigned high-priority tickets, `/meetings/mine`, unread `/dev/notifications` | Everything that is mine today |
 | `export_excel {list: "tickets", status?, priority?, system?, type?, assignee?, q?, from?, to?, fields?}` | `/dev/tickets`, 200 at a time | An `.xlsx` file and a download link valid for 15 minutes. Up to 5,000 rows (`truncated` says if there were more) |
-| `whoami`, `list_modules`, `list_endpoints`, `erp_get {path, query?, fields?}` | Any readable GET | The general-purpose path. `fields` keeps only the named keys; replies are cut at 30,000 characters |
+| `whoami`, `list_modules`, `list_endpoints`, `erp_get {path, query?, fields?, all_pages?}` | Any readable GET | The general-purpose path. `fields` keeps only the named keys; replies are cut at 100,000 characters. `all_pages` reads query `page` 1, 2, 3... (each page as the person) and joins up to 2,000 rows in one lookup, cut at a whole row (`backend/src/services/mcp/all-pages.ts`) |
 
 ### What "overdue" means
 
@@ -188,7 +188,7 @@ The tests fail when a boxed label no longer exists in `frontend/src`, a box goes
 
 ## Limits, caching and speed
 
-**Rate limit:** 30 tool calls a minute and 600 a day per person, counted from `mcp_calls`. Over the limit, the call returns a normal answer marked `isError` ("Too many requests, wait a minute" / "Daily limit reached"). Refused calls are logged but not counted. `initialize`, `tools/list` and prompts are not counted. The admin leak check reads through `readEndpoint`, so it is never limited.
+**Rate limit:** 60 tool calls a minute and 3,000 a day per person (owner 2026-12-12), counted from `mcp_calls`. Over the limit, the call returns a normal answer marked `isError` ("Too many requests, wait a minute" / "Daily limit reached"). Refused calls are logged but not counted. `initialize`, `tools/list` and prompts are not counted. The admin leak check reads through `readEndpoint`, so it is never limited.
 
 **Cache:** 60 seconds per isolate, keyed by person + permissions + tool + arguments, for `ticket_summary`, `tickets_today`, `tickets_overdue`, `ticket_digest`, `data_gaps` and `daily_brief`. Logged as `cached`. A person's cache is cleared when they confirm an action.
 
