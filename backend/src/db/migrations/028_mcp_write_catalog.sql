@@ -1,8 +1,8 @@
 -- AI Connector write catalog: every hub write route through propose_change / confirm_action.
 -- mcp_pending_actions.kind  now the catalog action id (tickets_update, meetings_cancel...); free text, no CHECK.
 -- mcp_pending_actions.tier  normal | high, so the daily limit counts high-risk confirmations on their own.
--- mcp_pending_actions.first_confirmed_at  a high-risk proposal's first confirm_action; the second, with the
---                     phrase, runs it. Switches stay rows in mcp_settings (mcp.write.<module>, mcp.write.high):
+-- mcp_pending_actions.first_confirmed_at  when a high-risk proposal was confirmed in the chat and began waiting
+--                     for the person's Approve in the hub (it never runs from the chat). Switches stay rows in mcp_settings (mcp.write.<module>, mcp.write.high):
 --                     no row = OFF, so nothing is seeded here.
 -- RE-RUN: safe, every statement is IF NOT EXISTS.
 -- REVERSAL: DROP INDEX IF EXISTS mcp_pending_actions_user_tier_used_idx;
