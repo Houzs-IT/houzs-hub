@@ -17,6 +17,7 @@ import {
   validateFiles,
 } from "../../services/tickets";
 import type { SysApp } from "../../types";
+import { audit, auditMany } from "../../services/audit";
 
 // Every call is scoped to the calling system + X-Reporter-Id; a reporter sees only their own tickets and public events.
 const sys = new Hono<SysApp>();
@@ -81,6 +82,12 @@ sys.post("/tickets", async (c) => {
     fields,
     files,
   });
+  await audit(
+    c,
+    { entity: "ticket", entityId: ticket.code, action: "create", after: { code: ticket.code, systemCode, type: ticket.type, priority: ticket.priority, status: ticket.status, title: ticket.title, description: ticket.description, module: ticket.module, reporterName: ticket.reporterName, reporterDepartment: ticket.reporterDepartment, pageUrl: ticket.pageUrl }, note: files.length ? `${files.length} file(s)` : null },
+    db,
+    ticket.reporterName,
+  );
   await db
     .update(schema.systems)
     .set({ lastSendError: null, lastSendErrorAt: null })
@@ -243,6 +250,15 @@ sys.post("/tickets/:code/replies", async (c) => {
       updatedAt: now,
     })
     .where(eq(ticketsTable.id, ticket.id));
+  await auditMany(
+    c,
+    [
+      { entity: "ticket", entityId: ticket.code, action: "comment_add", after: { commentId: replyEvent.id, visibility: "public", body, files: files.map((file) => file.name) } },
+      { entity: "ticket", entityId: ticket.code, action: "status", before: { status: ticket.status }, after: { status }, note: "Reporter replied" },
+    ],
+    db,
+    ticket.reporterName,
+  );
 
   return c.json({ ok: true, status }, 201);
 });
@@ -274,6 +290,7 @@ sys.post("/tickets/:code/confirm", async (c) => {
       updatedAt: now,
     })
     .where(eq(ticketsTable.id, ticket.id));
+  await audit(c, { entity: "ticket", entityId: ticket.code, action: "confirm", before: { status: "resolved" }, after: { status: "closed" }, note: "Reporter confirmed the fix" }, db, ticket.reporterName);
   return c.json({ ok: true, status: "closed" });
 });
 

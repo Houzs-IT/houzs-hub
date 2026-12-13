@@ -23,6 +23,8 @@ export const TOOL_NEEDS: Record<string, string[][] | null> = {
   list_modules: null,
   list_endpoints: null,
   erp_get: null,
+  // Any record permission lists it; GET /api/v1/dev/audit then checks the record kind's own page permission.
+  audit_trail: [["it"], ["users"], ["roles"], ["billing_view"], ["billing_edit"], ["accounts_view"], ["accounts_edit"], ["health_view"], ["health_edit"], ["meeting_rooms"]],
   // Process help holds no hub data, so it is open to everyone; each answer follows the person's own permissions.
   how_to: null,
   module_overview: null,

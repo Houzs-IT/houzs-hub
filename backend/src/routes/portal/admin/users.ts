@@ -5,6 +5,7 @@ import { EMAIL_RE, USERNAME_RE, hashPassword, randomPassword } from "../../../se
 import { need } from "../../../middleware/dev-auth";
 import { joinPerms } from "../../../services/perms";
 import type { DevApp } from "../../../types";
+import { audit } from "../../../services/audit";
 import {
   LOCKOUT,
   UNKNOWN_ROLE,
@@ -20,6 +21,11 @@ import {
 } from "./admin-shared";
 
 const users = new Hono<DevApp>();
+
+const auditedUser = <T extends { permAllow: string; permDeny: string; lastSeenAt?: string | null; lockedUntil?: string | null }>(user: T) => {
+  const { lastSeenAt, ...kept } = userOut(user);
+  return kept;
+};
 
 // Inactive users too, unlike /users which feeds the assignee picker.
 // ponytail: whole table on purpose; users is bounded by IT staff headcount. Paginate if that stops being true.
@@ -56,6 +62,7 @@ users.post("/users", need("users"), async (c) => {
       await tx.insert(userRolesTable).values(roles.map((roleKey) => ({ userId: created.id, roleKey })));
       return created;
     });
+    await audit(c, { entity: "user", entityId: user.id, action: "create", after: { ...auditedUser(user), roles, password: "handed out", mustChangePassword: 1 } });
     return c.json({ user: { ...userOut(user), roles }, password }, 201);
   } catch (error) {
     if (isUniqueViolation(error)) return c.json({ error: "That email or username is already in use" }, 409);
@@ -102,6 +109,7 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
     return c.json({ error: LOCKOUT }, 400);
   }
 
+  const [before] = await db.select({ ...USER_COLS, roles: rolesOf(usersTable.id) }).from(usersTable).where(eq(usersTable.id, id));
   const user = await db.transaction(async (tx) => {
     const [updated] = hasUserFields
       ? await tx.update(usersTable).set(set).where(eq(usersTable.id, id)).returning({ ...USER_COLS, roles: rolesOf(usersTable.id) })
@@ -112,6 +120,10 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
     return { ...updated, roles };
   });
   if (!user) return c.json({ error: "User not found" }, 404);
+  if (before) {
+    const action = touchesAccess ? "permission_change" : set.active !== undefined ? (set.active ? "switch_on" : "switch_off") : "update";
+    await audit(c, { entity: "user", entityId: id, action, before: auditedUser(before), after: auditedUser(user) });
+  }
   return c.json({ user: userOut(user) });
 });
 
@@ -127,6 +139,7 @@ users.post("/users/:id/reset-password", need("users"), async (c) => {
     .where(eq(usersTable.id, id))
     .returning({ id: usersTable.id });
   if (!user) return c.json({ error: "User not found" }, 404);
+  await audit(c, { entity: "user", entityId: id, action: "password_reset", after: { password: "handed out", mustChangePassword: 1, failedLogins: 0, lockedUntil: null } });
   return c.json({ password });
 });
 
@@ -138,12 +151,14 @@ users.delete("/users/:id", need("users"), async (c) => {
   if (id === c.get("user").id) return c.json({ error: "You cannot delete your own account" }, 400);
   if (await lockout(db, { user: { id, active: 0 } })) return c.json({ error: LOCKOUT }, 400);
 
+  const [before] = await db.select({ ...USER_COLS, roles: rolesOf(usersTable.id) }).from(usersTable).where(eq(usersTable.id, id));
   const deleted = await db.transaction(async (tx) => {
     await tx.update(schema.tickets).set({ assigneeId: null }).where(eq(schema.tickets.assigneeId, id));
     await tx.update(schema.ticketEvents).set({ userId: null }).where(eq(schema.ticketEvents.userId, id));
     return tx.delete(usersTable).where(eq(usersTable.id, id)).returning({ id: usersTable.id });
   });
   if (deleted.length === 0) return c.json({ error: "User not found" }, 404);
+  await audit(c, { entity: "user", entityId: id, action: "delete", before: before ? auditedUser(before) : { id } });
   return c.json({ ok: true });
 });
 
