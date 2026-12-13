@@ -114,7 +114,6 @@ test("security 12: OAuth clients may only return to claude.ai, claude.com or cha
     "https://claude.ai:8443/cb",
     "https://user@claude.ai/cb",
     "https://claude.ai/cb#x",
-    "http://localhost:3000/callback",
     "https://example.test/callback",
     "not a url",
   ]) {
@@ -124,12 +123,45 @@ test("security 12: OAuth clients may only return to claude.ai, claude.com or cha
   assert.match(oauth, /if \(!validRedirectUri\(redirectUri\)\) return plain\(/, "checked again at authorize, for clients registered before the rule");
 });
 
+// Owner decision: RFC 8252 loopback redirects, so Claude Code on the person's own computer can connect.
+test("owner decision: loopback redirects (localhost / 127.0.0.1, any port, http) are accepted at register and authorize; nothing else", () => {
+  const port = () => 1024 + Math.floor(Math.random() * 60000);
+  for (const uri of [`http://localhost:${port()}/callback`, `http://127.0.0.1:${port()}/oauth/callback`, "http://localhost/cb", "http://127.0.0.1", `http://localhost:${port()}/cb?x=1`]) {
+    assert.equal(validRedirectUri(uri), true, uri);
+  }
+  for (const uri of [
+    "http://example.test/cb",
+    "http://claude.ai/cb",
+    "https://localhost.evil.com/cb",
+    "http://localhost.evil.com/cb",
+    "http://127.0.0.2/cb",
+    "http://127.1/cb",
+    "http://0x7f.0.0.1/cb",
+    "http://2130706433/cb",
+    "http://[::1]:8080/cb",
+    "http://user@localhost/cb",
+    "http://user:pw@127.0.0.1:9000/cb",
+    "http://localhost#x",
+    "http://localhost:3000/cb#",
+    "ftp://localhost/cb",
+  ]) {
+    assert.equal(validRedirectUri(uri), false, uri);
+  }
+  const oauth = src("../src/routes/mcp/connector/oauth.ts");
+  assert.match(oauth, /redirectUri\.length > 500 \|\| !validRedirectUri\(redirectUri\)/, "register uses the same rule");
+  assert.match(oauth, /if \(!validRedirectUri\(redirectUri\)\) return plain\(/, "authorize uses the same rule");
+  const local = appIdentity(["http://127.0.0.1:53682/callback"], "Claude");
+  assert.deepEqual(local, { label: "Local app on your computer (e.g. Claude Code), unverified", verified: false, claimedName: "Claude" }, "never trusts client_name; shown with the unknown-app warning");
+  assert.equal(appIdentity(["http://localhost:1/cb", "https://claude.ai/cb"], "x").label, "Unverified app", "a mix is not a local app");
+});
+
 test("security 12: the app name shown comes from the redirect host, never from client_name", () => {
   assert.deepEqual(appIdentity(["https://claude.ai/api/mcp/auth_callback"], "Totally Claude"), { label: "Claude", verified: true, claimedName: "Totally Claude" });
   assert.deepEqual(appIdentity(["https://chatgpt.com/connector_platform_oauth_redirect"], ""), { label: "ChatGPT", verified: true, claimedName: "" });
   assert.equal(appIdentity(["https://example.test/cb"], "Claude").label, "Unverified app");
   assert.equal(appIdentity(["https://claude.ai/cb", "https://chatgpt.com/cb"], "x").verified, false, "one app per client");
-  assert.equal(appLabel("Claude Desktop", '["http://localhost:3000/cb"]'), 'Unverified app (calls itself "Claude Desktop")');
+  assert.equal(appLabel("Claude Desktop", '["https://example.test/cb"]'), 'Unverified app (calls itself "Claude Desktop")');
+  assert.equal(appLabel("Claude Code", '["http://localhost:3000/cb"]'), 'Local app on your computer (e.g. Claude Code), unverified (calls itself "Claude Code")');
   assert.equal(appLabel("anything", '["https://claude.com/api/mcp/auth_callback"]'), "Claude");
   const admin = src("../src/routes/mcp/admin.ts");
   assert.match(admin, /verified: identity\.verified/);

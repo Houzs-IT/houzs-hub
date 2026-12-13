@@ -167,14 +167,14 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
     body: { id: int() } },
 
   // My account: the email is a sign-in name, so changing it is a sign-in setting.
-  { id: "account_update", method: "PATCH", path: "/api/v1/dev/me", module: "account", tier: "high", summary: "Change my display name or my sign-in email.", needs: null, entity: "user", kind: "update", read: { path: "/api/v1/dev/me", key: "user" },
-    body: { name: text(60), email: text(200, { nullable: true }) } },
+  // Name only: the sign-in email is what account recovery trusts, so it is never changed through the AI connector.
+  { id: "account_update", method: "PATCH", path: "/api/v1/dev/me", module: "account", tier: "normal", summary: "Change my display name (my sign-in email is changed in the hub only).", needs: null, entity: "user", kind: "update", read: { path: "/api/v1/dev/me", key: "user" },
+    body: { name: text(60, { required: true }) } },
   excluded("account_password", "POST", "/api/v1/dev/me/password", "account", "Change my password.", "Password: passwords never pass through the AI connector."),
   excluded("account_presence", "POST", "/api/v1/dev/presence", "account", "Open-tab heartbeat (who is viewing which page).", "Internal heartbeat sent by open browser tabs every minute."),
 
   // Users and roles: all high (users, roles, permissions, access).
-  { id: "users_create", method: "POST", path: "/api/v1/dev/admin/users", module: "users", tier: "high", summary: "Add a hub user with roles (a first password is handed out in the hub, never through the AI connector).", needs: [["users"]], entity: "user", kind: "create",
-    body: { username: text(32, { required: true }), name: text(60), email: text(200, { nullable: true }), roles: listOf(20) } },
+  excluded("users_create", "POST", "/api/v1/dev/admin/users", "users", "Add a hub user with roles.", "New sign-in accounts are made in the hub only: a new account is a way in, so it is never created through the AI connector."),
   { id: "users_update", method: "PATCH", path: "/api/v1/dev/admin/users/:id", module: "users", tier: "high", summary: "Change a user's name, roles, or switch the account on or off.", needs: [["users"], ["roles"]], entity: "user", kind: "update", read: listRead("/api/v1/dev/admin/users", "users"),
     body: { name: text(60), roles: listOf(20), active: bool } },
   excluded("users_reset_password", "POST", "/api/v1/dev/admin/users/:id/reset-password", "users", "Hand a user a new random password.", "Its only output is a new password, and passwords never pass through the AI connector."),
@@ -266,6 +266,8 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("mcp_oauth_token", "POST", "/api/mcp/oauth/token", "ai_connector", "An AI app swaps a code for a token.", "OAuth token endpoint."),
   excluded("ai_connector_request", "POST", "/api/v1/ai-connector/me/request", "ai_connector", "Ask for AI connector access.", CONNECTOR_ITSELF),
   excluded("ai_connector_revoke_mine", "POST", "/api/v1/ai-connector/me/revoke", "ai_connector", "Disconnect one of my AI apps.", CONNECTOR_ITSELF),
+  excluded("ai_connector_approve", "POST", "/api/v1/ai-connector/approvals/:id/approve", "ai_connector", "Approve a high-risk AI action I proposed.", "Approval is the person's own click in the hub; the AI app can never approve its own proposal."),
+  excluded("ai_connector_reject", "POST", "/api/v1/ai-connector/approvals/:id/reject", "ai_connector", "Reject a high-risk AI action I proposed.", "Approval is the person's own click in the hub; the AI app can never approve its own proposal."),
   excluded("ai_connector_consent", "POST", "/api/v1/ai-connector/consent/:id", "ai_connector", "Allow or deny an AI app (OAuth consent).", "OAuth consent: only in the person's own browser session."),
   excluded("ai_connector_switches", "POST", "/api/v1/ai-connector/admin/actions", "ai_connector", "Turn AI action switches on or off.", CONNECTOR_ITSELF),
   excluded("ai_connector_decide_request", "POST", "/api/v1/ai-connector/admin/requests/:id/:decision", "ai_connector", "Approve or reject an access request.", CONNECTOR_ITSELF),

@@ -49,7 +49,7 @@ oauthRoutes.post("/oauth/register", async (c) => {
   }
   const uris = Array.isArray(body.redirect_uris) ? body.redirect_uris.map(String) : [];
   if (uris.length === 0 || uris.length > 5 || uris.some((redirectUri) => redirectUri.length > 500 || !validRedirectUri(redirectUri))) {
-    return c.json({ error: "invalid_redirect_uri", error_description: "1-5 https redirect URIs on claude.ai, claude.com or chatgpt.com required" }, 400);
+    return c.json({ error: "invalid_redirect_uri", error_description: "1-5 redirect URIs required: https on claude.ai, claude.com or chatgpt.com, or http://localhost or http://127.0.0.1 (any port)" }, 400);
   }
   const oauthClient = await registerClient(store, typeof body.client_name === "string" ? body.client_name : "AI app", uris);
   return c.json(
@@ -76,7 +76,7 @@ oauthRoutes.get("/oauth/authorize", async (c) => {
   if (!oauthClient) return plain("This AI app is not registered. Remove the connector and add it again.");
   if (!oauthClient.redirectUris.includes(redirectUri)) return plain("Invalid request: the return address does not match this app.");
   // Clients registered before the host rule still hold other addresses: they must register again.
-  if (!validRedirectUri(redirectUri)) return plain("This AI app's return address is not one the hub connects to (Claude or ChatGPT). Remove the connector and add it again.");
+  if (!validRedirectUri(redirectUri)) return plain("This AI app's return address is not one the hub connects to (Claude, ChatGPT, or an app on your own computer). Remove the connector and add it again.");
   if (readQuery("response_type") !== "code") return plain("Only response_type=code is supported.");
   if (!readQuery("code_challenge") || readQuery("code_challenge_method") !== "S256") return plain("This app must use PKCE (S256).");
   const id = await createAuthRequest(store, { clientId, redirectUri, state: readQuery("state"), codeChallenge: readQuery("code_challenge") });

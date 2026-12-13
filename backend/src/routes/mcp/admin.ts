@@ -12,9 +12,11 @@ import {
   randomToken,
   revokeToken,
   takeAuthRequest,
+  LOCAL_APP_LABEL,
 } from "../../services/mcp/store";
 import { isMcpAdmin } from "./connector";
 import dashboardRoute from "./admin-dashboard";
+import approvalsRoute from "./approvals";
 import { connectorUrl, iso, readText, type HonoEnv } from "./admin-shared";
 
 const app = new Hono<HonoEnv>();
@@ -23,6 +25,8 @@ app.use("*", async (c, next) => {
   if (c.get("viaMcp")) return c.json({ error: "Not available through the AI connector" }, 403);
   await next();
 });
+
+app.route("/approvals", approvalsRoute);
 
 app.get("/me", async (c) => {
   const user = c.get("user");
@@ -86,6 +90,7 @@ app.get("/consent/:id", async (c) => {
   return c.json({
     app: identity.label,
     verified: identity.verified,
+    local: identity.label === LOCAL_APP_LABEL,
     // Shown only beside the warning for an unverified app, as what it says about itself.
     clientName: identity.claimedName,
     redirectHost: (() => {

@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   aiConnectorActor,
+  approveAction,
+  rejectAction,
+  redactDeep,
+  MAX_SHOWN_VALUE,
   createdIdOf,
   armConfirmedAction,
   cancelAction,
@@ -30,22 +34,23 @@ const OFF = { main: false, high: false, modules: {} };
 
 function memStore(sw = switchesOn()) {
   const rows = new Map();
-  const live = (row, tokenId, userId, nowIso) => row && row.tokenId === tokenId && row.userId === userId && !row.usedAt && !row.cancelledAt && row.expiresAt > nowIso;
-  const shape = (row) => ({ kind: row.kind, tier: row.tier, payload: structuredClone(row.payload), summary: row.summary, firstConfirmedAt: row.firstConfirmedAt });
   const counters = new Map();
+  const open = (row, nowIso) => row && !row.usedAt && !row.cancelledAt && row.expiresAt > nowIso;
+  const live = (row, tokenId, userId, nowIso) => open(row, nowIso) && row.tokenId === tokenId && row.userId === userId;
+  const shape = (row) => ({ kind: row.kind, tier: row.tier, payload: structuredClone(row.payload), summary: row.summary, firstConfirmedAt: row.firstConfirmedAt });
+  // The same contract as store.ts: slots in order, each only if the one before was taken.
+  const takeSlots = (slots) => {
+    for (const [index, slot] of slots.entries()) {
+      const used = counters.get(slot.key) ?? 0;
+      if (used >= slot.limit) return index;
+      counters.set(slot.key, used + 1);
+    }
+    return -1;
+  };
   return {
     rows,
     counters,
     sw,
-    // The same contract as store.ts takeSlots: in order, stop at the first full counter.
-    async takeWriteSlots(slots) {
-      for (const [index, slot] of slots.entries()) {
-        const used = counters.get(slot.key) ?? 0;
-        if (used >= slot.limit) return index;
-        counters.set(slot.key, used + 1);
-      }
-      return -1;
-    },
     async switches() {
       return structuredClone(this.sw);
     },
@@ -60,16 +65,34 @@ function memStore(sw = switchesOn()) {
       const row = rows.get(id);
       return live(row, tokenId, userId, nowIso) ? shape(row) : null;
     },
-    async markFirstConfirm(id, tokenId, userId, nowIso) {
+    async markAwaiting(id, tokenId, userId, nowIso, untilIso) {
       const row = rows.get(id);
-      if (!live(row, tokenId, userId, nowIso) || row.firstConfirmedAt) return false;
-      row.firstConfirmedAt = nowIso;
+      if (!live(row, tokenId, userId, nowIso) || row.tier !== "high" || row.firstConfirmedAt) return false;
+      Object.assign(row, { firstConfirmedAt: nowIso, expiresAt: untilIso });
       return true;
     },
-    async claim(id, tokenId, userId, nowIso) {
+    async peekAwaiting(id, userId, nowIso) {
       const row = rows.get(id);
-      if (!live(row, tokenId, userId, nowIso)) return null;
+      return open(row, nowIso) && row.userId === userId && row.tier === "high" && row.firstConfirmedAt ? shape(row) : null;
+    },
+    // One step, as in SQL: nothing is taken unless the row is claimable, and the row is claimed only if every slot was.
+    async claim(id, userId, mode, nowIso, slots) {
+      const row = rows.get(id);
+      const claimable =
+        open(row, nowIso) && row.userId === userId && (mode.by === "connector" ? row.tokenId === mode.tokenId && row.tier === "normal" && !row.firstConfirmedAt : row.tier === "high" && row.firstConfirmedAt);
+      if (!claimable) return { ok: false, reason: "gone" };
+      const fullSlot = takeSlots(slots);
+      if (fullSlot >= 0) return { ok: false, reason: "limit", fullSlot };
       row.usedAt = nowIso;
+      return { ok: true, row: shape(row) };
+    },
+    async awaiting(userId) {
+      return [...rows.values()].filter((row) => row.userId === userId && row.tier === "high" && row.firstConfirmedAt);
+    },
+    async reject(id, userId, nowIso) {
+      const row = rows.get(id);
+      if (!open(row, nowIso) || row.userId !== userId || row.tier !== "high" || !row.firstConfirmedAt) return null;
+      Object.assign(row, { cancelledAt: nowIso, payload: {} });
       return shape(row);
     },
     async finish(id, status, note) {
@@ -293,37 +316,87 @@ test("normal: a person without the permission is refused, and the route's own ch
   assert.equal(outcome.text, "Not done - the hub refused: You do not have permission for this");
 });
 
-test("high: the first confirm writes nothing, a wrong phrase is refused, the right phrase runs it", async () => {
+// Round 2, item A: a high-risk action is never completed from the chat.
+test("high: confirm_action writes nothing, returns no code or phrase, and leaves it waiting for approval in the hub", async () => {
   const store = memStore(switchesOn({ high: true }));
   const hub = fakeHub(["it", "delete_tickets"]);
   const d = deps(store, hub);
   const proposal = await proposeChange(d, "tickets_delete", "ZZ-0042", {});
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.equal(proposal.tier, "high");
-  assert.equal(proposal.after, "deleted");
-  assert.equal(proposal.secondConfirmation, true);
-
-  const first = await confirmAction(d, proposal.confirmationId);
-  assert.equal(first.status, 202);
-  assert.equal(first.details.phrase, "DELETE TICKET ZZ-0042");
-  assert.equal(hub.writes.length, 0, "first confirm does not write");
-
-  const wrong = await confirmAction(d, proposal.confirmationId, "DELETE TICKET ZZ-0043");
-  assert.equal(wrong.ok, false);
-  assert.equal(wrong.status, 400);
+  assert.equal(proposal.approval, "in_app");
+  assert.ok(!("secondConfirmation" in proposal));
+  const reply = await confirmAction(d, proposal.confirmationId);
+  assert.equal(reply.status, 202);
+  assert.match(reply.text, /never carried out from the chat/);
+  assert.match(reply.text, /click Approve within 24 hours/);
+  const said = JSON.stringify(reply);
+  assert.doesNotMatch(said, /phrase|second_confirmation|DELETE TICKET/i, "nothing the model could send back to approve it");
   assert.equal(hub.writes.length, 0);
-  assert.equal((await confirmAction(deps(store, hub, { userId: 9 }), proposal.confirmationId, "DELETE TICKET ZZ-0042")).status, 404, "same person only");
-  assert.equal((await confirmAction(deps(store, hub, { tokenId: "tok2" }), proposal.confirmationId, "DELETE TICKET ZZ-0042")).status, 404, "same connection only");
+  assert.equal(hub.tickets.has("ZZ-0042"), true);
+  assert.equal((await confirmAction(d, proposal.confirmationId)).status, 202, "confirming again still writes nothing");
+  assert.equal(hub.writes.length, 0);
+  const row = store.rows.get(proposal.confirmationId);
+  assert.equal(row.expiresAt, new Date(NOW + 24 * 3600_000).toISOString(), "waits 24 hours");
+  assert.deepEqual(d.audits.map((entry) => entry.action), ["ai_proposed"], "the proposal is audited");
+  assert.doesNotMatch(src("../src/services/mcp/write-wrappers.ts"), /second_confirmation/, "no such argument in any tool schema");
+});
 
-  const right = await confirmAction(d, proposal.confirmationId, "delete ticket  zz-0042");
-  assert.equal(right.ok, true, right.text);
+test("high: Approve in the hub by the person who proposed it runs it once; another person cannot", async () => {
+  const store = memStore(switchesOn({ high: true }));
+  const hub = fakeHub(["it", "delete_tickets"]);
+  const d = deps(store, hub);
+  const proposal = await proposeChange(d, "tickets_delete", "ZZ-0042", {});
+  await confirmAction(d, proposal.confirmationId);
+  const inApp = (over = {}) => deps(store, hub, { tokenId: "", audits: d.audits, audit: d.audit, ...over });
+
+  const other = await approveAction(inApp({ userId: 9, userName: "ZZTEST Ben Lim" }), proposal.confirmationId);
+  assert.equal(other.status, 404, "only the proposer");
+  assert.equal(hub.writes.length, 0);
+
+  const [first, second] = await Promise.all([approveAction(inApp(), proposal.confirmationId), approveAction(inApp(), proposal.confirmationId)]);
+  assert.deepEqual([first.ok, second.ok].sort(), [false, true], "a double click runs it once");
   assert.deepEqual(hub.writes, [{ method: "DELETE", path: "/api/v1/dev/tickets/ZZ-0042", body: {} }]);
   assert.equal(hub.tickets.has("ZZ-0042"), false);
-  assert.equal((await confirmAction(d, proposal.confirmationId, "DELETE TICKET ZZ-0042")).status, 404, "single use");
+  assert.equal((await approveAction(inApp(), proposal.confirmationId)).status, 404);
+  assert.deepEqual(d.audits.map((entry) => entry.action), ["ai_proposed", "ai_approved", "tickets_delete"]);
+  assert.match(d.audits[2].note, /approved in the hub by ZZTEST Alice/);
+  assert.equal(d.audits[2].before.status, "open");
+});
 
-  const expired = await proposeChange(d, "meetings_cancel", "40", {});
-  await confirmAction(d, expired.confirmationId);
-  assert.equal((await confirmAction(deps(store, hub, { now: () => NOW + 11 * 60_000 }), expired.confirmationId, "CANCEL MEETING 40")).status, 404, "within the 10 minutes only");
+test("high: Reject and lapse never run it; a waiting action whose record changed is refused at Approve", async () => {
+  const store = memStore(switchesOn({ high: true }));
+  const hub = fakeHub(["it", "delete_tickets"]);
+  const d = deps(store, hub);
+  const inApp = (over = {}) => deps(store, hub, { tokenId: "", audits: d.audits, audit: d.audit, ...over });
+
+  const rejected = await proposeChange(d, "tickets_delete", "ZZ-0042", {});
+  await confirmAction(d, rejected.confirmationId);
+  assert.equal((await rejectAction(inApp({ userId: 9 }), rejected.confirmationId)).status, 404, "only the proposer rejects");
+  assert.equal((await rejectAction(inApp(), rejected.confirmationId)).ok, true);
+  assert.equal((await approveAction(inApp(), rejected.confirmationId)).status, 404);
+  assert.ok(d.audits.some((entry) => entry.action === "ai_rejected"));
+
+  const lapsed = await proposeChange(d, "meetings_cancel", "40", {});
+  await confirmAction(d, lapsed.confirmationId);
+  assert.equal((await approveAction(inApp({ now: () => NOW + 24 * 3600_000 + 1 }), lapsed.confirmationId)).status, 404, "expired: never run later");
+
+  const stale = await proposeChange(d, "tickets_delete", "ZZ-0042", {});
+  await confirmAction(d, stale.confirmationId);
+  hub.tickets.get("ZZ-0042").status = "closed";
+  const refused = await approveAction(inApp(), stale.confirmationId);
+  assert.equal(refused.status, 409);
+  assert.equal(hub.writes.length, 0);
+  assert.equal(hub.tickets.get("ZZ-0042").status, "closed");
+});
+
+test("high: the AI connector can never approve (approval routes refuse its token and are excluded from the catalog)", () => {
+  const admin = src("../src/routes/mcp/admin.ts");
+  assert.ok(admin.indexOf('if (c.get("viaMcp")) return c.json') < admin.indexOf('app.route("/approvals", approvalsRoute)'), "the connector-token refusal runs first");
+  assert.equal(isAllowlisted("POST", "/api/v1/ai-connector/approvals/mcpa_0123456789abcdef01234567/approve"), false);
+  const approvals = src("../src/routes/mcp/approvals.ts");
+  assert.match(approvals, /innerAsPerson\(c\.req\.raw/, "the write runs as the person's own session");
+  const tools = src("../src/routes/mcp/connector/tools.ts");
+  assert.match(tools, /cookie: raw\.headers\.get\("cookie"\)/);
 });
 
 test("audit: a confirmed write leaves who, before, after, the confirmationId and via ai_connector", async () => {
@@ -395,10 +468,11 @@ test("daily limit: the one rule refuses past 30 a day, and past 10 high-risk", a
   store.counters.set(`write:u7:day:${day}`, WRITE_LIMITS.high);
   const high = await proposeChange(deps(store, hub), "tickets_delete", "ZZ-0042", {});
   await confirmAction(deps(store, hub), high.confirmationId);
-  const refusedHigh = await confirmAction(deps(store, hub), high.confirmationId, "DELETE TICKET ZZ-0042");
+  const refusedHigh = await approveAction(deps(store, hub, { tokenId: "" }), high.confirmationId);
   assert.equal(refusedHigh.status, 429);
   assert.match(refusedHigh.text, new RegExp(`limit of ${WRITE_LIMITS.high} high-risk`));
   assert.equal(store.counters.get(`write:u7:day:${day}`), WRITE_LIMITS.high, "a refused high-risk action takes none of the 30");
+  assert.equal(store.rows.get(high.confirmationId).usedAt, null, "refused by the limit: not claimed either");
   const normal = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "low" });
   assert.equal((await confirmAction(deps(store, hub), normal.confirmationId)).ok, true, "normal actions still run");
 
@@ -411,7 +485,7 @@ test("daily limit: the one rule refuses past 30 a day, and past 10 high-risk", a
   assert.equal(myDayStartIso(NOW), "2026-11-26T16:00:00.000Z");
 });
 
-test("daily limit: two confirms racing for the last slot cannot both run (the slot is taken atomically, just before the write)", async () => {
+test("daily limit: two confirms racing for the last slot cannot both run (claim and limit are one step)", async () => {
   const store = memStore();
   const hub = fakeHub();
   store.counters.set("write:u7:day:2026-11-27", WRITE_LIMITS.normal - 1);
@@ -425,7 +499,7 @@ test("daily limit: two confirms racing for the last slot cannot both run (the sl
 test("daily limit: a limiter error refuses the write (fail closed)", async () => {
   const store = memStore();
   const hub = fakeHub();
-  store.takeWriteSlots = async () => {
+  store.claim = async () => {
     throw new Error("connection reset");
   };
   const proposal = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "low" });
@@ -433,6 +507,41 @@ test("daily limit: a limiter error refuses the write (fail closed)", async () =>
   assert.equal(outcome.status, 503);
   assert.doesNotMatch(outcome.text, /connection reset/);
   assert.equal(hub.writes.length, 0);
+});
+
+test("claim + daily limit are ONE SQL statement (row locked, slots chained, row marked used only if every slot was taken)", async () => {
+  const { claimSql } = await import("../src/services/mcp/write-actions.ts");
+  const sql = claimSql({ by: "connector", tokenId: "t" }, 1);
+  assert.equal((sql.match(/^\s*WITH /gm) ?? []).length, 1);
+  assert.match(sql, /FOR UPDATE\)/);
+  assert.match(sql, /INSERT INTO mcp_counters [\s\S]*WHERE EXISTS \(SELECT 1 FROM target\)/);
+  assert.match(sql, /UPDATE mcp_pending_actions SET used_at = \? WHERE id IN \(SELECT id FROM target\) AND EXISTS \(SELECT 1 FROM s0\)/);
+  assert.match(claimSql({ by: "app" }, 2), /tier = 'high' AND first_confirmed_at IS NOT NULL/);
+  assert.match(sql, /token_id = \? AND tier = 'normal' AND first_confirmed_at IS NULL/, "the connector can never claim a high-risk action");
+});
+
+// Round 2, item B.
+test("summaries show every value whole; a value too long or binary is refused, not cut", async () => {
+  const store = memStore();
+  const hub = fakeHub();
+  const long = "ZZTEST " + "x".repeat(1200);
+  const proposal = await proposeChange(deps(store, hub), "tickets_comment_add", "ZZ-0042", { body: long, visibility: "internal" });
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  assert.ok(proposal.summary.includes(long), "the whole value is in the summary");
+  assert.doesNotMatch(proposal.summary, /…/);
+  const tooLong = await proposeChange(deps(store, hub), "tickets_comment_add", "ZZ-0042", { body: "y".repeat(MAX_SHOWN_VALUE + 1), visibility: "internal" });
+  assert.equal(tooLong.ok, false);
+  assert.match(tooLong.text, /more than the 4000 that can be shown whole/);
+  const binary = await proposeChange(deps(store, hub), "tickets_comment_add", "ZZ-0042", { body: "ZZ\u0000\u0001", visibility: "internal" });
+  assert.match(binary.text, /binary/);
+  assert.doesNotMatch(src("../src/services/mcp/write-actions.ts"), /clip\((?:display|asText\(record)/, "no clipping of shown values");
+});
+
+test("redactedReply hides secrets at every level, arrays included", () => {
+  assert.deepEqual(redactDeep({ user: { name: "ZZTEST", password: "p", nested: [{ api_key: "k", ok: 1 }] }, token: "t" }), {
+    user: { name: "ZZTEST", password: "(not shown: see the hub)", nested: [{ api_key: "(not shown: see the hub)", ok: 1 }] },
+    token: "(not shown: see the hub)",
+  });
 });
 
 test("switches turned off after the proposal refuse the confirm; cancel drops it", async () => {

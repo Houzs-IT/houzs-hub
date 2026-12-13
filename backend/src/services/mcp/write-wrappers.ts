@@ -242,7 +242,7 @@ export const WRAPPERS: readonly Wrapper[] = [
     tool: "propose_meeting_cancel",
     actionId: "meetings_cancel",
     title: "Prepare cancelling a meeting",
-    description: "Prepare cancelling a meeting the person organises (attendees get an email). High risk: confirm_action asks for a second confirmation phrase.",
+    description: "Prepare cancelling a meeting the person organises (attendees get an email). High risk: after confirm_action it waits for the person's Approve in the hub; it is never done from the chat.",
     properties: { id: { type: "number", description: "Meeting id" }, scope: { type: "string", enum: ["one", "following"], description: "Default one" } },
     required: ["id"],
     build(_deps, args) {
@@ -332,8 +332,8 @@ export const GENERIC_ACTION_TOOLS = [
     name: "confirm_action",
     title: "Confirm a prepared action",
     description:
-      "Carry out an action prepared by propose_change or a propose_… tool, ONLY after the person saw its summary and explicitly said yes. Single use, valid 10 minutes. A high-risk action answers a phrase the first time; ask the person to type it, then call again with second_confirmation set to it.",
-    inputSchema: { type: "object", properties: { confirmationId: { type: "string" }, second_confirmation: { type: "string", description: "High-risk actions only: the phrase the first confirm_action answered, as the person typed it" } }, required: ["confirmationId"], additionalProperties: false },
+      "Carry out an action prepared by propose_change or a propose_… tool, ONLY after the person saw its summary and explicitly said yes. Single use, valid 10 minutes. A high-risk action is not carried out here: it then waits for the person to click Approve in the hub (AI Connector > Waiting for your approval) within 24 hours; tell them so.",
+    inputSchema: { type: "object", properties: { confirmationId: { type: "string" } }, required: ["confirmationId"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
   {

@@ -456,7 +456,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     checkBefore: ["You are signed in to the hub with your own account (not a shared one)."],
     result: ["The AI reads the hub as you: the same tickets, pages and permissions you have."],
     warnings: [
-      "Changes (a ticket, comment, assign / status, a meeting, anything else your own login may change) happen only if the admin switched that module on, and only after you confirm each one. High-risk ones also need a typed phrase.",
+      "Changes (a ticket, comment, assign / status, a meeting, anything else your own login may change) happen only if the admin switched that module on, and only after you confirm each one. High-risk ones (deletes, cancels, money, users and roles) are never done from the chat: they wait on the AI Connector page for your own Approve, for 24 hours.",
       "Every lookup is logged for the admin (\"Recent lookups\").",
     ],
     undo: "\"Disconnect\" cuts the app immediately.",
@@ -544,7 +544,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     warnings: [
       // routes/mcp/admin-dashboard.ts: "Admins see everything - pick a staff account." (leak check)
       "The leak check refuses admin accounts (admins see everything): pick a staff account.",
-      "High-risk actions (deletes, cancels, money, users and roles, sign-in settings) need the High-risk switch as well as their module, and a typed phrase from the person. Passwords, sign-in and file uploads never go through the AI.",
+      "High-risk actions (deletes, cancels, money, users and roles) need the High-risk switch as well as their module, and are never done from the chat: after the person confirms, the action waits on their AI Connector page until they click Approve (24 hours, then it lapses). Passwords, sign-in, the sign-in email, new user accounts and file uploads never go through the AI.",
     ],
     undo: "\"Remove\" access, or switch an action off again.",
     approvals: [],

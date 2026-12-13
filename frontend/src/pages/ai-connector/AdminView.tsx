@@ -20,7 +20,7 @@ function ActionSwitches({ a, busy, onSet }: { a: ActionsState; busy: string | nu
   return (
     <Section
       title="AI actions"
-      sub={`Off by default. Each change is shown to the person first (before and after) and needs their yes; one confirmation does one change, valid ${a.confirmMinutes} minutes. High-risk ones also need a typed phrase. At most ${a.perDay} confirmed actions per person a day${a.perDayHigh ? `, ${a.perDayHigh} of them high-risk` : ""}. Every action is in the lookups list below and in the Audit trail as AI Connector.`}
+      sub={`Off by default. Each change is shown to the person first (before and after) and needs their yes; one confirmation does one change, valid ${a.confirmMinutes} minutes. High-risk ones are never done from the chat: the person approves each one on this page (24 hours, then it lapses). At most ${a.perDay} confirmed actions per person a day${a.perDayHigh ? `, ${a.perDayHigh} of them high-risk` : ""}. Every action is in the lookups list below and in the Audit trail as AI Connector.`}
     >
       <div className="divide-y divide-line">
         <Toggle

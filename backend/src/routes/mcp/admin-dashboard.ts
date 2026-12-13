@@ -116,7 +116,7 @@ async function actionsState(db: ReturnType<typeof mcpDbOf>) {
       {
         key: HIGH_SWITCH,
         label: "High-risk actions (deletes, cancels, money, users and roles, sign-in settings)",
-        hint: "Needs its module switch too, and the person types a confirmation phrase before it runs.",
+        hint: "Needs its module switch too. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses).",
         enabled: actionSwitches.high,
       },
     ],

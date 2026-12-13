@@ -74,15 +74,16 @@ test("catalog: ids and routes are unique, snake case, and each entry is complete
   }
 });
 
-test("catalog: risk rules hold (deletes, cancels, money, users, roles and sign-in settings are high)", () => {
+test("catalog: risk rules hold (deletes, cancels, money, users and roles are high; new users and the sign-in email are excluded)", () => {
   const writable = WRITE_CATALOG.filter((entry) => entry.tier !== "excluded");
   for (const entry of writable) {
     if (entry.method === "DELETE" || entry.kind === "delete" || /cancel/.test(entry.id)) assert.equal(entry.tier, "high", entry.id);
     if (["users", "roles"].includes(entry.module)) assert.equal(entry.tier, "high", entry.id);
     if (entry.module === "billing" && entry.id !== "billing_usage_refresh") assert.equal(entry.tier, "high", `${entry.id}: money`);
   }
-  assert.equal(writable.find((entry) => entry.id === "account_update").tier, "high", "sign-in email");
-  for (const id of ["account_password", "users_reset_password", "auth_login", "mcp_oauth_token", "meetings_files", "ai_connector_switches"]) {
+  const account = writable.find((entry) => entry.id === "account_update");
+  assert.deepEqual(Object.keys(account.body), ["name"], "the sign-in email is never changed through the AI");
+  for (const id of ["users_create", "ai_connector_approve", "ai_connector_reject", "account_password", "users_reset_password", "auth_login", "mcp_oauth_token", "meetings_files", "ai_connector_switches"]) {
     assert.equal(WRITE_CATALOG.find((entry) => entry.id === id).tier, "excluded", id);
   }
   for (const entry of WRITE_CATALOG.filter((candidate) => candidate.path.startsWith("/api/v1/sys/") || candidate.path.startsWith("/api/mcp") || candidate.path.startsWith("/api/v1/auth/"))) {

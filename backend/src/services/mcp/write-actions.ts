@@ -2,7 +2,7 @@
 // to the hub's own route AS the person, so the route's need(...) and record checks run again. The catalog (write-catalog.ts) says
 // which routes exist and how risky they are. The fence (arm / take) lives here so dev-auth.ts can load it with no other runtime imports.
 import type { McpDb } from "./db";
-import { takeSlots } from "./store.ts";
+import { slotPicksSql, slotStepsSql, slotValues, type Slot } from "./store.ts";
 import type { AuditActor } from "../audit/audit-core.ts";
 
 import { asRecord, asText, type UnknownRecord } from "./coerce.ts";
@@ -29,6 +29,11 @@ import {
 } from "./write-catalog.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
+// A high-risk proposal waits this long for the person's Approve in the hub, then lapses and never runs.
+export const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
+// Every value is shown whole; one this long (or binary) is refused instead of being cut.
+export const MAX_SHOWN_VALUE = 4000;
+export const APPROVALS_PAGE = "/ai-connector#approvals";
 export const MAIN_SWITCH = "actions_enabled";
 export const SWITCH_KEYS: readonly string[] = [MAIN_SWITCH, HIGH_SWITCH, ...WRITE_MODULES.map(moduleSwitchKey)];
 
@@ -79,17 +84,56 @@ export function takeConfirmedAction(actionId: string | undefined | null, tokenId
 
 export type PendingRow = { kind: string; tier: Tier; payload: UnknownRecord; summary: string; firstConfirmedAt: string | null };
 
+// Who may claim a proposal: the connector (normal tier, same token, never one waiting for approval) or the person in
+// the hub's own screen (high tier, only once it waits for approval).
+export type ClaimMode = { by: "connector"; tokenId: string } | { by: "app" };
+export type ClaimResult = { ok: true; row: PendingRow } | { ok: false; reason: "gone" } | { ok: false; reason: "limit"; fullSlot: number };
+
+// A high-risk proposal as the approval screen shows it.
+export type ApprovalRow = {
+  id: string;
+  kind: string;
+  summary: string;
+  payload: UnknownRecord;
+  proposedAt: string | null;
+  waitingSince: string | null;
+  expiresAt: string | null;
+  usedAt: string | null;
+  cancelledAt: string | null;
+  resultStatus: number | null;
+  resultNote: string;
+  clientName: string;
+  redirectUris: string;
+};
+
 export interface ActionStore {
   switches(): Promise<WriteSwitches>;
   confirmedSince(userId: number, sinceIso: string): Promise<{ total: number; high: number }>;
-  // -1 when every slot was taken, else the index of the full one (writeSlots order).
-  takeWriteSlots(slots: { key: string; limit: number; ttlMs: number }[]): Promise<number>;
   create(action: { id: string; tokenId: string; userId: number; kind: string; tier: Tier; payload: UnknownRecord; summary: string; expiresAt: string }): Promise<void>;
   peek(id: string, tokenId: string, userId: number, nowIso: string): Promise<PendingRow | null>;
-  markFirstConfirm(id: string, tokenId: string, userId: number, nowIso: string): Promise<boolean>;
-  claim(id: string, tokenId: string, userId: number, nowIso: string): Promise<PendingRow | null>;
+  // A high-risk proposal the connector confirmed: now it waits (until untilIso) for the person's click in the hub.
+  markAwaiting(id: string, tokenId: string, userId: number, nowIso: string, untilIso: string): Promise<boolean>;
+  peekAwaiting(id: string, userId: number, nowIso: string): Promise<PendingRow | null>;
+  // ONE statement: the proposal is claimed and the day's slots taken together, or neither (writeSlots order).
+  claim(id: string, userId: number, mode: ClaimMode, nowIso: string, slots: Slot[]): Promise<ClaimResult>;
+  awaiting(userId: number, sinceIso: string): Promise<ApprovalRow[]>;
+  reject(id: string, userId: number, nowIso: string): Promise<PendingRow | null>;
   finish(id: string, status: number, note: string): Promise<void>;
   cancel(id: string, tokenId: string, userId: number, nowIso: string): Promise<boolean>;
+}
+
+const CLAIM_COLUMNS = ["kind", "tier", "payload_json", "summary", "first_confirmed_at"];
+
+// The claim and the daily slots in one statement: the proposal row is locked first (FOR UPDATE), each slot is taken only
+// if the step before it succeeded, and the row is marked used only if the last slot was taken. Two confirms at once:
+// the second waits on the lock, then finds the row used and takes no slot.
+export function claimSql(mode: ClaimMode, slotCount: number): string {
+  const who = mode.by === "connector" ? "token_id = ? AND tier = 'normal' AND first_confirmed_at IS NULL" : "tier = 'high' AND first_confirmed_at IS NOT NULL";
+  const last = slotCount ? `s${slotCount - 1}` : "target";
+  return `WITH target AS (
+      SELECT id FROM mcp_pending_actions WHERE id = ? AND user_id = ? AND ${who} AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ? FOR UPDATE),
+    ${[...slotStepsSql(slotCount, "target"), `claimed AS (UPDATE mcp_pending_actions SET used_at = ? WHERE id IN (SELECT id FROM target) AND EXISTS (SELECT 1 FROM ${last}) RETURNING ${CLAIM_COLUMNS.join(", ")})`].join(",\n    ")}
+    SELECT (SELECT COUNT(*) FROM target) AS found${slotCount ? `, ${slotPicksSql(slotCount)}` : ""}, ${CLAIM_COLUMNS.map((column) => `(SELECT ${column} FROM claimed) AS ${column}`).join(", ")}`;
 }
 
 const parsePayload = (raw: unknown): UnknownRecord => {
@@ -118,7 +162,6 @@ export function mcpActionStore(db: McpDb): ActionStore {
         return NO_WRITE_SWITCHES;
       }
     },
-    takeWriteSlots: (slots) => takeSlots(db, slots),
     async confirmedSince(userId, sinceIso) {
       const countRow = await db
         .prepare("SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE tier = 'high') AS high FROM mcp_pending_actions WHERE user_id = ? AND used_at >= ?")
@@ -132,7 +175,7 @@ export function mcpActionStore(db: McpDb): ActionStore {
           `INSERT INTO mcp_pending_actions (id, token_id, user_id, kind, tier, payload_json, summary, created_at, expires_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(action.id, action.tokenId, action.userId, action.kind, action.tier, JSON.stringify(action.payload), action.summary.slice(0, 4000), new Date().toISOString(), action.expiresAt)
+        .bind(action.id, action.tokenId, action.userId, action.kind, action.tier, JSON.stringify(action.payload), action.summary, new Date().toISOString(), action.expiresAt)
         .run();
     },
     async peek(id, tokenId, userId, nowIso) {
@@ -142,20 +185,66 @@ export function mcpActionStore(db: McpDb): ActionStore {
         .first<UnknownRecord>();
       return pendingRow ? rowOf(pendingRow) : null;
     },
-    async markFirstConfirm(id, tokenId, userId, nowIso) {
+    async markAwaiting(id, tokenId, userId, nowIso, untilIso) {
       const updateResult = await db
-        .prepare(`UPDATE mcp_pending_actions SET first_confirmed_at = ? WHERE id = ? AND token_id = ? AND user_id = ? AND first_confirmed_at IS NULL AND ${LIVE}`)
-        .bind(nowIso, id, tokenId, userId, nowIso)
+        .prepare(`UPDATE mcp_pending_actions SET first_confirmed_at = ?, expires_at = ? WHERE id = ? AND token_id = ? AND user_id = ? AND tier = 'high' AND first_confirmed_at IS NULL AND ${LIVE}`)
+        .bind(nowIso, untilIso, id, tokenId, userId, nowIso)
         .run();
       return updateResult.count > 0;
     },
-    async claim(id, tokenId, userId, nowIso) {
-      // Single use: the UPDATE … RETURNING claims the row or returns nothing.
-      const claimedRow = await db
-        .prepare(`UPDATE mcp_pending_actions SET used_at = ? WHERE id = ? AND token_id = ? AND user_id = ? AND ${LIVE} RETURNING kind, tier, payload_json, summary, first_confirmed_at`)
-        .bind(nowIso, id, tokenId, userId, nowIso)
+    async peekAwaiting(id, userId, nowIso) {
+      const pendingRow = await db
+        .prepare(`SELECT kind, tier, payload_json, summary, first_confirmed_at FROM mcp_pending_actions WHERE id = ? AND user_id = ? AND tier = 'high' AND first_confirmed_at IS NOT NULL AND ${LIVE}`)
+        .bind(id, userId, nowIso)
         .first<UnknownRecord>();
-      return claimedRow ? rowOf(claimedRow) : null;
+      return pendingRow ? rowOf(pendingRow) : null;
+    },
+    async claim(id, userId, mode, nowIso, slots) {
+      const values = [id, userId, ...(mode.by === "connector" ? [mode.tokenId] : []), nowIso, ...slotValues(slots, Date.parse(nowIso)), nowIso];
+      const claimRow = await db.prepare(claimSql(mode, slots.length)).bind(...values).first<UnknownRecord>();
+      if (!claimRow || Number(claimRow.found) === 0) return { ok: false, reason: "gone" };
+      const fullSlot = slots.findIndex((_slot, index) => claimRow[`s${index}`] === null || claimRow[`s${index}`] === undefined);
+      if (fullSlot >= 0) return { ok: false, reason: "limit", fullSlot };
+      return claimRow.kind === null || claimRow.kind === undefined ? { ok: false, reason: "gone" } : { ok: true, row: rowOf(claimRow) };
+    },
+    async awaiting(userId, sinceIso) {
+      const approvalRows = await db
+        .prepare(
+          `SELECT p.id, p.kind, p.summary, p.payload_json, p.created_at, p.first_confirmed_at, p.expires_at, p.used_at, p.cancelled_at, p.result_status, p.result_note, cl.client_name, cl.redirect_uris
+             FROM mcp_pending_actions p
+             LEFT JOIN mcp_tokens t ON t.id = p.token_id
+             LEFT JOIN mcp_oauth_clients cl ON cl.client_id = t.client_id
+            WHERE p.user_id = ? AND p.tier = 'high' AND p.first_confirmed_at IS NOT NULL AND p.first_confirmed_at > ?
+            ORDER BY p.first_confirmed_at DESC LIMIT 50`,
+        )
+        .bind(userId, sinceIso)
+        .all<UnknownRecord>();
+      return approvalRows.results.map((row) => ({
+        id: asText(row.id),
+        kind: asText(row.kind),
+        summary: asText(row.summary),
+        payload: parsePayload(row.payload_json),
+        proposedAt: isoOrNull(row.created_at),
+        waitingSince: isoOrNull(row.first_confirmed_at),
+        expiresAt: isoOrNull(row.expires_at),
+        usedAt: isoOrNull(row.used_at),
+        cancelledAt: isoOrNull(row.cancelled_at),
+        resultStatus: row.result_status === null || row.result_status === undefined ? null : Number(row.result_status),
+        resultNote: asText(row.result_note),
+        clientName: asText(row.client_name),
+        redirectUris: asText(row.redirect_uris) || "[]",
+      }));
+    },
+    async reject(id, userId, nowIso) {
+      const rejectedRow = await db
+        .prepare(
+          `UPDATE mcp_pending_actions SET cancelled_at = ?, result_note = 'rejected in the hub', payload_json = '{}'
+            WHERE id = ? AND user_id = ? AND tier = 'high' AND first_confirmed_at IS NOT NULL AND ${LIVE}
+            RETURNING ${CLAIM_COLUMNS.join(", ")}`,
+        )
+        .bind(nowIso, id, userId, nowIso)
+        .first<UnknownRecord>();
+      return rejectedRow ? rowOf(rejectedRow) : null;
     },
     async finish(id, status, note) {
       // Keep the outcome; drop the payload (comment / description text) once it ran.
@@ -236,8 +325,19 @@ const NOISE = new Set(["updatedAt", "updated_at", "updatedBy", "updated_by", "la
 const display = (fieldValue: unknown): string => {
   if (fieldValue === undefined) return "(none)";
   if (fieldValue === null || fieldValue === "") return "(empty)";
-  return clip(typeof fieldValue === "string" ? fieldValue : JSON.stringify(fieldValue), 300);
+  return typeof fieldValue === "string" ? fieldValue : JSON.stringify(fieldValue);
 };
+
+const BINARY = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/;
+
+// Why a value cannot be shown whole, or null. Nothing in a summary or on the approval screen is ever cut short.
+export function unshowable(key: string, fieldValue: unknown): string | null {
+  if (fieldValue === undefined || fieldValue === null) return null;
+  const shown = typeof fieldValue === "string" ? fieldValue : JSON.stringify(fieldValue);
+  if (BINARY.test(shown)) return `${key} holds binary data, which cannot be shown for confirmation. Make this change in the hub instead.`;
+  if (shown.length > MAX_SHOWN_VALUE) return `${key} is ${shown.length} characters, more than the ${MAX_SHOWN_VALUE} that can be shown whole for confirmation. Make this change in the hub instead.`;
+  return null;
+}
 const same = (left: unknown, right: unknown) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 
 type Target = { params: Record<string, string>; label: string };
@@ -284,17 +384,12 @@ const RECORD_NAME_FIELDS = ["code", "title", "name", "nickname", "vendor", "user
 const recordName = (record: UnknownRecord | null): string => {
   if (!record) return "";
   const key = RECORD_NAME_FIELDS.find((name) => typeof record[name] === "string" && record[name]);
-  return key ? ` "${clip(asText(record[key]), 80)}"` : "";
+  // A long name is left out rather than cut; the values below are always whole.
+  return key && asText(record[key]).length <= 200 ? ` "${asText(record[key])}"` : "";
 };
 
-export function confirmPhrase(entry: CatalogEntry, targetLabel: string): string {
-  const verb = entry.kind === "delete" ? "DELETE" : entry.kind === "create" ? "CREATE" : entry.kind === "update" ? "CHANGE" : (entry.verb ?? entry.id.split("_").pop() ?? "RUN").toUpperCase();
-  return `${verb} ${entry.entity.replace(/_/g, " ").toUpperCase()} ${targetLabel.toUpperCase()}`.replace(/\s+/g, " ").trim();
-}
-const samePhrase = (given: unknown, phrase: string) => asText(given).replace(/\s+/g, " ").trim().toUpperCase() === phrase;
-
 export type ProposeOutcome =
-  | { ok: true; confirmationId: string; action: string; tier: Tier; target: string; summary: string; before: UnknownRecord | null; after: UnknownRecord | "deleted"; warnings: string[]; expiresInMinutes: number; secondConfirmation: boolean }
+  | { ok: true; confirmationId: string; action: string; tier: Tier; target: string; summary: string; before: UnknownRecord | null; after: UnknownRecord | "deleted"; warnings: string[]; expiresInMinutes: number; approval: "chat" | "in_app" }
   | { ok: false; text: string; status: number; target: string };
 
 export type ProposeExtras = { lines?: string[]; warnings?: string[] };
@@ -324,7 +419,8 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   let before: UnknownRecord | null = null;
   let after: UnknownRecord | "deleted";
   if (entry.kind === "delete") {
-    before = record ? seenFields(entry, record, {}) : null;
+    // What is deleted is the whole record; a field too long to show is named with its length (it is not a value being set).
+    before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, was]) => [key, unshowable(key, was) ? `(${display(was).length} characters, deleted with the record)` : was])) : null;
     after = "deleted";
     lines.push(`Delete ${entry.entity.replace(/_/g, " ")} ${target.label}${recordName(record)}: it will be gone for good.`);
   } else if (entry.kind === "create") {
@@ -343,10 +439,16 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     if (entry.kind === "update" && Object.keys(body).length && !lines.length) return refuse(`Nothing to change: ${entry.entity.replace(/_/g, " ")} ${target.label} already has those values.`, 400, targetName);
     if (entry.kind === "action") lines.unshift(`${(entry.verb ?? entry.id).replace(/^./, (first) => first.toUpperCase())} ${entry.entity.replace(/_/g, " ")} ${target.label}${recordName(record)}.`);
   }
-  const phrase = entry.tier === "high" ? confirmPhrase(entry, target.label) : "";
+  const shownValues: [string, unknown][] = [...Object.entries(body), ...Object.entries(before ?? {}).map(([key, was]): [string, unknown] => [`${key} (now)`, was])];
+  for (const [key, fieldValue] of shownValues) {
+    const tooBig = unshowable(key, fieldValue);
+    if (tooBig) return refuse(`Not proposed: ${tooBig}`, 400, targetName);
+  }
   const warnings = [...(extras.warnings ?? [])];
   if (entry.openWorld) warnings.push("This sends something outside the hub (email or another service).");
-  if (entry.tier === "high") warnings.push("High risk: confirm_action asks for a second confirmation (a short phrase the person repeats) before it runs.");
+  if (entry.tier === "high") {
+    warnings.push(`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${APPROVAL_TTL_MS / 3_600_000} hours.`);
+  }
   const summary = [
     `${entry.summary} As ${deps.userName}.`,
     `Action: ${entry.id} (${entry.tier} risk). Target: ${entry.entity.replace(/_/g, " ")} ${target.label}${recordName(record)}.`,
@@ -362,18 +464,27 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     userId: deps.userId,
     kind: entry.id,
     tier: entry.tier === "high" ? "high" : "normal",
-    payload: { path, params: target.params, label: target.label, body, ...(record && entry.kind !== "create" ? { seen: seenFields(entry, record, body) } : {}), ...(phrase ? { phrase } : {}) },
+    // before / after ride along whole, for the approval screen.
+    payload: { path, params: target.params, label: target.label, body, before, after, ...(record && entry.kind !== "create" ? { seen: seenFields(entry, record, body) } : {}) },
     summary,
     expiresAt: new Date(now + ACTION_TTL_MS).toISOString(),
   });
-  return { ok: true, confirmationId, action: entry.id, tier: entry.tier, target: targetName, summary, before, after, warnings, expiresInMinutes: ACTION_TTL_MS / 60_000, secondConfirmation: entry.tier === "high" };
+  return { ok: true, confirmationId, action: entry.id, tier: entry.tier, target: targetName, summary, before, after, warnings, expiresInMinutes: ACTION_TTL_MS / 60_000, approval: entry.tier === "high" ? "in_app" : "chat" };
 }
 
-const redactedReply = (body: unknown): UnknownRecord => {
-  const record = { ...asRecord(body) };
-  for (const key of Object.keys(record)) if (/password|secret|token|api_?key/i.test(key)) record[key] = "(not shown: see the hub)";
-  return record;
-};
+const SECRET_FIELD = /password|secret|token|api_?key/i;
+
+// Every level, arrays included: a password nested in { user: { password } } or [{ token }] is hidden too.
+export function redactDeep(node: unknown, depth = 0): unknown {
+  if (depth > 40) return null;
+  if (Array.isArray(node)) return node.map((element) => redactDeep(element, depth + 1));
+  if (node && typeof node === "object") {
+    return Object.fromEntries(Object.entries(node as UnknownRecord).map(([key, child]) => [key, SECRET_FIELD.test(key) ? "(not shown: see the hub)" : redactDeep(child, depth + 1)]));
+  }
+  return node;
+}
+
+export const redactedReply = (body: unknown): UnknownRecord => asRecord(redactDeep(asRecord(body)));
 
 function describeWrite(entry: CatalogEntry, label: string, reply: Reply): { ok: boolean; text: string } {
   if (reply.status >= 200 && reply.status < 300) {
@@ -386,7 +497,7 @@ function describeWrite(entry: CatalogEntry, label: string, reply: Reply): { ok: 
   return { ok: false, text: `Not done - the hub answered: ${errText(reply.body, reply.status)}` };
 }
 
-export async function confirmAction(deps: ActionDeps, raw: unknown, secondConfirmation?: unknown): Promise<Outcome> {
+export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
   const confirmationId = asText(raw).trim();
   let target = `confirm:${confirmationId.slice(0, 40)}`;
   const fail = (text: string, status: number): Outcome => ({ ok: false, text, status, target });
@@ -409,26 +520,56 @@ export async function confirmAction(deps: ActionDeps, raw: unknown, secondConfir
   const switchOff = switchRefusal(entry, await deps.store.switches());
   if (switchOff) return fail(switchOff, 403);
   if (!holdsNeeds(deps.perms, entry.needs)) return fail(`Not available to your role: ${entry.id} needs a permission you no longer have.`, 403);
-  const limit = dailyLimitRefusal(entry.tier, await deps.store.confirmedSince(deps.userId, myDayStartIso(now)));
-  if (limit) return fail(limit, 429);
 
-  const phrase = asText(pending.payload.phrase);
+  // High risk is never carried out from the chat: it waits for the person's own click in the hub. No code or phrase
+  // comes back here, so the AI app cannot approve it on its own.
   if (entry.tier === "high") {
+    const until = new Date(now + APPROVAL_TTL_MS).toISOString();
     if (!pending.firstConfirmedAt) {
-      await deps.store.markFirstConfirm(confirmationId, deps.tokenId, deps.userId, nowIso);
-      return {
-        ok: true,
-        status: 202,
-        target,
-        text: `Not done yet: this is a high-risk action. Ask the person to type exactly: ${phrase}\nThen call confirm_action again with this confirmationId and second_confirmation set to what they typed.`,
-        details: { secondConfirmationNeeded: true, phrase },
-      };
+      await deps.store.markAwaiting(confirmationId, deps.tokenId, deps.userId, nowIso, until);
+      await deps.audit({
+        entity: entry.entity,
+        entityId: label,
+        action: "ai_proposed",
+        before: null,
+        after: { actionId: entry.id, confirmationId, waitingUntil: until },
+        note: `AI connector proposed ${entry.id} (high risk); waiting for approval in the hub`,
+      });
     }
-    if (!samePhrase(secondConfirmation, phrase)) return fail(`Not done: second_confirmation must be exactly "${phrase}".`, 400);
+    return {
+      ok: true,
+      status: 202,
+      target,
+      text: `Not done yet, and nothing was changed: ${entry.id} is high risk, so it is never carried out from the chat. ${deps.userName} must open the hub (${deps.origin}${APPROVALS_PAGE}: AI Connector > Waiting for your approval) and click Approve within ${APPROVAL_TTL_MS / 3_600_000} hours. Reject, or letting it lapse, changes nothing.`,
+      details: { awaitingApproval: true, where: `${deps.origin}${APPROVALS_PAGE}` },
+    };
   }
 
-  const claimed = await deps.store.claim(confirmationId, deps.tokenId, deps.userId, nowIso);
-  if (!claimed) return fail(gone, 404);
+  const limit = dailyLimitRefusal(entry.tier, await deps.store.confirmedSince(deps.userId, myDayStartIso(now)));
+  if (limit) return fail(limit, 429);
+  const claimed = await claimWithLimit(deps, confirmationId, entry, { by: "connector", tokenId: deps.tokenId }, now);
+  if (!claimed.ok) return fail(claimed.reason === "gone" ? gone : claimed.text, claimed.status);
+  return runClaimed(deps, confirmationId, entry, claimed.row, now, `AI connector: ${entry.id}, confirmation ${confirmationId}`);
+}
+
+async function claimWithLimit(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, mode: ClaimMode, now: number): Promise<{ ok: true; row: PendingRow } | { ok: false; reason: "gone" | "limit" | "down"; text: string; status: number }> {
+  let claim: ClaimResult;
+  try {
+    claim = await deps.store.claim(confirmationId, deps.userId, mode, new Date(now).toISOString(), writeSlots(deps.userId, entry.tier === "high" ? "high" : "normal", now));
+  } catch (error) {
+    console.error("[mcp] claim / write limiter failed:", error);
+    return { ok: false, reason: "down", text: "Not done - the AI connector could not check today's action limit just now. Try again in a minute.", status: 503 };
+  }
+  if (claim.ok) return claim;
+  if (claim.reason === "gone") return { ok: false, reason: "gone", text: "", status: 404 };
+  return { ok: false, reason: "limit", text: writeSlotRefusal(entry.tier === "high" ? "high" : "normal", claim.fullSlot) ?? "Daily limit reached.", status: 429 };
+}
+
+// The one call, for a proposal already claimed (by the connector, or by the person's Approve in the hub).
+async function runClaimed(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, claimed: PendingRow, now: number, note: string): Promise<Outcome> {
+  const label = asText(claimed.payload.label);
+  const target = `${entry.id}:${label}`;
+  const fail = (text: string, status: number): Outcome => ({ ok: false, text, status, target });
   const params = Object.fromEntries(Object.entries(asRecord(claimed.payload.params)).map(([key, paramValue]) => [key, asText(paramValue)]));
   const body = asRecord(claimed.payload.body);
   const path = fillPath(entry, params);
@@ -454,21 +595,6 @@ export async function confirmAction(deps: ActionDeps, raw: unknown, secondConfir
     }
   }
 
-  // The early count above answers quickly; this is the one that holds when two confirms race for the last slot.
-  let fullSlot: number;
-  try {
-    fullSlot = await deps.store.takeWriteSlots(writeSlots(deps.userId, entry.tier, now));
-  } catch (error) {
-    console.error("[mcp] write limiter failed:", error);
-    await deps.store.finish(confirmationId, 503, "limiter failed");
-    return fail("Not done - the AI connector could not check today's action limit just now. Propose it again in a minute.", 503);
-  }
-  const slotRefused = writeSlotRefusal(entry.tier, fullSlot);
-  if (slotRefused) {
-    await deps.store.finish(confirmationId, 429, "daily limit");
-    return fail(slotRefused, 429);
-  }
-
   let writeReply: Reply;
   try {
     writeReply = await deps.write(confirmationId, { method: entry.method, path, body });
@@ -477,7 +603,7 @@ export async function confirmAction(deps: ActionDeps, raw: unknown, secondConfir
   }
   const written = describeWrite(entry, label, writeReply);
   if (!written.ok) {
-    await deps.store.finish(confirmationId, writeReply.status, clip(written.text, 200));
+    await deps.store.finish(confirmationId, writeReply.status, written.text);
     return { ok: false, text: written.text, status: writeReply.status, target };
   }
 
@@ -498,10 +624,43 @@ export async function confirmAction(deps: ActionDeps, raw: unknown, secondConfir
     action: entry.id,
     before,
     after: after === "deleted" ? { deleted: true, ...trail } : { ...after, ...trail },
-    note: `AI connector: ${entry.id}, confirmation ${confirmationId}`,
+    note,
   });
   await deps.store.finish(confirmationId, writeReply.status, "done");
   return { ok: true, text: written.text, status: writeReply.status, target, details: { action: entry.id, tier: entry.tier, before, after, result: redactedReply(writeReply.body) } };
+}
+
+// The person's Approve in the hub's own screen (their normal session, never the connector token): only the person who
+// proposed it, only while it waits, once. The write goes through the route as them, with the same stale check.
+export async function approveAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
+  const confirmationId = asText(raw).trim();
+  const fail = (text: string, status: number): Outcome => ({ ok: false, text, status, target: `approve:${confirmationId.slice(0, 40)}` });
+  if (!ACTION_ID.test(confirmationId)) return fail("Unknown AI action.", 400);
+  const now = deps.now?.() ?? Date.now();
+  const pending = await deps.store.peekAwaiting(confirmationId, deps.userId, new Date(now).toISOString());
+  const gone = "This AI action is not waiting for your approval: it was already approved or rejected, it lapsed, or someone else proposed it.";
+  if (!pending) return fail(gone, 404);
+  const entry = catalogEntry(pending.kind);
+  if (!entry || entry.tier !== "high") return fail("This action is not one that can be approved here.", 400);
+  const switchOff = switchRefusal(entry, await deps.store.switches());
+  if (switchOff) return fail(switchOff, 403);
+  if (!holdsNeeds(deps.perms, entry.needs)) return fail(`You no longer have the permission ${entry.id} needs.`, 403);
+  const claimed = await claimWithLimit(deps, confirmationId, entry, { by: "app" }, now);
+  if (!claimed.ok) return fail(claimed.reason === "gone" ? gone : claimed.text, claimed.status);
+  const label = asText(claimed.row.payload.label);
+  await deps.audit({ entity: entry.entity, entityId: label, action: "ai_approved", before: null, after: { actionId: entry.id, confirmationId }, note: `Approved in the hub by ${deps.userName}` });
+  return runClaimed(deps, confirmationId, entry, claimed.row, now, `AI connector proposal ${confirmationId} (${entry.id}), approved in the hub by ${deps.userName}`);
+}
+
+export async function rejectAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
+  const confirmationId = asText(raw).trim();
+  const target = `reject:${confirmationId.slice(0, 40)}`;
+  if (!ACTION_ID.test(confirmationId)) return { ok: false, text: "Unknown AI action.", status: 400, target };
+  const rejected = await deps.store.reject(confirmationId, deps.userId, new Date(deps.now?.() ?? Date.now()).toISOString());
+  if (!rejected) return { ok: false, text: "This AI action is not waiting for your approval.", status: 404, target };
+  const entry = catalogEntry(rejected.kind);
+  await deps.audit({ entity: entry?.entity ?? "ai_action", entityId: confirmationId, action: "ai_rejected", before: null, after: { actionId: rejected.kind, confirmationId }, note: `Rejected in the hub by ${deps.userName}; nothing was changed` });
+  return { ok: true, text: "Rejected. Nothing was changed.", status: 200, target };
 }
 
 const ID_KEYS = ["code", "id", "key"] as const;
@@ -560,7 +719,7 @@ export function listWriteActions(perms: readonly string[], switches: WriteSwitch
     actions,
     switchedOff,
     notPermitted: notPermitted.slice(0, 60),
-    how: "Use a propose_… tool when one fits, otherwise propose_change {action_id, target, changes}. Nothing changes until the person says yes and you call confirm_action; high-risk actions need a second confirmation phrase.",
+    how: "Use a propose_… tool when one fits, otherwise propose_change {action_id, target, changes}. Nothing changes until the person says yes and you call confirm_action. A high-risk action is never carried out from the chat: after confirm_action it waits for the person's Approve in the hub.",
     limits: { perDay: WRITE_LIMITS.normal, highRiskPerDay: WRITE_LIMITS.high, confirmMinutes: ACTION_TTL_MS / 60_000 },
   };
 }

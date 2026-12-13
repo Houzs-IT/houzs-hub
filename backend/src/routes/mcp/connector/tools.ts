@@ -233,6 +233,19 @@ async function storedSize(c: Context<HonoEnv>, token: string, attachmentId: numb
   return { status: probe.status, size: probe.ok ? sizeFromHeaders(probe.headers) : null };
 }
 
+// An approved high-risk action runs as the signed-in person's own hub session (their cookie), never the connector token:
+// the route sees an ordinary staff request and applies every check it applies in the browser.
+export async function innerAsPerson(raw: Request, env: Env, ctx: unknown, db: unknown, route: { method: string; path: string; body?: unknown }): Promise<{ status: number; body: unknown }> {
+  if (!appRef) throw new Error("MCP app not initialised");
+  if (route.path.split("?")[0].includes("%")) return { status: 400, body: { error: "Invalid path" } };
+  const headers: Record<string, string> = { cookie: raw.headers.get("cookie") ?? "", accept: "application/json" };
+  if (route.body !== undefined) headers["content-type"] = "application/json";
+  const req = new Request(new URL(raw.url).origin + route.path, { method: route.method, headers, ...(route.body !== undefined ? { body: JSON.stringify(route.body) } : {}) });
+  if (db) lendDb(req, db);
+  const personResponse = await appRef.fetch(req, env, ctx);
+  return { status: personResponse.status, body: await personResponse.json().catch(() => null) };
+}
+
 // The one write a confirmed action makes: armed per token + method + path, taken once by dev-auth.ts.
 async function innerAction(c: Context<HonoEnv>, id: Identity, token: string, actionId: string, route: { method: string; path: string; body: unknown }): Promise<{ status: number; body: unknown }> {
   if (!appRef) throw new Error("MCP app not initialised");
@@ -632,10 +645,10 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     case "confirm_action":
     case "cancel_action": {
       const deps = actionDeps(c, store, id, token);
-      const actionResult = name === "confirm_action" ? await confirmAction(deps, args.confirmationId, args.second_confirmation) : await cancelAction(deps, args.confirmationId);
+      const actionResult = name === "confirm_action" ? await confirmAction(deps, args.confirmationId) : await cancelAction(deps, args.confirmationId);
       if (actionResult.ok && actionResult.status !== 202 && name === "confirm_action") answerCache.dropUser(id.user.id);
       const replyText = actionResult.details ? JSON.stringify({ result: actionResult.text, ...actionResult.details }) : actionResult.text;
-      const note = name === "confirm_action" ? (actionResult.status === 202 ? "second confirmation asked" : actionResult.ok ? "done" : `refused ${actionResult.status}`) : "";
+      const note = name === "confirm_action" ? (actionResult.status === 202 ? "waiting for approval in the hub" : actionResult.ok ? "done" : `refused ${actionResult.status}`) : "";
       return { result: text(replyText, !actionResult.ok), status: actionResult.status, note, target: actionResult.target };
     }
     case "whoami": {
