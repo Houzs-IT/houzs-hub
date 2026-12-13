@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   aiConnectorActor,
+  createdIdOf,
   armConfirmedAction,
   cancelAction,
   confirmAction,
@@ -343,6 +344,36 @@ test("audit: a confirmed write leaves who, before, after, the confirmationId and
   hub.perms = [];
   await confirmAction(deps(store, hub, { audits: d.audits, audit: d.audit, perms: ["it"] }), refused.confirmationId);
   assert.equal(d.audits.length, 1, "a refused write changes nothing and leaves no AI audit row");
+});
+
+test("audit: a confirmed create names the new record from the route's reply, else 'new' with the status", async () => {
+  const store = memStore();
+  const hub = fakeHub();
+  const d = deps(store, hub);
+  const ticket = await proposeChange(d, "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST VPN down" });
+  await confirmAction(d, ticket.confirmationId);
+  assert.equal(d.audits[0].entityId, "ZZ-0043");
+  assert.equal(d.audits[0].after.responseStatus, 201);
+
+  const withId = deps(store, hub, { write: async (id, req) => (req.path.endsWith("/comments") ? { status: 201, body: { id: 501 } } : hub.write(id, req)) });
+  const comment = await proposeChange(withId, "tickets_comment_add", "ZZ-0042", { body: "ZZTEST note", visibility: "internal" });
+  const done = await confirmAction(withId, comment.confirmationId);
+  assert.equal(done.ok, true, done.text);
+  assert.equal(withId.audits[0].entityId, "ZZ-0042", "a comment's row still names its ticket");
+  assert.equal(withId.audits[0].after.createdId, "501");
+
+  const noId = deps(store, hub, { write: async () => ({ status: 202, body: { ok: true } }) });
+  const booking = await proposeChange(noId, "meetings_create", undefined, { title: "ZZTEST sync", start: "2026-12-14T10:00:00+08:00", end: "2026-12-14T11:00:00+08:00" });
+  await confirmAction(noId, booking.confirmationId);
+  assert.equal(noId.audits[0].entityId, "new");
+  assert.equal(noId.audits[0].after.responseStatus, 202);
+
+  assert.equal(createdIdOf({ ok: true, ids: [12], created: 1 }), "12");
+  assert.equal(createdIdOf({ ids: [12, 13] }), "12,13");
+  assert.equal(createdIdOf({ ticket: { code: "ZZ-0099", title: "x" } }), "ZZ-0099");
+  assert.equal(createdIdOf({ id: 0 }), "0");
+  assert.equal(createdIdOf({ ok: true }), null);
+  assert.equal(createdIdOf(null), null);
 });
 
 test("daily limit: the one rule refuses past 30 a day, and past 10 high-risk", async () => {

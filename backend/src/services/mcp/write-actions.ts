@@ -455,16 +455,39 @@ export async function confirmAction(deps: ActionDeps, raw: unknown, secondConfir
     const reread = await readRecord(deps, entry, targetOf);
     after = reread.ok && reread.record ? seenFields(entry, reread.record, body) : redactedReply(writeReply.body);
   } else if (entry.kind !== "delete") after = { ...body, reply: redactedReply(writeReply.body) };
+  // A create's audit row names the record the route made, not "new"; without an id in the reply, the status says what the route answered.
+  // A create under a target (a comment on a ticket) keeps naming the target, and the new id rides along in after.
+  const createdId = entry.kind === "create" ? createdIdOf(writeReply.body) : null;
+  const ownRecord = paramNames(entry.path).length === 0;
+  const trail = { confirmationId, actionId: entry.id, ...(entry.kind === "create" ? { responseStatus: writeReply.status, ...(createdId ? { createdId } : {}) } : {}) };
   await deps.audit({
     entity: entry.entity,
-    entityId: entry.kind === "create" ? asText(asRecord(writeReply.body).code ?? asRecord(writeReply.body).id ?? label) : label,
+    entityId: ownRecord && createdId ? createdId : label,
     action: entry.id,
     before,
-    after: after === "deleted" ? { deleted: true, confirmationId, actionId: entry.id } : { ...after, confirmationId, actionId: entry.id },
+    after: after === "deleted" ? { deleted: true, ...trail } : { ...after, ...trail },
     note: `AI connector: ${entry.id}, confirmation ${confirmationId}`,
   });
   await deps.store.finish(confirmationId, writeReply.status, "done");
   return { ok: true, text: written.text, status: writeReply.status, target, details: { action: entry.id, tier: entry.tier, before, after, result: redactedReply(writeReply.body) } };
+}
+
+const ID_KEYS = ["code", "id", "key"] as const;
+
+// Create routes answer in a few shapes: { code }, { id }, { ids: [..] } (a repeating meeting) or the record under a name ({ ticket: { code } }).
+export function createdIdOf(replyBody: unknown): string | null {
+  const reply = asRecord(replyBody);
+  for (const key of ID_KEYS) {
+    const value = reply[key];
+    if ((typeof value === "string" && value) || typeof value === "number") return String(value);
+  }
+  if (Array.isArray(reply.ids) && reply.ids.length) return reply.ids.map((one) => asText(one)).join(",");
+  for (const nested of Object.values(reply)) {
+    if (!nested || typeof nested !== "object" || Array.isArray(nested)) continue;
+    const found = createdIdOf(Object.fromEntries(ID_KEYS.map((key) => [key, asRecord(nested)[key]])));
+    if (found) return found;
+  }
+  return null;
 }
 
 export async function cancelAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
