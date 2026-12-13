@@ -2,13 +2,20 @@ import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SysApp } from "../../../types";
 import { getDb } from "../../../db/client";
-import { MEETING_LIMITS, effStatus, history, isEnded, forViewer, inMeetingSql, mayReadMeetingContent, rows, seriesStarts } from "../../../services/meetings";
+import { MEETING_LIMITS, effStatus, history, isEnded, forViewer, inMeetingSql, mayReadMeetingContent, rows, seriesStarts, type MeetingRow } from "../../../services/meetings";
 import { cancelMeeting } from "../../../services/meetings/cancel-meeting";
 import { fillMeetLink } from "../../../services/meetings/google-meet";
 import { createMeetings, updateMeeting } from "../../../services/meetings/save-meeting";
-import { REPEAT, conflictReply, isIsoDate, loadActorKey, loadMeetingFor, loadSeriesFollowing, mayChange, maySee, msToIso, publicMeeting, readDraft } from "./meetings-shared";
+import { MEETING_COLS, REPEAT, conflictReply, getMeeting, isIsoDate, loadActorKey, loadMeetingFor, loadSeriesFollowing, mayChange, maySee, msToIso, publicMeeting, readDraft, withPeople, type MeetingWithPeople } from "./meetings-shared";
+import { audit, auditMany } from "../../../services/audit";
 
 const router = new Hono<SysApp>();
+
+const auditedMeeting = (meeting: MeetingWithPeople | null) => {
+  if (!meeting) return null;
+  const { status, startedAt, endedAt, ...kept } = publicMeeting(meeting, Date.now());
+  return { ...kept, status: meeting.status, startedAt, endedAt };
+};
 
 router.get("/meetings/:id{[0-9]+}", async (c) => {
   const db = getDb(c.env);
@@ -63,6 +70,8 @@ router.post("/meetings", async (c) => {
 
   const created = await createMeetings(c.env, db, { draft: meetingDraft, actor, organizer, people, starts, seriesId, createdIn: c.get("systemCode"), now });
   if (created.status === "clash") return (await conflictReply(c, db, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
+  const createdMeetings = created.ids.length ? await withPeople(db, await rows<MeetingRow>(db, sql`SELECT ${MEETING_COLS} FROM meetings WHERE id IN ${created.ids}`)) : [];
+  await auditMany(c, createdMeetings.map((createdMeeting) => ({ entity: "meeting", entityId: createdMeeting.id, action: "create", after: auditedMeeting(createdMeeting), note: seriesId ? `Series ${seriesId}` : null })), db);
   return c.json({ ok: true, ids: created.ids, created: created.ids.length, skipped: created.skipped, meetError: meet.meetError }, 201);
 });
 
@@ -92,6 +101,7 @@ router.patch("/meetings/:id{[0-9]+}", async (c) => {
 
   const updated = await updateMeeting(c.env, db, { meeting, targets, draft: meetingDraft, actor, scope, people, now });
   if (updated.status === "clash") return (await conflictReply(c, db, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
+  await audit(c, { entity: "meeting", entityId: meeting.id, action: "update", before: auditedMeeting(meeting), after: auditedMeeting(await getMeeting(db, meeting.id)), note: scope === "following" ? `This and following: ${updated.changed} changed` : null }, db);
   return c.json({ ok: true, changed: updated.changed, skipped: updated.skipped, meetError: meet.meetError });
 });
 
@@ -103,6 +113,7 @@ router.post("/meetings/:id{[0-9]+}/cancel", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { scope?: string };
   const ids = body.scope === "following" && meeting.series_id ? (await loadSeriesFollowing(db, meeting)).map((seriesMeeting) => seriesMeeting.id) : [meeting.id];
   await cancelMeeting(c.env, db, { meeting, ids, by: { kind: "staff", actor } });
+  await auditMany(c, ids.map((id) => ({ entity: "meeting", entityId: id, action: "cancel", before: id === meeting.id ? auditedMeeting(meeting) : null, after: { status: "cancelled" } })), db);
   return c.json({ ok: true, cancelled: ids.length });
 });
 
@@ -117,11 +128,13 @@ router.post("/meetings/:id{[0-9]+}/:act{start|end}", async (c) => {
     if (effStatus(meeting, now) === "live" && meeting.started_at) return c.json({ ok: true });
     await db.execute(sql`UPDATE meetings SET status = 'live', started_at = now(), updated_at = now() WHERE id = ${meeting.id}`);
     await history(db, meeting.id, actor, "started it");
+    await audit(c, { entity: "meeting", entityId: meeting.id, action: "start", before: { status: meeting.status }, after: { status: "live" } }, db);
   } else {
     // Ending early frees the room from now: the end time moves to now.
     const end = Math.max(meeting.starts_at.getTime() + MEETING_LIMITS.minEndedDurationMs, Math.min(meeting.ends_at.getTime(), now));
     await db.execute(sql`UPDATE meetings SET status = 'ended', ended_at = now(), ends_at = ${msToIso(end)}::timestamptz, updated_at = now() WHERE id = ${meeting.id}`);
     await history(db, meeting.id, actor, "ended it");
+    await audit(c, { entity: "meeting", entityId: meeting.id, action: "end", before: { status: meeting.status, end: meeting.ends_at.toISOString() }, after: { status: "ended", end: msToIso(end) } }, db);
   }
   return c.json({ ok: true });
 });
@@ -146,6 +159,7 @@ router.post("/meetings/:id{[0-9]+}/files", async (c) => {
     saved.push({ id: row.id, file_name: file.name });
   }
   await history(db, meeting.id, actor, `added ${saved.length === 1 ? saved[0].file_name : `${saved.length} files`}`);
+  await audit(c, { entity: "meeting", entityId: meeting.id, action: "file_add", after: { files: saved.map((file) => file.file_name) } }, db);
   return c.json({ ok: true, files: saved }, 201);
 });
 

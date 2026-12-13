@@ -5,6 +5,7 @@ import { need } from "../../middleware/dev-auth";
 import { runHealthChecks } from "../../services/health";
 import { nowIso } from "../../services/tickets";
 import type { DevApp } from "../../types";
+import { audit } from "../../services/audit";
 
 const health = new Hono<DevApp>();
 const targetsTable = schema.healthTargets;
@@ -75,6 +76,7 @@ health.post("/targets", need("health_edit"), async (c) => {
     .insert(targetsTable)
     .values({ ...(parsedTarget as object), name: parsedTarget.name as string, checkUrl: parsedTarget.checkUrl as string, createdAt: nowIso(), ...stamp(c.get("user").name) })
     .returning();
+  await audit(c, { entity: "health_target", entityId: row.id, action: "create", after: row });
   return c.json({ target: row }, 201);
 });
 
@@ -83,8 +85,10 @@ health.patch("/targets/:id", need("health_edit"), async (c) => {
   if (!Number.isInteger(id)) return c.json({ error: "System not found" }, 404);
   const parsedTarget = readTarget((await c.req.json().catch(() => ({}))) as Record<string, unknown>, false);
   if (typeof parsedTarget === "string") return c.json({ error: parsedTarget }, 400);
+  const [before] = await c.get("db").select().from(targetsTable).where(eq(targetsTable.id, id));
   const [row] = await c.get("db").update(targetsTable).set({ ...parsedTarget, ...stamp(c.get("user").name) }).where(eq(targetsTable.id, id)).returning();
   if (!row) return c.json({ error: "System not found" }, 404);
+  await audit(c, { entity: "health_target", entityId: id, action: "update", before, after: row });
   return c.json({ target: row });
 });
 
@@ -92,8 +96,9 @@ health.patch("/targets/:id", need("health_edit"), async (c) => {
 health.delete("/targets/:id", need("health_edit"), async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "System not found" }, 404);
-  const deleted = await c.get("db").delete(targetsTable).where(eq(targetsTable.id, id)).returning({ id: targetsTable.id });
+  const deleted = await c.get("db").delete(targetsTable).where(eq(targetsTable.id, id)).returning();
   if (deleted.length === 0) return c.json({ error: "System not found" }, 404);
+  await audit(c, { entity: "health_target", entityId: id, action: "delete", before: deleted[0] });
   return c.json({ ok: true });
 });
 

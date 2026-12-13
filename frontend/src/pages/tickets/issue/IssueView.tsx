@@ -386,6 +386,9 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
             { label: "Last updated", at: ticket.updatedAt, dot: "bg-primary" },
           ]}
         />
+        <Link to={`/audit?entity=ticket&id=${encodeURIComponent(ticket.code)}`} className="tap mt-3 inline-flex min-h-10 items-center text-meta font-semibold text-primary-ink underline underline-offset-2">
+          Audit trail: who changed what
+        </Link>
       </Section>
   );
 

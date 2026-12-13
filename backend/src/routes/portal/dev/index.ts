@@ -12,6 +12,8 @@ import billing from "../../billing";
 import health from "../health";
 import notifications from "../notifications";
 import ticketsRouter from "./tickets";
+import auditRoute from "./audit";
+import { audit } from "../../../services/audit";
 
 const dev = new Hono<DevApp>();
 dev.use("/tickets", need("it"));
@@ -60,6 +62,7 @@ dev.patch("/me", async (c) => {
   }
   if (Object.keys(set).length === 0) return c.json({ error: "Nothing to change" }, 400);
   try {
+    const [before] = await c.get("db").select({ name: schema.users.name, email: schema.users.email }).from(schema.users).where(eq(schema.users.id, me.id));
     const [user] = await c.get("db")
       .update(schema.users)
       .set(set)
@@ -70,6 +73,7 @@ dev.patch("/me", async (c) => {
         email: schema.users.email,
         username: schema.users.username,
       });
+    await audit(c, { entity: "user", entityId: me.id, action: "update", before, after: set });
     return c.json({ user: { ...user, roles: me.roles, roleName: me.roleName, perms: me.perms } });
   } catch (error) {
     if (isUniqueViolation(error)) return c.json({ error: "That email is already used by another account" }, 409);
@@ -94,6 +98,7 @@ dev.post("/me/password", async (c) => {
     .update(schema.users)
     .set({ passwordHash: await hashPassword(next), mustChangePassword: 0 })
     .where(eq(schema.users.id, me.id));
+  await audit(c, { entity: "user", entityId: me.id, action: "password_change", after: { password: "changed", mustChangePassword: 0 }, note: isFirstPassword ? "First password after a reset" : null });
   return c.json({ ok: true });
 });
 
@@ -140,6 +145,7 @@ dev.get("/systems", async (c) => {
   return c.json({ systems: rows });
 });
 
+dev.route("/", auditRoute);
 dev.route("/", ticketsRouter);
 
 dev.get("/attachments/:id", async (c) => {

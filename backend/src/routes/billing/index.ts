@@ -4,6 +4,7 @@ import { schema } from "../../db/client";
 import { BILLING_SYSTEM_CODES, BILLING_SYSTEMS } from "../../db/schema";
 import { need } from "../../middleware/dev-auth";
 import type { DevApp } from "../../types";
+import { audit } from "../../services/audit";
 import cardsRoute from "./cards";
 import chargesRoute from "./charges";
 import { chargeOut, lineOut, type Body } from "./billing-shared";
@@ -90,12 +91,14 @@ billing.patch("/workspaces", need("billing_edit"), async (c) => {
   if (typeof body.vendor !== "string" || typeof body.workspaceId !== "string") return c.json({ error: "Unknown workspace" }, 400);
   if (body.systemCode !== "" && !BILLING_SYSTEM_CODES.includes(body.systemCode as string)) return c.json({ error: "Unknown system" }, 400);
   const workspacesTable = schema.vendorWorkspaces;
+  const [before] = await c.get("db").select().from(workspacesTable).where(and(eq(workspacesTable.vendor, body.vendor), eq(workspacesTable.workspaceId, body.workspaceId)));
   const [row] = await c.get("db")
     .update(workspacesTable)
     .set({ systemCode: body.systemCode as string, updatedBy: c.get("user").name })
     .where(and(eq(workspacesTable.vendor, body.vendor), eq(workspacesTable.workspaceId, body.workspaceId)))
     .returning();
   if (!row) return c.json({ error: "Unknown workspace" }, 404);
+  await audit(c, { entity: "workspace", entityId: `${row.vendor}:${row.workspaceId}`, action: "update", before, after: row });
   return c.json({ workspace: row });
 });
 

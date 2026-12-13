@@ -6,6 +6,7 @@ import { need } from "../../middleware/dev-auth";
 import { nowIso } from "../../services/tickets";
 import type { DevApp } from "../../types";
 import { isUniqueViolation } from "../portal/admin";
+import { audit } from "../../services/audit";
 
 // The page reads the PDF and sends the result as JSON in `data` plus the PDF as `file`; the hub only checks and stores.
 const invoicesRoute = new Hono<DevApp>();
@@ -119,6 +120,13 @@ async function applyLinks(tx: Tx, id: number, fields: Fields, lines: Line[], use
   }
 }
 
+async function loadInvoice(db: DB, id: number) {
+  const [invoice] = await db.select().from(invoicesTable).where(eq(invoicesTable.id, id));
+  if (!invoice) return null;
+  const lines = await db.select({ description: invoiceLinesTable.description, projectRef: invoiceLinesTable.projectRef, amount: invoiceLinesTable.amount, kind: invoiceLinesTable.kind }).from(invoiceLinesTable).where(eq(invoiceLinesTable.invoiceId, id));
+  return { ...invoice, lines };
+}
+
 const refuse = (error: unknown) => {
   if (error instanceof InputErr) return { error: error.message, status: 400 as const };
   if (isUniqueViolation(error)) {
@@ -175,6 +183,7 @@ invoicesRoute.post("/", need("billing_edit"), async (c) => {
       await applyLinks(tx, row!.id, parsedInvoice.fields, parsedInvoice.lines, user);
       return row!.id;
     });
+    await audit(c, { entity: "invoice", entityId: id, action: "create", after: await loadInvoice(c.get("db"), id) });
     return c.json({ id }, 201);
   } catch (error) {
     if (fileKey) await c.env.FILES.delete(fileKey);
@@ -190,6 +199,7 @@ invoicesRoute.patch("/:id", need("billing_edit"), async (c) => {
   const parsedInvoice = readInvoice(((await c.req.json().catch(() => ({}))) ?? {}) as Body);
   if (typeof parsedInvoice === "string") return c.json({ error: parsedInvoice }, 400);
   const user = c.get("user").name;
+  const before = await loadInvoice(c.get("db"), id);
   try {
     const found = await c.get("db").transaction(async (tx) => {
       const [row] = await tx.update(invoicesTable).set({ ...parsedInvoice.fields, updatedAt: nowIso(), updatedBy: user }).where(eq(invoicesTable.id, id)).returning({ id: invoicesTable.id });
@@ -200,6 +210,7 @@ invoicesRoute.patch("/:id", need("billing_edit"), async (c) => {
       return true;
     });
     if (!found) return c.json({ error: "Invoice not found" }, 404);
+    await audit(c, { entity: "invoice", entityId: id, action: "update", before, after: await loadInvoice(c.get("db"), id) });
     return c.json({ ok: true });
   } catch (error) {
     const refusal = refuse(error);
@@ -212,8 +223,10 @@ invoicesRoute.patch("/:id", need("billing_edit"), async (c) => {
 invoicesRoute.delete("/:id", need("billing_edit"), async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "Invoice not found" }, 404);
+  const before = await loadInvoice(c.get("db"), id);
   const [row] = await c.get("db").delete(invoicesTable).where(eq(invoicesTable.id, id)).returning({ fileKey: invoicesTable.fileKey });
   if (!row) return c.json({ error: "Invoice not found" }, 404);
+  await audit(c, { entity: "invoice", entityId: id, action: "delete", before });
   if (row.fileKey) await c.env.FILES.delete(row.fileKey);
   return c.json({ ok: true });
 });
@@ -248,7 +261,9 @@ refsRoute.patch("/:ref", need("billing_edit"), async (c) => {
     if (Number.isNaN(id)) return c.json({ error: "Unknown charge" }, 400);
     set.chargeId = id;
   }
+  const [before] = await c.get("db").select().from(projectRefsTable).where(eq(projectRefsTable.ref, ref));
   const [row] = await c.get("db").update(projectRefsTable).set(set).where(eq(projectRefsTable.ref, ref)).returning();
   if (!row) return c.json({ error: "Project ID not found" }, 404);
+  await audit(c, { entity: "project_ref", entityId: ref, action: "update", before, after: row });
   return c.json({ ref: row });
 });

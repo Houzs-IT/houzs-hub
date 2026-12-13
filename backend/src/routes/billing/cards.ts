@@ -4,6 +4,7 @@ import { schema } from "../../db/client";
 import { need } from "../../middleware/dev-auth";
 import { nowIso } from "../../services/tickets";
 import type { DevApp } from "../../types";
+import { audit } from "../../services/audit";
 import { isUniqueViolation } from "../portal/admin";
 import { stamp, text, type Body, type Read } from "./billing-shared";
 
@@ -44,6 +45,7 @@ cards.post("/cards", need("billing_edit"), async (c) => {
       .insert(cardsTable)
       .values({ ...(parsedCard as object), nickname: parsedCard.nickname as string, createdAt: now, ...stamp(c) })
       .returning();
+    await audit(c, { entity: "card", entityId: row.id, action: "create", after: row });
     return c.json({ card: row }, 201);
   } catch (error) {
     if (isUniqueViolation(error)) return c.json({ error: "A card with that nickname already exists" }, 409);
@@ -58,17 +60,18 @@ cards.patch("/cards/:id", need("billing_edit"), async (c) => {
   const parsedCard = readCard((await c.req.json().catch(() => ({}))) as Body, false);
   if (typeof parsedCard === "string") return c.json({ error: parsedCard }, 400);
   try {
-    const row = await c.get("db").transaction(async (tx) => {
-      const [old] = await tx.select({ nickname: cardsTable.nickname }).from(cardsTable).where(eq(cardsTable.id, id));
+    const changed = await c.get("db").transaction(async (tx) => {
+      const [old] = await tx.select().from(cardsTable).where(eq(cardsTable.id, id));
       if (!old) return null;
       const [updated] = await tx.update(cardsTable).set({ ...parsedCard, ...stamp(c) }).where(eq(cardsTable.id, id)).returning();
       if (typeof parsedCard.nickname === "string" && parsedCard.nickname !== old.nickname) {
         await tx.update(chargesTable).set({ card: parsedCard.nickname }).where(eq(chargesTable.card, old.nickname));
       }
-      return updated;
+      return { old, updated };
     });
-    if (!row) return c.json({ error: "Card not found" }, 404);
-    return c.json({ card: row });
+    if (!changed) return c.json({ error: "Card not found" }, 404);
+    await audit(c, { entity: "card", entityId: id, action: "update", before: changed.old, after: changed.updated });
+    return c.json({ card: changed.updated });
   } catch (error) {
     if (isUniqueViolation(error)) return c.json({ error: "A card with that nickname already exists" }, 409);
     throw error;
@@ -80,11 +83,12 @@ cards.delete("/cards/:id", need("billing_edit"), async (c) => {
   const db = c.get("db");
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "Card not found" }, 404);
-  const [card] = await db.select({ nickname: cardsTable.nickname }).from(cardsTable).where(eq(cardsTable.id, id));
+  const [card] = await db.select().from(cardsTable).where(eq(cardsTable.id, id));
   if (!card) return c.json({ error: "Card not found" }, 404);
   const [{ chargeCount }] = await db.select({ chargeCount: count() }).from(chargesTable).where(eq(chargesTable.card, card.nickname));
   if (chargeCount > 0) return c.json({ error: `${chargeCount} charge(s) still use this card. Move them to another card first.` }, 400);
   await db.delete(cardsTable).where(eq(cardsTable.id, id));
+  await audit(c, { entity: "card", entityId: id, action: "delete", before: card });
   return c.json({ ok: true });
 });
 

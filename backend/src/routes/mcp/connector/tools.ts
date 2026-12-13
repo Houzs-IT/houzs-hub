@@ -16,6 +16,7 @@ import { classifyPath, moduleCatalog, readablePaths, redactSecrets, type RouteIn
 import { countRecentCalls, logCall } from "../../../services/mcp/store";
 import { ticketFileList, ticketFileReply, ticketFiles } from "../../../services/mcp/get-document";
 import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
+import { AUDIT_TRAIL_TOOL, auditTrailQuery } from "../../../services/mcp/audit-trail";
 import { originOf, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
 
 // The whole app, for in-process tool calls; set by index.ts (importing it here would be circular).
@@ -201,6 +202,7 @@ export const TOOLS = [
   },
   ...HOWTO_TOOLS,
   SHOW_ME_TOOL,
+  AUDIT_TRAIL_TOOL,
 ];
 
 async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: string): Promise<Response> {
@@ -575,6 +577,12 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       );
       if (!reply.ok) return { result: text(reply.message, true), status: reply.status, note: reply.note, target };
       return { result: { content: [{ type: "text", text: JSON.stringify(reply.meta) }, reply.item] }, status: 200, note: reply.note, target };
+    }
+    case "audit_trail": {
+      const trail = auditTrailQuery(args);
+      if (!trail.ok) return bad(trail.message, trail.target);
+      const readResult = await readValue(c, token, "/api/v1/dev/audit", trail.query);
+      return readResult.ok ? ok(readResult.value, trail.target) : failed(readResult, trail.target);
     }
     case "fetch": {
       const code = String(args.id ?? "").trim();

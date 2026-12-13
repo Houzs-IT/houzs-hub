@@ -619,5 +619,24 @@ export const HELP_SHOTS: Record<string, Shot> = {
     36
    ]
   }
+ },
+ "/audit": {
+  "file": "audit.webp",
+  "w": 1280,
+  "h": 800,
+  "boxes": {
+   "Audit trail": [
+    272,
+    91,
+    976,
+    36
+   ],
+   "Show": [
+    792,
+    208,
+    70,
+    40
+   ]
+  }
  }
 };

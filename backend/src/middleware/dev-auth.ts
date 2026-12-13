@@ -31,6 +31,13 @@ export async function startSession(c: Context<{ Bindings: Env }>, userId: number
 
 export const ACCOUNT_DISABLED = "Your account has been disabled. Ask an IT admin to turn it back on.";
 
+export async function sessionUserId(c: Context<{ Bindings: Env }>): Promise<number | null> {
+  const token = getCookie(c, COOKIE);
+  const payload = token ? await verify(token, secret(c.env), "HS256").catch(() => null) : null;
+  const id = Number(payload?.sub);
+  return Number.isInteger(id) ? id : null;
+}
+
 export function endSession(c: Context) {
   deleteCookie(c, COOKIE, { path: "/", secure: true });
 }

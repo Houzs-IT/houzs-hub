@@ -191,6 +191,16 @@ export const SCREENS: Screen[] = [
     tabs: [],
   },
   {
+    path: "/audit",
+    title: "Audit trail",
+    sidebar: "Admin → Audit trail, or a ticket's Timeline → Audit trail",
+    keywords: ["audit", "audit trail", "history", "who changed", "change log"],
+    purpose: "Who changed a record, when, and each changed field before and after, newest first. Only records you may open.",
+    parts: [{ name: "Trail table", what: "When, Who (with the ERP and the real person behind its key), Action, and the changed fields." }],
+    actions: [{ label: "Show", what: "Load the trail of the record kind and number you picked." }],
+    tabs: [],
+  },
+  {
     path: "/roles",
     title: "Roles",
     sidebar: "Admin → Roles",
