@@ -13,9 +13,10 @@ import { ACTION_PERMISSION, ACTION_TOOLS, armConfirmedAction, cancelAction, conf
 import { AnswerCache, CACHEABLE_TOOLS, needLabel, PROMPT_TOOLS, QUICK_OUTPUT_SCHEMA, ROLE_PROMPTS, STRUCTURED_TOOLS, toolAllowed, withHubLinks, type Switches } from "../../../services/mcp/visibility";
 import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../../../services/mcp/all-pages";
 import { classifyPath, moduleCatalog, readablePaths, redactSecrets, type RouteInfo } from "../../../services/mcp/access";
-import { countRecentCalls, logCall, randomToken, sha256Hex } from "../../../services/mcp/store";
-import { FILE_EMBED_MAX_BYTES, fileItem, parseTicketFileId, ticketFileList, ticketFiles } from "../../../services/mcp/get-document";
-import { originOf, text, firstText, EXPORT_TTL_MS, EXPORT_PREFIX, SHOT_PREFIX, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
+import { countRecentCalls, logCall } from "../../../services/mcp/store";
+import { ticketFileList, ticketFileReply, ticketFiles } from "../../../services/mcp/get-document";
+import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
+import { originOf, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
 
 // The whole app, for in-process tool calls; set by index.ts (importing it here would be circular).
 type FetchApp = { fetch: (req: Request, env: Env, ctx?: unknown) => Response | Promise<Response>; routes: RouteInfo[] };
@@ -109,7 +110,7 @@ export const TOOLS = [
   {
     name: "export_excel",
     title: "Export a list to Excel",
-    description: `Build an .xlsx of a hub list as this person sees it and return a download link valid 15 minutes, the row count and whether it was cut at ${EXPORT_ROW_CAP} rows. Lists: "tickets" (filters: status, priority, system, type, assignee, q, from/to on the created date). "fields" picks columns (keys or headers).`,
+    description: `Build an .xlsx of a hub list as this person sees it and return the file itself in the reply (no link), the row count and whether it was cut at ${EXPORT_ROW_CAP} rows. Lists: "tickets" (filters: status, priority, system, type, assignee, q, from/to on the created date). "fields" picks columns (keys or headers). A file over 10 MB comes in parts: call again with part=2..N.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -123,6 +124,7 @@ export const TOOLS = [
         from: { type: "string", description: "Created on or after YYYY-MM-DD" },
         to: { type: "string", description: "Created on or before YYYY-MM-DD" },
         fields: { type: "array", items: { type: "string" }, description: "Columns to keep, e.g. [\"code\",\"title\",\"status\"]" },
+        part: { type: "number", description: "Which part of a file over 10 MB, 1..N. Default 1." },
       },
       required: ["list"],
       additionalProperties: false,
@@ -162,8 +164,13 @@ export const TOOLS = [
   {
     name: "get_file",
     title: "One attachment of a ticket",
-    description: "One attachment from get_document's files list, by its fileId: an image comes back as an image, anything else (PDF, Excel, Word, video) as an attached file, with a link. Over 15 MB: link only.",
-    inputSchema: { type: "object", properties: { id: { type: "string", description: "A fileId from get_document, e.g. HC-0042:17" } }, required: ["id"], additionalProperties: false },
+    description: "One attachment from get_document's files list, by its fileId, as the file itself in the reply (no link): an image comes back as an image, anything else (PDF, Excel, Word, video) as an attached file. Over 10 MB it comes in parts, part=1..N (a PDF by pages, each part a PDF that opens; anything else by bytes, joined in order). Over 100 MB is refused.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", description: "A fileId from get_document, e.g. HC-0042:17" }, part: { type: "number", description: "Which part of a file over 10 MB, 1..N. Default 1." } },
+      required: ["id"],
+      additionalProperties: false,
+    },
     annotations: RO,
   },
   { name: "whoami", title: "Who am I connected as", description: "The hub account this connection uses and its roles.", inputSchema: NO_ARGS, annotations: RO },
@@ -337,33 +344,6 @@ const qsOf = (params: Record<string, unknown>): string =>
   new URLSearchParams(Object.entries(params).filter(([, rawValue]) => rawValue !== "" && rawValue !== undefined && rawValue !== null).map(([k, rawValue]) => [k, String(rawValue)])).toString();
 const dropEmpty = (params: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(params).filter(([, rawValue]) => rawValue !== "" && rawValue !== undefined));
 
-async function storeExport(c: Context<HonoEnv>, bytes: Uint8Array, fileName: string, userId: number): Promise<{ url: string; expiresAt: string }> {
-  const token = randomToken(24);
-  const expiresAt = new Date(Date.now() + EXPORT_TTL_MS).toISOString();
-  await c.env.FILES.put(`${EXPORT_PREFIX}${await sha256Hex(token)}.xlsx`, bytes, {
-    httpMetadata: { contentType: XLSX_TYPE },
-    customMetadata: { expiresAt, userId: String(userId), fileName },
-  });
-  const sweep = (async () => {
-    const cutoffMs = Date.now() - 24 * 3600_000;
-    const listed = await c.env.FILES.list({ prefix: EXPORT_PREFIX, limit: 200 });
-    const stale = listed.objects.filter((o) => o.uploaded.getTime() < cutoffMs).map((o) => o.key);
-    if (stale.length) await c.env.FILES.delete(stale);
-  })().catch((error) => console.warn("[mcp] export sweep failed:", error instanceof Error ? error.message : String(error)));
-  try {
-    c.executionCtx.waitUntil(sweep);
-  } catch {
-    /* outside a Worker request */
-  }
-  return { url: `${originOf(c)}/api/mcp/export/${token}`, expiresAt };
-}
-
-const toBase64 = (bytes: Uint8Array): string => {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-};
-
 // A page or button this person may not use gets the no-permission note and no picture.
 async function showMeTool(c: Context<HonoEnv>, id: Identity, args: Record<string, unknown>): Promise<Outcome> {
   const argText = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim().slice(0, 300) : undefined);
@@ -374,20 +354,10 @@ async function showMeTool(c: Context<HonoEnv>, id: Identity, args: Record<string
   if (!mayUse(hit, id.user)) return { result: text(JSON.stringify(noPermissionText(hit))), status: 200, note: "no permission", target };
   const origin = originOf(c);
   const shotResponse = await c.env.ASSETS.fetch(new Request(`${origin}/help-shots/${hit.shot.file}`));
-  if (!shotResponse.ok) return { result: text(JSON.stringify(showMeText(hit, origin, null))), status: 200, note: `shot ${shotResponse.status}`, target };
+  if (!shotResponse.ok) return { result: text(JSON.stringify(showMeText(hit, origin, false))), status: 200, note: `shot ${shotResponse.status}`, target };
   const webp = toBase64(new Uint8Array(await shotResponse.arrayBuffer()));
-  const token = randomToken(24);
-  const expiresAt = new Date(Date.now() + EXPORT_TTL_MS).toISOString();
-  let link: string | null = `${origin}/api/mcp/shot/${token}`;
-  try {
-    await c.env.FILES.put(`${SHOT_PREFIX}${await sha256Hex(token)}.html`, annotatedHtml(hit, webp, `Press "${hit.label}" (test data, real layout)`), {
-      httpMetadata: { contentType: "text/html; charset=utf-8" },
-      customMetadata: { expiresAt, userId: String(id.user.id) },
-    });
-  } catch {
-    link = null;
-  }
-  return { result: { content: showMeContent(showMeText(hit, origin, link), webp) }, status: 200, note: "", target };
+  const annotated = annotatedHtml(hit, webp, `Press "${hit.label}" (test data, real layout)`);
+  return { result: { content: showMeContent(hit, showMeText(hit, origin, true), webp, annotated) }, status: 200, note: "", target };
 }
 
 function actionDeps(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string): ActionDeps {
@@ -506,6 +476,8 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const from = typeof args.from === "string" && YMD.test(args.from) ? args.from : "";
       const to = typeof args.to === "string" && YMD.test(args.to) ? args.to : "";
       if ((args.from && !from) || (args.to && !to)) return bad("Give from and to as YYYY-MM-DD.", "export:tickets");
+      const part = partArg(args.part);
+      if (part === null) return bad("part is a whole number from 1.", "export:tickets");
       const filters = {
         status: cleanList(args.status, TICKET_STATUS_FILTERS) || "all",
         priority: cleanList(args.priority, TICKET_PRIORITY_FILTERS),
@@ -549,25 +521,18 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const columns = pickColumns(TICKET_EXPORT_COLUMNS, args.fields);
       const fileName = exportFileName("tickets", myToday());
       const bytes = await buildXlsx("Tickets", columns, rows);
-      const link = await storeExport(c, bytes, fileName, id.user.id);
-      return {
-        result: text(
-          JSON.stringify({
-            download: link.url,
-            fileName,
-            rows: rows.length,
-            truncated,
-            ...(truncated ? { note: `Cut at ${EXPORT_ROW_CAP} rows - narrow the filters or the date range for the rest.` } : {}),
-            linkExpiresAt: link.expiresAt,
-            linkValidMinutes: EXPORT_TTL_MS / 60_000,
-            columns: columns.map((col) => col.header),
-            ...(removed.size ? { credentialFieldsRemoved: [...removed] } : {}),
-          }),
-        ),
-        status: 200,
-        note: `${rows.length} rows${truncated ? ", truncated" : ""}, ${bytes.length} bytes`,
-        target,
+      const exportArgs = JSON.stringify(dropEmpty({ list: "tickets", ...filters, from, to, fields: Array.isArray(args.fields) ? args.fields : undefined }));
+      const sent = await filePart({ bytes, fileName, mimeType: XLSX_TYPE, uriKind: "export", uriId: "tickets", part, callFor: (next) => `export_excel ${exportArgs.slice(0, -1)},"part":${next}}` });
+      if (!sent.ok) return { result: text(sent.message, true), status: sent.status, note: `${bytes.length} bytes`, target };
+      const summary = {
+        ...sent.meta,
+        rows: rows.length,
+        truncated,
+        ...(truncated ? { note: `Cut at ${EXPORT_ROW_CAP} rows - narrow the filters or the date range for the rest.` } : {}),
+        columns: columns.map((col) => col.header),
+        ...(removed.size ? { credentialFieldsRemoved: [...removed] } : {}),
       };
+      return { result: { content: [{ type: "text", text: JSON.stringify(summary) }, sent.item] }, status: 200, note: `${rows.length} rows${truncated ? ", truncated" : ""}, ${sent.note}`, target };
     }
     case "health_summary": {
       const healthRead = await readValue(c, token, "/api/v1/dev/health", undefined);
@@ -596,20 +561,20 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       return { result: text(textBody), status: 200, note: `${files.length} files listed`, target };
     }
     case "get_file": {
-      const ref = parseTicketFileId(args.id);
       const target = `file:${String(args.id ?? "")}`.slice(0, 120);
-      if (!ref || !TICKET_CODE.test(ref.code)) return bad("Give a fileId from get_document's files list.", target);
-      const readResult = await readValue(c, token, `/api/v1/dev/tickets/${encodeURIComponent(ref.code)}`, undefined);
-      if (!readResult.ok) return failed(readResult, target);
-      const file = ticketFiles(readResult.value).find((f) => f.id === ref.attachmentId);
-      if (!file) return { result: text("That file is not on this ticket (or no longer is). Call get_document again for the current list.", true), status: 404, note: "not listed", target };
-      const link = `${originOf(c)}/api/v1/dev/attachments/${file.id}`;
-      const fileSummary = { name: file.name, mimeType: file.mimeType, sizeKB: Math.round(file.size / 1024), downloadUrl: link };
-      if (file.size > FILE_EMBED_MAX_BYTES) return ok({ ...fileSummary, attached: false, note: "Over 15 MB: open the link while signed in to the hub." }, target);
-      const fileResponse = await innerGet(c, token, `/api/v1/dev/attachments/${file.id}`);
-      if (fileResponse.status !== 200) return { result: text(`The file could not be read (HTTP ${fileResponse.status}).`, true), status: fileResponse.status, note: "file read failed", target };
-      const bytes = new Uint8Array(await fileResponse.arrayBuffer());
-      return { result: { content: [{ type: "text", text: JSON.stringify({ ...fileSummary, attached: true }) }, fileItem(link, file.mimeType, bytes)] }, status: 200, note: `${fileSummary.sizeKB}KB`, target };
+      const reply = await ticketFileReply(
+        {
+          readTicket: (code) => readValue(c, token, `/api/v1/dev/tickets/${encodeURIComponent(code)}`, undefined),
+          readAttachment: async (attachmentId) => {
+            const fileResponse = await innerGet(c, token, `/api/v1/dev/attachments/${attachmentId}`);
+            return { status: fileResponse.status, bytes: fileResponse.status === 200 ? new Uint8Array(await fileResponse.arrayBuffer()) : null };
+          },
+        },
+        args.id,
+        args.part,
+      );
+      if (!reply.ok) return { result: text(reply.message, true), status: reply.status, note: reply.note, target };
+      return { result: { content: [{ type: "text", text: JSON.stringify(reply.meta) }, reply.item] }, status: 200, note: reply.note, target };
     }
     case "fetch": {
       const code = String(args.id ?? "").trim();

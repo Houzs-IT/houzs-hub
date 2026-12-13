@@ -15,6 +15,7 @@
   "dependencies": {
     "drizzle-orm": "^0.45.2",
     "hono": "^4.12.14",
+    "pdf-lib": "^1.17.1",
     "postgres": "^3.4.9"
   },
   "devDependencies": {

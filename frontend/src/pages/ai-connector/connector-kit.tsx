@@ -35,7 +35,7 @@ export type Person = { userId: number; name: string; position: string };
 export type Overview = {
   connectorUrl: string;
   stats: { connectedPeople: number; callsToday: number; refusedToday: number; waiting: number };
-  limits?: { perMinute: number; perDay: number; exportRows: number; exportLinkMinutes: number };
+  limits?: { perMinute: number; perDay: number; exportRows: number };
   requests: (Person & { id: string; reason: string; createdAt: string | null })[];
   connected: (Person & { tokenId: string; app: string; connectedAt: string | null; lastUsedAt: string | null })[];
   allowed: (Person & { approvedAt: string | null })[];
