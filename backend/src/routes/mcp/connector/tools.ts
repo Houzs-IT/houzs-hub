@@ -4,7 +4,7 @@ import { type McpDb } from "../../../services/mcp/db";
 import type { DevUser } from "../../../types";
 import { borrowDb, lendDb, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
 import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchResults, ticketWindow } from "../../../services/mcp/quick";
-import { buildDailyBrief, cleanList, cleanSystems, DAILY_BRIEF_PROMPT, dayCount, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, rateLimitMessage, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, TICKET_PRIORITY_FILTERS, TICKET_STATUS_FILTERS, TICKET_TYPE_FILTERS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
+import { buildDailyBrief, cleanList, cleanSystems, DAILY_BRIEF_PROMPT, dayCount, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, TICKET_PRIORITY_FILTERS, TICKET_STATUS_FILTERS, TICKET_TYPE_FILTERS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
 import { periodWindow, PERIODS, ROUND4_TOOLS, runRound4Tool } from "../../../services/mcp/period-tools";
 import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
 import { HOWTO_PROMPTS, HOWTO_TOOLS, isHowtoTool, redactQuestion, runHowtoTool, NO_GUIDE_NOTE } from "../../../services/mcp/howto";
@@ -17,11 +17,11 @@ import { auditAs } from "../../../services/audit";
 import { AnswerCache, CACHEABLE_TOOLS, needLabel, PROMPT_TOOLS, QUICK_OUTPUT_SCHEMA, ROLE_PROMPTS, STRUCTURED_TOOLS, toolAllowed, withHubLinks, type Switches } from "../../../services/mcp/visibility";
 import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../../../services/mcp/all-pages";
 import { classifyPath, moduleCatalog, readablePaths, redactSecrets, type RouteInfo } from "../../../services/mcp/access";
-import { countRecentCalls, logCall } from "../../../services/mcp/store";
-import { filesNote, fillFromStorage, sizeFromHeaders, ticketFileReply, ticketFiles } from "../../../services/mcp/get-document";
+import { logCall, takeSlots } from "../../../services/mcp/store";
+import { filesNote, fillFromStorage, sizeFromHeaders, ticketFileReply, ticketFiles, type StoredCheck } from "../../../services/mcp/get-document";
 import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
 import { AUDIT_TRAIL_TOOL, auditTrailQuery } from "../../../services/mcp/audit-trail";
-import { originOf, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
+import { GENERIC_FAILURE, markQuoted, originOf, publicFailure, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
 
 // The whole app, for in-process tool calls; set by index.ts (importing it here would be circular).
 type FetchApp = { fetch: (req: Request, env: Env, ctx?: unknown) => Response | Promise<Response>; routes: RouteInfo[] };
@@ -211,6 +211,7 @@ export const TOOLS = [
 
 async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: string, extraHeaders: Record<string, string> = {}): Promise<Response> {
   if (!appRef) throw new Error("MCP app not initialised");
+  if (pathWithQuery.split("?")[0].includes("%")) return Response.json({ error: "Invalid path" }, { status: 400 });
   let ctx: unknown;
   try {
     ctx = c.executionCtx;
@@ -225,9 +226,17 @@ async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: strin
   return appRef.fetch(req, c.env, ctx);
 }
 
+// One byte of a stored file, read as the person through the same route get_file uses: its total size, or 404 when gone.
+async function storedSize(c: Context<HonoEnv>, token: string, attachmentId: number): Promise<StoredCheck> {
+  const probe = await innerGet(c, token, `/api/v1/dev/attachments/${attachmentId}`, { Range: "bytes=0-0" });
+  await probe.body?.cancel();
+  return { status: probe.status, size: probe.ok ? sizeFromHeaders(probe.headers) : null };
+}
+
 // The one write a confirmed action makes: armed per token + method + path, taken once by dev-auth.ts.
 async function innerAction(c: Context<HonoEnv>, id: Identity, token: string, actionId: string, route: { method: string; path: string; body: unknown }): Promise<{ status: number; body: unknown }> {
   if (!appRef) throw new Error("MCP app not initialised");
+  if (route.path.includes("%")) return { status: 400, body: { error: "Invalid path" } };
   let ctx: unknown;
   try {
     ctx = c.executionCtx;
@@ -276,6 +285,10 @@ async function readValue(c: Context<HonoEnv>, token: string, rawPath: string, qu
   const body = (await response.json().catch(() => null)) as unknown;
   if (response.status >= 400) {
     const errorMessage = body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string" ? (body as { error: string }).error : `HTTP ${response.status}`;
+    if (response.status >= 500) {
+      console.error(`[mcp] ${target} answered ${response.status}:`, errorMessage.slice(0, 500));
+      return { ok: false, status: response.status, message: GENERIC_FAILURE, note: `hub ${response.status}`, target };
+    }
     return { ok: false, status: response.status, message: `The hub answered: ${errorMessage}`, note: errorMessage.slice(0, 120), target };
   }
   const { value, removed } = redactSecrets(body);
@@ -575,11 +588,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const files = args.attachments === false ? [] : ticketFiles(readResult.value);
       const doc = ticketDocument(readResult.value, originOf(c), MAX_RESULT_CHARS);
       // One byte of each stored file, read as the person through the same route get_file uses.
-      const listed = await fillFromStorage(code, files, async (attachmentId) => {
-        const probe = await innerGet(c, token, `/api/v1/dev/attachments/${attachmentId}`, { Range: "bytes=0-0" });
-        await probe.body?.cancel();
-        return { status: probe.status, size: probe.ok ? sizeFromHeaders(probe.headers) : null };
-      });
+      const listed = await fillFromStorage(code, files, (attachmentId) => storedSize(c, token, attachmentId));
       const body = { ...doc, files: listed, filesNote: args.attachments === false ? undefined : filesNote(listed, readResult.value) };
       let textBody = JSON.stringify(body);
       if (textBody.length > MAX_RESULT_CHARS) textBody = textBody.slice(0, MAX_RESULT_CHARS);
@@ -594,6 +603,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
             const fileResponse = await innerGet(c, token, `/api/v1/dev/attachments/${attachmentId}`);
             return { status: fileResponse.status, bytes: fileResponse.status === 200 ? new Uint8Array(await fileResponse.arrayBuffer()) : null };
           },
+          statAttachment: (attachmentId) => storedSize(c, token, attachmentId),
         },
         args.id,
         args.part,
@@ -697,10 +707,16 @@ export async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, 
   const startedAtMs = Date.now();
   let outcome: Outcome;
   try {
-    // Per person, tool calls only; the admin leak check reads through readEndpoint so it is never limited.
-    const refused = rateLimitMessage(await countRecentCalls(store, id.user.id));
+    // Per person, every tool call (each one in a batch too), taken atomically; the admin leak check reads through readEndpoint so it is never limited.
+    let refused: string | null;
+    try {
+      refused = slotRefusal(await takeSlots(store, callSlots(id.user.id)));
+    } catch (error) {
+      console.error("[mcp] limiter failed:", error);
+      refused = LIMITER_DOWN;
+    }
     if (refused) {
-      outcome = { result: text(refused, true), status: 429, note: "rate limited", target: "" };
+      outcome = { result: text(refused, true), status: refused === LIMITER_DOWN ? 503 : 429, note: refused === LIMITER_DOWN ? "limiter down" : "rate limited", target: "" };
     } else {
       // A tool hidden from tools/list answers "no access" by the same check; action tools give their own plain refusals (which switch, which permission).
       const known = TOOLS.some((t) => t.name === name);
@@ -721,8 +737,11 @@ export async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, 
       }
     }
   } catch (error) {
-    outcome = { result: text(`Failed: ${error instanceof Error ? error.message : String(error)}`, true), status: 500, note: "", target: "" };
+    // The detail stays in the server log; the AI app gets a plain sentence.
+    console.error(`[mcp] ${name} failed:`, error);
+    outcome = { result: text(GENERIC_FAILURE, true), status: 500, note: "error", target: "" };
   }
+  outcome = { ...outcome, result: markQuoted(name, publicFailure(outcome.result, outcome.status, [LIMITER_DOWN])) };
   const done = logCall(store, { tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target: outcome.target, status: outcome.status, ok: !outcome.result.isError, note: outcome.note, ms: Date.now() - startedAtMs });
   try {
     c.executionCtx.waitUntil(done);

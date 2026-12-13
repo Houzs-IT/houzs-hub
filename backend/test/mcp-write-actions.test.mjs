@@ -32,9 +32,20 @@ function memStore(sw = switchesOn()) {
   const rows = new Map();
   const live = (row, tokenId, userId, nowIso) => row && row.tokenId === tokenId && row.userId === userId && !row.usedAt && !row.cancelledAt && row.expiresAt > nowIso;
   const shape = (row) => ({ kind: row.kind, tier: row.tier, payload: structuredClone(row.payload), summary: row.summary, firstConfirmedAt: row.firstConfirmedAt });
+  const counters = new Map();
   return {
     rows,
+    counters,
     sw,
+    // The same contract as store.ts takeSlots: in order, stop at the first full counter.
+    async takeWriteSlots(slots) {
+      for (const [index, slot] of slots.entries()) {
+        const used = counters.get(slot.key) ?? 0;
+        if (used >= slot.limit) return index;
+        counters.set(slot.key, used + 1);
+      }
+      return -1;
+    },
     async switches() {
       return structuredClone(this.sw);
     },
@@ -379,22 +390,49 @@ test("audit: a confirmed create names the new record from the route's reply, els
 test("daily limit: the one rule refuses past 30 a day, and past 10 high-risk", async () => {
   const store = memStore(switchesOn({ high: true }));
   const hub = fakeHub(["it", "delete_tickets"]);
-  for (let i = 0; i < WRITE_LIMITS.high; i++) store.rows.set(`h${i}`, { userId: 7, tier: "high", usedAt: new Date(NOW - 60_000).toISOString() });
-  store.rows.set("yesterday", { userId: 7, tier: "normal", usedAt: new Date(NOW - 11 * 3600_000).toISOString() }); // 23:00 MYT the day before
+  const day = "2026-11-27";
+  store.counters.set(`write-high:u7:day:${day}`, WRITE_LIMITS.high);
+  store.counters.set(`write:u7:day:${day}`, WRITE_LIMITS.high);
   const high = await proposeChange(deps(store, hub), "tickets_delete", "ZZ-0042", {});
-  const refusedHigh = await confirmAction(deps(store, hub), high.confirmationId);
+  await confirmAction(deps(store, hub), high.confirmationId);
+  const refusedHigh = await confirmAction(deps(store, hub), high.confirmationId, "DELETE TICKET ZZ-0042");
   assert.equal(refusedHigh.status, 429);
   assert.match(refusedHigh.text, new RegExp(`limit of ${WRITE_LIMITS.high} high-risk`));
+  assert.equal(store.counters.get(`write:u7:day:${day}`), WRITE_LIMITS.high, "a refused high-risk action takes none of the 30");
   const normal = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "low" });
   assert.equal((await confirmAction(deps(store, hub), normal.confirmationId)).ok, true, "normal actions still run");
 
-  for (let i = 0; i < WRITE_LIMITS.normal; i++) store.rows.set(`n${i}`, { userId: 7, tier: "normal", usedAt: new Date(NOW - 60_000).toISOString() });
+  store.counters.set(`write:u7:day:${day}`, WRITE_LIMITS.normal);
   const over = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "high" });
   const refused = await confirmAction(deps(store, hub), over.confirmationId);
   assert.equal(refused.status, 429);
   assert.match(refused.text, new RegExp(`limit of ${WRITE_LIMITS.normal} AI actions`));
   assert.equal(hub.writes.length, 1);
   assert.equal(myDayStartIso(NOW), "2026-11-26T16:00:00.000Z");
+});
+
+test("daily limit: two confirms racing for the last slot cannot both run (the slot is taken atomically, just before the write)", async () => {
+  const store = memStore();
+  const hub = fakeHub();
+  store.counters.set("write:u7:day:2026-11-27", WRITE_LIMITS.normal - 1);
+  const first = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "low" });
+  const second = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { status: "in_progress" });
+  const outcomes = await Promise.all([confirmAction(deps(store, hub), first.confirmationId), confirmAction(deps(store, hub), second.confirmationId)]);
+  assert.deepEqual(outcomes.map((outcome) => outcome.status).sort(), [200, 429]);
+  assert.equal(hub.writes.length, 1);
+});
+
+test("daily limit: a limiter error refuses the write (fail closed)", async () => {
+  const store = memStore();
+  const hub = fakeHub();
+  store.takeWriteSlots = async () => {
+    throw new Error("connection reset");
+  };
+  const proposal = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "low" });
+  const outcome = await confirmAction(deps(store, hub), proposal.confirmationId);
+  assert.equal(outcome.status, 503);
+  assert.doesNotMatch(outcome.text, /connection reset/);
+  assert.equal(hub.writes.length, 0);
 });
 
 test("switches turned off after the proposal refuse the confirm; cancel drops it", async () => {

@@ -15,7 +15,8 @@ export type PathDecision = { ok: true; path: string } | { ok: false; reason: str
 export function classifyPath(raw: string): PathDecision {
   const endpointPath = raw.trim().split("?")[0].split("#")[0];
   if (!endpointPath.startsWith("/api/v1/")) return { ok: false, reason: "Paths start with /api/v1/ - use list_modules / list_endpoints to find one." };
-  if (endpointPath.length > 300 || /\.\.|\/\/|%2e|%2f|\\/i.test(endpointPath)) return { ok: false, reason: "Invalid path." };
+  // Any "%" is refused, not only %2e / %2f: the route decodes the path, so an encoded byte could name another route.
+  if (endpointPath.length > 300 || /\.\.|\/\/|%|\\/.test(endpointPath)) return { ok: false, reason: "Invalid path." };
   if (MCP_BLOCKED_PREFIXES.some((blockedPrefix) => endpointPath === blockedPrefix || endpointPath.startsWith(blockedPrefix + "/"))) {
     return { ok: false, reason: "That part of the hub is not available through the AI connector (sign-in, system keys, files and live streams are never shared)." };
   }

@@ -13,7 +13,7 @@ import { rolePromptText } from "../../../services/mcp/visibility";
 import { hasMcpAccess, resolveAccessToken } from "../../../services/mcp/store";
 import { oauthRoutes } from "./oauth";
 import { callTool, runTool, allowedFor, NO_SWITCHES, visibleTools, visiblePrompts, ALL_PROMPTS, readEndpoint, setMcpApp, mcpAppRoutes, MAX_RESULT_CHARS } from "./tools";
-import { originOf, isMcpAdmin, firstText, type HonoEnv, type Identity, type ToolResult } from "./shared";
+import { originOf, isMcpAdmin, firstText, unquoted, type HonoEnv, type Identity, type ToolResult } from "./shared";
 
 export { mcpWellKnown, protectedResourceMetadata, authorizationServerMetadata } from "./oauth";
 export { setMcpApp, mcpAppRoutes, readEndpoint, MAX_RESULT_CHARS, isMcpAdmin };
@@ -111,7 +111,7 @@ export async function runToolAs(c: McpCtx, orm: DB, id: Identity, token: string,
     result = outcome.result;
     status = outcome.status;
   }
-  const answerText = firstText(result);
+  const answerText = unquoted(firstText(result));
   if (result.isError) return { ok: false, status: status === 200 ? 400 : status, message: answerText.slice(0, 300) };
   if (result.structuredContent && result.structuredContent.truncated !== true) return { ok: true, value: result.structuredContent };
   try {
@@ -120,6 +120,8 @@ export async function runToolAs(c: McpCtx, orm: DB, id: Identity, token: string,
     return { ok: false, status: 500, message: "The answer could not be read." };
   }
 }
+
+export const MAX_BATCH_CALLS = 10;
 
 app.post("/", async (c) => {
   const token = (c.req.header("authorization") ?? "").match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
@@ -141,6 +143,10 @@ app.post("/", async (c) => {
   }
   const store = mcpDbOf(orm);
   const messages = Array.isArray(body) ? (body as RpcReq[]) : [body as RpcReq];
+  // A batch is a handful of calls, each one counted against the limits in callTool; a bigger one is refused whole.
+  if (Array.isArray(body) && (messages.length === 0 || messages.length > MAX_BATCH_CALLS)) {
+    return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: `A batch holds 1 to ${MAX_BATCH_CALLS} calls.` } }, 400);
+  }
   const responses: unknown[] = [];
   for (const rpcRequest of messages) {
     const rpcResponse = await handleRpc(c, store, id, token, rpcRequest);

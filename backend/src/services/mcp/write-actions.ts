@@ -2,6 +2,7 @@
 // to the hub's own route AS the person, so the route's need(...) and record checks run again. The catalog (write-catalog.ts) says
 // which routes exist and how risky they are. The fence (arm / take) lives here so dev-auth.ts can load it with no other runtime imports.
 import type { McpDb } from "./db";
+import { takeSlots } from "./store.ts";
 import type { AuditActor } from "../audit/audit-core.ts";
 
 import { asRecord, asText, type UnknownRecord } from "./coerce.ts";
@@ -40,6 +41,19 @@ export function dailyLimitRefusal(tier: Tier, confirmed: { total: number; high: 
   return null;
 }
 
+// The day's write slots for one confirm, taken in one statement just before the write (store.ts takeSlots), so two
+// confirms at once cannot both pass the last slot. High risk takes its own slot first, then one of the 30.
+export function writeSlots(userId: number, tier: Tier, nowMs: number): { key: string; limit: number; ttlMs: number }[] {
+  const day = new Date(nowMs + MALAYSIA_UTC_OFFSET_MS).toISOString().slice(0, 10);
+  const total = { key: `write:u${userId}:day:${day}`, limit: WRITE_LIMITS.normal, ttlMs: 2 * 86_400_000 };
+  return tier === "high" ? [{ key: `write-high:u${userId}:day:${day}`, limit: WRITE_LIMITS.high, ttlMs: 2 * 86_400_000 }, total] : [total];
+}
+
+export function writeSlotRefusal(tier: Tier, fullIndex: number): string | null {
+  if (fullIndex < 0) return null;
+  return tier === "high" && fullIndex === 0 ? dailyLimitRefusal("high", { total: 0, high: WRITE_LIMITS.high }) : dailyLimitRefusal("normal", { total: WRITE_LIMITS.normal, high: 0 });
+}
+
 export const MCP_ACTION_HEADER = "x-hub-mcp-action";
 
 export function isAllowlisted(method: string, path: string): boolean {
@@ -56,7 +70,7 @@ export function armConfirmedAction(actionId: string, tokenId: string, method: st
 }
 
 export function takeConfirmedAction(actionId: string | undefined | null, tokenId: string, method: string, path: string, now = Date.now()): boolean {
-  if (!actionId) return false;
+  if (!actionId || path.includes("%")) return false;
   const armedEntry = armed.get(actionId);
   if (!armedEntry) return false;
   armed.delete(actionId);
@@ -68,6 +82,8 @@ export type PendingRow = { kind: string; tier: Tier; payload: UnknownRecord; sum
 export interface ActionStore {
   switches(): Promise<WriteSwitches>;
   confirmedSince(userId: number, sinceIso: string): Promise<{ total: number; high: number }>;
+  // -1 when every slot was taken, else the index of the full one (writeSlots order).
+  takeWriteSlots(slots: { key: string; limit: number; ttlMs: number }[]): Promise<number>;
   create(action: { id: string; tokenId: string; userId: number; kind: string; tier: Tier; payload: UnknownRecord; summary: string; expiresAt: string }): Promise<void>;
   peek(id: string, tokenId: string, userId: number, nowIso: string): Promise<PendingRow | null>;
   markFirstConfirm(id: string, tokenId: string, userId: number, nowIso: string): Promise<boolean>;
@@ -102,6 +118,7 @@ export function mcpActionStore(db: McpDb): ActionStore {
         return NO_WRITE_SWITCHES;
       }
     },
+    takeWriteSlots: (slots) => takeSlots(db, slots),
     async confirmedSince(userId, sinceIso) {
       const countRow = await db
         .prepare("SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE tier = 'high') AS high FROM mcp_pending_actions WHERE user_id = ? AND used_at >= ?")
@@ -435,6 +452,21 @@ export async function confirmAction(deps: ActionDeps, raw: unknown, secondConfir
       await deps.store.finish(confirmationId, 409, `changed since proposal: ${changed.join(", ")}`);
       return fail(`Not done - ${entry.entity.replace(/_/g, " ")} ${label} was changed by someone since the summary was shown (${changed.join(", ")}). Look at it again and propose the change again.`, 409);
     }
+  }
+
+  // The early count above answers quickly; this is the one that holds when two confirms race for the last slot.
+  let fullSlot: number;
+  try {
+    fullSlot = await deps.store.takeWriteSlots(writeSlots(deps.userId, entry.tier, now));
+  } catch (error) {
+    console.error("[mcp] write limiter failed:", error);
+    await deps.store.finish(confirmationId, 503, "limiter failed");
+    return fail("Not done - the AI connector could not check today's action limit just now. Propose it again in a minute.", 503);
+  }
+  const slotRefused = writeSlotRefusal(entry.tier, fullSlot);
+  if (slotRefused) {
+    await deps.store.finish(confirmationId, 429, "daily limit");
+    return fail(slotRefused, 429);
   }
 
   let writeReply: Reply;

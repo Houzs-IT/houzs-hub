@@ -32,7 +32,7 @@ function Button({ variant = "primary", icon, className, children, ...rest }: Rea
   );
 }
 
-type Consent = { app: string; clientName: string; redirectHost: string; user: { name: string; email: string }; allowed: boolean };
+type Consent = { app: string; verified: boolean; clientName: string; redirectHost: string; user: { name: string; email: string }; allowed: boolean };
 
 const errText = (error: unknown): string => {
   const message = error instanceof Error ? error.message : String(error);
@@ -129,6 +129,11 @@ export default function AiConnectPage() {
             <p className="mb-4 text-sm text-ink-subtle">
               Signed in as <b className="text-ink">{consent.user.name}</b>
             </p>
+            {!consent.verified && (
+              <div role="alert" className="mb-4 rounded-lg border border-err/40 bg-err-bg p-3 text-sm text-err">
+                The hub does not know this app. It is not Claude or ChatGPT{consent.clientName ? <>, though it calls itself &quot;{consent.clientName}&quot;</> : null}. Only allow it if IT told you to; otherwise press Cancel.
+              </div>
+            )}
             <ul className="mb-6 space-y-3 text-sm text-ink-subtle">
               <li className="flex gap-2.5">
                 <Check size={18} className="mt-0.5 shrink-0 text-synced" aria-hidden="true" />

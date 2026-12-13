@@ -332,7 +332,11 @@ const paramPattern = (entry: CatalogEntry, name: string): string => entry.params
 const pathRegex = (entry: CatalogEntry): RegExp =>
   new RegExp(`^${entry.path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/:([A-Za-z]+)/g, (_match, name: string) => `(${paramPattern(entry, name)})`)}$`);
 
+// No percent-encoding anywhere in a connector path: a decoded %2F or %2E could reach a different route than the one checked.
+export const hasPercent = (path: string): boolean => path.includes("%");
+
 export function fillPath(entry: CatalogEntry, params: Record<string, string>): string | null {
+  if (Object.values(params).some((paramValue) => hasPercent(String(paramValue)))) return null;
   let filled = entry.path;
   for (const name of paramNames(entry.path)) {
     const paramValue = params[name] ?? "";
@@ -348,11 +352,13 @@ export function fillReadPath(read: ReadSpec, params: Record<string, string>): st
 
 // The fence: a method + path an action may write, only when its entry is not excluded.
 export function writableEntryFor(method: string, path: string): CatalogEntry | null {
+  if (hasPercent(path)) return null;
   const upper = method.toUpperCase();
   return WRITE_CATALOG.find((entry) => entry.tier !== "excluded" && entry.method === upper && pathRegex(entry).test(path)) ?? null;
 }
 
 export function catalogEntryFor(method: string, path: string): CatalogEntry | null {
+  if (hasPercent(path)) return null;
   const upper = method.toUpperCase();
   return WRITE_CATALOG.find((entry) => entry.method === upper && pathRegex(entry).test(path)) ?? null;
 }

@@ -34,7 +34,10 @@ test("get_document: IT staff only (same as fetch); reads the ticket as the perso
   const src = readFileSync(new URL("../src/routes/mcp/connector/tools.ts", import.meta.url), "utf8");
   const doc = src.slice(src.indexOf('case "get_document"'), src.indexOf('case "get_file"'));
   assert.match(doc, /if \(!readResult\.ok\) return failed/);
-  for (const read of doc.match(/innerGet\([^\n]*/g) ?? []) assert.match(read, /Range: "bytes=0-0"/, "get_document reads at most one byte of a file");
+  assert.doesNotMatch(doc, /innerGet\(/, "get_document reads files only through storedSize");
+  assert.match(doc, /storedSize\(c, token, attachmentId\)/);
+  const probe = src.slice(src.indexOf("async function storedSize"), src.indexOf("async function storedSize") + 400);
+  assert.match(probe, /Range: "bytes=0-0"/, "one byte of a file, never the whole of it");
   const file = src.slice(src.indexOf('case "get_file"'), src.indexOf('case "fetch"'));
   assert.match(file, /ticketFileReply\(/);
   assert.match(file, /readTicket: \(code\) => readValue\(c, token, `\/api\/v1\/dev\/tickets\//, "the ticket is read as the person");
@@ -72,12 +75,12 @@ test("live test 11: ticket AND comment files are listed and fetchable; a file go
 
   const xlsx = new Uint8Array([0x50, 0x4b, 3, 4]);
   const ticket = { ok: true, value: body };
-  const fetched = await ticketFileReply({ readTicket: async () => ticket, readAttachment: async () => ({ status: 200, bytes: xlsx }) }, "ZZ-0042:9", 1);
+  const fetched = await ticketFileReply({ readTicket: async () => ticket, readAttachment: async () => ({ status: 200, bytes: xlsx }), statAttachment: async () => ({ status: 206, size: 4 }) }, "ZZ-0042:9", 1);
   assert.equal(fetched.ok, true, fetched.message);
   assert.equal(fetched.item.type, "resource", "the file itself, not a link");
   assert.equal(fetched.item.resource.mimeType, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   assert.equal(fetched.meta.size, 4, "size filled from the bytes");
-  const gone = await ticketFileReply({ readTicket: async () => ticket, readAttachment: async () => ({ status: 404, bytes: null }) }, "ZZ-0042:11", 1);
+  const gone = await ticketFileReply({ readTicket: async () => ticket, readAttachment: async () => ({ status: 404, bytes: null }), statAttachment: async () => assert.fail("size is known") }, "ZZ-0042:11", 1);
   assert.equal(gone.ok, false);
   assert.match(gone.message, /^Attachment missing: gone\.pdf/);
 });

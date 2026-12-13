@@ -58,14 +58,16 @@ export async function getClient(db: Db, clientId: string): Promise<McpClient | n
   return { clientId: str(row, "client_id"), clientName: str(row, "client_name") || "AI app", redirectUris: uris };
 }
 
-// https anywhere, http only for loopback.
+// The AI apps this hub connects to, by the host they send people back to. Their OAuth callbacks:
+// Claude https://claude.ai/api/mcp/auth_callback (and claude.com), ChatGPT https://chatgpt.com/connector_platform_oauth_redirect.
+export const KNOWN_APP_HOSTS: Record<string, string> = { "claude.ai": "Claude", "claude.com": "Claude", "chatgpt.com": "ChatGPT" };
+
+// https on a known host only: no port, no user:password@, no fragment. Anything else is refused at register and at authorize.
 export function validRedirectUri(redirectUri: string): boolean {
   try {
     const url = new URL(redirectUri);
-    if (url.hash) return false;
-    if (url.protocol === "https:") return true;
-    if (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return true;
-    return false;
+    if (url.protocol !== "https:" || url.port || url.username || url.password || url.hash) return false;
+    return Object.hasOwn(KNOWN_APP_HOSTS, url.hostname);
   } catch {
     return false;
   }
@@ -81,12 +83,33 @@ export async function registerClient(db: Db, name: string, redirectUris: string[
   return { clientId, clientName, redirectUris };
 }
 
-export function appLabel(clientName: string): string {
-  const lowerCaseName = clientName.toLowerCase();
-  if (lowerCaseName.includes("claude")) return "Claude";
-  if (lowerCaseName.includes("chatgpt") || lowerCaseName.includes("openai")) return "ChatGPT";
-  if (lowerCaseName.includes("gemini") || lowerCaseName.includes("google")) return "Gemini";
-  return clientName || "AI app";
+// The name shown to people comes from where the app sends them back, never from client_name (the app picks that itself).
+export function appIdentity(redirectUris: string[], clientName = ""): { label: string; verified: boolean; claimedName: string } {
+  const apps = new Set<string>();
+  for (const redirectUri of redirectUris) {
+    try {
+      const url = new URL(redirectUri);
+      apps.add(url.protocol === "https:" && !url.port ? (KNOWN_APP_HOSTS[url.hostname] ?? "") : "");
+    } catch {
+      apps.add("");
+    }
+  }
+  const [only] = [...apps];
+  const verified = apps.size === 1 && Boolean(only);
+  return { label: verified ? only : "Unverified app", verified, claimedName: clientName.slice(0, 80) };
+}
+
+// For lists: redirect_uris as stored (JSON text).
+export function appLabel(clientName: string, redirectUrisJson = "[]"): string {
+  let uris: string[] = [];
+  try {
+    const parsed = JSON.parse(redirectUrisJson || "[]") as unknown;
+    uris = Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    uris = [];
+  }
+  const identity = appIdentity(uris, clientName);
+  return identity.verified ? identity.label : `Unverified app${identity.claimedName ? ` (calls itself "${identity.claimedName}")` : ""}`;
 }
 
 
@@ -241,6 +264,40 @@ export async function revokeUserTokens(db: Db, userId: number): Promise<number> 
 
 
 // Refused calls (status 429) do not count, so waiting always frees the limit.
+export type Slot = { key: string; limit: number; ttlMs: number };
+
+// Takes one slot from each counter, in order, in ONE statement: a counter at its limit takes nothing and stops the rest.
+// Returns the index of the first full counter, or -1 when every slot was taken.
+export function takeSlotsSql(count: number): string {
+  const steps = Array.from({ length: count }, (_unused, index) => {
+    const source = index === 0 ? "SELECT ?::text, 1, ?::timestamptz" : `SELECT ?::text, 1, ?::timestamptz WHERE EXISTS (SELECT 1 FROM s${index - 1})`;
+    return `s${index} AS (INSERT INTO mcp_counters (key, n, expires_at) ${source}
+      ON CONFLICT (key) DO UPDATE SET n = mcp_counters.n + 1 WHERE mcp_counters.n < ?::int RETURNING n)`;
+  });
+  const picks = Array.from({ length: count }, (_unused, index) => `(SELECT n FROM s${index}) AS s${index}`);
+  return `WITH ${steps.join(",\n")} SELECT ${picks.join(", ")}`;
+}
+
+// Registration is open (RFC 7591) but cheap to abuse: per address and for the whole hub, per hour.
+export const REGISTER_LIMITS = { perIpPerHour: 10, allPerHour: 100 };
+
+export function registerSlots(ip: string, nowMs: number = Date.now()): Slot[] {
+  const hour = Math.floor(nowMs / 3_600_000);
+  return [
+    { key: `register:ip:${ip.slice(0, 64)}:hour:${hour}`, limit: REGISTER_LIMITS.perIpPerHour, ttlMs: 2 * 3_600_000 },
+    { key: `register:all:hour:${hour}`, limit: REGISTER_LIMITS.allPerHour, ttlMs: 2 * 3_600_000 },
+  ];
+}
+
+export async function takeSlots(db: Db, slots: Slot[], now = Date.now()): Promise<number> {
+  if (!slots.length) return -1;
+  const values = slots.flatMap((slot) => [slot.key, new Date(now + slot.ttlMs).toISOString(), slot.limit]);
+  const taken = await db.prepare(takeSlotsSql(slots.length)).bind(...values).first<Record<string, unknown>>();
+  // About one call in fifty sweeps finished windows, so the table stays small without a cron.
+  if (Math.random() < 0.02) await db.prepare("DELETE FROM mcp_counters WHERE expires_at < ?").bind(new Date(now).toISOString()).run();
+  return slots.findIndex((_slot, index) => taken?.[`s${index}`] === null || taken?.[`s${index}`] === undefined);
+}
+
 export async function countRecentCalls(db: Db, userId: number): Promise<{ minute: number; day: number }> {
   const now = Date.now();
   const callCounts = await db

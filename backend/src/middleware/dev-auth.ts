@@ -75,6 +75,8 @@ export const devAuth = createMiddleware<DevApp>(async (c, next) => {
   const bearer = /^Bearer\s+(.+)$/i.exec(c.req.header("Authorization") ?? "")?.[1]?.trim() ?? "";
   if (bearer.startsWith(MCP_TOKEN_PREFIX)) {
     if (!isMcpInner(c.req.header(MCP_INNER_HEADER))) return c.json({ error: "AI Connector tokens only work through the connector" }, 403);
+    // The raw path, before Hono decodes it: the connector never sends percent-encoding, so any "%" is refused.
+    if (new URL(c.req.url).pathname.includes("%")) return c.json({ error: "Invalid path" }, 400);
     const isWrite = c.req.method !== "GET" && c.req.method !== "HEAD";
     const actionId = c.req.header(MCP_ACTION_HEADER);
     if (isWrite && !actionId) return c.json({ error: "The AI Connector is read-only" }, 403);

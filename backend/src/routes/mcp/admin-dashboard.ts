@@ -1,3 +1,4 @@
+import { BRIEF_CLIENT_ID } from "../../services/mcp/proactive-store";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { loadUser } from "../../middleware/dev-auth";
@@ -36,7 +37,7 @@ dashboard.get("/admin/overview", async (c) => {
       .all<Record<string, unknown>>(),
     db
       .prepare(
-        `SELECT t.id, t.user_id, t.created_at, t.last_used_at, cl.client_name, u.name, (SELECT string_agg(r.name, ', ' ORDER BY r.name) FROM user_roles ur JOIN roles r ON r.key = ur.role_key WHERE ur.user_id = u.id) AS position_name
+        `SELECT t.id, t.user_id, t.created_at, t.last_used_at, cl.client_name, cl.redirect_uris, u.name, (SELECT string_agg(r.name, ', ' ORDER BY r.name) FROM user_roles ur JOIN roles r ON r.key = ur.role_key WHERE ur.user_id = u.id) AS position_name
            FROM mcp_tokens t JOIN users u ON u.id = t.user_id
            LEFT JOIN mcp_oauth_clients cl ON cl.client_id = t.client_id
            
@@ -54,7 +55,7 @@ dashboard.get("/admin/overview", async (c) => {
       .all<Record<string, unknown>>(),
     db
       .prepare(
-        `SELECT k.id, k.user_id, k.tool, k.target, k.status, k.ok, k.note, k.ms, k.created_at, u.name, cl.client_name
+        `SELECT k.id, k.user_id, k.tool, k.target, k.status, k.ok, k.note, k.ms, k.created_at, k.client_id, u.name, cl.client_name, cl.redirect_uris
            FROM mcp_calls k JOIN users u ON u.id = k.user_id LEFT JOIN mcp_oauth_clients cl ON cl.client_id = k.client_id
           ORDER BY k.created_at DESC LIMIT 100`,
       )
@@ -87,9 +88,9 @@ dashboard.get("/admin/overview", async (c) => {
     stats: { connectedPeople: num(stats ?? {}, "people"), callsToday: num(stats ?? {}, "calls_24h"), refusedToday: num(stats ?? {}, "refused_24h"), waiting: requests.results.length },
     limits: { ...RATE_LIMITS, exportRows: EXPORT_ROW_CAP },
     requests: requests.results.map((row) => ({ id: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), reason: readText(row, "reason"), createdAt: iso(row.created_at) })),
-    connected: connected.results.map((row) => ({ tokenId: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), app: appLabel(readText(row, "client_name")), connectedAt: iso(row.created_at), lastUsedAt: iso(row.last_used_at) })),
+    connected: connected.results.map((row) => ({ tokenId: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), app: appLabel(readText(row, "client_name"), readText(row, "redirect_uris")), connectedAt: iso(row.created_at), lastUsedAt: iso(row.last_used_at) })),
     allowed: allowed.results.map((row) => ({ userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), approvedAt: iso(row.approved_at) })),
-    calls: calls.results.map((row) => ({ id: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), app: appLabel(readText(row, "client_name")), tool: readText(row, "tool"), target: readText(row, "target"), status: num(row, "status"), ok: num(row, "ok") === 1, note: readText(row, "note"), ms: num(row, "ms"), at: iso(row.created_at) })),
+    calls: calls.results.map((row) => ({ id: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), app: INTERNAL_CLIENTS.has(readText(row, "client_id")) ? readText(row, "client_name") : appLabel(readText(row, "client_name"), readText(row, "redirect_uris")), tool: readText(row, "tool"), target: readText(row, "target"), status: num(row, "status"), ok: num(row, "ok") === 1, note: readText(row, "note"), ms: num(row, "ms"), at: iso(row.created_at) })),
     noGuide: noGuide.results.map((row) => ({ tool: readText(row, "tool"), question: readText(row, "target"), times: num(row, "n"), lastAt: iso(row.last_at) })),
     staff: staff.results.map((row) => ({ userId: num(row, "id"), name: readText(row, "name"), position: positionNameOf(row) })),
     actions: await actionsState(db),
@@ -197,6 +198,8 @@ dashboard.post("/admin/revoke", async (c) => {
 
 export type LeakRow = { path: string; outcome: "opened" | "refused" | "error"; status: number; hidden: string[]; sensitive: string[] };
 const LEAK_CLIENT_ID = "mcpc_leak_check";
+// The hub's own callers have no redirect address; their stored name is the hub's own.
+const INTERNAL_CLIENTS = new Set([LEAK_CLIENT_ID, BRIEF_CLIENT_ID]);
 const LEAK_PAGE = 20;
 const LEAK_PARALLEL = 4;
 
