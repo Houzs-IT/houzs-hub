@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { ALL_PAGES_MAX_PAGES, ALL_PAGES_MAX_ROWS, joinedReply, pageShape, readAllPages } from "../src/services/mcp/all-pages.ts";
 
 const rowsOf = (from, n) => Array.from({ length: n }, (_, i) => ({ id: from + i }));
@@ -45,11 +46,26 @@ test("all_pages: an endpoint that ignores page is read once, rows not doubled", 
 });
 
 test("all_pages: row cap and page cap, with where to continue", async () => {
-  const big = await readAllPages(pagedList(5000, 500).read, 1);
+  const big = await readAllPages(pagedList(ALL_PAGES_MAX_ROWS + 2000, 500).read, 1);
   assert.equal(big.rows.length, ALL_PAGES_MAX_ROWS);
-  assert.equal(joinedReply(big).allPages.nextPage, 5);
+  assert.equal(joinedReply(big).allPages.nextPage, ALL_PAGES_MAX_ROWS / 500 + 1);
   const many = await readAllPages(pagedList(100000, 10, false).read, 1);
   assert.equal(many.pagesRead, ALL_PAGES_MAX_PAGES);
+});
+
+test("all_pages: stopAfter ends early once the caller has what it needs", async () => {
+  const l = pagedList(1000, 100);
+  const r = await readAllPages(l.read, 1, (pageRows) => pageRows[pageRows.length - 1].id >= 300);
+  assert.equal(r.rows.length, 300);
+  assert.deepEqual(l.asked, [1, 2, 3]);
+  assert.equal(joinedReply(r).allPages.nextPage, null);
+});
+
+test("all_pages: one cap for every list tool, export included", () => {
+  const daily = readFileSync(new URL("../src/services/mcp/daily-tools.ts", import.meta.url), "utf8");
+  assert.match(daily, /export const EXPORT_ROW_CAP = ALL_PAGES_MAX_ROWS;/);
+  const tools = readFileSync(new URL("../src/routes/mcp/connector/tools.ts", import.meta.url), "utf8");
+  assert.ok(!/for \(let page = 1; ; page\+\+\)/.test(tools), "no hand-rolled paging loop beside readAllPages");
 });
 
 test("all_pages: a refusal on page 1 passes through; a non-list is refused", async () => {

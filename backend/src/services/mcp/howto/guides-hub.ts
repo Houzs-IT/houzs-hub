@@ -456,7 +456,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     checkBefore: ["You are signed in to the hub with your own account (not a shared one)."],
     result: ["The AI reads the hub as you: the same tickets, pages and permissions you have."],
     warnings: [
-      "Changes (log a ticket, comment, assign / status) happen only if the admin switched AI actions on, and only after you confirm each one.",
+      "Changes (a ticket, comment, assign / status, a meeting, anything else your own login may change) happen only if the admin switched that module on, and only after you confirm each one. High-risk ones (deletes, cancels, money, users and roles) are never done from the chat: they wait on the AI Connector page for your own Approve, for 24 hours.",
       "Every lookup is logged for the admin (\"Recent lookups\").",
     ],
     undo: "\"Disconnect\" cuts the app immediately.",
@@ -535,7 +535,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
       { do: "Under \"Waiting for your approval\", click \"Approve\" or \"Reject\" for each request.", page: "/ai-connector", highlight: "Waiting for your approval" },
       { do: "To turn it on without a request: pick a person in \"Choose a staff member…\" and click \"Turn on\"." },
       { do: "\"Connected people\": \"Disconnect\" cuts one app at once. \"Allowed to connect\": \"Remove\" takes access away and cuts their connections." },
-      { do: "\"AI actions\": \"Allow AI actions\" is the main switch; then switch on each action (log a ticket, comment, assign / status). Each change still needs the person's yes.", page: "/ai-connector", highlight: "Allow AI actions" },
+      { do: "\"AI actions\": \"Allow AI actions\" is the main switch; then switch on each module (tickets, meetings, billing...) and, only if wanted, high-risk actions. Each change still needs the person's yes and their own permission.", page: "/ai-connector", highlight: "Allow AI actions" },
       { do: "\"Leak check\": choose an approved staff account and run it to see every endpoint their AI can open and any money / people fields in the replies." },
       { do: "\"Recent lookups\" lists the last 100 things an AI read or did; \"Questions with no guide yet\" lists help questions the AI could not answer.", page: "/ai-connector", highlight: "Recent lookups" },
     ],
@@ -544,12 +544,12 @@ export const HUB_GUIDES: HowtoGuide[] = [
     warnings: [
       // routes/mcp/admin-dashboard.ts: "Admins see everything - pick a staff account." (leak check)
       "The leak check refuses admin accounts (admins see everything): pick a staff account.",
-      "AI can never delete anything, and cannot change billing, accounts, users or roles.",
+      "High-risk actions (deletes, cancels, money, users and roles) need the High-risk switch as well as their module, and are never done from the chat: after the person confirms, the action waits on their AI Connector page until they click Approve (24 hours, then it lapses). Passwords, sign-in, the sign-in email, new user accounts and file uploads never go through the AI.",
     ],
     undo: "\"Remove\" access, or switch an action off again.",
     approvals: [],
     deadlines: [],
-    commonMistakes: [{ mistake: "Turning on an action but not the main switch.", fix: "\"Allow AI actions\" must be on too." }],
+    commonMistakes: [{ mistake: "Turning on a module but not the main switch.", fix: "\"Allow AI actions\" must be on too." }],
     workedExample: "Ravi requested access: \"Approve\". Then \"Leak check\" → pick Ravi → run → only ticket and meeting endpoints, no money fields.",
     related: ["connect-ai-connector", "group-report"],
     nextStep: null,

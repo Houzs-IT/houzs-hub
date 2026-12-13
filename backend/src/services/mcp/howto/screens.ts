@@ -248,6 +248,7 @@ export const SCREENS: Screen[] = [
     purpose: "Connect Claude / ChatGPT with your own permissions, morning brief and alert emails, your connected apps; admins (Manage users) also approve access, switch AI actions, run a leak check, see recent lookups and questions with no guide yet.",
     parts: [
       { name: "Your connector address", what: "The address to paste into your AI app, or Request access." },
+      { name: "AI actions waiting for your approval", what: "High-risk changes an AI app proposed for you (delete, cancel, money, users, roles): before and after in full, which app, when, when it lapses; Approve or Reject." },
       { name: "Emails from the AI Connector", what: "Morning brief and Urgent alerts switches, Save, Preview my brief, Send me a test brief." },
       { name: "Admin sections", what: "Waiting for your approval, Connected people, Allowed to connect, AI actions, Leak check, Questions with no guide yet, Recent lookups." },
     ],
@@ -256,8 +257,8 @@ export const SCREENS: Screen[] = [
       { label: "Copy", what: "Copy your connector address.", guide: "connect-ai-connector" },
       { label: "Preview my brief", what: "See your morning brief now.", guide: "morning-brief-settings" },
       { label: "Send me a test brief", what: "Email yourself the brief.", guide: "morning-brief-settings" },
-      { label: "Approve", what: "Approve an access request.", need: perm("users"), guide: "approve-ai-access" },
-      { label: "Allow AI actions", what: "Main switch for AI ticket changes.", need: perm("users"), guide: "approve-ai-access" },
+      { label: "Approve", what: "Approve an access request (admins), or carry out a high-risk AI action you proposed (in AI actions waiting for your approval)." },
+      { label: "Allow AI actions", what: "Main switch for AI changes; then one switch per module and one for high-risk actions.", need: perm("users"), guide: "approve-ai-access" },
     ],
     tabs: ["Claude", "ChatGPT"],
   },

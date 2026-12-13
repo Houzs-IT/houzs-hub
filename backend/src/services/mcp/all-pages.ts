@@ -1,4 +1,5 @@
-export const ALL_PAGES_MAX_ROWS = 2000;
+// The one all_pages rule: every list tool reads through readAllPages, capped here.
+export const ALL_PAGES_MAX_ROWS = 5000;
 export const ALL_PAGES_MAX_PAGES = 40;
 
 const TOTAL_KEYS = ["total", "totalCount", "total_count", "count", "totalRows", "total_rows"] as const;
@@ -31,7 +32,8 @@ export type AllPagesResult =
   | { ok: true; rows: unknown[]; key: string | null; total: number | null; pagesRead: number; firstPage: number; stoppedBecause: string; first: unknown }
   | { ok: false; message: string; status: number; note: string };
 
-export async function readAllPages(read: (page: number) => Promise<PageRead>, startPage: number): Promise<AllPagesResult> {
+// stopAfter: the caller already has what it needs (e.g. a newest-first list has gone past its date range).
+export async function readAllPages(read: (page: number) => Promise<PageRead>, startPage: number, stopAfter?: (pageRows: unknown[]) => boolean): Promise<AllPagesResult> {
   const rows: unknown[] = [];
   let shape: PageShape | null = null;
   let first: unknown = null;
@@ -74,6 +76,10 @@ export async function readAllPages(read: (page: number) => Promise<PageRead>, st
       break;
     }
     if (s.rows.length === 0 || s.rows.length < pageSize) break;
+    if (stopAfter?.(s.rows)) {
+      stoppedBecause = "the rest is outside what was asked";
+      break;
+    }
     if (shape?.total !== null && shape?.total !== undefined && rows.length >= shape.total) break;
   }
   return { ok: true, rows, key: shape?.key ?? null, total: shape?.total ?? null, pagesRead, firstPage: startPage, stoppedBecause, first };

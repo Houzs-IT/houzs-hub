@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bot, Copy, RefreshCw } from "lucide-react";
+import AiApprovals from "./AiApprovals";
 import AiBriefCard from "./AiBriefCard";
 import AdminView from "./AdminView";
 import { Button, Section, cn, hub, when } from "./connector-kit";
@@ -111,7 +112,7 @@ export default function AiConnectorPage() {
           </div>
           <div>
             <h1 className="text-xl font-semibold text-ink">AI Connector</h1>
-            <p className="text-sm text-ink-subtle">Ask Claude or ChatGPT about the hub, with only what your own login can see. It changes tickets only if your admin turned AI actions on, and only after you confirm.</p>
+            <p className="text-sm text-ink-subtle">Ask Claude or ChatGPT about the hub, with only what your own login can see. It changes things only if your admin turned AI actions on, only what your own login may change, and only after you confirm. High-risk changes are never done from the chat: they wait here for your Approve.</p>
           </div>
         </div>
         <Button variant="secondary" icon={<RefreshCw size={14} />} onClick={reload}>
@@ -141,6 +142,8 @@ export default function AiConnectorPage() {
           </div>
         </Section>
       )}
+
+      {me && <AiApprovals key={tick} />}
 
       {me?.allowed && <AiBriefCard />}
 

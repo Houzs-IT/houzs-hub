@@ -10,10 +10,11 @@ export { CRON_ACTOR, type AuditActor, type AuditEntry } from "./audit-core";
 // The portal's meeting pages reach the meetings code in-process as system IT, X-Reporter-Id = the staff user's id.
 const STAFF_SYSTEM = "IT";
 const STAFF_FORWARD_HOST = "meetings.internal";
+export const STAFF_VIA_HEADER = "X-Hub-Via";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the portal, system and guest apps all record through here
 type AnyContext = Context<any>;
-type ContextVars = { user?: { id: number; name: string }; viaMcp?: boolean; systemCode?: string; reporterId?: string; db?: DB };
+type ContextVars = { user?: { id: number; name: string }; viaMcp?: boolean; aiApproved?: boolean; systemCode?: string; reporterId?: string; db?: DB };
 
 const recordedRequests = new WeakSet<Request>();
 
@@ -26,14 +27,16 @@ export function clientIp(c: { req: { header(name: string): string | undefined } 
 
 export function actorOf(c: AnyContext, nameHint?: string | null): AuditActor {
   const user = readVar(c, "user");
-  if (user) return { kind: "staff", userId: user.id, name: user.name, system: null, onBehalfOf: null, via: readVar(c, "viaMcp") ? "mcp" : "portal" };
+  if (user) return { kind: "staff", userId: user.id, name: user.name, system: null, onBehalfOf: null, via: readVar(c, "viaMcp") || readVar(c, "aiApproved") ? "ai_connector" : "portal" };
   const system = readVar(c, "systemCode");
   if (system) {
     const reporterId = readVar(c, "reporterId") ?? "";
     const read = (name: string) => c.req.header(name);
     if (system === STAFF_SYSTEM && /^\d+$/.test(reporterId) && new URL(c.req.url).host === STAFF_FORWARD_HOST) {
       const name = (c.req.header("X-Person-Name") ?? "").trim() || `User ${reporterId}`;
-      return { kind: "staff", userId: Number(reporterId), name, system: null, onBehalfOf: null, via: "portal" };
+      // Set only by portalMeetings, which builds the forwarded headers itself; a browser cannot send it through.
+      const via = c.req.header(STAFF_VIA_HEADER) === "ai_connector" ? "ai_connector" : "portal";
+      return { kind: "staff", userId: Number(reporterId), name, system: null, onBehalfOf: null, via };
     }
     return systemActor(system, reporterId, read, nameHint);
   }

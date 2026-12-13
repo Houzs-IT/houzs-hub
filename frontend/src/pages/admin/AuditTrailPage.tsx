@@ -127,7 +127,7 @@ export default function AuditTrailPage() {
                   <td className="px-3 py-2">
                     {whoLine(entry.who)}
                     <div className="text-meta text-ink-subtle">
-                      {entry.via === "mcp" ? "AI Connector" : entry.via}
+                      {entry.via === "ai_connector" || entry.via === "mcp" ? "AI Connector" : entry.via}
                       {entry.ip ? ` · ${entry.ip}` : ""}
                     </div>
                   </td>

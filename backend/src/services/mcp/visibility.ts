@@ -1,4 +1,5 @@
 // A tool is listed only when the person holds the permission its endpoints check; a hidden tool called directly answers "no access".
+import { catalogEntry, holdsNeeds, mayAct, WRITE_CATALOG, type WriteSwitches } from "./write-catalog.ts";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -34,6 +35,8 @@ export const TOOL_NEEDS: Record<string, string[][] | null> = {
   explain_screen: null,
   where_is: null,
   show_me: null,
+  // The answer itself filters by permission and switches.
+  list_write_actions: null,
 };
 
 const LABEL: Record<string, string> = {
@@ -46,10 +49,7 @@ const LABEL: Record<string, string> = {
   accounts_edit: "Edit account ownership",
 };
 
-export function holdsNeeds(perms: readonly string[], needs: string[][] | null | undefined): boolean {
-  if (needs === null || needs === undefined) return true;
-  return needs.some((group) => group.every((p) => perms.includes(p)));
-}
+export { holdsNeeds };
 
 export function needLabel(name: string): string {
   const toolNeeds = TOOL_NEEDS[name];
@@ -57,19 +57,18 @@ export function needLabel(name: string): string {
   return toolNeeds.map((permissionGroup) => permissionGroup.map((p) => LABEL[p] ?? p).join(" + ")).join(" or ");
 }
 
-export type Switches = { main: boolean } & Record<string, boolean>;
+export type Switches = WriteSwitches;
 
-// propose_*: main switch + the action's switch + the route's permission.
-// confirm_action / cancel_action: main switch + any action switched on + the permission.
-export function toolAllowed(
-  name: string,
-  perms: readonly string[],
-  sw: Switches,
-  write: { toolAction: Record<string, string>; permission: Record<string, string>; actions: readonly string[] },
-): boolean {
-  const action = Object.hasOwn(write.toolAction, name) ? write.toolAction[name] : undefined;
-  if (action) return sw.main && sw[action] === true && perms.includes(write.permission[action]);
-  if (name === "confirm_action" || name === "cancel_action") return sw.main && write.actions.some((a) => sw[a] === true && perms.includes(write.permission[a]));
+const GENERIC_WRITE_TOOLS = new Set(["propose_change", "confirm_action", "cancel_action"]);
+
+// A propose_… wrapper: main switch + its module's switch (+ the high switch) + the route's permission.
+// propose_change / confirm_action / cancel_action: listed while any one action passes that test.
+export function toolAllowed(name: string, perms: readonly string[], sw: Switches, wrapperEntry: Record<string, string>): boolean {
+  if (Object.hasOwn(wrapperEntry, name)) {
+    const entry = catalogEntry(wrapperEntry[name]);
+    return entry !== undefined && mayAct(entry, perms, sw);
+  }
+  if (GENERIC_WRITE_TOOLS.has(name)) return WRITE_CATALOG.some((entry) => mayAct(entry, perms, sw));
   return holdsNeeds(perms, TOOL_NEEDS[name]);
 }
 

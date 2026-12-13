@@ -8,7 +8,7 @@ import { effective, type Perm } from "../services/perms";
 import type { DevApp, DevUser, Env } from "../types";
 import type { DB } from "../db/client";
 import { MCP_TOKEN_PREFIX, hasMcpAccess, resolveAccessToken, MCP_ADMIN_PERMISSION } from "../services/mcp/store";
-import { MCP_INNER_HEADER, borrowDb, isMcpInner, recallVerified } from "../services/mcp/inner";
+import { MCP_INNER_HEADER, borrowDb, isApprovedAction, isMcpInner, recallVerified } from "../services/mcp/inner";
 import { mcpDbOf } from "../services/mcp/db";
 import { MCP_ACTION_HEADER, takeConfirmedAction } from "../services/mcp/write-actions";
 
@@ -75,6 +75,8 @@ export const devAuth = createMiddleware<DevApp>(async (c, next) => {
   const bearer = /^Bearer\s+(.+)$/i.exec(c.req.header("Authorization") ?? "")?.[1]?.trim() ?? "";
   if (bearer.startsWith(MCP_TOKEN_PREFIX)) {
     if (!isMcpInner(c.req.header(MCP_INNER_HEADER))) return c.json({ error: "AI Connector tokens only work through the connector" }, 403);
+    // The raw path, before Hono decodes it: the connector never sends percent-encoding, so any "%" is refused.
+    if (new URL(c.req.url).pathname.includes("%")) return c.json({ error: "Invalid path" }, 400);
     const isWrite = c.req.method !== "GET" && c.req.method !== "HEAD";
     const actionId = c.req.header(MCP_ACTION_HEADER);
     if (isWrite && !actionId) return c.json({ error: "The AI Connector is read-only" }, 403);
@@ -125,5 +127,6 @@ export const devAuth = createMiddleware<DevApp>(async (c, next) => {
 
   c.set("user", user);
   c.set("db", db);
+  if (isApprovedAction(c.req.raw)) c.set("aiApproved", true);
   await next();
 });

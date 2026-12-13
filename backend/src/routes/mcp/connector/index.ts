@@ -8,12 +8,12 @@ import { lendDb, rememberVerified } from "../../../services/mcp/inner";
 import { promptText } from "../../../services/mcp/quick";
 import { DAILY_BRIEF_PROMPT, DAILY_BRIEF_TEXT, RATE_LIMITS } from "../../../services/mcp/daily-tools";
 import { HOWTO_INSTRUCTIONS, howtoPromptText } from "../../../services/mcp/howto";
-import { ACTIONS_PER_DAY } from "../../../services/mcp/write-actions";
+import { WRITE_LIMITS } from "../../../services/mcp/write-actions";
 import { rolePromptText } from "../../../services/mcp/visibility";
 import { hasMcpAccess, resolveAccessToken } from "../../../services/mcp/store";
 import { oauthRoutes } from "./oauth";
 import { callTool, runTool, allowedFor, NO_SWITCHES, visibleTools, visiblePrompts, ALL_PROMPTS, readEndpoint, setMcpApp, mcpAppRoutes, MAX_RESULT_CHARS } from "./tools";
-import { originOf, isMcpAdmin, firstText, type HonoEnv, type Identity, type ToolResult } from "./shared";
+import { originOf, isMcpAdmin, firstText, unquoted, type HonoEnv, type Identity, type ToolResult } from "./shared";
 
 export { mcpWellKnown, protectedResourceMetadata, authorizationServerMetadata } from "./oauth";
 export { setMcpApp, mcpAppRoutes, readEndpoint, MAX_RESULT_CHARS, isMcpAdmin };
@@ -47,7 +47,7 @@ Periods: tools with "period" take today | week (Monday to today) | month | last_
 Dates are Malaysia time (UTC+8). Tickets have no due date. The Reports page's SLA (high 24 h, medium 3 d, low 7 d, not counting time waiting on the reporter) is what tickets_overdue uses; tickets_today / open_tickets "overdue" means open longer than a number of days.
 Each person may make ${RATE_LIMITS.perMinute} tool calls a minute and ${RATE_LIMITS.perDay} a day; over that a call says so - wait instead of retrying at once.
 If a call says "You do not have permission" or "not available to your role", tell the person they do not have permission for that data.
-ACTIONS (only those the admin switched on appear in your tool list): propose_ticket (log a new IT ticket), propose_ticket_comment (comment on a ticket, internal by default), propose_ticket_update (assign and / or change status, including close). They change NOTHING yet - they return a summary and a confirmationId. Show the person that summary word for word and ask them to confirm. Only call confirm_action after they explicitly say yes; if they say no or want changes, call cancel_action (and propose again). Never confirm on your own. Nothing can be deleted, and billing, accounts, users and roles cannot be changed. At most ${ACTIONS_PER_DAY} confirmed actions per person a day.
+ACTIONS (only what the admin switched on and the person's own permissions allow appear): list_write_actions says what this person can change (each action_id, its risk tier, target and fields). Quick ones: propose_ticket, propose_ticket_comment (internal by default), propose_ticket_update (assign / status, including close), propose_ticket_priority, propose_ticket_pickup, propose_notifications_read, propose_meeting_booking, propose_meeting_change, propose_meeting_cancel, propose_meeting_start_end, propose_health_check_now; anything else in the list: propose_change {action_id, target, changes}. They change NOTHING yet - they return a summary (before → after) and a confirmationId. Show the person that summary word for word and ask them to confirm. Only call confirm_action after they explicitly say yes; if they say no or want changes, call cancel_action (and propose again). Never confirm on your own. High-risk actions (deletes, cancels, money, users and roles) are never carried out from the chat: after confirm_action they wait for the person to click Approve in the hub (AI Connector > Waiting for your approval) within 24 hours. Tell the person that; there is nothing more for you to send. If a proposal says a switch is off, tell the person which switch an admin must turn on. At most ${WRITE_LIMITS.normal} confirmed actions per person a day, ${WRITE_LIMITS.high} of them high-risk.
 ${HOWTO_INSTRUCTIONS}`;
 
 async function handleRpc(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string, rpcRequest: RpcReq): Promise<unknown> {
@@ -111,7 +111,7 @@ export async function runToolAs(c: McpCtx, orm: DB, id: Identity, token: string,
     result = outcome.result;
     status = outcome.status;
   }
-  const answerText = firstText(result);
+  const answerText = unquoted(firstText(result));
   if (result.isError) return { ok: false, status: status === 200 ? 400 : status, message: answerText.slice(0, 300) };
   if (result.structuredContent && result.structuredContent.truncated !== true) return { ok: true, value: result.structuredContent };
   try {
@@ -120,6 +120,8 @@ export async function runToolAs(c: McpCtx, orm: DB, id: Identity, token: string,
     return { ok: false, status: 500, message: "The answer could not be read." };
   }
 }
+
+export const MAX_BATCH_CALLS = 10;
 
 app.post("/", async (c) => {
   const token = (c.req.header("authorization") ?? "").match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
@@ -141,6 +143,10 @@ app.post("/", async (c) => {
   }
   const store = mcpDbOf(orm);
   const messages = Array.isArray(body) ? (body as RpcReq[]) : [body as RpcReq];
+  // A batch is a handful of calls, each one counted against the limits in callTool; a bigger one is refused whole.
+  if (Array.isArray(body) && (messages.length === 0 || messages.length > MAX_BATCH_CALLS)) {
+    return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: `A batch holds 1 to ${MAX_BATCH_CALLS} calls.` } }, 400);
+  }
   const responses: unknown[] = [];
   for (const rpcRequest of messages) {
     const rpcResponse = await handleRpc(c, store, id, token, rpcRequest);

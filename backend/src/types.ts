@@ -42,7 +42,8 @@ export type SysVars = { systemCode: string; reporterId: string };
 // db: the client devAuth opened, reused by the route so a request holds one connection pool, not two.
 export type DevUser = User & { roles: string[]; roleName: string; perms: Perm[] };
 // viaMcp: the request is the AI Connector's in-process read (routes/mcp/connector/), not a browser session.
-export type DevVars = { user: DevUser; db: DB; viaMcp?: boolean };
+// aiApproved: the person's own session, running an AI connector proposal they approved in the hub (approvals.ts).
+export type DevVars = { user: DevUser; db: DB; viaMcp?: boolean; aiApproved?: boolean };
 
 export type SysApp = { Bindings: Env; Variables: SysVars };
 export type DevApp = { Bindings: Env; Variables: DevVars };

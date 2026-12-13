@@ -2,22 +2,26 @@ import type { Context } from "hono";
 import type { Env } from "../../../types";
 import { type McpDb } from "../../../services/mcp/db";
 import type { DevUser } from "../../../types";
-import { borrowDb, lendDb, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
+import { borrowDb, lendDb, markApprovedAction, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
 import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchResults, ticketWindow } from "../../../services/mcp/quick";
-import { buildDailyBrief, cleanList, cleanSystems, DAILY_BRIEF_PROMPT, dayCount, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, rateLimitMessage, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, TICKET_PRIORITY_FILTERS, TICKET_STATUS_FILTERS, TICKET_TYPE_FILTERS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
+import { buildDailyBrief, cleanList, cleanSystems, DAILY_BRIEF_PROMPT, dayCount, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, TICKET_PRIORITY_FILTERS, TICKET_STATUS_FILTERS, TICKET_TYPE_FILTERS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
 import { periodWindow, PERIODS, ROUND4_TOOLS, runRound4Tool } from "../../../services/mcp/period-tools";
 import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
 import { HOWTO_PROMPTS, HOWTO_TOOLS, isHowtoTool, redactQuestion, runHowtoTool, NO_GUIDE_NOTE } from "../../../services/mcp/howto";
 import { annotatedHtml, mayUse, noPermissionText, resolveShot, SHOW_ME_TOOL, showMeContent, showMeText } from "../../../services/mcp/show-me";
-import { ACTION_PERMISSION, ACTION_TOOLS, armConfirmedAction, cancelAction, confirmAction, MCP_ACTION_HEADER, mcpActionStore, proposeAction, TOOL_ACTION, WRITE_ACTIONS, type ActionDeps } from "../../../services/mcp/write-actions";
+import { aiConnectorActor, armConfirmedAction, canActAtAll, cancelAction, confirmAction, listWriteActions, MCP_ACTION_HEADER, mcpActionStore, proposeChange, type ActionDeps, type ProposeOutcome } from "../../../services/mcp/write-actions";
+import { GENERIC_ACTION_TOOLS, runWrapper, WRAPPER_ENTRY, WRAPPER_FOR_ACTION } from "../../../services/mcp/write-wrappers";
+import { NO_WRITE_SWITCHES } from "../../../services/mcp/write-catalog";
+import { getDb, type DB } from "../../../db/client";
+import { auditAs } from "../../../services/audit";
 import { AnswerCache, CACHEABLE_TOOLS, needLabel, PROMPT_TOOLS, QUICK_OUTPUT_SCHEMA, ROLE_PROMPTS, STRUCTURED_TOOLS, toolAllowed, withHubLinks, type Switches } from "../../../services/mcp/visibility";
 import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../../../services/mcp/all-pages";
 import { classifyPath, moduleCatalog, readablePaths, redactSecrets, type RouteInfo } from "../../../services/mcp/access";
-import { countRecentCalls, logCall } from "../../../services/mcp/store";
-import { ticketFileList, ticketFileReply, ticketFiles } from "../../../services/mcp/get-document";
+import { logCall, takeSlots } from "../../../services/mcp/store";
+import { filesNote, fillFromStorage, sizeFromHeaders, ticketFileReply, ticketFiles, type StoredCheck } from "../../../services/mcp/get-document";
 import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
 import { AUDIT_TRAIL_TOOL, auditTrailQuery } from "../../../services/mcp/audit-trail";
-import { originOf, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
+import { GENERIC_FAILURE, markQuoted, originOf, publicFailure, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
 
 // The whole app, for in-process tool calls; set by index.ts (importing it here would be circular).
 type FetchApp = { fetch: (req: Request, env: Env, ctx?: unknown) => Response | Promise<Response>; routes: RouteInfo[] };
@@ -154,11 +158,11 @@ export const TOOLS = [
     annotations: RO,
   },
   ...ROUND4_TOOLS,
-  ...ACTION_TOOLS,
+  ...GENERIC_ACTION_TOOLS,
   {
     name: "get_document",
     title: "Get a ticket by its code (data + attachment list)",
-    description: "A ticket by its code (e.g. HC-0042): its details and conversation, and a list of its attachments (name, type, size, fileId). Get one with get_file. Only tickets this person may open.",
+    description: "A ticket by its code (e.g. HC-0042): its details and conversation, and a list of the files on the ticket and on its comments (name, type, size, where it came from, fileId). A file the hub no longer has is marked \"attachment missing\". Get one with get_file. Only tickets this person may open.",
     inputSchema: { type: "object", properties: { number: { type: "string", description: "The ticket code, e.g. HC-0042" }, attachments: { type: "boolean", description: "List the attachments too. Default true." } }, required: ["number"], additionalProperties: false },
     annotations: RO,
   },
@@ -205,15 +209,16 @@ export const TOOLS = [
   AUDIT_TRAIL_TOOL,
 ];
 
-async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: string): Promise<Response> {
+async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: string, extraHeaders: Record<string, string> = {}): Promise<Response> {
   if (!appRef) throw new Error("MCP app not initialised");
+  if (pathWithQuery.split("?")[0].includes("%")) return Response.json({ error: "Invalid path" }, { status: 400 });
   let ctx: unknown;
   try {
     ctx = c.executionCtx;
   } catch {
     ctx = undefined;
   }
-  const headers: Record<string, string> = { authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret(), accept: "application/json" };
+  const headers: Record<string, string> = { accept: "application/json", ...extraHeaders, authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret() };
   const req = new Request(originOf(c) + pathWithQuery, { method: "GET", headers });
   // The inner read uses this request's postgres client (devAuth borrowDb), not a new connection.
   const db = borrowDb(c.req.raw);
@@ -221,9 +226,31 @@ async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: strin
   return appRef.fetch(req, c.env, ctx);
 }
 
+// One byte of a stored file, read as the person through the same route get_file uses: its total size, or 404 when gone.
+async function storedSize(c: Context<HonoEnv>, token: string, attachmentId: number): Promise<StoredCheck> {
+  const probe = await innerGet(c, token, `/api/v1/dev/attachments/${attachmentId}`, { Range: "bytes=0-0" });
+  await probe.body?.cancel();
+  return { status: probe.status, size: probe.ok ? sizeFromHeaders(probe.headers) : null };
+}
+
+// An approved high-risk action runs as the signed-in person's own hub session (their cookie), never the connector token:
+// the route sees an ordinary staff request and applies every check it applies in the browser.
+export async function innerAsPerson(raw: Request, env: Env, ctx: unknown, db: unknown, route: { method: string; path: string; body?: unknown }): Promise<{ status: number; body: unknown }> {
+  if (!appRef) throw new Error("MCP app not initialised");
+  if (route.path.split("?")[0].includes("%")) return { status: 400, body: { error: "Invalid path" } };
+  const headers: Record<string, string> = { cookie: raw.headers.get("cookie") ?? "", accept: "application/json" };
+  if (route.body !== undefined) headers["content-type"] = "application/json";
+  const req = new Request(new URL(raw.url).origin + route.path, { method: route.method, headers, ...(route.body !== undefined ? { body: JSON.stringify(route.body) } : {}) });
+  if (db) lendDb(req, db);
+  markApprovedAction(req);
+  const personResponse = await appRef.fetch(req, env, ctx);
+  return { status: personResponse.status, body: await personResponse.json().catch(() => null) };
+}
+
 // The one write a confirmed action makes: armed per token + method + path, taken once by dev-auth.ts.
 async function innerAction(c: Context<HonoEnv>, id: Identity, token: string, actionId: string, route: { method: string; path: string; body: unknown }): Promise<{ status: number; body: unknown }> {
   if (!appRef) throw new Error("MCP app not initialised");
+  if (route.path.includes("%")) return { status: 400, body: { error: "Invalid path" } };
   let ctx: unknown;
   try {
     ctx = c.executionCtx;
@@ -272,6 +299,10 @@ async function readValue(c: Context<HonoEnv>, token: string, rawPath: string, qu
   const body = (await response.json().catch(() => null)) as unknown;
   if (response.status >= 400) {
     const errorMessage = body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string" ? (body as { error: string }).error : `HTTP ${response.status}`;
+    if (response.status >= 500) {
+      console.error(`[mcp] ${target} answered ${response.status}:`, errorMessage.slice(0, 500));
+      return { ok: false, status: response.status, message: GENERIC_FAILURE, note: `hub ${response.status}`, target };
+    }
     return { ok: false, status: response.status, message: `The hub answered: ${errorMessage}`, note: errorMessage.slice(0, 120), target };
   }
   const { value, removed } = redactSecrets(body);
@@ -329,6 +360,25 @@ async function readAllPagesEndpoint(c: Context<HonoEnv>, token: string, rawPath:
   return { result: text(removedNote + render(low)), status: 200, note: `all_pages: ${pages.pagesRead} pages, ${pages.rows.length} rows`, target: `${target} [all_pages]` };
 }
 
+// Every list a tool reads in full goes through readAllPages: the one all_pages helper and its one cap.
+async function readWholeList(c: Context<HonoEnv>, token: string, path: string, query: Record<string, unknown>, stopAfter?: (pageRows: unknown[]) => boolean): Promise<ReadValue & { truncated?: boolean }> {
+  const removed = new Set<string>();
+  let target = path;
+  const pages = await readAllPages(
+    async (page) => {
+      const pageRead = await readValue(c, token, path, { ...query, page });
+      if (page === 1) target = pageRead.target;
+      if (!pageRead.ok) return pageRead;
+      for (const key of pageRead.removed) removed.add(key);
+      return { ok: true, value: pageRead.value };
+    },
+    1,
+    stopAfter,
+  );
+  if (!pages.ok) return { ok: false, status: pages.status, message: pages.message, note: pages.note, target };
+  return { ok: true, status: 200, value: joinedReply(pages), removed, target, truncated: /cap|failed|not a list/.test(pages.stoppedBecause) };
+}
+
 const failed = (read: Extract<ReadValue, { ok: false }>, target: string): Outcome => ({ result: text(read.message, true), status: read.status, note: read.note, target });
 
 const part = (read: ReadValue, what: string): BriefPart =>
@@ -368,16 +418,24 @@ function actionDeps(c: Context<HonoEnv>, store: McpDb, id: Identity, token: stri
     tokenId: id.tokenId,
     userId: id.user.id,
     userName: id.user.name,
+    perms: id.user.perms,
     origin: originOf(c),
     read: async (path, query) => {
       const readResult = await readValue(c, token, path, query);
       return readResult.ok ? { status: readResult.status, body: readResult.value } : { status: readResult.status, body: { error: readResult.message } };
     },
     write: (actionId, req) => innerAction(c, id, token, actionId, req),
+    audit: (entry) => auditAs(borrowDb<DB>(c.req.raw) ?? getDb(c.env), aiConnectorActor(id.user.id, id.user.name), entry),
   };
 }
 
 const NEXT_STEP = "Nothing has been changed yet. Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes; otherwise call cancel_action.";
+
+function proposed(proposal: ProposeOutcome): Outcome {
+  if (!proposal.ok) return { result: text(proposal.text, true), status: proposal.status, note: "", target: proposal.target };
+  const { ok: _ok, target, ...shown } = proposal;
+  return { result: text(JSON.stringify({ ...shown, next: NEXT_STEP })), status: 200, note: `proposed ${proposal.tier}`, target };
+}
 
 export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<Outcome> {
   const ok = (body: unknown, target: string): Outcome => ({ result: text(JSON.stringify(body)), status: 200, note: "", target });
@@ -428,12 +486,12 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       };
       const olderThanDays = dayCount(args.olderThanDays, 0);
       const target = `open_tickets:${qsOf(filters)}${olderThanDays ? `:>${olderThanDays}d` : ""}`;
-      const readResult = await readValue(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "asc", page_size: 200, page: 1 }));
+      const readResult = await readWholeList(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "asc", page_size: 200 }));
       if (!readResult.ok) return failed(readResult, target);
       return ok(summariseTicketList(readResult.value, { olderThanDays, origin: originOf(c), filters: dropEmpty(filters) }), target);
     }
     case "my_tickets": {
-      const readResult = await readValue(c, token, "/api/v1/dev/tickets", { assignee: "me", status: "active", sort: "priority", page_size: 100, page: 1 });
+      const readResult = await readWholeList(c, token, "/api/v1/dev/tickets", { assignee: "me", status: "active", sort: "priority", page_size: 200 });
       if (!readResult.ok) return failed(readResult, "my_tickets");
       return ok(summariseMyTickets(readResult.value, originOf(c)), "my_tickets");
     }
@@ -489,38 +547,18 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
         q: cleanQ(args.q),
       };
       const target = `export:tickets:${qsOf({ ...filters, from, to })}`.slice(0, 480);
-      const PAGE = 200;
-      const rows: Record<string, unknown>[] = [];
-      let truncated = false;
-      const removed = new Set<string>();
-      for (let page = 1; ; page++) {
-        // eslint-disable-next-line no-await-in-loop -- pages in order: newest first, stop at the "from" date or the cap
-        const readResult = await readValue(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "desc", page_size: PAGE, page }));
-        if (!readResult.ok) {
-          if (page === 1) return failed(readResult, target);
-          truncated = true;
-          break;
-        }
-        for (const field of readResult.removed) removed.add(field);
-        const pageBody = (readResult.value ?? {}) as Record<string, unknown>;
-        const pageTickets = Array.isArray(pageBody.tickets) ? (pageBody.tickets as Record<string, unknown>[]) : [];
-        const total = Number(pageBody.total) || 0;
-        let pastFrom = false;
-        for (const ticket of pageTickets) {
-          if (!inCreatedRange(ticket, from, "")) {
-            pastFrom = true; // newest first: everything after this is older than "from"
-            break;
-          }
-          if (!inCreatedRange(ticket, "", to)) continue;
-          if (rows.length >= EXPORT_ROW_CAP) {
-            truncated = true;
-            break;
-          }
-          rows.push(ticket);
-        }
-        if (truncated || pastFrom || pageTickets.length < PAGE || page * PAGE >= total) break;
-      }
+      // Newest first: once a page ends before "from", the rest is older still.
+      const listRead = await readWholeList(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "desc", page_size: 200 }), (pageRows) => {
+        const oldest = pageRows[pageRows.length - 1];
+        return oldest !== undefined && !inCreatedRange(oldest as Record<string, unknown>, from, "");
+      });
+      if (!listRead.ok) return failed(listRead, target);
+      const removed = listRead.removed;
+      const listed = (listRead.value ?? {}) as Record<string, unknown>;
+      const rows = (Array.isArray(listed.tickets) ? (listed.tickets as Record<string, unknown>[]) : []).filter((ticket) => inCreatedRange(ticket, from, to));
+      const truncated = listRead.truncated === true;
       const columns = pickColumns(TICKET_EXPORT_COLUMNS, args.fields);
+      const notFound = unknownFields(TICKET_EXPORT_COLUMNS, args.fields);
       const fileName = exportFileName("tickets", myToday());
       const bytes = await buildXlsx("Tickets", columns, rows);
       const exportArgs = JSON.stringify(dropEmpty({ list: "tickets", ...filters, from, to, fields: Array.isArray(args.fields) ? args.fields : undefined }));
@@ -532,6 +570,12 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
         truncated,
         ...(truncated ? { note: `Cut at ${EXPORT_ROW_CAP} rows - narrow the filters or the date range for the rest.` } : {}),
         columns: columns.map((col) => col.header),
+        ...(notFound.length
+          ? {
+              fieldsNotFound: notFound,
+              fieldsNote: `Not in the export (no such field): ${notFound.join(", ")}. ${columns.length === TICKET_EXPORT_COLUMNS.length && notFound.length === (args.fields as unknown[]).length ? "None of the requested fields matched, so every column is included. " : ""}Fields that exist: ${TICKET_EXPORT_COLUMNS.map((col) => col.key).join(", ")}.`,
+            }
+          : {}),
         ...(removed.size ? { credentialFieldsRemoved: [...removed] } : {}),
       };
       return { result: { content: [{ type: "text", text: JSON.stringify(summary) }, sent.item] }, status: 200, note: `${rows.length} rows${truncated ? ", truncated" : ""}, ${sent.note}`, target };
@@ -557,7 +601,9 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       if (!readResult.ok) return failed(readResult, target);
       const files = args.attachments === false ? [] : ticketFiles(readResult.value);
       const doc = ticketDocument(readResult.value, originOf(c), MAX_RESULT_CHARS);
-      const body = { ...doc, files: ticketFileList(code, files), filesNote: files.length ? "Attachments are listed, not attached. Call get_file {id: fileId} for the one the person wants." : undefined };
+      // One byte of each stored file, read as the person through the same route get_file uses.
+      const listed = await fillFromStorage(code, files, (attachmentId) => storedSize(c, token, attachmentId));
+      const body = { ...doc, files: listed, filesNote: args.attachments === false ? undefined : filesNote(listed, readResult.value) };
       let textBody = JSON.stringify(body);
       if (textBody.length > MAX_RESULT_CHARS) textBody = textBody.slice(0, MAX_RESULT_CHARS);
       return { result: text(textBody), status: 200, note: `${files.length} files listed`, target };
@@ -571,6 +617,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
             const fileResponse = await innerGet(c, token, `/api/v1/dev/attachments/${attachmentId}`);
             return { status: fileResponse.status, bytes: fileResponse.status === 200 ? new Uint8Array(await fileResponse.arrayBuffer()) : null };
           },
+          statAttachment: (attachmentId) => storedSize(c, token, attachmentId),
         },
         args.id,
         args.part,
@@ -592,24 +639,23 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       if (!readResult.ok) return failed(readResult, target);
       return ok(ticketDocument(readResult.value, originOf(c), MAX_RESULT_CHARS), target);
     }
-    case "propose_ticket":
-    case "propose_ticket_comment":
-    case "propose_ticket_update": {
-      const actionResult = await proposeAction(actionDeps(c, store, id, token), TOOL_ACTION[name], args);
-      if (!actionResult.ok) return { result: text(actionResult.text, true), status: actionResult.status, note: "", target: actionResult.target };
-      return ok({ confirmationId: actionResult.confirmationId, summary: actionResult.summary, warnings: actionResult.warnings, expiresInMinutes: actionResult.expiresInMinutes, next: NEXT_STEP }, actionResult.target);
-    }
+    case "list_write_actions":
+      return ok(listWriteActions(id.user.perms, await mcpActionStore(store).switches(), args.module, WRAPPER_FOR_ACTION), `list_write_actions:${String(args.module ?? "")}`.slice(0, 80));
+    case "propose_change":
+      return proposed(await proposeChange(actionDeps(c, store, id, token), args.action_id, args.target, args.changes));
     case "confirm_action":
     case "cancel_action": {
       const deps = actionDeps(c, store, id, token);
       const actionResult = name === "confirm_action" ? await confirmAction(deps, args.confirmationId) : await cancelAction(deps, args.confirmationId);
-      if (actionResult.ok && name === "confirm_action") answerCache.dropUser(id.user.id);
-      return { result: text(actionResult.text, !actionResult.ok), status: actionResult.status, note: name === "confirm_action" ? (actionResult.ok ? "done" : `refused ${actionResult.status}`) : "", target: actionResult.target };
+      if (actionResult.ok && actionResult.status !== 202 && name === "confirm_action") answerCache.dropUser(id.user.id);
+      const replyText = actionResult.details ? JSON.stringify({ result: actionResult.text, ...actionResult.details }) : actionResult.text;
+      const note = name === "confirm_action" ? (actionResult.status === 202 ? "waiting for approval in the hub" : actionResult.ok ? "done" : `refused ${actionResult.status}`) : "";
+      return { result: text(replyText, !actionResult.ok), status: actionResult.status, note, target: actionResult.target };
     }
     case "whoami": {
       const actionSwitches = await mcpActionStore(store).switches();
-      const actions = WRITE_ACTIONS.filter((a) => actionSwitches.main && actionSwitches[a] && (id.user.perms as readonly string[]).includes(ACTION_PERMISSION[a]));
-      return ok({ name: id.user.name, email: id.user.email, roles: id.user.roleName, readOnly: actions.length === 0, actions }, "");
+      const actions = Object.keys(WRAPPER_ENTRY).filter((tool) => toolAllowed(tool, id.user.perms, actionSwitches, WRAPPER_ENTRY));
+      return ok({ name: id.user.name, email: id.user.email, roles: id.user.roleName, readOnly: !canActAtAll(id.user.perms, actionSwitches), actions }, "");
     }
     case "list_modules":
       return ok(
@@ -634,6 +680,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       return { result: readResult.result, status: readResult.status, note: readResult.note, target: readResult.target };
     }
     default: {
+      if (Object.hasOwn(WRAPPER_ENTRY, name)) return proposed(await runWrapper(actionDeps(c, store, id, token), name, args));
       const round4Answer = await runRound4Tool(name, args, { read: (path, query) => readValue(c, token, path, query), origin: originOf(c), today: myToday(), nowMs: Date.now() });
       if (!round4Answer) return bad(`Unknown tool: ${name}`);
       return round4Answer.ok ? ok(round4Answer.body, round4Answer.target) : { result: text(round4Answer.message, true), status: round4Answer.status, note: round4Answer.note, target: round4Answer.target };
@@ -641,9 +688,8 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
   }
 }
 
-export const NO_SWITCHES: Switches = { main: false };
-const WRITE_META = { toolAction: TOOL_ACTION, permission: ACTION_PERMISSION, actions: WRITE_ACTIONS };
-export const allowedFor = (user: DevUser, switches: Switches) => (name: string) => toolAllowed(name, user.perms, switches, WRITE_META);
+export const NO_SWITCHES: Switches = NO_WRITE_SWITCHES;
+export const allowedFor = (user: DevUser, switches: Switches) => (name: string) => toolAllowed(name, user.perms, switches, WRAPPER_ENTRY);
 
 export async function visibleTools(store: McpDb, user: DevUser): Promise<Record<string, unknown>[]> {
   const ok = allowedFor(user, await mcpActionStore(store).switches());
@@ -675,18 +721,22 @@ export async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, 
   const startedAtMs = Date.now();
   let outcome: Outcome;
   try {
-    // Per person, tool calls only; the admin leak check reads through readEndpoint so it is never limited.
-    const refused = rateLimitMessage(await countRecentCalls(store, id.user.id));
+    // Per person, every tool call (each one in a batch too), taken atomically; the admin leak check reads through readEndpoint so it is never limited.
+    let refused: string | null;
+    try {
+      refused = slotRefusal(await takeSlots(store, callSlots(id.user.id)));
+    } catch (error) {
+      console.error("[mcp] limiter failed:", error);
+      refused = LIMITER_DOWN;
+    }
     if (refused) {
-      outcome = { result: text(refused, true), status: 429, note: "rate limited", target: "" };
+      outcome = { result: text(refused, true), status: refused === LIMITER_DOWN ? 503 : 429, note: refused === LIMITER_DOWN ? "limiter down" : "rate limited", target: "" };
     } else {
-      // A tool hidden from tools/list answers "no access" by the same check; action tools keep their own refusals.
+      // A tool hidden from tools/list answers "no access" by the same check; action tools give their own plain refusals (which switch, which permission).
       const known = TOOLS.some((t) => t.name === name);
-      const isAction = Object.hasOwn(TOOL_ACTION, name) || name === "confirm_action" || name === "cancel_action";
+      const isAction = Object.hasOwn(WRAPPER_ENTRY, name) || name === "propose_change" || name === "confirm_action" || name === "cancel_action";
       if (known && !isAction && !allowedFor(id.user, NO_SWITCHES)(name)) {
         outcome = { result: text(`You do not have access to this in the hub (${name} needs the "${needLabel(name)}" permission).`, true), status: 403, note: "no permission", target: name };
-      } else if (isAction && !WRITE_ACTIONS.some((a) => (id.user.perms as readonly string[]).includes(ACTION_PERMISSION[a]))) {
-        outcome = { result: text('You do not have access to this in the hub (AI actions on tickets need the "IT tickets" permission).', true), status: 403, note: "no permission", target: name };
       } else {
         // Heavy summaries are reused for 60 s per person + permissions + arguments.
         const key = CACHEABLE_TOOLS.has(name) ? AnswerCache.key(id.user.id, id.user.perms, name, args) : "";
@@ -701,8 +751,11 @@ export async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, 
       }
     }
   } catch (error) {
-    outcome = { result: text(`Failed: ${error instanceof Error ? error.message : String(error)}`, true), status: 500, note: "", target: "" };
+    // The detail stays in the server log; the AI app gets a plain sentence.
+    console.error(`[mcp] ${name} failed:`, error);
+    outcome = { result: text(GENERIC_FAILURE, true), status: 500, note: "error", target: "" };
   }
+  outcome = { ...outcome, result: markQuoted(name, publicFailure(outcome.result, outcome.status, [LIMITER_DOWN])) };
   const done = logCall(store, { tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target: outcome.target, status: outcome.status, ok: !outcome.result.isError, note: outcome.note, ms: Date.now() - startedAtMs });
   try {
     c.executionCtx.waitUntil(done);
