@@ -4,7 +4,7 @@ import { type McpDb } from "../../../services/mcp/db";
 import type { DevUser } from "../../../types";
 import { borrowDb, lendDb, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
 import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchResults, ticketWindow } from "../../../services/mcp/quick";
-import { buildDailyBrief, cleanList, cleanSystems, DAILY_BRIEF_PROMPT, dayCount, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, rateLimitMessage, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, TICKET_PRIORITY_FILTERS, TICKET_STATUS_FILTERS, TICKET_TYPE_FILTERS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
+import { buildDailyBrief, cleanList, cleanSystems, DAILY_BRIEF_PROMPT, dayCount, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, rateLimitMessage, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, TICKET_PRIORITY_FILTERS, TICKET_STATUS_FILTERS, TICKET_TYPE_FILTERS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
 import { periodWindow, PERIODS, ROUND4_TOOLS, runRound4Tool } from "../../../services/mcp/period-tools";
 import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
 import { HOWTO_PROMPTS, HOWTO_TOOLS, isHowtoTool, redactQuestion, runHowtoTool, NO_GUIDE_NOTE } from "../../../services/mcp/howto";
@@ -18,7 +18,7 @@ import { AnswerCache, CACHEABLE_TOOLS, needLabel, PROMPT_TOOLS, QUICK_OUTPUT_SCH
 import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../../../services/mcp/all-pages";
 import { classifyPath, moduleCatalog, readablePaths, redactSecrets, type RouteInfo } from "../../../services/mcp/access";
 import { countRecentCalls, logCall } from "../../../services/mcp/store";
-import { ticketFileList, ticketFileReply, ticketFiles } from "../../../services/mcp/get-document";
+import { filesNote, fillFromStorage, sizeFromHeaders, ticketFileReply, ticketFiles } from "../../../services/mcp/get-document";
 import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
 import { AUDIT_TRAIL_TOOL, auditTrailQuery } from "../../../services/mcp/audit-trail";
 import { originOf, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
@@ -162,7 +162,7 @@ export const TOOLS = [
   {
     name: "get_document",
     title: "Get a ticket by its code (data + attachment list)",
-    description: "A ticket by its code (e.g. HC-0042): its details and conversation, and a list of its attachments (name, type, size, fileId). Get one with get_file. Only tickets this person may open.",
+    description: "A ticket by its code (e.g. HC-0042): its details and conversation, and a list of the files on the ticket and on its comments (name, type, size, where it came from, fileId). A file the hub no longer has is marked \"attachment missing\". Get one with get_file. Only tickets this person may open.",
     inputSchema: { type: "object", properties: { number: { type: "string", description: "The ticket code, e.g. HC-0042" }, attachments: { type: "boolean", description: "List the attachments too. Default true." } }, required: ["number"], additionalProperties: false },
     annotations: RO,
   },
@@ -209,7 +209,7 @@ export const TOOLS = [
   AUDIT_TRAIL_TOOL,
 ];
 
-async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: string): Promise<Response> {
+async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: string, extraHeaders: Record<string, string> = {}): Promise<Response> {
   if (!appRef) throw new Error("MCP app not initialised");
   let ctx: unknown;
   try {
@@ -217,7 +217,7 @@ async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: strin
   } catch {
     ctx = undefined;
   }
-  const headers: Record<string, string> = { authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret(), accept: "application/json" };
+  const headers: Record<string, string> = { accept: "application/json", ...extraHeaders, authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret() };
   const req = new Request(originOf(c) + pathWithQuery, { method: "GET", headers });
   // The inner read uses this request's postgres client (devAuth borrowDb), not a new connection.
   const db = borrowDb(c.req.raw);
@@ -531,6 +531,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const rows = (Array.isArray(listed.tickets) ? (listed.tickets as Record<string, unknown>[]) : []).filter((ticket) => inCreatedRange(ticket, from, to));
       const truncated = listRead.truncated === true;
       const columns = pickColumns(TICKET_EXPORT_COLUMNS, args.fields);
+      const notFound = unknownFields(TICKET_EXPORT_COLUMNS, args.fields);
       const fileName = exportFileName("tickets", myToday());
       const bytes = await buildXlsx("Tickets", columns, rows);
       const exportArgs = JSON.stringify(dropEmpty({ list: "tickets", ...filters, from, to, fields: Array.isArray(args.fields) ? args.fields : undefined }));
@@ -542,6 +543,12 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
         truncated,
         ...(truncated ? { note: `Cut at ${EXPORT_ROW_CAP} rows - narrow the filters or the date range for the rest.` } : {}),
         columns: columns.map((col) => col.header),
+        ...(notFound.length
+          ? {
+              fieldsNotFound: notFound,
+              fieldsNote: `Not in the export (no such field): ${notFound.join(", ")}. ${columns.length === TICKET_EXPORT_COLUMNS.length && notFound.length === (args.fields as unknown[]).length ? "None of the requested fields matched, so every column is included. " : ""}Fields that exist: ${TICKET_EXPORT_COLUMNS.map((col) => col.key).join(", ")}.`,
+            }
+          : {}),
         ...(removed.size ? { credentialFieldsRemoved: [...removed] } : {}),
       };
       return { result: { content: [{ type: "text", text: JSON.stringify(summary) }, sent.item] }, status: 200, note: `${rows.length} rows${truncated ? ", truncated" : ""}, ${sent.note}`, target };
@@ -567,7 +574,13 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       if (!readResult.ok) return failed(readResult, target);
       const files = args.attachments === false ? [] : ticketFiles(readResult.value);
       const doc = ticketDocument(readResult.value, originOf(c), MAX_RESULT_CHARS);
-      const body = { ...doc, files: ticketFileList(code, files), filesNote: files.length ? "Attachments are listed, not attached. Call get_file {id: fileId} for the one the person wants." : undefined };
+      // One byte of each stored file, read as the person through the same route get_file uses.
+      const listed = await fillFromStorage(code, files, async (attachmentId) => {
+        const probe = await innerGet(c, token, `/api/v1/dev/attachments/${attachmentId}`, { Range: "bytes=0-0" });
+        await probe.body?.cancel();
+        return { status: probe.status, size: probe.ok ? sizeFromHeaders(probe.headers) : null };
+      });
+      const body = { ...doc, files: listed, filesNote: args.attachments === false ? undefined : filesNote(listed, readResult.value) };
       let textBody = JSON.stringify(body);
       if (textBody.length > MAX_RESULT_CHARS) textBody = textBody.slice(0, MAX_RESULT_CHARS);
       return { result: text(textBody), status: 200, note: `${files.length} files listed`, target };

@@ -279,6 +279,13 @@ export function pickColumns(allColumns: ExportColumn[], fields: unknown): Export
   return picked.length ? picked : allColumns;
 }
 
+// Requested fields that match no column, so the answer can say so instead of quietly leaving them out.
+export function unknownFields(allColumns: ExportColumn[], fields: unknown): string[] {
+  if (!Array.isArray(fields)) return [];
+  const known = new Set(allColumns.flatMap((column) => [column.key.toLowerCase(), column.header.toLowerCase()]));
+  return (fields as unknown[]).map((field) => asText(field).trim()).filter((field) => field && !known.has(field.toLowerCase()));
+}
+
 // Malaysia days, inclusive; empty bounds = open.
 export function inCreatedRange(row: UnknownRecord, from: string, to: string): boolean {
   const day = myDay(row.created_at);
