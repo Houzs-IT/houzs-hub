@@ -50,9 +50,10 @@ export function markQuoted(name: string, result: ToolResult): ToolResult {
     parsed = null;
   }
   const isObject = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
-  const marked = isObject ? JSON.stringify({ quotedData: QUOTED_LABEL, ...(parsed as Record<string, unknown>) }) : QUOTED_PREFIX + said;
+  // The label goes last, so a quotedData key inside the data cannot replace it.
+  const marked = isObject ? JSON.stringify({ ...(parsed as Record<string, unknown>), quotedData: QUOTED_LABEL }) : QUOTED_PREFIX + said;
   const content = result.content.map((item, at) => (at === index ? { type: "text" as const, text: marked } : item));
-  return { ...result, content, ...(result.structuredContent ? { structuredContent: { quotedData: QUOTED_LABEL, ...result.structuredContent } } : {}) };
+  return { ...result, content, ...(result.structuredContent ? { structuredContent: { ...result.structuredContent, quotedData: QUOTED_LABEL } } : {}) };
 }
 
 // The connector's own callers (proactive alerts) read the JSON back without the label.

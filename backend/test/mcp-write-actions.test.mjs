@@ -38,13 +38,11 @@ function memStore(sw = switchesOn()) {
   const open = (row, nowIso) => row && !row.usedAt && !row.cancelledAt && row.expiresAt > nowIso;
   const live = (row, tokenId, userId, nowIso) => open(row, nowIso) && row.tokenId === tokenId && row.userId === userId;
   const shape = (row) => ({ kind: row.kind, tier: row.tier, payload: structuredClone(row.payload), summary: row.summary, firstConfirmedAt: row.firstConfirmedAt });
-  // The same contract as store.ts: slots in order, each only if the one before was taken.
+  // The same contract as claimSql: every slot is checked first, then all are taken, or none.
   const takeSlots = (slots) => {
-    for (const [index, slot] of slots.entries()) {
-      const used = counters.get(slot.key) ?? 0;
-      if (used >= slot.limit) return index;
-      counters.set(slot.key, used + 1);
-    }
+    const full = slots.findIndex((slot) => (counters.get(slot.key) ?? 0) >= slot.limit);
+    if (full >= 0) return full;
+    for (const slot of slots) counters.set(slot.key, (counters.get(slot.key) ?? 0) + 1);
     return -1;
   };
   return {
@@ -53,10 +51,6 @@ function memStore(sw = switchesOn()) {
     sw,
     async switches() {
       return structuredClone(this.sw);
-    },
-    async confirmedSince(userId, sinceIso) {
-      const used = [...rows.values()].filter((r) => r.userId === userId && r.usedAt && r.usedAt >= sinceIso);
-      return { total: used.length, high: used.filter((r) => r.tier === "high").length };
     },
     async create(newRow) {
       rows.set(newRow.id, { ...newRow, payload: structuredClone(newRow.payload), usedAt: null, cancelledAt: null, firstConfirmedAt: null });
@@ -472,6 +466,7 @@ test("daily limit: the one rule refuses past 30 a day, and past 10 high-risk", a
   assert.equal(refusedHigh.status, 429);
   assert.match(refusedHigh.text, new RegExp(`limit of ${WRITE_LIMITS.high} high-risk`));
   assert.equal(store.counters.get(`write:u7:day:${day}`), WRITE_LIMITS.high, "a refused high-risk action takes none of the 30");
+  assert.equal(store.counters.get(`write-high:u7:day:${day}`), WRITE_LIMITS.high);
   assert.equal(store.rows.get(high.confirmationId).usedAt, null, "refused by the limit: not claimed either");
   const normal = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "low" });
   assert.equal((await confirmAction(deps(store, hub), normal.confirmationId)).ok, true, "normal actions still run");
@@ -514,10 +509,90 @@ test("claim + daily limit are ONE SQL statement (row locked, slots chained, row 
   const sql = claimSql({ by: "connector", tokenId: "t" }, 1);
   assert.equal((sql.match(/^\s*WITH /gm) ?? []).length, 1);
   assert.match(sql, /FOR UPDATE\)/);
-  assert.match(sql, /INSERT INTO mcp_counters [\s\S]*WHERE EXISTS \(SELECT 1 FROM target\)/);
+  assert.match(sql, /over_cap AS \(SELECT caps\.i FROM \(VALUES \(0, \?::text, \?::int\)\)/, "every counter is checked before any is taken");
+  assert.match(sql, /room AS \(SELECT id FROM target WHERE NOT EXISTS \(SELECT 1 FROM over_cap\)\)/);
+  assert.match(sql, /INSERT INTO mcp_counters [\s\S]*WHERE EXISTS \(SELECT 1 FROM room\)/);
   assert.match(sql, /UPDATE mcp_pending_actions SET used_at = \? WHERE id IN \(SELECT id FROM target\) AND EXISTS \(SELECT 1 FROM s0\)/);
   assert.match(claimSql({ by: "app" }, 2), /tier = 'high' AND first_confirmed_at IS NOT NULL/);
   assert.match(sql, /token_id = \? AND tier = 'normal' AND first_confirmed_at IS NULL/, "the connector can never claim a high-risk action");
+});
+
+test("review: a high-risk approval refused at the 30-a-day cap uses up none of its 10 high-risk slots", async () => {
+  const store = memStore(switchesOn({ high: true }));
+  const hub = fakeHub(["it", "delete_tickets"]);
+  const day = "2026-11-27";
+  store.counters.set(`write:u7:day:${day}`, WRITE_LIMITS.normal);
+  const high = await proposeChange(deps(store, hub), "tickets_delete", "ZZ-0042", {});
+  await confirmAction(deps(store, hub), high.confirmationId);
+  const refused = await approveAction(deps(store, hub, { tokenId: "" }), high.confirmationId);
+  assert.equal(refused.status, 429);
+  assert.match(refused.text, new RegExp(`limit of ${WRITE_LIMITS.normal} AI actions`));
+  assert.equal(store.counters.get(`write-high:u7:day:${day}`) ?? 0, 0);
+  const { writeSlots } = await import("../src/services/mcp/write-actions.ts");
+  assert.deepEqual(writeSlots(7, "high", NOW).map((slot) => slot.key.split(":")[0]), ["write", "write-high"], "the total slot first");
+});
+
+test("review: if the proposal cannot be marked waiting, the reply says propose again, not go and approve", async () => {
+  const store = memStore(switchesOn({ high: true }));
+  const hub = fakeHub(["it", "delete_tickets"]);
+  const d = deps(store, hub);
+  const proposal = await proposeChange(d, "tickets_delete", "ZZ-0042", {});
+  store.markAwaiting = async () => false;
+  const reply = await confirmAction(d, proposal.confirmationId);
+  assert.equal(reply.ok, false);
+  assert.equal(reply.status, 404);
+  assert.match(reply.text, /Propose it again/);
+  assert.doesNotMatch(reply.text, /Approve/);
+  assert.equal(d.audits.length, 0, "no ai_proposed row for a proposal that is not waiting");
+});
+
+test("review: no separate count before the claim; the done text and the route's reply both reach the model", async () => {
+  const source = src("../src/services/mcp/write-actions.ts");
+  assert.doesNotMatch(source, /confirmedSince/, "the claim statement is the only limit check");
+  const store = memStore();
+  const hub = fakeHub();
+  const proposal = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "low" });
+  const done = await confirmAction(deps(store, hub), proposal.confirmationId);
+  assert.equal(done.ok, true);
+  assert.ok("routeReply" in done.details && !("result" in done.details), "details cannot overwrite the result text");
+  const said = JSON.parse(JSON.stringify({ result: done.text, ...done.details }));
+  assert.equal(said.result, done.text);
+  assert.match(src("../src/routes/mcp/connector/tools.ts"), /JSON\.stringify\(\{ result: actionResult\.text, \.\.\.actionResult\.details \}\)/);
+});
+
+test("review: wrapper ids and codes are checked whole, never cut to fit", async () => {
+  const store = memStore();
+  const hub = fakeHub();
+  const d = deps(store, hub);
+  for (const tool of ["propose_meeting_change", "propose_meeting_cancel"]) {
+    const longId = await runWrapper(d, tool, { id: "1234567890123" });
+    assert.equal(longId.ok, false, `${tool}: a 13-digit id is not read as its first 12 digits`);
+    assert.match(longId.text, /meeting id/);
+  }
+  assert.equal((await runWrapper(d, "propose_meeting_start_end", { id: "4000000000001", act: "start" })).ok, false);
+  assert.equal((await runWrapper(d, "propose_meeting_start_end", { id: "40", act: "start_and_more" })).ok, false);
+  const longCode = await runWrapper(d, "propose_ticket_comment", { code: "ZZ-0042" + "9".repeat(40), body: "ZZTEST" });
+  assert.equal(longCode.ok, false);
+  assert.equal(longCode.target, "tickets_comment_add:?");
+  assert.equal((await runWrapper(d, "propose_ticket", { system: "Z".repeat(21), title: "ZZTEST" })).ok, false);
+  assert.doesNotMatch(src("../src/services/mcp/write-wrappers.ts"), /\.trim\(\)\.slice\(/);
+});
+
+test("review: an approved action's route audit row says ai_connector, not portal", async () => {
+  await import("./support/load-app.mjs");
+  const { markApprovedAction, isApprovedAction } = await import("../src/services/mcp/inner.ts");
+  const req = new Request("https://support.example/api/v1/dev/tickets/ZZ-0042", { method: "DELETE" });
+  assert.equal(isApprovedAction(req), false);
+  markApprovedAction(req);
+  assert.equal(isApprovedAction(req), true);
+  assert.equal(isApprovedAction(new Request(req.url, { method: "DELETE", headers: { "x-ai-approved": "1" } })), false, "no header can claim it");
+  assert.match(src("../src/middleware/dev-auth.ts"), /if \(isApprovedAction\(c\.req\.raw\)\) c\.set\("aiApproved", true\);/);
+  assert.match(src("../src/services/audit/index.ts"), /via: readVar\(c, "viaMcp"\) \|\| readVar\(c, "aiApproved"\) \? "ai_connector" : "portal"/);
+  assert.match(src("../src/routes/mcp/connector/tools.ts"), /markApprovedAction\(req\);\n  const personResponse/);
+  const { actorOf } = await import("../src/services/audit/index.ts");
+  const ctx = (vars) => ({ get: (key) => vars[key], req: { header: () => undefined, url: "https://support.example/x" } });
+  assert.equal(actorOf(ctx({ user: { id: 7, name: "ZZTEST Alice" }, aiApproved: true })).via, "ai_connector");
+  assert.equal(actorOf(ctx({ user: { id: 7, name: "ZZTEST Alice" } })).via, "portal");
 });
 
 // Round 2, item B.

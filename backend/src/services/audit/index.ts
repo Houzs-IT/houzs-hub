@@ -14,7 +14,7 @@ export const STAFF_VIA_HEADER = "X-Hub-Via";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the portal, system and guest apps all record through here
 type AnyContext = Context<any>;
-type ContextVars = { user?: { id: number; name: string }; viaMcp?: boolean; systemCode?: string; reporterId?: string; db?: DB };
+type ContextVars = { user?: { id: number; name: string }; viaMcp?: boolean; aiApproved?: boolean; systemCode?: string; reporterId?: string; db?: DB };
 
 const recordedRequests = new WeakSet<Request>();
 
@@ -27,7 +27,7 @@ export function clientIp(c: { req: { header(name: string): string | undefined } 
 
 export function actorOf(c: AnyContext, nameHint?: string | null): AuditActor {
   const user = readVar(c, "user");
-  if (user) return { kind: "staff", userId: user.id, name: user.name, system: null, onBehalfOf: null, via: readVar(c, "viaMcp") ? "ai_connector" : "portal" };
+  if (user) return { kind: "staff", userId: user.id, name: user.name, system: null, onBehalfOf: null, via: readVar(c, "viaMcp") || readVar(c, "aiApproved") ? "ai_connector" : "portal" };
   const system = readVar(c, "systemCode");
   if (system) {
     const reporterId = readVar(c, "reporterId") ?? "";

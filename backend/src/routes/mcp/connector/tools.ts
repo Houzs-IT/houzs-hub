@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import type { Env } from "../../../types";
 import { type McpDb } from "../../../services/mcp/db";
 import type { DevUser } from "../../../types";
-import { borrowDb, lendDb, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
+import { borrowDb, lendDb, markApprovedAction, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
 import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchResults, ticketWindow } from "../../../services/mcp/quick";
 import { buildDailyBrief, cleanList, cleanSystems, DAILY_BRIEF_PROMPT, dayCount, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, TICKET_PRIORITY_FILTERS, TICKET_STATUS_FILTERS, TICKET_TYPE_FILTERS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
 import { periodWindow, PERIODS, ROUND4_TOOLS, runRound4Tool } from "../../../services/mcp/period-tools";
@@ -242,6 +242,7 @@ export async function innerAsPerson(raw: Request, env: Env, ctx: unknown, db: un
   if (route.body !== undefined) headers["content-type"] = "application/json";
   const req = new Request(new URL(raw.url).origin + route.path, { method: route.method, headers, ...(route.body !== undefined ? { body: JSON.stringify(route.body) } : {}) });
   if (db) lendDb(req, db);
+  markApprovedAction(req);
   const personResponse = await appRef.fetch(req, env, ctx);
   return { status: personResponse.status, body: await personResponse.json().catch(() => null) };
 }

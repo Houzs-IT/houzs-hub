@@ -11,7 +11,10 @@ export const MAX_TEXT = 10_000;
 export const MAX_REPORTER = 120;
 
 const CODE_RE = /^[A-Za-z0-9]{1,12}-[A-Za-z0-9-]{1,20}$/;
-const one = (value: unknown, max: number): string => asText(value).replace(/\s+/g, " ").trim().slice(0, max);
+// Never cut: a cut id or code names a different record. Each value is checked whole (pattern, list or length) below.
+const one = (value: unknown): string => asText(value).replace(/\s+/g, " ").trim();
+// A refused value too long to be a code stays out of the call log's target label.
+const labelOf = (code: string): string => (code.length <= 40 ? code : "?");
 const STATUS_ALIASES: Record<string, string> = { close: "closed", done: "resolved", resolve: "resolved", reopen: "open", "in progress": "in_progress", "on hold": "on_hold", waiting: "waiting_reporter", reject: "rejected" };
 
 type Built = { ok: true; actionId: string; target?: unknown; changes: UnknownRecord; lines?: string[]; warnings?: string[] } | { ok: false; text: string; status: number; target: string };
@@ -20,7 +23,7 @@ type Wrapper = { tool: string; actionId: string; title: string; description: str
 const bad = (text: string, target: string): Built => ({ ok: false, text, status: 400, target });
 
 export function resolveAssignee(raw: unknown, users: UnknownRecord[], meId: number): { id: number | null; name: string } | { error: string } {
-  const assigneeText = one(raw, 120);
+  const assigneeText = one(raw);
   const lowered = assigneeText.toLowerCase();
   if (lowered === "me") {
     const me = users.find((user) => Number(user.id) === meId);
@@ -38,8 +41,8 @@ export function resolveAssignee(raw: unknown, users: UnknownRecord[], meId: numb
   return { error: `"${assigneeText}" matches ${matches.length} people: ${matches.slice(0, 8).map((user) => `${asText(user.name)} (id ${asText(user.id)})`).join(", ")}. Give the id.` };
 }
 
-const ticketCode = (args: UnknownRecord): string => one(args.code ?? args.id, 40).toUpperCase();
-const meetingId = (args: UnknownRecord): string => one(args.id ?? args.meetingId, 12);
+const ticketCode = (args: UnknownRecord): string => one(args.code ?? args.id).toUpperCase();
+const meetingId = (args: UnknownRecord): string => one(args.id ?? args.meetingId);
 
 export const WRAPPERS: readonly Wrapper[] = [
   {
@@ -57,13 +60,13 @@ export const WRAPPERS: readonly Wrapper[] = [
     },
     required: ["system", "title"],
     async build(deps, args) {
-      const system = one(args.system ?? args.system_code, 20).toUpperCase();
-      const title = one(args.title, MAX_TITLE + 1);
+      const system = one(args.system ?? args.system_code).toUpperCase();
+      const title = one(args.title);
       const description = asText(args.description).trim();
-      const priority = one(args.priority, 20).toLowerCase() || "medium";
-      const type = one(args.type, 20).toLowerCase() || "bug";
-      const reporter = one(args.reporterName ?? args.reporter_name, MAX_REPORTER + 1) || deps.userName;
-      const target = `tickets_create:${system || "?"}`;
+      const priority = one(args.priority).toLowerCase() || "medium";
+      const type = one(args.type).toLowerCase() || "bug";
+      const reporter = one(args.reporterName ?? args.reporter_name) || deps.userName;
+      const target = `tickets_create:${labelOf(system) || "?"}`;
       if (!/^[A-Z0-9]{1,20}$/.test(system)) return bad("Give the system code (e.g. HC, HK) the ticket is for.", target);
       if (!title) return bad("Give the ticket a title.", target);
       if (title.length > MAX_TITLE) return bad(`The title is longer than ${MAX_TITLE} characters.`, target);
@@ -101,8 +104,8 @@ export const WRAPPERS: readonly Wrapper[] = [
     build(_deps, args) {
       const code = ticketCode(args);
       const text = asText(args.body ?? args.comment).trim();
-      const visibility = one(args.visibility, 20).toLowerCase() || "internal";
-      const target = `tickets_comment_add:${code}`;
+      const visibility = one(args.visibility).toLowerCase() || "internal";
+      const target = `tickets_comment_add:${labelOf(code)}`;
       if (!CODE_RE.test(code)) return bad("Give a ticket code, e.g. HC-0042.", target);
       if (!text) return bad("Give the comment text.", target);
       if (text.length > MAX_TEXT) return bad(`The comment is longer than ${MAX_TEXT} characters.`, target);
@@ -130,9 +133,9 @@ export const WRAPPERS: readonly Wrapper[] = [
     required: ["code"],
     async build(deps, args) {
       const code = ticketCode(args);
-      const target = `tickets_update:${code}`;
+      const target = `tickets_update:${labelOf(code)}`;
       if (!CODE_RE.test(code)) return bad("Give a ticket code, e.g. HC-0042.", target);
-      const rawStatus = one(args.status, 30).toLowerCase();
+      const rawStatus = one(args.status).toLowerCase();
       const status = rawStatus ? (STATUS_ALIASES[rawStatus] ?? rawStatus.replace(/\s+/g, "_")) : "";
       const hasAssignee = args.assignee !== undefined && args.assignee !== null && asText(args.assignee).trim() !== "";
       if (!status && !hasAssignee) return bad("Give a new status and / or an assignee (me, none, a name or a user id).", target);
@@ -161,8 +164,8 @@ export const WRAPPERS: readonly Wrapper[] = [
     required: ["code", "priority"],
     build(_deps, args) {
       const code = ticketCode(args);
-      const priority = one(args.priority, 20).toLowerCase();
-      const target = `tickets_update:${code}`;
+      const priority = one(args.priority).toLowerCase();
+      const target = `tickets_update:${labelOf(code)}`;
       if (!CODE_RE.test(code)) return bad("Give a ticket code, e.g. HC-0042.", target);
       if (!(TICKET_PRIORITIES as readonly string[]).includes(priority)) return bad("Priority is high, medium or low.", target);
       return { ok: true, actionId: "tickets_update", target: code, changes: { priority } };
@@ -260,7 +263,7 @@ export const WRAPPERS: readonly Wrapper[] = [
     required: ["id", "act"],
     build(_deps, args) {
       const id = meetingId(args);
-      const act = one(args.act, 10).toLowerCase();
+      const act = one(args.act).toLowerCase();
       if (!/^\d{1,12}$/.test(id)) return bad("Give the meeting id.", "meetings_start_end");
       if (act !== "start" && act !== "end") return bad("act is start or end.", `meetings_start_end:${id}`);
       return { ok: true, actionId: "meetings_start_end", target: { id, act }, changes: {} };

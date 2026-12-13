@@ -46,17 +46,18 @@ export function dailyLimitRefusal(tier: Tier, confirmed: { total: number; high: 
   return null;
 }
 
-// The day's write slots for one confirm, taken in one statement just before the write (store.ts takeSlots), so two
-// confirms at once cannot both pass the last slot. High risk takes its own slot first, then one of the 30.
+// The day's write slots for one confirm, taken in the same statement that claims the proposal (claimSql): one of the
+// 30, then for high risk one of its own 10. claimSql checks every slot has room before it takes any, so a refusal
+// at either cap uses up neither.
 export function writeSlots(userId: number, tier: Tier, nowMs: number): { key: string; limit: number; ttlMs: number }[] {
   const day = new Date(nowMs + MALAYSIA_UTC_OFFSET_MS).toISOString().slice(0, 10);
   const total = { key: `write:u${userId}:day:${day}`, limit: WRITE_LIMITS.normal, ttlMs: 2 * 86_400_000 };
-  return tier === "high" ? [{ key: `write-high:u${userId}:day:${day}`, limit: WRITE_LIMITS.high, ttlMs: 2 * 86_400_000 }, total] : [total];
+  return tier === "high" ? [total, { key: `write-high:u${userId}:day:${day}`, limit: WRITE_LIMITS.high, ttlMs: 2 * 86_400_000 }] : [total];
 }
 
 export function writeSlotRefusal(tier: Tier, fullIndex: number): string | null {
   if (fullIndex < 0) return null;
-  return tier === "high" && fullIndex === 0 ? dailyLimitRefusal("high", { total: 0, high: WRITE_LIMITS.high }) : dailyLimitRefusal("normal", { total: WRITE_LIMITS.normal, high: 0 });
+  return tier === "high" && fullIndex === 1 ? dailyLimitRefusal("high", { total: 0, high: WRITE_LIMITS.high }) : dailyLimitRefusal("normal", { total: WRITE_LIMITS.normal, high: 0 });
 }
 
 export const MCP_ACTION_HEADER = "x-hub-mcp-action";
@@ -108,7 +109,6 @@ export type ApprovalRow = {
 
 export interface ActionStore {
   switches(): Promise<WriteSwitches>;
-  confirmedSince(userId: number, sinceIso: string): Promise<{ total: number; high: number }>;
   create(action: { id: string; tokenId: string; userId: number; kind: string; tier: Tier; payload: UnknownRecord; summary: string; expiresAt: string }): Promise<void>;
   peek(id: string, tokenId: string, userId: number, nowIso: string): Promise<PendingRow | null>;
   // A high-risk proposal the connector confirmed: now it waits (until untilIso) for the person's click in the hub.
@@ -130,10 +130,19 @@ const CLAIM_COLUMNS = ["kind", "tier", "payload_json", "summary", "first_confirm
 export function claimSql(mode: ClaimMode, slotCount: number): string {
   const who = mode.by === "connector" ? "token_id = ? AND tier = 'normal' AND first_confirmed_at IS NULL" : "tier = 'high' AND first_confirmed_at IS NOT NULL";
   const last = slotCount ? `s${slotCount - 1}` : "target";
+  // over_cap reads every counter before any is taken: one full counter stops them all (all or nothing). The
+  // per-counter WHERE n < limit still holds the cap when two claims race for the last slot.
+  const capCheck = slotCount
+    ? [
+        `over_cap AS (SELECT caps.i FROM (VALUES ${Array.from({ length: slotCount }, (_unused, index) => `(${index}, ?::text, ?::int)`).join(", ")}) AS caps(i, key, lim)
+      JOIN mcp_counters ON mcp_counters.key = caps.key AND mcp_counters.n >= caps.lim)`,
+        "room AS (SELECT id FROM target WHERE NOT EXISTS (SELECT 1 FROM over_cap))",
+      ]
+    : [];
   return `WITH target AS (
       SELECT id FROM mcp_pending_actions WHERE id = ? AND user_id = ? AND ${who} AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ? FOR UPDATE),
-    ${[...slotStepsSql(slotCount, "target"), `claimed AS (UPDATE mcp_pending_actions SET used_at = ? WHERE id IN (SELECT id FROM target) AND EXISTS (SELECT 1 FROM ${last}) RETURNING ${CLAIM_COLUMNS.join(", ")})`].join(",\n    ")}
-    SELECT (SELECT COUNT(*) FROM target) AS found${slotCount ? `, ${slotPicksSql(slotCount)}` : ""}, ${CLAIM_COLUMNS.map((column) => `(SELECT ${column} FROM claimed) AS ${column}`).join(", ")}`;
+    ${[...capCheck, ...slotStepsSql(slotCount, slotCount ? "room" : "target"), `claimed AS (UPDATE mcp_pending_actions SET used_at = ? WHERE id IN (SELECT id FROM target) AND EXISTS (SELECT 1 FROM ${last}) RETURNING ${CLAIM_COLUMNS.join(", ")})`].join(",\n    ")}
+    SELECT (SELECT COUNT(*) FROM target) AS found${slotCount ? `, (SELECT MIN(i) FROM over_cap) AS over_cap, ${slotPicksSql(slotCount)}` : ""}, ${CLAIM_COLUMNS.map((column) => `(SELECT ${column} FROM claimed) AS ${column}`).join(", ")}`;
 }
 
 const parsePayload = (raw: unknown): UnknownRecord => {
@@ -161,13 +170,6 @@ export function mcpActionStore(db: McpDb): ActionStore {
         console.warn("[mcp] switches unreadable (treated as off):", error instanceof Error ? error.message : String(error));
         return NO_WRITE_SWITCHES;
       }
-    },
-    async confirmedSince(userId, sinceIso) {
-      const countRow = await db
-        .prepare("SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE tier = 'high') AS high FROM mcp_pending_actions WHERE user_id = ? AND used_at >= ?")
-        .bind(userId, sinceIso)
-        .first<UnknownRecord>();
-      return { total: Number(countRow?.total ?? 0), high: Number(countRow?.high ?? 0) };
     },
     async create(action) {
       await db
@@ -200,10 +202,12 @@ export function mcpActionStore(db: McpDb): ActionStore {
       return pendingRow ? rowOf(pendingRow) : null;
     },
     async claim(id, userId, mode, nowIso, slots) {
-      const values = [id, userId, ...(mode.by === "connector" ? [mode.tokenId] : []), nowIso, ...slotValues(slots, Date.parse(nowIso)), nowIso];
+      const caps = slots.flatMap((slot) => [slot.key, slot.limit]);
+      const values = [id, userId, ...(mode.by === "connector" ? [mode.tokenId] : []), nowIso, ...caps, ...slotValues(slots, Date.parse(nowIso)), nowIso];
       const claimRow = await db.prepare(claimSql(mode, slots.length)).bind(...values).first<UnknownRecord>();
       if (!claimRow || Number(claimRow.found) === 0) return { ok: false, reason: "gone" };
-      const fullSlot = slots.findIndex((_slot, index) => claimRow[`s${index}`] === null || claimRow[`s${index}`] === undefined);
+      const overCap = claimRow.over_cap === null || claimRow.over_cap === undefined ? -1 : Number(claimRow.over_cap);
+      const fullSlot = overCap >= 0 ? overCap : slots.findIndex((_slot, index) => claimRow[`s${index}`] === null || claimRow[`s${index}`] === undefined);
       if (fullSlot >= 0) return { ok: false, reason: "limit", fullSlot };
       return claimRow.kind === null || claimRow.kind === undefined ? { ok: false, reason: "gone" } : { ok: true, row: rowOf(claimRow) };
     },
@@ -526,7 +530,8 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
   if (entry.tier === "high") {
     const until = new Date(now + APPROVAL_TTL_MS).toISOString();
     if (!pending.firstConfirmedAt) {
-      await deps.store.markAwaiting(confirmationId, deps.tokenId, deps.userId, nowIso, until);
+      // Lost to a cancel, an expiry or a second confirm in the same instant: say so, never "go and approve it".
+      if (!(await deps.store.markAwaiting(confirmationId, deps.tokenId, deps.userId, nowIso, until))) return fail(gone, 404);
       await deps.audit({
         entity: entry.entity,
         entityId: label,
@@ -545,8 +550,7 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
     };
   }
 
-  const limit = dailyLimitRefusal(entry.tier, await deps.store.confirmedSince(deps.userId, myDayStartIso(now)));
-  if (limit) return fail(limit, 429);
+  // The daily limit is checked only inside the claim (claimSql): one atomic step, no separate count first.
   const claimed = await claimWithLimit(deps, confirmationId, entry, { by: "connector", tokenId: deps.tokenId }, now);
   if (!claimed.ok) return fail(claimed.reason === "gone" ? gone : claimed.text, claimed.status);
   return runClaimed(deps, confirmationId, entry, claimed.row, now, `AI connector: ${entry.id}, confirmation ${confirmationId}`);
@@ -627,7 +631,7 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
     note,
   });
   await deps.store.finish(confirmationId, writeReply.status, "done");
-  return { ok: true, text: written.text, status: writeReply.status, target, details: { action: entry.id, tier: entry.tier, before, after, result: redactedReply(writeReply.body) } };
+  return { ok: true, text: written.text, status: writeReply.status, target, details: { action: entry.id, tier: entry.tier, before, after, routeReply: redactedReply(writeReply.body) } };
 }
 
 // The person's Approve in the hub's own screen (their normal session, never the connector token): only the person who

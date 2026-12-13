@@ -73,7 +73,7 @@ portalMeetings.all("*", async (c) => {
     "X-Person-Company": IT_COMPANY,
     "X-Person-Department": IT_DEPARTMENT,
     "X-Can-Manage-Rooms": user.perms.includes("meeting_rooms") ? "1" : "0",
-    ...(c.get("viaMcp") ? { [STAFF_VIA_HEADER]: "ai_connector" } : {}),
+    ...(c.get("viaMcp") || c.get("aiApproved") ? { [STAFF_VIA_HEADER]: "ai_connector" } : {}),
   });
 });
 
