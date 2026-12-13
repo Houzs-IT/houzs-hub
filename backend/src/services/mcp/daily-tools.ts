@@ -1,5 +1,6 @@
 import { asRecord, asRecordList, num, type UnknownRecord } from "./coerce.ts";
 import { MALAYSIA_UTC_OFFSET_MS as MY_MS } from "../malaysia-time.ts";
+import { ALL_PAGES_MAX_ROWS } from "./all-pages.ts";
 
 const asText = (value: unknown): string => (value === undefined || value === null ? "" : value instanceof Date ? value.toISOString() : String(value));
 const cmp = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
@@ -252,7 +253,7 @@ export function buildDailyBrief(
   };
 }
 
-export const EXPORT_ROW_CAP = 5000;
+export const EXPORT_ROW_CAP = ALL_PAGES_MAX_ROWS;
 
 export type ExportColumn = { key: string; header: string; kind?: "text" | "number" | "money" | "date" };
 

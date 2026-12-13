@@ -44,7 +44,7 @@ export type Overview = {
   staff: Person[];
   actions?: ActionsState;
 };
-export type ActionsState = { enabled: boolean; perDay: number; confirmMinutes: number; list: { key: string; label: string; enabled: boolean }[] };
+export type ActionsState = { enabled: boolean; perDay: number; perDayHigh?: number; confirmMinutes: number; list: { key: string; label: string; hint?: string; enabled: boolean }[] };
 export type LeakRow = { path: string; outcome: "opened" | "refused" | "error"; status: number; hidden: string[]; sensitive: string[] };
 
 export const CARD = "card";

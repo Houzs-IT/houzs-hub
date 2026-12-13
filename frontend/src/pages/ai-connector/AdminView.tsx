@@ -20,7 +20,7 @@ function ActionSwitches({ a, busy, onSet }: { a: ActionsState; busy: string | nu
   return (
     <Section
       title="AI actions"
-      sub={`Off by default. Each change is shown to the person first and needs their yes; one confirmation does one change, valid ${a.confirmMinutes} minutes. At most ${a.perDay} confirmed actions per person a day. Every action is in the lookups list below and on the ticket's timeline.`}
+      sub={`Off by default. Each change is shown to the person first (before and after) and needs their yes; one confirmation does one change, valid ${a.confirmMinutes} minutes. High-risk ones also need a typed phrase. At most ${a.perDay} confirmed actions per person a day${a.perDayHigh ? `, ${a.perDayHigh} of them high-risk` : ""}. Every action is in the lookups list below and in the Audit trail as AI Connector.`}
     >
       <div className="divide-y divide-line">
         <Toggle
@@ -31,7 +31,7 @@ function ActionSwitches({ a, busy, onSet }: { a: ActionsState; busy: string | nu
           onChange={(v) => onSet("actions_enabled", v)}
         />
         {a.list.map((x) => (
-          <Toggle key={x.key} label={x.label} hint={a.enabled ? "Needs the IT tickets permission, like the same button in the hub." : "Works only while Allow AI actions is on."} checked={x.enabled} disabled={busy !== null} onChange={(v) => onSet(x.key, v)} />
+          <Toggle key={x.key} label={x.label} hint={a.enabled ? (x.hint ?? "Needs the person's own permission, like the same button in the hub.") : "Works only while Allow AI actions is on."} checked={x.enabled} disabled={busy !== null} onChange={(v) => onSet(x.key, v)} />
         ))}
       </div>
     </Section>

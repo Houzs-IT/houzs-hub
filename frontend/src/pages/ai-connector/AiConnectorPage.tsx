@@ -111,7 +111,7 @@ export default function AiConnectorPage() {
           </div>
           <div>
             <h1 className="text-xl font-semibold text-ink">AI Connector</h1>
-            <p className="text-sm text-ink-subtle">Ask Claude or ChatGPT about the hub, with only what your own login can see. It changes tickets only if your admin turned AI actions on, and only after you confirm.</p>
+            <p className="text-sm text-ink-subtle">Ask Claude or ChatGPT about the hub, with only what your own login can see. It changes things only if your admin turned AI actions on, only what your own login may change, and only after you confirm.</p>
           </div>
         </div>
         <Button variant="secondary" icon={<RefreshCw size={14} />} onClick={reload}>

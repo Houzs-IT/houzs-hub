@@ -1,0 +1,346 @@
+// Named wrappers for what staff do most: each turns friendly arguments into ONE propose_change call (write-actions.ts).
+import { asRecord, asText, type UnknownRecord } from "./coerce.ts";
+import { clip, proposeChange, readRefusal, type ActionDeps, type ProposeOutcome } from "./write-actions.ts";
+import { catalogEntry, type CatalogEntry } from "./write-catalog.ts";
+
+export const TICKET_STATUSES = ["open", "in_progress", "on_hold", "testing", "waiting_reporter", "resolved", "closed", "rejected"] as const;
+export const TICKET_PRIORITIES = ["high", "medium", "low"] as const;
+export const TICKET_TYPES = ["bug", "development"] as const;
+export const MAX_TITLE = 200;
+export const MAX_TEXT = 10_000;
+export const MAX_REPORTER = 120;
+
+const CODE_RE = /^[A-Za-z0-9]{1,12}-[A-Za-z0-9-]{1,20}$/;
+const one = (value: unknown, max: number): string => asText(value).replace(/\s+/g, " ").trim().slice(0, max);
+const STATUS_ALIASES: Record<string, string> = { close: "closed", done: "resolved", resolve: "resolved", reopen: "open", "in progress": "in_progress", "on hold": "on_hold", waiting: "waiting_reporter", reject: "rejected" };
+
+type Built = { ok: true; actionId: string; target?: unknown; changes: UnknownRecord; lines?: string[]; warnings?: string[] } | { ok: false; text: string; status: number; target: string };
+type Wrapper = { tool: string; actionId: string; title: string; description: string; properties: Record<string, unknown>; required?: string[]; build: (deps: ActionDeps, args: UnknownRecord) => Promise<Built> | Built };
+
+const bad = (text: string, target: string): Built => ({ ok: false, text, status: 400, target });
+
+export function resolveAssignee(raw: unknown, users: UnknownRecord[], meId: number): { id: number | null; name: string } | { error: string } {
+  const assigneeText = one(raw, 120);
+  const lowered = assigneeText.toLowerCase();
+  if (lowered === "me") {
+    const me = users.find((user) => Number(user.id) === meId);
+    return { id: meId, name: me ? asText(me.name) : "me" };
+  }
+  if (lowered === "none" || lowered === "nobody" || lowered === "unassign" || lowered === "unassigned") return { id: null, name: "nobody" };
+  if (/^\d{1,9}$/.test(assigneeText)) {
+    const user = users.find((x) => Number(x.id) === Number(assigneeText));
+    return user ? { id: Number(user.id), name: asText(user.name) } : { error: `No active hub user with id ${assigneeText}.` };
+  }
+  const exact = users.filter((user) => asText(user.name).toLowerCase() === lowered);
+  const matches = exact.length ? exact : users.filter((user) => asText(user.name).toLowerCase().includes(lowered));
+  if (matches.length === 1) return { id: Number(matches[0].id), name: asText(matches[0].name) };
+  if (matches.length === 0) return { error: `No active hub user matches "${assigneeText}".` };
+  return { error: `"${assigneeText}" matches ${matches.length} people: ${matches.slice(0, 8).map((user) => `${asText(user.name)} (id ${asText(user.id)})`).join(", ")}. Give the id.` };
+}
+
+const ticketCode = (args: UnknownRecord): string => one(args.code ?? args.id, 40).toUpperCase();
+const meetingId = (args: UnknownRecord): string => one(args.id ?? args.meetingId, 12);
+
+export const WRAPPERS: readonly Wrapper[] = [
+  {
+    tool: "propose_ticket",
+    actionId: "tickets_create",
+    title: "Prepare a new IT ticket",
+    description: "Prepare a new IT ticket, logged by the signed-in person (like the hub's New ticket button).",
+    properties: {
+      system: { type: "string", description: "System code the ticket is for, e.g. HC, HK" },
+      title: { type: "string", description: `Short title, up to ${MAX_TITLE} characters` },
+      description: { type: "string", description: "What happened / what is needed" },
+      priority: { type: "string", enum: [...TICKET_PRIORITIES], description: "Default medium" },
+      type: { type: "string", enum: [...TICKET_TYPES], description: "Default bug" },
+      reporterName: { type: "string", description: "Who reported it. Default: the signed-in person" },
+    },
+    required: ["system", "title"],
+    async build(deps, args) {
+      const system = one(args.system ?? args.system_code, 20).toUpperCase();
+      const title = one(args.title, MAX_TITLE + 1);
+      const description = asText(args.description).trim();
+      const priority = one(args.priority, 20).toLowerCase() || "medium";
+      const type = one(args.type, 20).toLowerCase() || "bug";
+      const reporter = one(args.reporterName ?? args.reporter_name, MAX_REPORTER + 1) || deps.userName;
+      const target = `tickets_create:${system || "?"}`;
+      if (!/^[A-Z0-9]{1,20}$/.test(system)) return bad("Give the system code (e.g. HC, HK) the ticket is for.", target);
+      if (!title) return bad("Give the ticket a title.", target);
+      if (title.length > MAX_TITLE) return bad(`The title is longer than ${MAX_TITLE} characters.`, target);
+      if (description.length > MAX_TEXT) return bad(`The description is longer than ${MAX_TEXT} characters.`, target);
+      if (reporter.length > MAX_REPORTER) return bad(`The reporter name is longer than ${MAX_REPORTER} characters.`, target);
+      if (!(TICKET_PRIORITIES as readonly string[]).includes(priority)) return bad("Priority is high, medium or low.", target);
+      if (!(TICKET_TYPES as readonly string[]).includes(type)) return bad("Type is bug or development.", target);
+      const systemsReply = await deps.read("/api/v1/dev/systems");
+      if (systemsReply.status !== 200) return { ok: false, text: readRefusal(systemsReply, "systems"), status: systemsReply.status, target };
+      const systemList = Array.isArray(asRecord(systemsReply.body).systems) ? (asRecord(systemsReply.body).systems as unknown[]).map(asRecord) : [];
+      const hit = systemList.find((x) => asText(x.code).toUpperCase() === system);
+      if (!hit || Number(hit.active) !== 1) {
+        const active = systemList.filter((x) => Number(x.active) === 1).map((x) => `${asText(x.code)} (${asText(x.name)})`);
+        return bad(`No active system ${system}. Active systems: ${active.join(", ") || "none"}.`, target);
+      }
+      return {
+        ok: true,
+        actionId: "tickets_create",
+        changes: { system_code: asText(hit.code), title, description, type, priority, reporter_name: reporter },
+        lines: [`New ticket in ${asText(hit.name)} (${asText(hit.code)}), logged by ${deps.userName}.`],
+      };
+    },
+  },
+  {
+    tool: "propose_ticket_comment",
+    actionId: "tickets_comment_add",
+    title: "Prepare a ticket comment",
+    description: "Prepare a comment on a ticket as the signed-in person. Internal (IT only) by default; public means the reporter sees it.",
+    properties: {
+      code: { type: "string", description: "Ticket code, e.g. HC-0042" },
+      body: { type: "string", description: "The comment text" },
+      visibility: { type: "string", enum: ["internal", "public"], description: "Default internal" },
+    },
+    required: ["code", "body"],
+    build(_deps, args) {
+      const code = ticketCode(args);
+      const text = asText(args.body ?? args.comment).trim();
+      const visibility = one(args.visibility, 20).toLowerCase() || "internal";
+      const target = `tickets_comment_add:${code}`;
+      if (!CODE_RE.test(code)) return bad("Give a ticket code, e.g. HC-0042.", target);
+      if (!text) return bad("Give the comment text.", target);
+      if (text.length > MAX_TEXT) return bad(`The comment is longer than ${MAX_TEXT} characters.`, target);
+      if (visibility !== "public" && visibility !== "internal") return bad("Visibility is internal (IT only, the default) or public (the reporter sees it).", target);
+      return {
+        ok: true,
+        actionId: "tickets_comment_add",
+        target: code,
+        changes: { body: text, visibility },
+        lines: [`A ${visibility === "public" ? "PUBLIC (the reporter sees it)" : "internal (IT only)"} comment.`],
+        warnings: visibility === "public" ? ["Public: the reporter will see this comment in their system."] : [],
+      };
+    },
+  },
+  {
+    tool: "propose_ticket_update",
+    actionId: "tickets_update",
+    title: "Prepare an assignment or status change",
+    description: "Prepare assigning a ticket and / or changing its status (including closing it), as the ticket page's Assignee picker and Status button do. Refused at confirm if the ticket changed in between.",
+    properties: {
+      code: { type: "string", description: "Ticket code, e.g. HC-0042" },
+      status: { type: "string", enum: [...TICKET_STATUSES], description: "New status (closed = close it)" },
+      assignee: { type: "string", description: "me, none (unassign), a person's name or a hub user id" },
+    },
+    required: ["code"],
+    async build(deps, args) {
+      const code = ticketCode(args);
+      const target = `tickets_update:${code}`;
+      if (!CODE_RE.test(code)) return bad("Give a ticket code, e.g. HC-0042.", target);
+      const rawStatus = one(args.status, 30).toLowerCase();
+      const status = rawStatus ? (STATUS_ALIASES[rawStatus] ?? rawStatus.replace(/\s+/g, "_")) : "";
+      const hasAssignee = args.assignee !== undefined && args.assignee !== null && asText(args.assignee).trim() !== "";
+      if (!status && !hasAssignee) return bad("Give a new status and / or an assignee (me, none, a name or a user id).", target);
+      if (status && !(TICKET_STATUSES as readonly string[]).includes(status)) return bad(`Status is one of: ${TICKET_STATUSES.join(", ")}.`, target);
+      const changes: UnknownRecord = {};
+      const lines: string[] = [];
+      if (hasAssignee) {
+        const usersReply = await deps.read("/api/v1/dev/users");
+        if (usersReply.status !== 200) return { ok: false, text: readRefusal(usersReply, "the user list"), status: usersReply.status, target };
+        const users = Array.isArray(asRecord(usersReply.body).users) ? (asRecord(usersReply.body).users as unknown[]).map(asRecord) : [];
+        const resolved = resolveAssignee(args.assignee, users, deps.userId);
+        if ("error" in resolved) return bad(resolved.error, target);
+        changes.assignee_id = resolved.id;
+        lines.push(`New assignee: ${resolved.name}.`);
+      }
+      if (status) changes.status = status;
+      return { ok: true, actionId: "tickets_update", target: code, changes, lines, warnings: status ? ["Status changes are public: the reporter sees them."] : [] };
+    },
+  },
+  {
+    tool: "propose_ticket_priority",
+    actionId: "tickets_update",
+    title: "Prepare a priority change",
+    description: "Prepare changing a ticket's priority (high, medium, low).",
+    properties: { code: { type: "string", description: "Ticket code, e.g. HC-0042" }, priority: { type: "string", enum: [...TICKET_PRIORITIES] } },
+    required: ["code", "priority"],
+    build(_deps, args) {
+      const code = ticketCode(args);
+      const priority = one(args.priority, 20).toLowerCase();
+      const target = `tickets_update:${code}`;
+      if (!CODE_RE.test(code)) return bad("Give a ticket code, e.g. HC-0042.", target);
+      if (!(TICKET_PRIORITIES as readonly string[]).includes(priority)) return bad("Priority is high, medium or low.", target);
+      return { ok: true, actionId: "tickets_update", target: code, changes: { priority } };
+    },
+  },
+  {
+    tool: "propose_ticket_pickup",
+    actionId: "tickets_pickup",
+    title: "Prepare picking up a ticket",
+    description: "Prepare picking up a ticket: assign it to me, and In progress if it was Open (the Pick up button). Refused if someone else has it.",
+    properties: { code: { type: "string", description: "Ticket code, e.g. HC-0042" } },
+    required: ["code"],
+    build(_deps, args) {
+      const code = ticketCode(args);
+      if (!CODE_RE.test(code)) return bad("Give a ticket code, e.g. HC-0042.", `tickets_pickup:${code}`);
+      return { ok: true, actionId: "tickets_pickup", target: code, changes: {} };
+    },
+  },
+  {
+    tool: "propose_notifications_read",
+    actionId: "notifications_read",
+    title: "Prepare marking notifications read",
+    description: "Prepare marking one ticket notification (id) or all of mine as read.",
+    properties: { id: { type: "number", description: "One notification id. Leave out for all." } },
+    build(_deps, args) {
+      if (args.id !== undefined && !(Number.isInteger(args.id) && (args.id as number) > 0)) return bad("id is a notification id (a whole number), or leave it out for all.", "notifications_read");
+      return { ok: true, actionId: "notifications_read", changes: args.id === undefined ? {} : { id: args.id } };
+    },
+  },
+  {
+    tool: "propose_meeting_booking",
+    actionId: "meetings_create",
+    title: "Prepare a meeting booking",
+    description: "Prepare booking a meeting (a room and / or a video link) with the signed-in person as organiser. Attendees get an email invite once it is confirmed. Times carry their zone, e.g. 2026-12-14T10:00:00+08:00.",
+    properties: {
+      title: { type: "string" },
+      start: { type: "string", description: "Start, ISO time with zone" },
+      end: { type: "string", description: "End, ISO time with zone" },
+      roomId: { type: "number", description: "Meeting room id (meetings_today or erp_get /api/v1/meetings/calendar list them). Leave out for video only." },
+      attendees: { type: "array", items: { type: "string" }, description: "People keys from the meetings directory" },
+      videoType: { type: "string", enum: ["none", "meet", "zoom", "link"], description: "meet = create a Google Meet link; zoom or link = paste videoUrl" },
+      videoUrl: { type: "string" },
+      notes: { type: "string" },
+    },
+    required: ["title", "start", "end"],
+    build(_deps, args) {
+      const changes: UnknownRecord = {};
+      for (const key of ["title", "start", "end", "roomId", "attendees", "videoType", "videoUrl", "notes"]) if (args[key] !== undefined) changes[key] = args[key];
+      return { ok: true, actionId: "meetings_create", changes };
+    },
+  },
+  {
+    tool: "propose_meeting_change",
+    actionId: "meetings_update",
+    title: "Prepare a meeting change",
+    description: "Prepare changing a meeting the person organises: title, time, room, attendees or notes. Attendees get an email once it is confirmed.",
+    properties: {
+      id: { type: "number", description: "Meeting id" },
+      title: { type: "string" },
+      start: { type: "string" },
+      end: { type: "string" },
+      roomId: { type: ["number", "null"] },
+      attendees: { type: "array", items: { type: "string" } },
+      notes: { type: "string" },
+      scope: { type: "string", enum: ["one", "following"], description: "For a repeating meeting: only this one (default) or this and the following ones" },
+    },
+    required: ["id"],
+    build(_deps, args) {
+      const id = meetingId(args);
+      if (!/^\d{1,12}$/.test(id)) return bad("Give the meeting id.", "meetings_update");
+      const changes: UnknownRecord = {};
+      for (const key of ["title", "start", "end", "roomId", "attendees", "notes", "scope"]) if (args[key] !== undefined) changes[key] = args[key];
+      return { ok: true, actionId: "meetings_update", target: id, changes };
+    },
+  },
+  {
+    tool: "propose_meeting_cancel",
+    actionId: "meetings_cancel",
+    title: "Prepare cancelling a meeting",
+    description: "Prepare cancelling a meeting the person organises (attendees get an email). High risk: confirm_action asks for a second confirmation phrase.",
+    properties: { id: { type: "number", description: "Meeting id" }, scope: { type: "string", enum: ["one", "following"], description: "Default one" } },
+    required: ["id"],
+    build(_deps, args) {
+      const id = meetingId(args);
+      if (!/^\d{1,12}$/.test(id)) return bad("Give the meeting id.", "meetings_cancel");
+      return { ok: true, actionId: "meetings_cancel", target: id, changes: args.scope === undefined ? {} : { scope: args.scope } };
+    },
+  },
+  {
+    tool: "propose_meeting_start_end",
+    actionId: "meetings_start_end",
+    title: "Prepare starting or ending a meeting",
+    description: "Prepare starting a meeting the person organises, or ending it now (which frees the room).",
+    properties: { id: { type: "number", description: "Meeting id" }, act: { type: "string", enum: ["start", "end"] } },
+    required: ["id", "act"],
+    build(_deps, args) {
+      const id = meetingId(args);
+      const act = one(args.act, 10).toLowerCase();
+      if (!/^\d{1,12}$/.test(id)) return bad("Give the meeting id.", "meetings_start_end");
+      if (act !== "start" && act !== "end") return bad("act is start or end.", `meetings_start_end:${id}`);
+      return { ok: true, actionId: "meetings_start_end", target: { id, act }, changes: {} };
+    },
+  },
+  {
+    tool: "propose_health_check_now",
+    actionId: "health_check_now",
+    title: "Prepare running the health checks now",
+    description: "Prepare running the health checks of every system now (the System health page's Check now button).",
+    properties: {},
+    build() {
+      return { ok: true, actionId: "health_check_now", changes: {} };
+    },
+  },
+];
+
+export const WRAPPER_ENTRY: Record<string, string> = Object.fromEntries(WRAPPERS.map((wrapper) => [wrapper.tool, wrapper.actionId]));
+// list_write_actions names the first wrapper for an action.
+export const WRAPPER_FOR_ACTION: Record<string, string> = Object.fromEntries([...WRAPPERS].reverse().map((wrapper) => [wrapper.actionId, wrapper.tool]));
+
+export async function runWrapper(deps: ActionDeps, tool: string, args: UnknownRecord): Promise<ProposeOutcome> {
+  const wrapper = WRAPPERS.find((candidate) => candidate.tool === tool);
+  if (!wrapper) return { ok: false, text: `Unknown tool: ${clip(tool, 60)}`, status: 400, target: tool };
+  const built = await wrapper.build(deps, args);
+  if (!built.ok) return built;
+  return proposeChange(deps, built.actionId, built.target, built.changes, { lines: built.lines, warnings: built.warnings });
+}
+
+const ASK =
+  "Nothing is changed yet: it returns a summary (before → after) and a confirmationId. Show this summary to the person word for word and ask them to confirm. Only call confirm_action after they explicitly say yes; otherwise call cancel_action.";
+
+const annotationsFor = (entry: CatalogEntry | undefined) => ({ readOnlyHint: false, destructiveHint: entry?.tier === "high", idempotentHint: false, openWorldHint: entry?.openWorld === true });
+
+export const WRAPPER_TOOLS = WRAPPERS.map((wrapper) => ({
+  name: wrapper.tool,
+  title: wrapper.title,
+  description: `${wrapper.description} ${ASK}`,
+  inputSchema: { type: "object", properties: wrapper.properties, ...(wrapper.required ? { required: wrapper.required } : {}), additionalProperties: false },
+  annotations: annotationsFor(catalogEntry(wrapper.actionId)),
+}));
+
+export const GENERIC_ACTION_TOOLS = [
+  {
+    name: "list_write_actions",
+    title: "What I can change through the AI",
+    description: "The hub changes the signed-in person can make through the AI right now: each action_id with its risk tier, target and fields, filtered by their permissions and the admin's switches; switched-off modules say which switch to ask an admin for.",
+    inputSchema: { type: "object", properties: { module: { type: "string", description: "Only this module, e.g. tickets, meetings, billing" } }, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "propose_change",
+    title: "Prepare any change in the hub",
+    description: `Prepare one change from list_write_actions: action_id, target (the record's code or id; an object when it has two, e.g. {"code":"HC-0042","id":"5"}) and changes (field: new value). Validates the fields, checks the person's permission, reads the record as they see it and answers before → after with a confirmationId. Prefer a propose_… tool when one fits. ${ASK}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action_id: { type: "string", description: "From list_write_actions, e.g. tickets_update" },
+        target: { type: ["string", "number", "object"], description: "The record: ticket code, id or key; an object for two (code + id)" },
+        changes: { type: "object", description: "Field: new value, only fields list_write_actions names" },
+      },
+      required: ["action_id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  ...WRAPPER_TOOLS,
+  {
+    name: "confirm_action",
+    title: "Confirm a prepared action",
+    description:
+      "Carry out an action prepared by propose_change or a propose_… tool, ONLY after the person saw its summary and explicitly said yes. Single use, valid 10 minutes. A high-risk action answers a phrase the first time; ask the person to type it, then call again with second_confirmation set to it.",
+    inputSchema: { type: "object", properties: { confirmationId: { type: "string" }, second_confirmation: { type: "string", description: "High-risk actions only: the phrase the first confirm_action answered, as the person typed it" } }, required: ["confirmationId"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  },
+  {
+    name: "cancel_action",
+    title: "Cancel a prepared action",
+    description: "Drop an action prepared by propose_change or a propose_… tool (the person said no or wants changes). Nothing is changed.",
+    inputSchema: { type: "object", properties: { confirmationId: { type: "string" } }, required: ["confirmationId"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+];

@@ -8,7 +8,7 @@ import { lendDb, rememberVerified } from "../../../services/mcp/inner";
 import { promptText } from "../../../services/mcp/quick";
 import { DAILY_BRIEF_PROMPT, DAILY_BRIEF_TEXT, RATE_LIMITS } from "../../../services/mcp/daily-tools";
 import { HOWTO_INSTRUCTIONS, howtoPromptText } from "../../../services/mcp/howto";
-import { ACTIONS_PER_DAY } from "../../../services/mcp/write-actions";
+import { WRITE_LIMITS } from "../../../services/mcp/write-actions";
 import { rolePromptText } from "../../../services/mcp/visibility";
 import { hasMcpAccess, resolveAccessToken } from "../../../services/mcp/store";
 import { oauthRoutes } from "./oauth";
@@ -47,7 +47,7 @@ Periods: tools with "period" take today | week (Monday to today) | month | last_
 Dates are Malaysia time (UTC+8). Tickets have no due date. The Reports page's SLA (high 24 h, medium 3 d, low 7 d, not counting time waiting on the reporter) is what tickets_overdue uses; tickets_today / open_tickets "overdue" means open longer than a number of days.
 Each person may make ${RATE_LIMITS.perMinute} tool calls a minute and ${RATE_LIMITS.perDay} a day; over that a call says so - wait instead of retrying at once.
 If a call says "You do not have permission" or "not available to your role", tell the person they do not have permission for that data.
-ACTIONS (only those the admin switched on appear in your tool list): propose_ticket (log a new IT ticket), propose_ticket_comment (comment on a ticket, internal by default), propose_ticket_update (assign and / or change status, including close). They change NOTHING yet - they return a summary and a confirmationId. Show the person that summary word for word and ask them to confirm. Only call confirm_action after they explicitly say yes; if they say no or want changes, call cancel_action (and propose again). Never confirm on your own. Nothing can be deleted, and billing, accounts, users and roles cannot be changed. At most ${ACTIONS_PER_DAY} confirmed actions per person a day.
+ACTIONS (only what the admin switched on and the person's own permissions allow appear): list_write_actions says what this person can change (each action_id, its risk tier, target and fields). Quick ones: propose_ticket, propose_ticket_comment (internal by default), propose_ticket_update (assign / status, including close), propose_ticket_priority, propose_ticket_pickup, propose_notifications_read, propose_meeting_booking, propose_meeting_change, propose_meeting_cancel, propose_meeting_start_end, propose_health_check_now; anything else in the list: propose_change {action_id, target, changes}. They change NOTHING yet - they return a summary (before → after) and a confirmationId. Show the person that summary word for word and ask them to confirm. Only call confirm_action after they explicitly say yes; if they say no or want changes, call cancel_action (and propose again). Never confirm on your own. High-risk actions (deletes, cancels, money, users and roles, sign-in settings) answer a phrase at the first confirm_action: ask the person to type it, then call confirm_action again with second_confirmation. If a proposal says a switch is off, tell the person which switch an admin must turn on. At most ${WRITE_LIMITS.normal} confirmed actions per person a day, ${WRITE_LIMITS.high} of them high-risk.
 ${HOWTO_INSTRUCTIONS}`;
 
 async function handleRpc(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string, rpcRequest: RpcReq): Promise<unknown> {

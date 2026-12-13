@@ -257,7 +257,7 @@ export const SCREENS: Screen[] = [
       { label: "Preview my brief", what: "See your morning brief now.", guide: "morning-brief-settings" },
       { label: "Send me a test brief", what: "Email yourself the brief.", guide: "morning-brief-settings" },
       { label: "Approve", what: "Approve an access request.", need: perm("users"), guide: "approve-ai-access" },
-      { label: "Allow AI actions", what: "Main switch for AI ticket changes.", need: perm("users"), guide: "approve-ai-access" },
+      { label: "Allow AI actions", what: "Main switch for AI changes; then one switch per module and one for high-risk actions.", need: perm("users"), guide: "approve-ai-access" },
     ],
     tabs: ["Claude", "ChatGPT"],
   },

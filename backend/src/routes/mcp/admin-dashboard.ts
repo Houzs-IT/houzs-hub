@@ -14,7 +14,8 @@ import {
 import { isMcpAdmin, mcpAppRoutes, readEndpoint } from "./connector";
 import { NO_GUIDE_NOTE } from "../../services/mcp/howto";
 import { EXPORT_ROW_CAP, RATE_LIMITS } from "../../services/mcp/daily-tools";
-import { ACTION_TTL_MS, ACTIONS_PER_DAY, mcpActionStore, setActionSwitch, SWITCH_KEYS, switchKey, WRITE_ACTION_LABELS, WRITE_ACTIONS } from "../../services/mcp/write-actions";
+import { ACTION_TTL_MS, mcpActionStore, setActionSwitch, SWITCH_KEYS, WRITE_LIMITS } from "../../services/mcp/write-actions";
+import { HIGH_SWITCH, MODULE_LABELS, moduleSwitchKey, WRITE_CATALOG, WRITE_MODULES } from "../../services/mcp/write-catalog";
 import { connectorUrl, denyUnlessAdmin, iso, num, readText, type HonoEnv } from "./admin-shared";
 
 const dashboard = new Hono<HonoEnv>();
@@ -95,13 +96,29 @@ dashboard.get("/admin/overview", async (c) => {
   });
 });
 
+const catalogCount = (module: string, tier: "normal" | "high") => WRITE_CATALOG.filter((entry) => entry.module === module && entry.tier === tier).length;
+
 async function actionsState(db: ReturnType<typeof mcpDbOf>) {
   const actionSwitches = await mcpActionStore(db).switches();
   return {
     enabled: actionSwitches.main,
-    perDay: ACTIONS_PER_DAY,
+    perDay: WRITE_LIMITS.normal,
+    perDayHigh: WRITE_LIMITS.high,
     confirmMinutes: ACTION_TTL_MS / 60_000,
-    list: WRITE_ACTIONS.map((a) => ({ key: switchKey(a), label: WRITE_ACTION_LABELS[a], enabled: actionSwitches[a] })),
+    list: [
+      ...WRITE_MODULES.map((module) => ({
+        key: moduleSwitchKey(module),
+        label: MODULE_LABELS[module] ?? module,
+        hint: `${catalogCount(module, "normal")} normal and ${catalogCount(module, "high")} high-risk actions. Each still needs the person's own permission, like the same button in the hub.`,
+        enabled: actionSwitches.modules[module] === true,
+      })),
+      {
+        key: HIGH_SWITCH,
+        label: "High-risk actions (deletes, cancels, money, users and roles, sign-in settings)",
+        hint: "Needs its module switch too, and the person types a confirmation phrase before it runs.",
+        enabled: actionSwitches.high,
+      },
+    ],
   };
 }
 

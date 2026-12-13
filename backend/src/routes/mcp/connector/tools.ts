@@ -9,7 +9,11 @@ import { periodWindow, PERIODS, ROUND4_TOOLS, runRound4Tool } from "../../../ser
 import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
 import { HOWTO_PROMPTS, HOWTO_TOOLS, isHowtoTool, redactQuestion, runHowtoTool, NO_GUIDE_NOTE } from "../../../services/mcp/howto";
 import { annotatedHtml, mayUse, noPermissionText, resolveShot, SHOW_ME_TOOL, showMeContent, showMeText } from "../../../services/mcp/show-me";
-import { ACTION_PERMISSION, ACTION_TOOLS, armConfirmedAction, cancelAction, confirmAction, MCP_ACTION_HEADER, mcpActionStore, proposeAction, TOOL_ACTION, WRITE_ACTIONS, type ActionDeps } from "../../../services/mcp/write-actions";
+import { aiConnectorActor, armConfirmedAction, canActAtAll, cancelAction, confirmAction, listWriteActions, MCP_ACTION_HEADER, mcpActionStore, proposeChange, type ActionDeps, type ProposeOutcome } from "../../../services/mcp/write-actions";
+import { GENERIC_ACTION_TOOLS, runWrapper, WRAPPER_ENTRY, WRAPPER_FOR_ACTION } from "../../../services/mcp/write-wrappers";
+import { NO_WRITE_SWITCHES } from "../../../services/mcp/write-catalog";
+import { getDb, type DB } from "../../../db/client";
+import { auditAs } from "../../../services/audit";
 import { AnswerCache, CACHEABLE_TOOLS, needLabel, PROMPT_TOOLS, QUICK_OUTPUT_SCHEMA, ROLE_PROMPTS, STRUCTURED_TOOLS, toolAllowed, withHubLinks, type Switches } from "../../../services/mcp/visibility";
 import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../../../services/mcp/all-pages";
 import { classifyPath, moduleCatalog, readablePaths, redactSecrets, type RouteInfo } from "../../../services/mcp/access";
@@ -154,7 +158,7 @@ export const TOOLS = [
     annotations: RO,
   },
   ...ROUND4_TOOLS,
-  ...ACTION_TOOLS,
+  ...GENERIC_ACTION_TOOLS,
   {
     name: "get_document",
     title: "Get a ticket by its code (data + attachment list)",
@@ -329,6 +333,25 @@ async function readAllPagesEndpoint(c: Context<HonoEnv>, token: string, rawPath:
   return { result: text(removedNote + render(low)), status: 200, note: `all_pages: ${pages.pagesRead} pages, ${pages.rows.length} rows`, target: `${target} [all_pages]` };
 }
 
+// Every list a tool reads in full goes through readAllPages: the one all_pages helper and its one cap.
+async function readWholeList(c: Context<HonoEnv>, token: string, path: string, query: Record<string, unknown>, stopAfter?: (pageRows: unknown[]) => boolean): Promise<ReadValue & { truncated?: boolean }> {
+  const removed = new Set<string>();
+  let target = path;
+  const pages = await readAllPages(
+    async (page) => {
+      const pageRead = await readValue(c, token, path, { ...query, page });
+      if (page === 1) target = pageRead.target;
+      if (!pageRead.ok) return pageRead;
+      for (const key of pageRead.removed) removed.add(key);
+      return { ok: true, value: pageRead.value };
+    },
+    1,
+    stopAfter,
+  );
+  if (!pages.ok) return { ok: false, status: pages.status, message: pages.message, note: pages.note, target };
+  return { ok: true, status: 200, value: joinedReply(pages), removed, target, truncated: /cap|failed|not a list/.test(pages.stoppedBecause) };
+}
+
 const failed = (read: Extract<ReadValue, { ok: false }>, target: string): Outcome => ({ result: text(read.message, true), status: read.status, note: read.note, target });
 
 const part = (read: ReadValue, what: string): BriefPart =>
@@ -368,16 +391,24 @@ function actionDeps(c: Context<HonoEnv>, store: McpDb, id: Identity, token: stri
     tokenId: id.tokenId,
     userId: id.user.id,
     userName: id.user.name,
+    perms: id.user.perms,
     origin: originOf(c),
     read: async (path, query) => {
       const readResult = await readValue(c, token, path, query);
       return readResult.ok ? { status: readResult.status, body: readResult.value } : { status: readResult.status, body: { error: readResult.message } };
     },
     write: (actionId, req) => innerAction(c, id, token, actionId, req),
+    audit: (entry) => auditAs(borrowDb<DB>(c.req.raw) ?? getDb(c.env), aiConnectorActor(id.user.id, id.user.name), entry),
   };
 }
 
 const NEXT_STEP = "Nothing has been changed yet. Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes; otherwise call cancel_action.";
+
+function proposed(proposal: ProposeOutcome): Outcome {
+  if (!proposal.ok) return { result: text(proposal.text, true), status: proposal.status, note: "", target: proposal.target };
+  const { ok: _ok, target, ...shown } = proposal;
+  return { result: text(JSON.stringify({ ...shown, next: NEXT_STEP })), status: 200, note: `proposed ${proposal.tier}`, target };
+}
 
 export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<Outcome> {
   const ok = (body: unknown, target: string): Outcome => ({ result: text(JSON.stringify(body)), status: 200, note: "", target });
@@ -428,12 +459,12 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       };
       const olderThanDays = dayCount(args.olderThanDays, 0);
       const target = `open_tickets:${qsOf(filters)}${olderThanDays ? `:>${olderThanDays}d` : ""}`;
-      const readResult = await readValue(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "asc", page_size: 200, page: 1 }));
+      const readResult = await readWholeList(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "asc", page_size: 200 }));
       if (!readResult.ok) return failed(readResult, target);
       return ok(summariseTicketList(readResult.value, { olderThanDays, origin: originOf(c), filters: dropEmpty(filters) }), target);
     }
     case "my_tickets": {
-      const readResult = await readValue(c, token, "/api/v1/dev/tickets", { assignee: "me", status: "active", sort: "priority", page_size: 100, page: 1 });
+      const readResult = await readWholeList(c, token, "/api/v1/dev/tickets", { assignee: "me", status: "active", sort: "priority", page_size: 200 });
       if (!readResult.ok) return failed(readResult, "my_tickets");
       return ok(summariseMyTickets(readResult.value, originOf(c)), "my_tickets");
     }
@@ -489,37 +520,16 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
         q: cleanQ(args.q),
       };
       const target = `export:tickets:${qsOf({ ...filters, from, to })}`.slice(0, 480);
-      const PAGE = 200;
-      const rows: Record<string, unknown>[] = [];
-      let truncated = false;
-      const removed = new Set<string>();
-      for (let page = 1; ; page++) {
-        // eslint-disable-next-line no-await-in-loop -- pages in order: newest first, stop at the "from" date or the cap
-        const readResult = await readValue(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "desc", page_size: PAGE, page }));
-        if (!readResult.ok) {
-          if (page === 1) return failed(readResult, target);
-          truncated = true;
-          break;
-        }
-        for (const field of readResult.removed) removed.add(field);
-        const pageBody = (readResult.value ?? {}) as Record<string, unknown>;
-        const pageTickets = Array.isArray(pageBody.tickets) ? (pageBody.tickets as Record<string, unknown>[]) : [];
-        const total = Number(pageBody.total) || 0;
-        let pastFrom = false;
-        for (const ticket of pageTickets) {
-          if (!inCreatedRange(ticket, from, "")) {
-            pastFrom = true; // newest first: everything after this is older than "from"
-            break;
-          }
-          if (!inCreatedRange(ticket, "", to)) continue;
-          if (rows.length >= EXPORT_ROW_CAP) {
-            truncated = true;
-            break;
-          }
-          rows.push(ticket);
-        }
-        if (truncated || pastFrom || pageTickets.length < PAGE || page * PAGE >= total) break;
-      }
+      // Newest first: once a page ends before "from", the rest is older still.
+      const listRead = await readWholeList(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "desc", page_size: 200 }), (pageRows) => {
+        const oldest = pageRows[pageRows.length - 1];
+        return oldest !== undefined && !inCreatedRange(oldest as Record<string, unknown>, from, "");
+      });
+      if (!listRead.ok) return failed(listRead, target);
+      const removed = listRead.removed;
+      const listed = (listRead.value ?? {}) as Record<string, unknown>;
+      const rows = (Array.isArray(listed.tickets) ? (listed.tickets as Record<string, unknown>[]) : []).filter((ticket) => inCreatedRange(ticket, from, to));
+      const truncated = listRead.truncated === true;
       const columns = pickColumns(TICKET_EXPORT_COLUMNS, args.fields);
       const fileName = exportFileName("tickets", myToday());
       const bytes = await buildXlsx("Tickets", columns, rows);
@@ -592,24 +602,23 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       if (!readResult.ok) return failed(readResult, target);
       return ok(ticketDocument(readResult.value, originOf(c), MAX_RESULT_CHARS), target);
     }
-    case "propose_ticket":
-    case "propose_ticket_comment":
-    case "propose_ticket_update": {
-      const actionResult = await proposeAction(actionDeps(c, store, id, token), TOOL_ACTION[name], args);
-      if (!actionResult.ok) return { result: text(actionResult.text, true), status: actionResult.status, note: "", target: actionResult.target };
-      return ok({ confirmationId: actionResult.confirmationId, summary: actionResult.summary, warnings: actionResult.warnings, expiresInMinutes: actionResult.expiresInMinutes, next: NEXT_STEP }, actionResult.target);
-    }
+    case "list_write_actions":
+      return ok(listWriteActions(id.user.perms, await mcpActionStore(store).switches(), args.module, WRAPPER_FOR_ACTION), `list_write_actions:${String(args.module ?? "")}`.slice(0, 80));
+    case "propose_change":
+      return proposed(await proposeChange(actionDeps(c, store, id, token), args.action_id, args.target, args.changes));
     case "confirm_action":
     case "cancel_action": {
       const deps = actionDeps(c, store, id, token);
-      const actionResult = name === "confirm_action" ? await confirmAction(deps, args.confirmationId) : await cancelAction(deps, args.confirmationId);
-      if (actionResult.ok && name === "confirm_action") answerCache.dropUser(id.user.id);
-      return { result: text(actionResult.text, !actionResult.ok), status: actionResult.status, note: name === "confirm_action" ? (actionResult.ok ? "done" : `refused ${actionResult.status}`) : "", target: actionResult.target };
+      const actionResult = name === "confirm_action" ? await confirmAction(deps, args.confirmationId, args.second_confirmation) : await cancelAction(deps, args.confirmationId);
+      if (actionResult.ok && actionResult.status !== 202 && name === "confirm_action") answerCache.dropUser(id.user.id);
+      const replyText = actionResult.details ? JSON.stringify({ result: actionResult.text, ...actionResult.details }) : actionResult.text;
+      const note = name === "confirm_action" ? (actionResult.status === 202 ? "second confirmation asked" : actionResult.ok ? "done" : `refused ${actionResult.status}`) : "";
+      return { result: text(replyText, !actionResult.ok), status: actionResult.status, note, target: actionResult.target };
     }
     case "whoami": {
       const actionSwitches = await mcpActionStore(store).switches();
-      const actions = WRITE_ACTIONS.filter((a) => actionSwitches.main && actionSwitches[a] && (id.user.perms as readonly string[]).includes(ACTION_PERMISSION[a]));
-      return ok({ name: id.user.name, email: id.user.email, roles: id.user.roleName, readOnly: actions.length === 0, actions }, "");
+      const actions = Object.keys(WRAPPER_ENTRY).filter((tool) => toolAllowed(tool, id.user.perms, actionSwitches, WRAPPER_ENTRY));
+      return ok({ name: id.user.name, email: id.user.email, roles: id.user.roleName, readOnly: !canActAtAll(id.user.perms, actionSwitches), actions }, "");
     }
     case "list_modules":
       return ok(
@@ -634,6 +643,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       return { result: readResult.result, status: readResult.status, note: readResult.note, target: readResult.target };
     }
     default: {
+      if (Object.hasOwn(WRAPPER_ENTRY, name)) return proposed(await runWrapper(actionDeps(c, store, id, token), name, args));
       const round4Answer = await runRound4Tool(name, args, { read: (path, query) => readValue(c, token, path, query), origin: originOf(c), today: myToday(), nowMs: Date.now() });
       if (!round4Answer) return bad(`Unknown tool: ${name}`);
       return round4Answer.ok ? ok(round4Answer.body, round4Answer.target) : { result: text(round4Answer.message, true), status: round4Answer.status, note: round4Answer.note, target: round4Answer.target };
@@ -641,9 +651,8 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
   }
 }
 
-export const NO_SWITCHES: Switches = { main: false };
-const WRITE_META = { toolAction: TOOL_ACTION, permission: ACTION_PERMISSION, actions: WRITE_ACTIONS };
-export const allowedFor = (user: DevUser, switches: Switches) => (name: string) => toolAllowed(name, user.perms, switches, WRITE_META);
+export const NO_SWITCHES: Switches = NO_WRITE_SWITCHES;
+export const allowedFor = (user: DevUser, switches: Switches) => (name: string) => toolAllowed(name, user.perms, switches, WRAPPER_ENTRY);
 
 export async function visibleTools(store: McpDb, user: DevUser): Promise<Record<string, unknown>[]> {
   const ok = allowedFor(user, await mcpActionStore(store).switches());
@@ -680,13 +689,11 @@ export async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, 
     if (refused) {
       outcome = { result: text(refused, true), status: 429, note: "rate limited", target: "" };
     } else {
-      // A tool hidden from tools/list answers "no access" by the same check; action tools keep their own refusals.
+      // A tool hidden from tools/list answers "no access" by the same check; action tools give their own plain refusals (which switch, which permission).
       const known = TOOLS.some((t) => t.name === name);
-      const isAction = Object.hasOwn(TOOL_ACTION, name) || name === "confirm_action" || name === "cancel_action";
+      const isAction = Object.hasOwn(WRAPPER_ENTRY, name) || name === "propose_change" || name === "confirm_action" || name === "cancel_action";
       if (known && !isAction && !allowedFor(id.user, NO_SWITCHES)(name)) {
         outcome = { result: text(`You do not have access to this in the hub (${name} needs the "${needLabel(name)}" permission).`, true), status: 403, note: "no permission", target: name };
-      } else if (isAction && !WRITE_ACTIONS.some((a) => (id.user.perms as readonly string[]).includes(ACTION_PERMISSION[a]))) {
-        outcome = { result: text('You do not have access to this in the hub (AI actions on tickets need the "IT tickets" permission).', true), status: 403, note: "no permission", target: name };
       } else {
         // Heavy summaries are reused for 60 s per person + permissions + arguments.
         const key = CACHEABLE_TOOLS.has(name) ? AnswerCache.key(id.user.id, id.user.perms, name, args) : "";
