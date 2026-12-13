@@ -11,7 +11,7 @@ import {
   revokeToken,
   revokeUserTokens,
 } from "../../services/mcp/store";
-import { EXPORT_TTL_MS, isMcpAdmin, mcpAppRoutes, readEndpoint } from "./connector";
+import { isMcpAdmin, mcpAppRoutes, readEndpoint } from "./connector";
 import { NO_GUIDE_NOTE } from "../../services/mcp/howto";
 import { EXPORT_ROW_CAP, RATE_LIMITS } from "../../services/mcp/daily-tools";
 import { ACTION_TTL_MS, ACTIONS_PER_DAY, mcpActionStore, setActionSwitch, SWITCH_KEYS, switchKey, WRITE_ACTION_LABELS, WRITE_ACTIONS } from "../../services/mcp/write-actions";
@@ -84,7 +84,7 @@ dashboard.get("/admin/overview", async (c) => {
   return c.json({
     connectorUrl: connectorUrl(c),
     stats: { connectedPeople: num(stats ?? {}, "people"), callsToday: num(stats ?? {}, "calls_24h"), refusedToday: num(stats ?? {}, "refused_24h"), waiting: requests.results.length },
-    limits: { ...RATE_LIMITS, exportRows: EXPORT_ROW_CAP, exportLinkMinutes: EXPORT_TTL_MS / 60_000 },
+    limits: { ...RATE_LIMITS, exportRows: EXPORT_ROW_CAP },
     requests: requests.results.map((row) => ({ id: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), reason: readText(row, "reason"), createdAt: iso(row.created_at) })),
     connected: connected.results.map((row) => ({ tokenId: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), app: appLabel(readText(row, "client_name")), connectedAt: iso(row.created_at), lastUsedAt: iso(row.last_used_at) })),
     allowed: allowed.results.map((row) => ({ userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), approvedAt: iso(row.approved_at) })),

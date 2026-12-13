@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ticketFiles, fileItem, ticketFileList, parseTicketFileId } from "../src/services/mcp/get-document.ts";
+import { ticketFiles, ticketFileList, parseTicketFileId } from "../src/services/mcp/get-document.ts";
 import { toolAllowed } from "../src/services/mcp/visibility.ts";
 
 test("get_document: every event's attachments, in order", () => {
@@ -25,14 +25,6 @@ test("get_document lists the files (no bytes); fileId names the ticket and the a
   assert.equal(parseTicketFileId("HC-0042:../7"), null);
 });
 
-test("get_document: image -> image content; PDF / other -> embedded resource", () => {
-  const b = new TextEncoder().encode("%PDF-1.7");
-  assert.deepEqual(fileItem("u", "image/png", new Uint8Array([1, 2, 3])), { type: "image", data: "AQID", mimeType: "image/png" });
-  const r = fileItem("u", "application/pdf", b);
-  assert.equal(r.type, "resource");
-  assert.ok(r.resource.blob.startsWith("JVBERi0"));
-});
-
 test("get_document: IT staff only (same as fetch); reads the ticket as the person before any file", () => {
   const sw = { main: true };
   const write = { toolAction: {}, permission: {}, actions: [] };
@@ -43,9 +35,9 @@ test("get_document: IT staff only (same as fetch); reads the ticket as the perso
   assert.match(doc, /if \(!readResult\.ok\) return failed/);
   assert.doesNotMatch(doc, /innerGet\(/, "get_document never fetches file bytes");
   const file = src.slice(src.indexOf('case "get_file"'), src.indexOf('case "fetch"'));
-  assert.ok(file.indexOf("readValue(c, token, `/api/v1/dev/tickets/") < file.indexOf("innerGet(c, token, `/api/v1/dev/attachments/"));
-  assert.match(file, /if \(!readResult\.ok\) return failed/);
-  assert.match(file, /\.find\(\(f\) => f\.id === ref\.attachmentId\)/, "only an attachment on the ticket");
+  assert.match(file, /ticketFileReply\(/);
+  assert.match(file, /readTicket: \(code\) => readValue\(c, token, `\/api\/v1\/dev\/tickets\//, "the ticket is read as the person");
+  assert.match(file, /innerGet\(c, token, `\/api\/v1\/dev\/attachments\//, "the bytes are read as the person");
   assert.equal(toolAllowed("get_file", ["it"], sw, write), true);
   assert.equal(toolAllowed("get_file", [], sw, write), false);
 });

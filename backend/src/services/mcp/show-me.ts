@@ -4,6 +4,7 @@ import { HELP_SHOTS, HELP_SHOTS_CAPTURED_AT, type Box, type Shot } from "./howto
 import { HOWTO_GUIDES, screenForPath, whereIs } from "./howto/index.ts";
 import { SCREENS } from "./howto/screens.ts";
 import { canOpenPage, gatePasses, hubLink, NO_PERMISSION_NOTE, type HowtoUser } from "./howto/types.ts";
+import { fileUri, safeFileName, toBase64, type ImageItem, type ResourceItem } from "./file-parts.ts";
 
 export { HELP_SHOTS_CAPTURED_AT };
 export const TEST_DATA_NOTE = "This screenshot uses made-up test data, so names and numbers differ from yours, but the layout and the buttons are the same.";
@@ -93,8 +94,6 @@ export function annotatedHtml(hit: ShotHit, webpBase64: string, caption: string)
 <div class="cap">${esc(caption)}<div class="note">${esc(TEST_DATA_NOTE)}</div></div></body></html>`;
 }
 
-export const ANNOTATED_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-
 // The screenshot's demo ticket (?selected=) means nothing on the real hub.
 export function livePage(page: string): string {
   const [path, query = ""] = page.split("?");
@@ -104,25 +103,28 @@ export function livePage(page: string): string {
   return rest ? `${path}?${rest}` : path;
 }
 
-export function showMeText(hit: ShotHit, origin: string, annotatedLink: string | null) {
+export const annotatedFileName = (hit: ShotHit): string => safeFileName(`${hit.label}-annotated.html`);
+
+export function showMeText(hit: ShotHit, origin: string, hasAnnotated: boolean) {
   return {
     caption: `Press "${hit.label}" (inside the red box)`,
     press: hit.label,
     page: hit.page,
     redBox: redBoxOf(hit),
-    redBoxNote: `The button is inside the red box at x ${hit.box[0]}, y ${hit.box[1]} (${hit.box[2]} × ${hit.box[3]} px) on the ${hit.shot.w} × ${hit.shot.h} screenshot. The annotated picture (box and caption drawn on) is at annotatedImage.`,
-    ...(annotatedLink ? { annotatedImage: annotatedLink, expires: "15 minutes" } : {}),
+    redBoxNote: `The button is inside the red box at x ${hit.box[0]}, y ${hit.box[1]} (${hit.box[2]} × ${hit.box[3]} px) on the ${hit.shot.w} × ${hit.shot.h} screenshot.`,
+    ...(hasAnnotated ? { annotatedFile: annotatedFileName(hit), annotatedNote: "The annotated picture (box and caption drawn on) is attached as an HTML file." } : {}),
     openThePage: hubLink(origin, livePage(hit.page), hit.label) ?? hit.page,
     note: TEST_DATA_NOTE,
     capturedAt: HELP_SHOTS_CAPTURED_AT,
   };
 }
 
-export function showMeContent(text: ReturnType<typeof showMeText>, webpBase64: string): [{ type: "text"; text: string }, { type: "image"; data: string; mimeType: "image/webp" }] {
-  return [
-    { type: "text", text: JSON.stringify(text) },
-    { type: "image", data: webpBase64, mimeType: "image/webp" },
-  ];
+export function showMeContent(hit: ShotHit, text: ReturnType<typeof showMeText>, webpBase64: string, annotated: string | null): [{ type: "text"; text: string }, ImageItem, ...ResourceItem[]] {
+  const image: ImageItem = { type: "image", data: webpBase64, mimeType: "image/webp" };
+  const annotatedItem: ResourceItem[] = annotated
+    ? [{ type: "resource", resource: { uri: fileUri("screenshot", hit.page, annotatedFileName(hit)), mimeType: "text/html", blob: toBase64(new TextEncoder().encode(annotated)) } }]
+    : [];
+  return [{ type: "text", text: JSON.stringify(text) }, image, ...annotatedItem];
 }
 
 export const noPermissionText = (hit: ShotHit) => ({ page: hit.page, press: hit.label, canUse: false, note: NO_PERMISSION_NOTE });
@@ -131,7 +133,7 @@ export const SHOW_ME_TOOL = {
   name: "show_me",
   title: "Show me where to click (screenshot)",
   description:
-    "A screenshot of the hub page (plain WebP) with the red-box coordinates of the button to press, a 15-minute link to the annotated picture (red box and caption drawn on) and the live-page link that outlines the button. Pass guide_id (+ step) from how_to, or path (+ label) from where_is / explain_screen, or just label. The screenshot uses made-up test data; the layout is the same.",
+    "A screenshot of the hub page (plain WebP image in the reply) with the red-box coordinates of the button to press, the annotated picture (red box and caption drawn on) attached as an HTML file, and the live-page link that outlines the button. No download links. Pass guide_id (+ step) from how_to, or path (+ label) from where_is / explain_screen, or just label. The screenshot uses made-up test data; the layout is the same.",
   inputSchema: {
     type: "object",
     properties: {

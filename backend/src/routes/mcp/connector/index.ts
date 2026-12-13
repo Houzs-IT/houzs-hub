@@ -7,18 +7,16 @@ import { mcpDbOf, type McpDb } from "../../../services/mcp/db";
 import { lendDb, rememberVerified } from "../../../services/mcp/inner";
 import { promptText } from "../../../services/mcp/quick";
 import { DAILY_BRIEF_PROMPT, DAILY_BRIEF_TEXT, RATE_LIMITS } from "../../../services/mcp/daily-tools";
-import { XLSX_TYPE } from "../../../services/xlsx";
 import { HOWTO_INSTRUCTIONS, howtoPromptText } from "../../../services/mcp/howto";
-import { ANNOTATED_CSP } from "../../../services/mcp/show-me";
 import { ACTIONS_PER_DAY } from "../../../services/mcp/write-actions";
 import { rolePromptText } from "../../../services/mcp/visibility";
-import { hasMcpAccess, resolveAccessToken, sha256Hex } from "../../../services/mcp/store";
+import { hasMcpAccess, resolveAccessToken } from "../../../services/mcp/store";
 import { oauthRoutes } from "./oauth";
 import { callTool, runTool, allowedFor, NO_SWITCHES, visibleTools, visiblePrompts, ALL_PROMPTS, readEndpoint, setMcpApp, mcpAppRoutes, MAX_RESULT_CHARS } from "./tools";
-import { originOf, isMcpAdmin, plain, firstText, EXPORT_PREFIX, EXPORT_TOKEN, SHOT_PREFIX, EXPORT_TTL_MS, type HonoEnv, type Identity, type ToolResult } from "./shared";
+import { originOf, isMcpAdmin, firstText, type HonoEnv, type Identity, type ToolResult } from "./shared";
 
 export { mcpWellKnown, protectedResourceMetadata, authorizationServerMetadata } from "./oauth";
-export { setMcpApp, mcpAppRoutes, readEndpoint, MAX_RESULT_CHARS, isMcpAdmin, EXPORT_TTL_MS };
+export { setMcpApp, mcpAppRoutes, readEndpoint, MAX_RESULT_CHARS, isMcpAdmin };
 
 const app = new Hono<HonoEnv>();
 app.route("/", oauthRoutes);
@@ -32,12 +30,13 @@ const INSTRUCTIONS = `You are connected to the Houzs IT Hub (the group's IT desk
 Everything is limited to what this person may see and do in the hub. Reading is free; changes are only the actions below, each confirmed by the person. Never guess figures a call did not return.
 ANSWER FAST - use a quick answer first; each is ONE call and already summarised:
 - A ticket by its code ("send me HC-0042"): get_document {number} (data + attachment list); get_file {id} for an attachment the person wants.
+- FILES: get_file, export_excel and show_me return the file itself in the reply (an image as an image, anything else as an attached file), never a download link. A file over 10 MB comes in parts: call again with part=2..N as the reply's "next" says (a PDF splits by pages into PDFs that each open; anything else into byte parts to join in order). Over 100 MB is refused.
 - Tickets (how many open / in progress / waiting on the reporter, by system or person; new vs resolved; oldest; high priority): ticket_summary {from?, to?, system?} (default: this month to today, all systems).
 - Today at the desk (opened / resolved today by system and category, still open, urgent, overdue): tickets_today {system?, overdueDays?}.
 - What do I need to look at today (my tickets, unassigned high priority, my meetings, unread notifications): daily_brief.
 - Open tickets filtered by status / priority / system / type / assignee / age: open_tickets. Tickets assigned to me: my_tickets.
 - Today's meetings and room bookings: meetings_today {date?}.
-- A ticket list as an Excel file: export_excel {list: "tickets", filters...} returns a download link valid 15 minutes.
+- A ticket list as an Excel file: export_excel {list: "tickets", filters...} returns the .xlsx file itself.
 - Systems down or slow right now, since when, problems the systems report: health_summary.
 - Overdue (past SLA, the Reports page's rule) and urgent tickets nobody is assigned to, by system and assignee: tickets_overdue {system?}.
 - What the recent tickets are about, short, grouped by system (subject, summary, latest comment): ticket_digest {period?, system?}.
@@ -149,35 +148,6 @@ app.post("/", async (c) => {
   }
   if (responses.length === 0) return c.body(null, 202);
   return c.json(Array.isArray(body) ? responses : responses[0]);
-});
-
-// The random token in the path is the only key (its SHA-256 names the R2 object).
-app.get("/export/:token", async (c) => {
-  const linkToken = c.req.param("token");
-  const gone = () => plain("This download link has expired. Ask the AI for the export again.", 400);
-  if (!EXPORT_TOKEN.test(linkToken)) return gone();
-  const storedFile = await c.env.FILES.get(`${EXPORT_PREFIX}${await sha256Hex(linkToken)}.xlsx`);
-  if (!storedFile) return gone();
-  const expiresAtMs = Date.parse(storedFile.customMetadata?.expiresAt ?? "");
-  if (!Number.isFinite(expiresAtMs) || expiresAtMs < Date.now()) return gone();
-  const name = (storedFile.customMetadata?.fileName ?? "export.xlsx").replace(/[^A-Za-z0-9._-]/g, "");
-  return new Response(storedFile.body, {
-    headers: { "Content-Type": XLSX_TYPE, "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
-  });
-});
-
-// Inline with a CSP allowing only inline styles and data: images; the page is the screenshot plus an escaped caption.
-app.get("/shot/:token", async (c) => {
-  const linkToken = c.req.param("token");
-  const gone = () => plain("This picture link has expired. Ask the AI to show it again.", 400);
-  if (!EXPORT_TOKEN.test(linkToken)) return gone();
-  const storedFile = await c.env.FILES.get(`${SHOT_PREFIX}${await sha256Hex(linkToken)}.html`);
-  if (!storedFile) return gone();
-  const expiresAtMs = Date.parse(storedFile.customMetadata?.expiresAt ?? "");
-  if (!Number.isFinite(expiresAtMs) || expiresAtMs < Date.now()) return gone();
-  return new Response(storedFile.body, {
-    headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": ANNOTATED_CSP, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" },
-  });
 });
 
 // Stateless server: no server-initiated stream.
