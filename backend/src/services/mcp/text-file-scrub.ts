@@ -11,7 +11,7 @@ const LONG_RUN_CHUNK = 64 * 1024;
 const BINARY_MAGIC = [[0x50, 0x4b, 0x03, 0x04], [0x89, 0x50, 0x4e, 0x47], [0xff, 0xd8, 0xff], [0xd0, 0xcf, 0x11, 0xe0], [0x1f, 0x8b]];
 const ASCII_MAGIC = [[0x25, 0x50, 0x44, 0x46], [0x47, 0x49, 0x46, 0x38], [0x52, 0x49, 0x46, 0x46]];
 // A cut right after a label would part it from its value ("Passcode:" | "987654"), so such a cut is not used.
-const LABEL_TAIL = /(?:pass[ \t]*code|password|host[ \t]*key|conference[ \t]*id|laluan|pin|密码|\bis)[ \t]*(?:[:：=\-–—][ \t]*)?\r?\n?$/i;
+const LABEL_TAIL = /(?:pass[ \t]*code|password|host[ \t]*key|conference[ \t]*id|laluan|pin|\u5bc6\u7801|\bis)[ \t]*(?:[:\uff1a=\-\u2013\u2014][ \t]*)?\r?\n?$/i;
 
 type Encoding = "utf-8" | "utf-16le" | "utf-16be" | "one-byte";
 
