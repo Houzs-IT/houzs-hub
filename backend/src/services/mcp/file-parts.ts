@@ -1,10 +1,10 @@
 import { PDFDocument } from "pdf-lib";
-import { isTextFile, scrubTextFileBytes } from "./link-scrub.ts";
+import { isTextFile, scrubTextFileBytes } from "./text-file-scrub.ts";
 
 // A file tool answers with the file itself, never a link. Over 10 MB it comes in parts; over 100 MB it is refused.
 export const PART_MAX_BYTES = 10 * 1024 * 1024;
 export const FILE_MAX_BYTES = 100 * 1024 * 1024;
-// Text files are cleaned of meeting passcodes and sign-in links whole, before splitting; the decoded copies must fit the Worker's 128 MB memory.
+// Text files are cleaned whole before splitting, window by window; at 15 MB the worst measured case needs under 30 MB of heap.
 export const TEXT_FILE_MAX_BYTES = 15 * 1024 * 1024;
 export const FILE_URI_SCHEME = "houzs-hub-file";
 

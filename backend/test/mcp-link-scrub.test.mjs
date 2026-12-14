@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { decodeLinkView, isTextFile, LINK_WITHHELD, scrubExportRows, scrubLinksInText, scrubReplyText, scrubTextFileBytes, scrubToolResult, VALUE_WITHHELD } from "../src/services/mcp/link-scrub.ts";
+import { spawnSync } from "node:child_process";
+import { decodeLinkView, LINK_WITHHELD, RUN_CAP, scrubExportRows, scrubLinksInText, scrubReplyText, scrubToolResult, VALUE_WITHHELD } from "../src/services/mcp/link-scrub.ts";
+import { isTextFile, scrubTextFileBytes } from "../src/services/mcp/text-file-scrub.ts";
 import { filePart, PART_MAX_BYTES, TEXT_FILE_MAX_BYTES } from "../src/services/mcp/file-parts.ts";
 
 const src = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -233,6 +235,70 @@ test("export_excel: cells and the sheet name go through the reply scrub before t
   const rows = scrubExportRows([{ code: "HC-1", title: "Zoom https://zoom.us/j/1?pwd=AbCd", notes: "Meeting ID: 1 Passcode: 987654", amount: 1.5, price: "1.50" }]);
   assert.deepEqual(rows, [{ code: "HC-1", title: "Zoom https://zoom.us/j/1", notes: `Meeting ID: 1 Passcode: ${VALUE_WITHHELD}`, amount: 1.5, price: "1.50" }]);
   assert.match(src("../src/routes/mcp/connector/tools.ts"), /buildXlsx\(scrubReplyText\("Tickets"\), columns, scrubExportRows\(rows\)\)/);
+});
+
+test("memory: a 15 MB text file of each hostile shape goes through filePart and the reply within a 60 MB heap", () => {
+  const child = new URL("./support/scrub-memory-child.mjs", import.meta.url).pathname;
+  const flags = process.execArgv.filter((flag) => flag.startsWith("--experimental") || flag.startsWith("--disable-warning"));
+  for (const shape of ["prose", "ampRun", "escRun", "midRuns"]) {
+    const run = spawnSync(process.execPath, ["--max-old-space-size=60", ...flags, "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", child, shape, String(TEXT_FILE_MAX_BYTES / 1024 / 1024)], { encoding: "utf8" });
+    assert.equal(run.status, 0, `${shape}: ${run.stderr.slice(-400)}`);
+    assert.ok(Number(run.stdout) > 10 * 1024 * 1024, shape);
+  }
+});
+
+test("reply text: a note line is only split off when JSON objects or arrays follow", () => {
+  assert.equal(scrubReplyText("Meeting ID: 1\nPasscode:\n987654"), `Meeting ID: 1\nPasscode:\n${VALUE_WITHHELD}`);
+  assert.equal(scrubReplyText(`Note\n${JSON.stringify({ url: "https://zoom.us/j/1?pwd=x" })}`), `Note\n${JSON.stringify({ url: "https://zoom.us/j/1" })}`);
+});
+
+test("long runs: over the cap a run is withheld only when it names a secret", () => {
+  const secret = `https://x/?${"a=b&".repeat(RUN_CAP / 4)}pwd=1`;
+  assert.equal(scrubLinksInText(`see ${secret} end`), `see ${LINK_WITHHELD} end`);
+  const plain = `https://x/?${"a=b&".repeat(RUN_CAP / 4)}`;
+  assert.equal(scrubLinksInText(`see ${plain} end`), `see ${plain} end`);
+});
+
+test("text files: windows keep a label with its value and a link whole at the window edge", () => {
+  const edge = 128 * 1024;
+  for (const shift of [-12, -3, 0, 5]) {
+    const filler = `${"word ".repeat(Math.floor((edge + shift) / 5))}\n`;
+    const fileText = `${filler}Meeting ID: 1 Passcode:\n987654 https://zoom.us/j/1?pwd=AbCd\n${"tail ".repeat(100)}`;
+    const cleaned = new TextDecoder().decode(scrubTextFileBytes(new TextEncoder().encode(fileText)));
+    assert.doesNotMatch(cleaned, /987654|AbCd/, String(shift));
+    assert.equal(cleaned.length, fileText.length - "987654".length + VALUE_WITHHELD.length - "?pwd=AbCd".length);
+  }
+  const bigLatin1 = Buffer.from(`${"caf\xe9 ".repeat(60000)}https://zoom.us/j/1?pwd=AbCd \xff`, "latin1");
+  assert.deepEqual(Buffer.from(scrubTextFileBytes(Uint8Array.from(bigLatin1))), Buffer.from(`${"caf\xe9 ".repeat(60000)}https://zoom.us/j/1 \xff`, "latin1"));
+  const bigUtf16 = Buffer.from(`${"word ".repeat(60000)}Passcode: 4455 https://zoom.us/j/1?pwd=AbCd`, "utf16le");
+  assert.equal(Buffer.from(scrubTextFileBytes(Uint8Array.from(bigUtf16))).toString("utf16le"), `${"word ".repeat(60000)}Passcode: ${VALUE_WITHHELD} https://zoom.us/j/1`);
+});
+
+test("text detection: Latin-1 .dat by printable bytes; magic bytes only stop the content check", async () => {
+  const latinDat = Uint8Array.from(Buffer.from("R\xe9union https://zoom.us/j/1?pwd=AbCd \x93ok\x94", "latin1"));
+  assert.equal(isTextFile("export.dat", "application/octet-stream", latinDat), true);
+  const call = (bytes, fileName, mimeType) => filePart({ bytes, fileName, mimeType, uriKind: "attachment", uriId: "HC-1:1", part: 1, callFor: (next) => `part ${next}` });
+  assert.deepEqual(Buffer.from((await call(latinDat, "export.dat", "application/octet-stream")).item.resource.blob, "base64"), Buffer.from("R\xe9union https://zoom.us/j/1 \x93ok\x94", "latin1"));
+  assert.equal(isTextFile("a.dat", "application/octet-stream", Uint8Array.from([0x01, 0x02, 0x03, 0x41, 0x42, 0x05, 0x06, 0x07])), false);
+  const pdfNamedTxt = new TextEncoder().encode("%PDF is how the memo starts https://zoom.us/j/1?pwd=AbCd");
+  assert.equal(new TextDecoder().decode(scrubTextFileBytes(pdfNamedTxt)), "%PDF is how the memo starts https://zoom.us/j/1");
+  const zipNamedTxt = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, ...new TextEncoder().encode(" https://zoom.us/j/1?pwd=AbCd")]);
+  assert.equal(scrubTextFileBytes(zipNamedTxt), zipNamedTxt);
+});
+
+test("plain-text passcodes: prose with small numbers stays; dashes, 'is', '=' and two-part values", () => {
+  const W = VALUE_WITHHELD;
+  for (const said of ["Password 2 weeks old", "Passcode 6 digits required", "Meeting ID: 1 PIN 4 digits", "Password: Expiring soon", "Passcode is on the invite", "Password is changed"]) assert.equal(scrubLinksInText(said), said, said);
+  const cases = [
+    ["Passcode \u2013 987654", `Passcode \u2013 ${W}`],
+    ["Passcode \u2014 987654", `Passcode \u2014 ${W}`],
+    ["Passcode is 987654", `Passcode is ${W}`],
+    ["Pass code= 9988", `Pass code= ${W}`],
+    ["Password: Ab3 cD then", `Password: ${W} then`],
+    ["Password: Ab3 to join", `Password: ${W} to join`],
+    ["Passcode: 987654 to join", `Passcode: ${W} to join`],
+  ];
+  for (const [said, expected] of cases) assert.equal(scrubLinksInText(said), expected, said);
 });
 
 test("link scrub: every connector reply goes through it (callTool last step, prompts)", () => {

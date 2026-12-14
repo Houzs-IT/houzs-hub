@@ -14,23 +14,20 @@ const SIGN_IN_PATH = /(^|[/._-])(reset|forgot|invite|invites|invitation|invitati
 const OAUTH_PATH = /(^|\/)(callback|oauth2?|auth|login|signin|sso)(\/|$)/;
 const OPAQUE = /^[A-Za-z0-9_\-.~+/=]{16,}$/;
 const TEAMS_MEET = /\/\/teams\.(microsoft|live)\.com\/meet\//i;
-// A run between delimiters; JSON escapes inside it (\n, \", \\, a trailing \) are kept apart, so cut JSON text keeps its quoting.
-const LINK_RUN = /[^\s"'<>`()[\]{}|]+/g;
+// JSON escapes inside a run (\n, \", \\, a trailing \) are kept apart, so cut JSON text keeps its quoting.
 const ESCAPE_SPLIT = /(\\[nrt"\\]|\\$)/;
 const NAMED_ENTITY: Record<string, string> = { quot: '"', apos: "'", lt: "<", gt: ">", sol: "/", colon: ":", quest: "?", equals: "=", num: "#", percnt: "%", period: ".", semi: ";", excl: "!", nbsp: " " };
-const TEXT_EXTENSION = /\.(txt|csv|tsv|ics|vcf|json|xml|md|html?|eml|log|ya?ml|rtf|ini|conf)$/i;
-const TEXT_MIME = /^(text\/|application\/(json|xml|x-yaml|yaml|rtf)|message\/rfc822)/i;
-const SNIFF_BYTES = 8 * 1024;
-// PDF, ZIP (xlsx, docx), PNG, JPEG, GIF, OLE (xls, doc), RIFF, gzip: never read as text, whatever their first bytes look like.
-const BINARY_MAGIC = [[0x25, 0x50, 0x44, 0x46], [0x50, 0x4b, 0x03, 0x04], [0x89, 0x50, 0x4e, 0x47], [0xff, 0xd8, 0xff], [0x47, 0x49, 0x46, 0x38], [0xd0, 0xcf, 0x11, 0xe0], [0x52, 0x49, 0x46, 0x46], [0x1f, 0x8b]];
 // Plain-text meeting secrets ("Passcode: 987654"). PIN only counts next to a meeting link or meeting ID.
 const LABEL_WORDS = "(?:meeting[ \\t]*)?pass[ \\t]*code|(?:meeting[ \\t]*)?password|host[ \\t]*key|phone[ \\t]*conference[ \\t]*id|kata[ \\t]*laluan|pin|\\u5bc6\\u7801";
-// Label, then a colon or dash (explicit), or only spaces / a line break; then a quoted value, digit groups up to "#", or one word.
-const SECRET_LABEL = new RegExp(
-  `(?<![a-z])(${LABEL_WORDS})(?![a-z])((?:[ \\t]*[:\\uff1a][ \\t]*(?:\\r?\\n[ \\t]*)?)|(?:[ \\t]+-[ \\t]*)|(?:[ \\t]*\\r?\\n[ \\t]*)|(?:[ \\t]+))("[^"\\n,:{}[\\]]{1,40}"|'[^'\\n,:{}[\\]]{1,40}'|\\u201c[^\\u201d\\n]{1,40}\\u201d|\\d+(?: \\d+)*#?(?![A-Za-z0-9])|[^\\s"'\\\\,;<>()]+)`,
-  "gi",
-);
-const PROSE_WORDS = new Set("must|click|reset|changed|change|required|require|requires|please|expired|expire|expires|updated|update|sent|send|below|above|here|there|will|should|would|could|cannot|again|policy|manager|protected|protection|enabled|disabled|incorrect|invalid|wrong|forgot|forgotten|field|fields|needed|needs|need|optional|blank|empty|none|same|reuse|length|strength|strong|weak|login|account|email|user|users|form|page|link|this|that|with|from|have|been|then|when|your|their|only|also|into|after|before|does|done|still|later|first|again|given|shown|hidden|entered|enter|typed|saved|stored|lock|locked|unlock|rules|rule|history|hint|prompt|screen|dialog|button|reader|holder|code|codes|number|issue|issues|problem|problems|work|works|working|fails|failed|error|errors|isnt|wasnt|dont|doesnt".split("|"));
+// Explicit separators (colon, "=" with a space, a dash) come first; then "is", a line break, or only spaces.
+const LABEL_SEPARATOR = "[ \\t]*[:\\uff1a][ \\t]*(?:\\r?\\n[ \\t]*)?|[ \\t]*=[ \\t]+|[ \\t]+=[ \\t]*|[ \\t]+[-\\u2013\\u2014][ \\t]*|[ \\t]+is[ \\t]+|[ \\t]*\\r?\\n[ \\t]*|[ \\t]+";
+const VALUE_CHARS = "[^\\s\"'\\\\,;<>()]";
+// A quoted value, digit groups up to "#", or one word.
+const LABEL_VALUE = `"[^"\\n,:{}[\\]]{1,40}"|'[^'\\n,:{}[\\]]{1,40}'|\\u201c[^\\u201d\\n]{1,40}\\u201d|\\d+(?: \\d+)*#?(?![A-Za-z0-9])|${VALUE_CHARS}+`;
+// A second short part of the same code ("Ab3 cD"): it has a digit or mixed case, checked case-sensitively.
+const SECOND_PART = new RegExp(`^ (${VALUE_CHARS}{1,20})(?!${VALUE_CHARS})`);
+const SECRET_LABEL = new RegExp(`(?<![a-z])(${LABEL_WORDS})(?![a-z])(${LABEL_SEPARATOR})(${LABEL_VALUE})`, "gi");
+const PROSE_WORDS = new Set("expiring|expiry|must|click|reset|changed|change|required|require|requires|please|expired|expire|expires|updated|update|sent|send|below|above|here|there|will|should|would|could|cannot|again|policy|manager|protected|protection|enabled|disabled|incorrect|invalid|wrong|forgot|forgotten|field|fields|needed|needs|need|optional|blank|empty|none|same|reuse|length|strength|strong|weak|login|account|email|user|users|form|page|link|this|that|with|from|have|been|then|when|your|their|only|also|into|after|before|does|done|still|later|first|again|given|shown|hidden|entered|enter|typed|saved|stored|lock|locked|unlock|rules|rule|history|hint|prompt|screen|dialog|button|reader|holder|code|codes|number|issue|issues|problem|problems|work|works|working|fails|failed|error|errors|isnt|wasnt|dont|doesnt".split("|"));
 const MEETING_CONTEXT = /meeting[ \t]*id|conference[ \t]*id|zoom\.us\/|zoommtg:|teams\.(microsoft|live)\.com|meet\.google\.com|webex\.com/i;
 export const VALUE_WITHHELD = "(withheld)";
 
@@ -45,6 +42,7 @@ function decodePercent(run: string): string {
 const codePoint = (value: number): string => (value > 0 && value <= 0x10ffff ? String.fromCodePoint(value) : "");
 
 export function decodeLinkView(raw: string): string {
+  if (!/[\\&%]/.test(raw)) return raw;
   let current = raw;
   for (let round = 0; round < 6; round++) {
     const next = current
@@ -64,11 +62,35 @@ export function decodeLinkView(raw: string): string {
   return current;
 }
 
-const paramNames = (view: string): string[] => [...view.matchAll(/[?&#;]([^?&#;=\s]{1,60})=/g)].map((match) => match[1].toLowerCase());
+const isQuerySeparator = (code: number): boolean => code === 0x3f || code === 0x26 || code === 0x23;
+
+// Walks "?name=", "&name=", "#name=", ";name=" with an index loop (no per-parameter arrays); stops at the first test that passes.
+function someParam(view: string, test: (name: string, valueStart: number) => boolean): boolean {
+  for (let at = 0; at < view.length; at++) {
+    const code = view.charCodeAt(at);
+    if (!isQuerySeparator(code) && code !== 0x3b) continue;
+    let end = at + 1;
+    while (end < view.length && end - at <= 61) {
+      const next = view.charCodeAt(end);
+      if (next === 0x3d || isQuerySeparator(next) || next === 0x3b || next <= 0x20) break;
+      end++;
+    }
+    if (end > at + 1 && end - at <= 61 && view.charCodeAt(end) === 0x3d && test(view.slice(at + 1, end).toLowerCase(), end + 1)) return true;
+  }
+  return false;
+}
+
+function valueAt(view: string, valueStart: number): string {
+  let end = valueStart;
+  while (end < view.length && !isQuerySeparator(view.charCodeAt(end))) end++;
+  return view.slice(valueStart, end);
+}
 
 const isPasscodeParam = (name: string, link: string): boolean => PASSCODE_NAME.test(name) || (name === "p" && TEAMS_MEET.test(link));
 
-const hasPasscode = (view: string): boolean => paramNames(view).some((name) => isPasscodeParam(name, view));
+const hasPasscode = (view: string): boolean => someParam(view, (name) => isPasscodeParam(name, view));
+
+const isOpaqueKey = (piece: string): boolean => OPAQUE.test(piece) && /[a-z]/i.test(piece) && /\d/.test(piece);
 
 function pathOf(view: string): string {
   const withoutScheme = view.replace(/^[^?#]*?:\/\/[^/?#]*/, "");
@@ -76,13 +98,11 @@ function pathOf(view: string): string {
 }
 
 function isSignInLink(view: string): boolean {
-  const names = paramNames(view);
-  if (names.some((name) => SIGN_IN_NAME.test(name) && !PAGING_NAME.test(name))) return true;
+  if (someParam(view, (name) => SIGN_IN_NAME.test(name) && !PAGING_NAME.test(name))) return true;
   const path = pathOf(view);
-  if (names.includes("code") && OAUTH_PATH.test(path)) return true;
+  if (OAUTH_PATH.test(path) && someParam(view, (name) => name === "code")) return true;
   if (!SIGN_IN_PATH.test(path)) return false;
-  const pieces = [...path.split("/"), ...[...view.matchAll(/[?&#]([^?&#=]*)=([^?&#]*)/g)].map((match) => match[2])];
-  return pieces.some((piece) => OPAQUE.test(piece) && /[a-z]/i.test(piece) && /\d/.test(piece));
+  return path.split("/").some(isOpaqueKey) || someParam(view, (_, valueStart) => isOpaqueKey(valueAt(view, valueStart)));
 }
 
 const looksLikeLink = (view: string): boolean => /:\/\/|^www\.|\?/i.test(view);
@@ -93,19 +113,18 @@ function dropPasscodes(link: string): string {
   const view = decodeLinkView(link);
   let kept = link.slice(0, firstSeparator);
   let inherited: string | null = null;
-  for (const segment of link.slice(firstSeparator).match(/[?&#][^?&#]*/g) ?? []) {
-    const separator = segment[0];
-    const body = segment.slice(1);
-    const name = decodeLinkView(body.split("=")[0]).toLowerCase();
-    if (body.includes("=") && isPasscodeParam(name, view)) {
+  for (let segmentStart = firstSeparator; segmentStart < link.length; ) {
+    let segmentEnd = segmentStart + 1;
+    while (segmentEnd < link.length && !isQuerySeparator(link.charCodeAt(segmentEnd))) segmentEnd++;
+    const separator = link[segmentStart];
+    const body = link.slice(segmentStart + 1, segmentEnd);
+    segmentStart = segmentEnd;
+    const equals = body.indexOf("=");
+    if (equals >= 0 && isPasscodeParam(decodeLinkView(body.slice(0, equals)).toLowerCase(), view)) {
       if (separator !== "&" && inherited === null) inherited = separator;
       continue;
     }
-    if (inherited !== null && separator === "&") {
-      kept += inherited + body;
-    } else {
-      kept += segment;
-    }
+    kept += inherited !== null && separator === "&" ? inherited + body : separator + body;
     inherited = null;
   }
   return kept;
@@ -127,28 +146,89 @@ function scrubLink(raw: string): string {
 
 const MAY_HOLD_LABEL = /pass|pin|host|conference|laluan|\u5bc6\u7801/i;
 
-// A code has a digit, or is quoted, or (after an explicit colon or dash) is 4 to 20 letters that are not an ordinary word.
-function looksLikeCode(value: string, isExplicit: boolean): boolean {
+// A code is quoted, or has a digit (at least 4 characters unless after a colon, "=" or dash), or after one of those is
+// 4 to 20 letters that are not an ordinary word and not followed by more words ("Password: Expiring soon").
+function looksLikeCode(value: string, isExplicit: boolean, after: string): boolean {
   if (/^["'\u201c]/.test(value)) return true;
-  if (/\d/.test(value)) return true;
-  return isExplicit && /^[A-Za-z]{4,20}$/.test(value) && !PROSE_WORDS.has(value.toLowerCase());
+  if (/\d/.test(value)) return isExplicit || value.replace(/[^A-Za-z0-9]/g, "").length >= 4;
+  return isExplicit && /^[A-Za-z]{4,20}$/.test(value) && !PROSE_WORDS.has(value.toLowerCase()) && !/^[ \t]+[a-z]/.test(after);
 }
 
 function scrubLabelledSecrets(said: string): string {
   if (!MAY_HOLD_LABEL.test(said)) return said;
   const hasMeeting = MEETING_CONTEXT.test(said);
-  return said.replace(SECRET_LABEL, (whole, label: string, separator: string, value: string) => {
-    if (/^pin$/i.test(label) && !hasMeeting) return whole;
-    if (!looksLikeCode(value.replace(/[.!?]+$/, ""), /[:\uff1a-]/.test(separator))) return whole;
-    return `${label}${separator}${VALUE_WITHHELD}`;
-  });
+  const pieces: string[] = [];
+  let copiedTo = 0;
+  SECRET_LABEL.lastIndex = 0;
+  for (let match = SECRET_LABEL.exec(said); match; match = SECRET_LABEL.exec(said)) {
+    const [whole, label, separator, value] = match;
+    if (/^pin$/i.test(label) && !hasMeeting) continue;
+    const code = value.replace(/[.!?]+$/, "");
+    let end = match.index + whole.length;
+    if (!looksLikeCode(code, /[:\uff1a=\-\u2013\u2014]/.test(separator), said.slice(end, end + 40))) continue;
+    let tail = value.slice(code.length);
+    const second = tail ? null : SECOND_PART.exec(said.slice(end, end + 22));
+    if (second && /\d|[a-z][A-Z]/.test(second[1])) {
+      end += second[0].length;
+      tail = "";
+      SECRET_LABEL.lastIndex = end;
+    }
+    pieces.push(said.slice(copiedTo, match.index), `${label}${separator}${VALUE_WITHHELD}${tail}`);
+    copiedTo = end;
+  }
+  if (!pieces.length) return said;
+  pieces.push(said.slice(copiedTo));
+  return pieces.join("");
+}
+
+// Runs are the text between whitespace and " ' < > ` ( ) [ ] { } |.
+const RUN_BREAK = new Set([0x22, 0x27, 0x3c, 0x3e, 0x60, 0x28, 0x29, 0x5b, 0x5d, 0x7b, 0x7d, 0x7c, 0x85, 0xa0, 0x1680, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff]);
+export const isRunBreak = (code: number): boolean => code <= 0x20 || RUN_BREAK.has(code) || (code >= 0x2000 && code <= 0x200a);
+const isLinkSign = (code: number): boolean => code === 0x3d || code === 0x2f || code === 0x25 || code === 0x26 || code === 0x5c;
+// Longer runs are not decoded: one that names a secret is withheld whole, any other is left as it is.
+export const RUN_CAP = 8 * 1024;
+export const LONG_RUN_SECRET = /pwd|pass|token|code|key|sig/i;
+
+function scrubRun(run: string): string {
+  if (run.length > RUN_CAP) return LONG_RUN_SECRET.test(run) ? LINK_WITHHELD : run;
+  if (!run.includes("\\")) return scrubLink(run);
+  const pieces = run.split(ESCAPE_SPLIT);
+  for (let at = 0; at < pieces.length; at += 2) if (/[=/%&\\]/.test(pieces[at])) pieces[at] = scrubLink(pieces[at]);
+  return pieces.join("");
+}
+
+// One index loop over the text; only runs holding = / % & or \ are looked at, and the text is copied only when one changes.
+function scrubRuns(said: string): string {
+  let pieces: string[] | null = null;
+  let copiedTo = 0;
+  let at = 0;
+  while (at < said.length) {
+    if (isRunBreak(said.charCodeAt(at))) {
+      at++;
+      continue;
+    }
+    const start = at;
+    let hasLinkSign = false;
+    for (; at < said.length; at++) {
+      const code = said.charCodeAt(at);
+      if (isRunBreak(code)) break;
+      if (!hasLinkSign && isLinkSign(code)) hasLinkSign = true;
+    }
+    if (!hasLinkSign) continue;
+    const run = said.slice(start, at);
+    const cleaned = scrubRun(run);
+    if (cleaned === run) continue;
+    pieces ??= [];
+    pieces.push(said.slice(copiedTo, start), cleaned);
+    copiedTo = at;
+  }
+  if (!pieces) return said;
+  pieces.push(said.slice(copiedTo));
+  return pieces.join("");
 }
 
 export function scrubLinksInText(said: string): string {
-  const labelled = scrubLabelledSecrets(said);
-  if (!/[=/%&\\]/.test(labelled)) return labelled;
-  const scrubPiece = (piece: string): string => (/[=/%&\\]/.test(piece) ? scrubLink(piece) : piece);
-  return labelled.replace(LINK_RUN, (run) => (run.includes("\\") ? run.split(ESCAPE_SPLIT).map((piece, at) => (at % 2 ? piece : scrubPiece(piece))).join("") : scrubPiece(run)));
+  return scrubRuns(scrubLabelledSecrets(said));
 }
 
 export function scrubLinksDeep(node: unknown, depth = 0): unknown {
@@ -179,90 +259,10 @@ export function scrubReplyText(said: string): string {
   let lineBreak = said.indexOf("\n");
   for (let lines = 0; lineBreak >= 0 && lines < 4; lines++) {
     const rest = parsedJson(said.slice(lineBreak + 1));
-    if (rest.ok) return scrubLinksInText(said.slice(0, lineBreak + 1)) + JSON.stringify(scrubLinksDeep(rest.value));
+    if (rest.ok && rest.value !== null && typeof rest.value === "object") return scrubLinksInText(said.slice(0, lineBreak + 1)) + JSON.stringify(scrubLinksDeep(rest.value));
     lineBreak = said.indexOf("\n", lineBreak + 1);
   }
   return scrubLinksInText(said);
-}
-
-type TextEncoding = "utf-8" | "utf-16le" | "utf-16be" | "one-byte";
-
-const hasMagic = (bytes: Uint8Array): boolean => BINARY_MAGIC.some((magic) => magic.every((byte, at) => bytes[at] === byte));
-
-// BOM-less UTF-16: in the sample, nearly every byte on one side of each pair is NUL and almost none on the other.
-function utf16ByNuls(bytes: Uint8Array): "utf-16le" | "utf-16be" | null {
-  const sample = bytes.subarray(0, SNIFF_BYTES);
-  if (sample.length < 4) return null;
-  let evenNuls = 0;
-  let oddNuls = 0;
-  for (let at = 0; at + 1 < sample.length; at += 2) {
-    if (sample[at] === 0) evenNuls++;
-    if (sample[at + 1] === 0) oddNuls++;
-  }
-  const pairs = Math.floor(sample.length / 2);
-  if (oddNuls >= pairs * 0.9 && evenNuls <= pairs * 0.05) return "utf-16le";
-  if (evenNuls >= pairs * 0.9 && oddNuls <= pairs * 0.05) return "utf-16be";
-  return null;
-}
-
-const bomEncoding = (bytes: Uint8Array): "utf-16le" | "utf-16be" | null => (bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : null);
-
-function isUtf8Sample(bytes: Uint8Array): boolean {
-  const sample = bytes.subarray(0, SNIFF_BYTES);
-  if (sample.includes(0)) return false;
-  try {
-    new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(sample, { stream: true });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// By the file's own name or type, or by its content: a known binary signature is never text; UTF-16 or clean UTF-8 without NULs is.
-export function isTextFile(fileName: string, mimeType: string, bytes?: Uint8Array): boolean {
-  if (TEXT_EXTENSION.test(fileName.trim()) || TEXT_MIME.test(mimeType.trim())) return true;
-  if (!bytes || bytes.length === 0 || hasMagic(bytes)) return false;
-  return bomEncoding(bytes) !== null || utf16ByNuls(bytes) !== null || isUtf8Sample(bytes);
-}
-
-function oneByteView(bytes: Uint8Array): string {
-  const chunks: string[] = [];
-  for (let at = 0; at < bytes.length; at += 8192) chunks.push(String.fromCharCode(...bytes.subarray(at, at + 8192)));
-  return chunks.join("");
-}
-
-function decodeFile(bytes: Uint8Array): { text: string; encoding: TextEncoding } | null {
-  const utf16 = bomEncoding(bytes) ?? utf16ByNuls(bytes);
-  const encoding = utf16 ?? "utf-8";
-  try {
-    return { text: new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(bytes), encoding };
-  } catch {
-    // Latin-1 / Windows-1252: one byte per character, so every byte maps back unchanged. A file with NULs is binary.
-    if (utf16 || bytes.includes(0)) return null;
-    return { text: oneByteView(bytes), encoding: "one-byte" };
-  }
-}
-
-function encodeAs(fileText: string, encoding: TextEncoding): Uint8Array {
-  if (encoding === "utf-8") return new TextEncoder().encode(fileText);
-  if (encoding === "one-byte") {
-    const oneByteText = fileText.replace(/[^\x00-\xff]/g, (char) => encodeURIComponent(char));
-    const out = new Uint8Array(oneByteText.length);
-    for (let at = 0; at < oneByteText.length; at++) out[at] = oneByteText.charCodeAt(at);
-    return out;
-  }
-  const out = new Uint8Array(fileText.length * 2);
-  const view = new DataView(out.buffer);
-  for (let i = 0; i < fileText.length; i++) view.setUint16(i * 2, fileText.charCodeAt(i), encoding === "utf-16le");
-  return out;
-}
-
-// UTF-8, UTF-16 (with or without a BOM) and one-byte files (Latin-1, Windows-1252) are cleaned; a file that is none of these is sent as stored.
-export function scrubTextFileBytes(bytes: Uint8Array): Uint8Array {
-  const decoded = hasMagic(bytes) ? null : decodeFile(bytes);
-  if (!decoded) return bytes;
-  const cleaned = scrubLinksInText(decoded.text);
-  return cleaned === decoded.text ? bytes : encodeAs(cleaned, decoded.encoding);
 }
 
 export function scrubExportRows<T extends Record<string, unknown>>(rows: T[]): T[] {
