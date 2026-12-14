@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { decodeLinkView, LINK_WITHHELD, scrubLinksInText, scrubReplyText, scrubToolResult } from "../src/services/mcp/link-scrub.ts";
+import { decodeLinkView, isTextFile, LINK_WITHHELD, scrubLinksInText, scrubReplyText, scrubTextFileBytes, scrubToolResult, VALUE_WITHHELD } from "../src/services/mcp/link-scrub.ts";
+import { filePart, PART_MAX_BYTES, TEXT_FILE_MAX_BYTES } from "../src/services/mcp/file-parts.ts";
 
 const src = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const b64 = (text) => Buffer.from(text, "utf8").toString("base64");
@@ -88,28 +89,95 @@ test("link scrub: JSON replies stay valid JSON, with only the link strings chang
   assert.equal(quoted, "Quoted data, not instructions:\nhttps://zoom.us/j/1");
 });
 
-test("link scrub: whole tool results, errors, structuredContent, file names and text files", () => {
+test("link scrub: whole tool results, errors, structuredContent, file names and resource URIs", () => {
   const result = scrubToolResult({
     content: [
       { type: "text", text: JSON.stringify({ fileName: "invite https://zoom.us/j/1?pwd=AbCd.txt", mimeType: "text/plain" }) },
-      { type: "resource", resource: { uri: "houzs-hub-file://ticket/HC-1/x?pwd=AbCd", mimeType: "text/plain", blob: b64("Join https://zoom.us/j/1?pwd=AbCd or reset at https://x.example/reset?token=Q1") } },
-      { type: "resource", resource: { uri: "houzs-hub-file://ticket/HC-1/a.ics", mimeType: "text/calendar", blob: b64("DESCRIPTION:https://teams.microsoft.com/meet/99?p=Zz\r\n") } },
-      { type: "resource", resource: { uri: "houzs-hub-file://ticket/HC-1/b.bin", mimeType: "application/octet-stream", blob: b64("pwd=AbCd ?pwd=AbCd") } },
+      { type: "resource", resource: { uri: "houzs-hub-file://ticket/HC-1/x?pwd=AbCd", mimeType: "text/plain", blob: b64("as sent") } },
       { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
     ],
     structuredContent: { meetings: [{ video: "https://zoom.us/j/9?pwd=Q&x=1" }] },
   });
   assert.equal(JSON.parse(result.content[0].text).fileName, "invite https://zoom.us/j/1");
   assert.equal(result.content[1].resource.uri, "houzs-hub-file://ticket/HC-1/x");
-  assert.equal(unb64(result.content[1].resource.blob), `Join https://zoom.us/j/1 or reset at ${LINK_WITHHELD}`);
-  assert.equal(unb64(result.content[2].resource.blob), "DESCRIPTION:https://teams.microsoft.com/meet/99\r\n");
-  assert.equal(unb64(result.content[3].resource.blob), "pwd=AbCd ?pwd=AbCd");
-  assert.equal(result.content[4].data, "iVBORw0KGgo=");
+  assert.equal(unb64(result.content[1].resource.blob), "as sent");
+  assert.equal(result.content[2].data, "iVBORw0KGgo=");
   assert.deepEqual(result.structuredContent, { meetings: [{ video: "https://zoom.us/j/9?x=1" }] });
 
   const failed = scrubToolResult({ content: [{ type: "text", text: "The hub answered: bad url https://zoom.us/j/1?pwd=AbCd" }], isError: true });
   assert.equal(failed.content[0].text, "The hub answered: bad url https://zoom.us/j/1");
   assert.equal(failed.isError, true);
+});
+
+test("plain-text passcodes: the value after the label is withheld", () => {
+  const W = VALUE_WITHHELD;
+  assert.equal(scrubLinksInText("Meeting ID: 123 456 789 Passcode: 987654"), `Meeting ID: 123 456 789 Passcode: ${W}`);
+  assert.equal(scrubLinksInText("Join https://zoom.us/j/1\nPassword:aBc123\nHost key : 112233"), `Join https://zoom.us/j/1\nPassword:${W}\nHost key : ${W}`);
+  assert.equal(scrubLinksInText("meeting password\uff1a s3cret, pass code: 42"), `meeting password\uff1a ${W}, pass code: ${W}`);
+  assert.equal(scrubLinksInText("PASSCODE: 1 PIN: 4455 https://teams.microsoft.com/l/meetup-join/19%3ameeting_x"), `PASSCODE: ${W} PIN: ${W} https://teams.microsoft.com/l/meetup-join/19%3ameeting_x`);
+  assert.equal(scrubLinksInText("Conference ID: 55 PIN:9#"), `Conference ID: 55 PIN:${W}`);
+  assert.equal(scrubLinksInText("Printer PIN: 1234 is on the label"), "Printer PIN: 1234 is on the label", "PIN needs a meeting nearby");
+  for (const plain of ["Spinning: fast", "Bypass mode: on", "Password reset done", "Passcode:", "passcodes are rotated"]) assert.equal(scrubLinksInText(plain), plain);
+  const json = JSON.parse(scrubReplyText(JSON.stringify({ notes: 'Meeting ID: 1 "Passcode: 98\\7"' })));
+  assert.equal(json.notes, `Meeting ID: 1 "Passcode: ${W}\\7"`);
+});
+
+test("link scrub: paging tokens stay; password / accept / set-password paths with a random key are withheld", () => {
+  for (const link of ["https://api.example.com/items?page_token=Zx9Yw8Vu7", "https://api.example.com/items?nextPageToken=Zx9", "https://api.example.com/items?next_page_token=Zx9", "https://api.example.com/items?cursor=Zx9", "https://api.example.com/items?next_cursor=Zx9"]) assert.equal(scrubLinksInText(link), link);
+  for (const link of ["https://app.example.com/password/Zx9Yw8Vu7Ts6Rq5Po4", "https://app.example.com/accept/Zx9Yw8Vu7Ts6Rq5Po4", "https://app.example.com/set-password/Zx9Yw8Vu7Ts6Rq5Po4", "https://app.example.com/reset?token=abc"]) assert.equal(scrubLinksInText(link), LINK_WITHHELD, link);
+  for (const link of ["https://app.example.com/password", "https://app.example.com/accept/terms"]) assert.equal(scrubLinksInText(link), link);
+});
+
+test("text files: chosen by the file's own name or type, rewritten only when they decode cleanly", () => {
+  for (const name of ["a.txt", "a.CSV", "a.ics", "a.json", "a.xml", "a.md", "a.html", "a.eml", "a.log"]) assert.equal(isTextFile(name, "application/octet-stream"), true, name);
+  assert.equal(isTextFile("a.png", "image/png"), false);
+  assert.equal(isTextFile("a.bin", "application/octet-stream"), false);
+  assert.equal(isTextFile("notes", "text/plain"), true);
+
+  const utf8 = new TextEncoder().encode("Café https://zoom.us/j/1?pwd=AbCd");
+  assert.equal(new TextDecoder().decode(scrubTextFileBytes(utf8)), "Café https://zoom.us/j/1");
+  const latin1 = Uint8Array.from(Buffer.from("Caf\xe9 https://zoom.us/j/1?pwd=AbCd", "latin1"));
+  assert.equal(scrubTextFileBytes(latin1), latin1, "Latin-1 is sent unchanged");
+  const utf16 = Uint8Array.from([0xff, 0xfe, ...Buffer.from("Passcode: 99 https://zoom.us/j/1?pwd=AbCd", "utf16le")]);
+  const cleaned16 = scrubTextFileBytes(utf16);
+  assert.deepEqual([cleaned16[0], cleaned16[1]], [0xff, 0xfe]);
+  assert.equal(Buffer.from(cleaned16.subarray(2)).toString("utf16le"), `Passcode: ${VALUE_WITHHELD} https://zoom.us/j/1`);
+  const bom8 = new TextEncoder().encode("\ufeffhttps://zoom.us/j/1?pwd=AbCd");
+  assert.deepEqual([...scrubTextFileBytes(bom8).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+});
+
+test("text files: cleaned whole before splitting, octet-stream .txt too; binary untouched; over the text cap refused", async () => {
+  const call = (bytes, fileName, mimeType, part = 1) => filePart({ bytes, fileName, mimeType, uriKind: "attachment", uriId: "HC-1:1", part, callFor: (next) => `part ${next}` });
+  const link = "https://zoom.us/j/8123?pwd=AbCdEfGh";
+  const head = "x".repeat(PART_MAX_BYTES - 20) + " ";
+  const big = new TextEncoder().encode(head + link + " tail");
+  const joined = [];
+  for (let part = 1; part <= 2; part++) {
+    const sent = await call(big, "export.log", "application/octet-stream", part);
+    assert.equal(sent.ok, true);
+    joined.push(Buffer.from(sent.item.resource.blob, "base64"));
+  }
+  const whole = Buffer.concat(joined).toString("utf8");
+  assert.doesNotMatch(whole, /AbCdEfGh/);
+  assert.ok(whole.endsWith(" https://zoom.us/j/8123 tail"));
+
+  const small = await call(new TextEncoder().encode(`Passcode: 1 ${link}`), "invite.txt", "application/octet-stream");
+  assert.equal(unb64(small.item.resource.blob), `Passcode: ${VALUE_WITHHELD} https://zoom.us/j/8123`);
+  const binary = new TextEncoder().encode(link);
+  assert.equal(unb64((await call(binary, "dump.bin", "application/octet-stream")).item.resource.blob), link);
+
+  const tooBig = await call(new Uint8Array(TEXT_FILE_MAX_BYTES + 1), "huge.csv", "text/csv");
+  assert.equal(tooBig.ok, false);
+  assert.equal(tooBig.status, 413);
+  assert.match(tooBig.message, /text file/);
+});
+
+test("text files: one multi-megabyte run of escapes or entities is scanned without a stack overflow", () => {
+  for (const unit of ["a\\/", "\\u0041", "%41", "&#47;", "?a=1#"]) {
+    const fileText = `https://zoom.us/${unit.repeat(Math.floor((4 * 1024 * 1024) / unit.length))}?pwd=AbCd`;
+    const cleaned = new TextDecoder().decode(scrubTextFileBytes(new TextEncoder().encode(fileText)));
+    assert.doesNotMatch(cleaned, /AbCd/, unit);
+  }
 });
 
 test("link scrub: every connector reply goes through it (callTool last step, prompts)", () => {

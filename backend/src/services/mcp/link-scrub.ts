@@ -9,13 +9,21 @@ type ScrubbableResult = { content: ({ type: string } & Record<string, unknown>)[
 
 const PASSCODE_NAME = /^(pwd|pw|pass|passwd|passcode|password|pin|pincode|pin_code|tk|.*pwd|.*passw(or)?d|.*passcode)$/;
 const SIGN_IN_NAME = /token|^(jwt|otp|zak|oobcode|magic|magic_?link|invite|invite_?code|invitation|invitation_?code|reset|reset_?code|reset_?key|signin|sign_?in_?code|login_?code|login_?key|auth|auth_?key|auth_?code|sso)$/;
-const SIGN_IN_PATH = /(^|[/._-])(reset|forgot|invite|invites|invitation|invitations|magic|magiclink|passwordless|verify|verification|confirm|activate|activation|onetime|otp|sso|signin|login|callback)([/._-]|$)/;
+const PAGING_NAME = /^(next_?)?(page_?token|continuation_?token|sync_?token)$|^next_?token$|cursor$/;
+const SIGN_IN_PATH = /(^|[/._-])(reset|forgot|invite|invites|invitation|invitations|magic|magiclink|passwordless|password|set-password|accept|verify|verification|confirm|activate|activation|onetime|otp|sso|signin|login|callback)([/._-]|$)/;
 const OAUTH_PATH = /(^|\/)(callback|oauth2?|auth|login|signin|sso)(\/|$)/;
 const OPAQUE = /^[A-Za-z0-9_\-.~+/=]{16,}$/;
 const TEAMS_MEET = /\/\/teams\.(microsoft|live)\.com\/meet\//i;
-const LINK_TOKEN = /(?:[^\s"'<>`()[\]{}\\|]|\\(?![nrt"\\]))+/g;
+// A run between delimiters; JSON escapes inside it (\n, \", \\, a trailing \) are kept apart, so cut JSON text keeps its quoting.
+const LINK_RUN = /[^\s"'<>`()[\]{}|]+/g;
+const ESCAPE_SPLIT = /(\\[nrt"\\]|\\$)/;
 const NAMED_ENTITY: Record<string, string> = { quot: '"', apos: "'", lt: "<", gt: ">", sol: "/", colon: ":", quest: "?", equals: "=", num: "#", percnt: "%", period: ".", semi: ";", excl: "!", nbsp: " " };
-const TEXT_MIME = /^(text\/|application\/(json|xml|xhtml\+xml|javascript|x-ics|ics|csv|x-www-form-urlencoded)|message\/rfc822)/i;
+const TEXT_EXTENSION = /\.(txt|csv|ics|json|xml|md|html?|eml|log)$/i;
+const TEXT_MIME = /^(text\/(plain|csv|calendar|markdown|html|xml)|application\/(json|xml)|message\/rfc822)/i;
+// Plain-text meeting secrets ("Passcode: 987654"). PIN only counts next to a meeting link or meeting ID.
+const SECRET_LABEL = /(?<![a-z])((?:meeting[ \t]*)?pass[ \t]*code|(?:meeting[ \t]*)?password|host[ \t]*key|pin)([ \t]*[:\uff1a][ \t]*)([^\s"\\,;<>]+)/gi;
+const MEETING_CONTEXT = /meeting[ \t]*id|conference[ \t]*id|zoom\.us\/|zoommtg:|teams\.(microsoft|live)\.com|meet\.google\.com|webex\.com/i;
+export const VALUE_WITHHELD = "(withheld)";
 
 function decodePercent(run: string): string {
   try {
@@ -60,7 +68,7 @@ function pathOf(view: string): string {
 
 function isSignInLink(view: string): boolean {
   const names = paramNames(view);
-  if (names.some((name) => SIGN_IN_NAME.test(name))) return true;
+  if (names.some((name) => SIGN_IN_NAME.test(name) && !PAGING_NAME.test(name))) return true;
   const path = pathOf(view);
   if (names.includes("code") && OAUTH_PATH.test(path)) return true;
   if (!SIGN_IN_PATH.test(path)) return false;
@@ -108,9 +116,17 @@ function scrubLink(raw: string): string {
   return LINK_WITHHELD;
 }
 
+function scrubLabelledSecrets(said: string): string {
+  if (!/[:\uff1a]/.test(said)) return said;
+  const hasMeeting = MEETING_CONTEXT.test(said);
+  return said.replace(SECRET_LABEL, (whole, label: string, colon: string) => (/^pin$/i.test(label) && !hasMeeting ? whole : `${label}${colon}${VALUE_WITHHELD}`));
+}
+
 export function scrubLinksInText(said: string): string {
-  if (!/[=/%&\\]/.test(said)) return said;
-  return said.replace(LINK_TOKEN, scrubLink);
+  const labelled = scrubLabelledSecrets(said);
+  if (!/[=/%&\\]/.test(labelled)) return labelled;
+  const scrubPiece = (piece: string): string => (/[=/%&\\]/.test(piece) ? scrubLink(piece) : piece);
+  return labelled.replace(LINK_RUN, (run) => (run.includes("\\") ? run.split(ESCAPE_SPLIT).map((piece, at) => (at % 2 ? piece : scrubPiece(piece))).join("") : scrubPiece(run)));
 }
 
 export function scrubLinksDeep(node: unknown, depth = 0): unknown {
@@ -132,7 +148,7 @@ function parsedJson(said: string): { ok: true; value: unknown } | { ok: false } 
 
 // JSON stays JSON: strings are cleaned inside the parsed value. A note line before the JSON (erp_get, quoted label) is cleaned as text.
 export function scrubReplyText(said: string): string {
-  if (!/[=/%&\\]/.test(said)) return said;
+  if (!/[=/%&\\:\uff1a]/.test(said)) return said;
   const whole = parsedJson(said);
   if (whole.ok) return JSON.stringify(scrubLinksDeep(whole.value));
   let lineBreak = said.indexOf("\n");
@@ -144,14 +160,31 @@ export function scrubReplyText(said: string): string {
   return scrubLinksInText(said);
 }
 
-function scrubTextFile(base64: string): string {
-  const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-  const fileText = new TextDecoder().decode(bytes);
-  const cleaned = scrubLinksInText(fileText);
-  if (cleaned === fileText) return base64;
-  let binary = "";
-  for (const byte of new TextEncoder().encode(cleaned)) binary += String.fromCharCode(byte);
-  return btoa(binary);
+export const isTextFile = (fileName: string, mimeType: string): boolean => TEXT_EXTENSION.test(fileName) || TEXT_MIME.test(mimeType);
+
+function decodeStrict(bytes: Uint8Array): { text: string; encoding: "utf-8" | "utf-16le" | "utf-16be" } | null {
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
+  try {
+    return { text: new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(bytes), encoding };
+  } catch {
+    return null;
+  }
+}
+
+function encodeAs(fileText: string, encoding: "utf-8" | "utf-16le" | "utf-16be"): Uint8Array {
+  if (encoding === "utf-8") return new TextEncoder().encode(fileText);
+  const out = new Uint8Array(fileText.length * 2);
+  const view = new DataView(out.buffer);
+  for (let i = 0; i < fileText.length; i++) view.setUint16(i * 2, fileText.charCodeAt(i), encoding === "utf-16le");
+  return out;
+}
+
+// Only a file that decodes cleanly (UTF-8, or UTF-16 with a BOM) is rewritten; anything else (Latin-1, binary) is sent as stored.
+export function scrubTextFileBytes(bytes: Uint8Array): Uint8Array {
+  const decoded = decodeStrict(bytes);
+  if (!decoded) return bytes;
+  const cleaned = scrubLinksInText(decoded.text);
+  return cleaned === decoded.text ? bytes : encodeAs(cleaned, decoded.encoding);
 }
 
 export function scrubToolResult<T extends ScrubbableResult>(result: T): T {
@@ -162,8 +195,7 @@ export function scrubToolResult<T extends ScrubbableResult>(result: T): T {
     }
     if (part.type === "resource") {
       const { resource } = part as unknown as ResourcePart;
-      const blob = TEXT_MIME.test(resource.mimeType) ? scrubTextFile(resource.blob) : resource.blob;
-      return { ...part, resource: { ...resource, uri: scrubLinksInText(resource.uri), blob } };
+      return { ...part, resource: { ...resource, uri: scrubLinksInText(resource.uri) } };
     }
     return part;
   });
