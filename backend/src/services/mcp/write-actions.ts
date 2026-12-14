@@ -3,7 +3,7 @@
 // which routes exist and how risky they are. The fence (arm / take) lives here so dev-auth.ts can load it with no other runtime imports.
 import type { McpDb } from "./db";
 import { slotPicksSql, slotStepsSql, slotValues, type Slot } from "./store.ts";
-import type { AuditActor } from "../audit/audit-core.ts";
+import type { AuditActor, AuditEntry } from "../audit/audit-core.ts";
 
 import { asRecord, asText, type UnknownRecord } from "./coerce.ts";
 import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
@@ -268,15 +268,36 @@ export function mcpActionStore(db: McpDb): ActionStore {
   };
 }
 
-export async function setActionSwitch(db: McpDb, key: string, enabled: boolean, by: number): Promise<void> {
-  await db
-    .prepare(
-      `INSERT INTO mcp_settings (key, enabled, updated_by, updated_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT (key) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
-    )
-    .bind(key, enabled ? 1 : 0, by, new Date().toISOString())
-    .run();
+export type SwitchChange = { key: string; before: boolean; after: boolean };
+
+// ONE statement, so every switch that differs is written together or none is. Rows already set are locked first, and
+// only the switches that really changed come back (with their old value) for the audit trail.
+export function setSwitchesSql(keyCount: number): string {
+  return `WITH wanted AS (SELECT key FROM (VALUES ${Array.from({ length: keyCount }, () => "(?::text)").join(", ")}) AS wanted(key)),
+    locked AS (SELECT key, enabled FROM mcp_settings WHERE key IN (SELECT key FROM wanted) FOR UPDATE),
+    prior AS (SELECT wanted.key, COALESCE(locked.enabled, 0) AS enabled FROM wanted LEFT JOIN locked ON locked.key = wanted.key),
+    changed AS (
+      INSERT INTO mcp_settings (key, enabled, updated_by, updated_at)
+      SELECT key, ?::int, ?::int, ?::timestamptz FROM prior WHERE enabled <> ?::int
+      ON CONFLICT (key) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
+      RETURNING key)
+    SELECT prior.key, prior.enabled AS before FROM prior JOIN changed ON changed.key = prior.key ORDER BY prior.key`;
 }
+
+export async function setActionSwitches(db: McpDb, keys: readonly string[], enabled: boolean, by: number, nowIso = new Date().toISOString()): Promise<SwitchChange[]> {
+  const unknownKey = keys.find((key) => !SWITCH_KEYS.includes(key));
+  if (unknownKey !== undefined) throw new Error(`Unknown AI action switch: ${unknownKey}`);
+  if (!keys.length) return [];
+  const target = enabled ? 1 : 0;
+  const changedRows = await db
+    .prepare(setSwitchesSql(keys.length))
+    .bind(...keys, target, by, nowIso, target)
+    .all<UnknownRecord>();
+  return changedRows.results.map((row) => ({ key: String(row.key), before: Number(row.before) === 1, after: enabled }));
+}
+
+export const switchAuditEntries = (changes: readonly SwitchChange[], note: string | null): AuditEntry[] =>
+  changes.map((change) => ({ entity: "ai_action_switch", entityId: change.key, action: change.after ? "switch_on" : "switch_off", before: { enabled: change.before }, after: { enabled: change.after }, note }));
 
 export const clip = (text: string, maxLength: number) => (text.length > maxLength ? text.slice(0, maxLength - 1) + "…" : text);
 

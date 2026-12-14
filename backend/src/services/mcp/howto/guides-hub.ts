@@ -535,7 +535,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
       { do: "Under \"Waiting for your approval\", click \"Approve\" or \"Reject\" for each request.", page: "/ai-connector", highlight: "Waiting for your approval" },
       { do: "To turn it on without a request: pick a person in \"Choose a staff member…\" and click \"Turn on\"." },
       { do: "\"Connected people\": \"Disconnect\" cuts one app at once. \"Allowed to connect\": \"Remove\" takes access away and cuts their connections." },
-      { do: "\"AI actions\": \"Allow AI actions\" is the main switch; then switch on each module (tickets, meetings, billing...) and, only if wanted, high-risk actions. Each change still needs the person's yes and their own permission.", page: "/ai-connector", highlight: "Allow AI actions" },
+      { do: "\"AI actions\": \"Allow AI actions\" is the main switch; then switch on each module (tickets, meetings, billing...) and, only if wanted, high-risk actions. \"Turn all on\" switches on all of them at once (it lists them first); \"Turn all off\" switches every one off. Each change still needs the person's yes and their own permission.", page: "/ai-connector", highlight: "Allow AI actions" },
       { do: "\"Leak check\": choose an approved staff account and run it to see every endpoint their AI can open and any money / people fields in the replies." },
       { do: "\"Recent lookups\" lists the last 100 things an AI read or did; \"Questions with no guide yet\" lists help questions the AI could not answer.", page: "/ai-connector", highlight: "Recent lookups" },
     ],

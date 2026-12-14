@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, CARD, Empty, Section, TD, TH, cn, hub, when } from "./connector-kit";
 import type { ActionsState, Overview } from "./connector-kit";
 import LeakCheck from "./LeakCheck";
+import TurnAllSwitches from "./TurnAllSwitches";
 
 // All OFF until an admin turns them on; the person confirms each change in their AI app.
 function Toggle({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
@@ -16,11 +17,12 @@ function Toggle({ label, hint, checked, disabled, onChange }: { label: string; h
   );
 }
 
-function ActionSwitches({ a, busy, onSet }: { a: ActionsState; busy: string | null; onSet: (key: string, enabled: boolean) => void }) {
+function ActionSwitches({ a, busy, onSet, onSetAll }: { a: ActionsState; busy: string | null; onSet: (key: string, enabled: boolean) => void; onSetAll: (enabled: boolean) => void }) {
   return (
     <Section
       title="AI actions"
       sub={`Off by default. Each change is shown to the person first (before and after) and needs their yes; one confirmation does one change, valid ${a.confirmMinutes} minutes. High-risk ones are never done from the chat: the person approves each one on this page (24 hours, then it lapses). At most ${a.perDay} confirmed actions per person a day${a.perDayHigh ? `, ${a.perDayHigh} of them high-risk` : ""}. Every action is in the lookups list below and in the Audit trail as AI Connector.`}
+      right={<TurnAllSwitches a={a} busy={busy !== null} onSetAll={onSetAll} />}
     >
       <div className="divide-y divide-line">
         <Toggle
@@ -82,7 +84,7 @@ export default function AdminView({ ov, reload }: { ov: Overview; reload: () => 
         </p>
       )}
 
-      {ov.actions && <ActionSwitches a={ov.actions} busy={busy} onSet={(key, enabled) => act(`sw:${key}`, () => hub.post("/admin/actions", { key, enabled }))} />}
+      {ov.actions && <ActionSwitches a={ov.actions} busy={busy} onSet={(key, enabled) => act(`sw:${key}`, () => hub.post("/admin/actions", { key, enabled }))} onSetAll={(enabled) => act("sw:all", () => hub.post("/admin/actions/all", { enabled }))} />}
 
       <Section title="Waiting for your approval" sub="Staff who pressed Request access.">
         {ov.requests.length === 0 ? (

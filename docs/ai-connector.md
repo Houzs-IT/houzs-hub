@@ -138,7 +138,7 @@ All three need the **IT tickets** permission, checked by the route itself.
 
 ### Switches
 
-Admin > AI Connector > **AI actions**: "Allow AI actions" (the main switch, `actions_enabled`) plus one switch per action. **All are off until an admin turns them on.** A missing row or unreadable table counts as off. Only holders of **Manage users** can change them (`POST /api/v1/ai-connector/admin/actions {key, enabled}`); a connector token can never reach that route.
+Admin > AI Connector > **AI actions**: "Allow AI actions" (the main switch, `actions_enabled`) plus one switch per action. **All are off until an admin turns them on.** A missing row or unreadable table counts as off. Only holders of **Manage users** can change them (`POST /api/v1/ai-connector/admin/actions {key, enabled}`); a connector token can never reach that route. **Turn all on** / **Turn all off** on the same card (`POST /api/v1/ai-connector/admin/actions/all {enabled}`) sets the main switch, every module switch and the high-risk switch in one SQL statement, so all change or none do. Same permission, same refusal of connector tokens; it is excluded from the write catalog. Every switch that changes (by either route) writes an `ai_action_switch` row to the Audit trail with who, before and after; switches already in place write nothing. The person's yes, their own permissions, Approve for high-risk actions and the daily limits stay as they are.
 
 Write tools only appear in the AI app while the main switch and their own switch are on and the person has `it`. A switched-off action answers "... is switched off by your admin".
 
