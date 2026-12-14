@@ -72,10 +72,10 @@ async function handleRpc(c: Context<HonoEnv>, store: McpDb, id: Identity, token:
     case "prompts/get": {
       const promptName = String(rpcRequest.params?.name ?? "");
       const promptArgs = (rpcRequest.params?.arguments as Record<string, unknown> | undefined) ?? {};
-      const visible = visiblePrompts(id.user).some((x) => x.name === promptName);
+      const visible = visiblePrompts(id.user).some((prompt) => prompt.name === promptName);
       const promptBody = !visible ? null : promptName === DAILY_BRIEF_PROMPT.name ? DAILY_BRIEF_TEXT : (promptText(promptName, promptArgs) ?? rolePromptText(promptName, promptArgs) ?? howtoPromptText(promptName, promptArgs));
       if (promptBody === null) return { jsonrpc: "2.0", id: rpcRequest.id ?? null, error: { code: -32602, message: `Unknown prompt: ${promptName}` } };
-      return reply({ description: ALL_PROMPTS.find((x) => x.name === promptName)?.description ?? "", messages: [{ role: "user", content: { type: "text", text: scrubLinksInText(promptBody) } }] });
+      return reply({ description: ALL_PROMPTS.find((prompt) => prompt.name === promptName)?.description ?? "", messages: [{ role: "user", content: { type: "text", text: scrubLinksInText(promptBody) } }] });
     }
     default:
       if (rpcRequest.id === undefined || rpcRequest.id === null || (rpcRequest.method ?? "").startsWith("notifications/")) return null;

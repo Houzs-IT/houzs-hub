@@ -60,7 +60,7 @@ export async function getClient(db: Db, clientId: string): Promise<McpClient | n
 
 // The AI apps this hub connects to, by the host they send people back to. Their OAuth callbacks:
 // Claude https://claude.ai/api/mcp/auth_callback (and claude.com), ChatGPT https://chatgpt.com/connector_platform_oauth_redirect.
-export const KNOWN_APP_HOSTS: Record<string, string> = { "claude.ai": "Claude", "claude.com": "Claude", "chatgpt.com": "ChatGPT" };
+const KNOWN_APP_HOSTS: Record<string, string> = { "claude.ai": "Claude", "claude.com": "Claude", "chatgpt.com": "ChatGPT" };
 
 // Native apps on the person's own computer (Claude Code): RFC 8252 loopback redirects, http on exactly these two hosts.
 // Matched on the text as sent: the URL parser would turn 0x7f.1 or 2130706433 into 127.0.0.1, and only these two spellings count.
@@ -72,7 +72,7 @@ export function validRedirectUri(redirectUri: string): boolean {
   return redirectKind(redirectUri) !== null;
 }
 
-export function redirectKind(redirectUri: string): "known" | "loopback" | null {
+function redirectKind(redirectUri: string): "known" | "loopback" | null {
   try {
     const url = new URL(redirectUri);
     if (url.username || url.password || url.hash || redirectUri.includes("#")) return null;

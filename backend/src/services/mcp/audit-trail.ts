@@ -1,5 +1,6 @@
 // audit_trail: a record's change history, read as the person through GET /api/v1/dev/audit (the same permission as the record's page).
-import { auditTarget, AUDIT_ENTITIES } from "../audit/audit-read.ts";
+import { auditTarget, AUDIT_ENTITIES, AUDIT_PAGE_SIZE } from "../audit/audit-read.ts";
+import { YMD } from "./coerce.ts";
 
 export const AUDIT_TRAIL_TOOL = {
   name: "audit_trail",
@@ -14,14 +15,13 @@ export const AUDIT_TRAIL_TOOL = {
       id: { type: "string", description: "The record's id or key, with entity." },
       from: { type: "string", description: "YYYY-MM-DD, only changes on or after this day." },
       to: { type: "string", description: "YYYY-MM-DD, only changes before the day after this one." },
-      page: { type: "number", description: "Page of 50, newest first. Default 1." },
+      page: { type: "number", description: `Page of ${AUDIT_PAGE_SIZE}, newest first. Default 1.` },
     },
     additionalProperties: false,
   },
   annotations: { readOnlyHint: true, openWorldHint: false },
 };
 
-const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
 
 export type AuditTrailQuery = { ok: true; target: string; query: Record<string, string | number> } | { ok: false; message: string; target: string };
@@ -30,7 +30,7 @@ export function auditTrailQuery(args: Record<string, unknown>): AuditTrailQuery 
   const ref = auditTarget(args.entity, args.id ?? args.number);
   const target = `audit:${ref ? `${ref.entity}:${ref.id}` : String(args.number ?? args.id ?? "")}`.slice(0, 120);
   if (!ref) return { ok: false, message: "Give a ticket code (HC-0042), or entity and id (user 12, card 3, meeting 40).", target };
-  const query: Record<string, string | number> = { entity: ref.entity, id: ref.id, page_size: 50, page: Math.max(1, Number(args.page) || 1) };
+  const query: Record<string, string | number> = { entity: ref.entity, id: ref.id, page_size: AUDIT_PAGE_SIZE, page: Math.max(1, Number(args.page) || 1) };
   const from = String(args.from ?? "");
   const to = String(args.to ?? "");
   if (from && !YMD.test(from)) return { ok: false, message: "from is YYYY-MM-DD.", target };

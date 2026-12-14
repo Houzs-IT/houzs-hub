@@ -3,9 +3,9 @@ import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { getDb, type DB } from "../../db/client";
 import type { Env } from "../../types";
-import { recordAudit, systemActor, type AuditActor, type AuditEntry, type AuditRow } from "./audit-core";
+import { recordAudit, staffActor, systemActor, type AuditActor, type AuditEntry, type AuditRow } from "./audit-core";
 
-export { CRON_ACTOR, type AuditActor, type AuditEntry } from "./audit-core";
+export { CRON_ACTOR, staffActor, type AuditActor, type AuditEntry } from "./audit-core";
 
 // The portal's meeting pages reach the meetings code in-process as system IT, X-Reporter-Id = the staff user's id.
 const STAFF_SYSTEM = "IT";
@@ -36,7 +36,7 @@ export function actorOf(c: AnyContext, nameHint?: string | null): AuditActor {
       const name = (c.req.header("X-Person-Name") ?? "").trim() || `User ${reporterId}`;
       // Set only by portalMeetings, which builds the forwarded headers itself; a browser cannot send it through.
       const via = c.req.header(STAFF_VIA_HEADER) === "ai_connector" ? "ai_connector" : "portal";
-      return { kind: "staff", userId: Number(reporterId), name, system: null, onBehalfOf: null, via };
+      return staffActor(Number(reporterId), name, via);
     }
     return systemActor(system, reporterId, read, nameHint);
   }

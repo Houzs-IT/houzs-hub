@@ -1,11 +1,11 @@
 // Write actions: propose_change reads the record as the person and stores a proposal; confirm_action makes ONE in-process call
 // to the hub's own route AS the person, so the route's need(...) and record checks run again. The catalog (write-catalog.ts) says
-// which routes exist and how risky they are. The fence (arm / take) lives here so dev-auth.ts can load it with no other runtime imports.
+// which routes exist and how risky they are. The fence (arm / take) lives here, next to the code it guards.
 import type { McpDb } from "./db";
 import { slotPicksSql, slotStepsSql, slotValues, type Slot } from "./store.ts";
 import type { AuditActor } from "../audit/audit-core.ts";
 
-import { asRecord, asText, type UnknownRecord } from "./coerce.ts";
+import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
 import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
 import {
   catalogEntry,
@@ -40,7 +40,7 @@ export const SWITCH_KEYS: readonly string[] = [MAIN_SWITCH, HIGH_SWITCH, ...WRIT
 // The one daily rule for confirmed writes, per person per Malaysia day; high-risk ones also count toward the total.
 export const WRITE_LIMITS = { normal: 30, high: 10 } as const;
 
-export function dailyLimitRefusal(tier: Tier, confirmed: { total: number; high: number }): string | null {
+function dailyLimitRefusal(tier: Tier, confirmed: { total: number; high: number }): string | null {
   if (confirmed.total >= WRITE_LIMITS.normal) return `You have reached today's limit of ${WRITE_LIMITS.normal} AI actions. Do it in the hub instead, or try again tomorrow.`;
   if (tier === "high" && confirmed.high >= WRITE_LIMITS.high) return `You have reached today's limit of ${WRITE_LIMITS.high} high-risk AI actions. Do it in the hub instead, or try again tomorrow.`;
   return null;
@@ -55,7 +55,7 @@ export function writeSlots(userId: number, tier: Tier, nowMs: number): { key: st
   return tier === "high" ? [total, { key: `write-high:u${userId}:day:${day}`, limit: WRITE_LIMITS.high, ttlMs: 2 * 86_400_000 }] : [total];
 }
 
-export function writeSlotRefusal(tier: Tier, fullIndex: number): string | null {
+function writeSlotRefusal(tier: Tier, fullIndex: number): string | null {
   if (fullIndex < 0) return null;
   return tier === "high" && fullIndex === 1 ? dailyLimitRefusal("high", { total: 0, high: WRITE_LIMITS.high }) : dailyLimitRefusal("normal", { total: WRITE_LIMITS.normal, high: 0 });
 }
@@ -83,11 +83,11 @@ export function takeConfirmedAction(actionId: string | undefined | null, tokenId
   return armedEntry.exp > now && armedEntry.tokenId === tokenId && armedEntry.method === method.toUpperCase() && armedEntry.path === path && isAllowlisted(method, path);
 }
 
-export type PendingRow = { kind: string; tier: Tier; payload: UnknownRecord; summary: string; firstConfirmedAt: string | null };
+type PendingRow = { kind: string; tier: Tier; payload: UnknownRecord; summary: string; firstConfirmedAt: string | null };
 
 // Who may claim a proposal: the connector (normal tier, same token, never one waiting for approval) or the person in
 // the hub's own screen (high tier, only once it waits for approval).
-export type ClaimMode = { by: "connector"; tokenId: string } | { by: "app" };
+type ClaimMode = { by: "connector"; tokenId: string } | { by: "app" };
 export type ClaimResult = { ok: true; row: PendingRow } | { ok: false; reason: "gone" } | { ok: false; reason: "limit"; fullSlot: number };
 
 // A high-risk proposal as the approval screen shows it.
@@ -128,7 +128,7 @@ const CLAIM_COLUMNS = ["kind", "tier", "payload_json", "summary", "first_confirm
 // if the step before it succeeded, and the row is marked used only if the last slot was taken. Two confirms at once:
 // the second waits on the lock, then finds the row used and takes no slot.
 export function claimSql(mode: ClaimMode, slotCount: number): string {
-  const who = mode.by === "connector" ? "token_id = ? AND tier = 'normal' AND first_confirmed_at IS NULL" : "tier = 'high' AND first_confirmed_at IS NOT NULL";
+  const claimerFilter = mode.by === "connector" ? "token_id = ? AND tier = 'normal' AND first_confirmed_at IS NULL" : "tier = 'high' AND first_confirmed_at IS NOT NULL";
   const last = slotCount ? `s${slotCount - 1}` : "target";
   // over_cap reads every counter before any is taken: one full counter stops them all (all or nothing). The
   // per-counter WHERE n < limit still holds the cap when two claims race for the last slot.
@@ -140,7 +140,7 @@ export function claimSql(mode: ClaimMode, slotCount: number): string {
       ]
     : [];
   return `WITH target AS (
-      SELECT id FROM mcp_pending_actions WHERE id = ? AND user_id = ? AND ${who} AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ? FOR UPDATE),
+      SELECT id FROM mcp_pending_actions WHERE id = ? AND user_id = ? AND ${claimerFilter} AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ? FOR UPDATE),
     ${[...capCheck, ...slotStepsSql(slotCount, slotCount ? "room" : "target"), `claimed AS (UPDATE mcp_pending_actions SET used_at = ? WHERE id IN (SELECT id FROM target) AND EXISTS (SELECT 1 FROM ${last}) RETURNING ${CLAIM_COLUMNS.join(", ")})`].join(",\n    ")}
     SELECT (SELECT COUNT(*) FROM target) AS found${slotCount ? `, (SELECT MIN(i) FROM over_cap) AS over_cap, ${slotPicksSql(slotCount)}` : ""}, ${CLAIM_COLUMNS.map((column) => `(SELECT ${column} FROM claimed) AS ${column}`).join(", ")}`;
 }
@@ -152,9 +152,9 @@ const parsePayload = (raw: unknown): UnknownRecord => {
     return {};
   }
 };
-const tierOf = (value: unknown): Tier => (value === "high" ? "high" : "normal");
+const readTier = (value: unknown): Tier => (value === "high" ? "high" : "normal");
 const isoOrNull = (value: unknown): string | null => (value === null || value === undefined ? null : value instanceof Date ? value.toISOString() : String(value));
-const rowOf = (row: UnknownRecord): PendingRow => ({ kind: asText(row.kind), tier: tierOf(row.tier), payload: parsePayload(row.payload_json), summary: asText(row.summary), firstConfirmedAt: isoOrNull(row.first_confirmed_at) });
+const readPendingRow = (row: UnknownRecord): PendingRow => ({ kind: asText(row.kind), tier: readTier(row.tier), payload: parsePayload(row.payload_json), summary: asText(row.summary), firstConfirmedAt: isoOrNull(row.first_confirmed_at) });
 
 const LIVE = "used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?";
 
@@ -185,7 +185,7 @@ export function mcpActionStore(db: McpDb): ActionStore {
         .prepare(`SELECT kind, tier, payload_json, summary, first_confirmed_at FROM mcp_pending_actions WHERE id = ? AND token_id = ? AND user_id = ? AND ${LIVE}`)
         .bind(id, tokenId, userId, nowIso)
         .first<UnknownRecord>();
-      return pendingRow ? rowOf(pendingRow) : null;
+      return pendingRow ? readPendingRow(pendingRow) : null;
     },
     async markAwaiting(id, tokenId, userId, nowIso, untilIso) {
       const updateResult = await db
@@ -199,7 +199,7 @@ export function mcpActionStore(db: McpDb): ActionStore {
         .prepare(`SELECT kind, tier, payload_json, summary, first_confirmed_at FROM mcp_pending_actions WHERE id = ? AND user_id = ? AND tier = 'high' AND first_confirmed_at IS NOT NULL AND ${LIVE}`)
         .bind(id, userId, nowIso)
         .first<UnknownRecord>();
-      return pendingRow ? rowOf(pendingRow) : null;
+      return pendingRow ? readPendingRow(pendingRow) : null;
     },
     async claim(id, userId, mode, nowIso, slots) {
       const caps = slots.flatMap((slot) => [slot.key, slot.limit]);
@@ -209,7 +209,7 @@ export function mcpActionStore(db: McpDb): ActionStore {
       const overCap = claimRow.over_cap === null || claimRow.over_cap === undefined ? -1 : Number(claimRow.over_cap);
       const fullSlot = overCap >= 0 ? overCap : slots.findIndex((_slot, index) => claimRow[`s${index}`] === null || claimRow[`s${index}`] === undefined);
       if (fullSlot >= 0) return { ok: false, reason: "limit", fullSlot };
-      return claimRow.kind === null || claimRow.kind === undefined ? { ok: false, reason: "gone" } : { ok: true, row: rowOf(claimRow) };
+      return claimRow.kind === null || claimRow.kind === undefined ? { ok: false, reason: "gone" } : { ok: true, row: readPendingRow(claimRow) };
     },
     async awaiting(userId, sinceIso) {
       const approvalRows = await db
@@ -248,7 +248,7 @@ export function mcpActionStore(db: McpDb): ActionStore {
         )
         .bind(nowIso, id, userId, nowIso)
         .first<UnknownRecord>();
-      return rejectedRow ? rowOf(rejectedRow) : null;
+      return rejectedRow ? readPendingRow(rejectedRow) : null;
     },
     async finish(id, status, note) {
       // Keep the outcome; drop the payload (comment / description text) once it ran.
@@ -343,18 +343,18 @@ export function myDayStartIso(nowMs: number): string {
   return new Date(Date.UTC(malaysiaTime.getUTCFullYear(), malaysiaTime.getUTCMonth(), malaysiaTime.getUTCDate()) - MALAYSIA_UTC_OFFSET_MS).toISOString();
 }
 
-export function newActionId(): string {
+function newActionId(): string {
   const randomBytes = new Uint8Array(12);
   crypto.getRandomValues(randomBytes);
   return "mcpa_" + Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-export const ACTION_ID = /^mcpa_[a-f0-9]{24}$/;
+const ACTION_ID = /^mcpa_[a-f0-9]{24}$/;
 
 // The person, never the token: the same staff actor the route's own audit row names, marked as the AI connector.
 export const aiConnectorActor = (userId: number, name: string): AuditActor => ({ kind: "staff", userId, name, system: null, onBehalfOf: null, via: "ai_connector" });
 
 export type Reply = { status: number; body: unknown };
-export type ActionAudit = { entity: string; entityId: string; action: string; before: unknown; after: unknown; note: string };
+type ActionAudit = { entity: string; entityId: string; action: string; before: unknown; after: unknown; note: string };
 export type ActionDeps = {
   store: ActionStore;
   tokenId: string;
@@ -370,7 +370,7 @@ export type ActionDeps = {
 
 export type Outcome = { ok: boolean; text: string; status: number; target: string; details?: UnknownRecord };
 
-const errText = (body: unknown, status: number): string => {
+const readErrorText = (body: unknown, status: number): string => {
   const message = asRecord(body).error;
   return typeof message === "string" && message ? message : `HTTP ${status}`;
 };
@@ -378,7 +378,7 @@ const errText = (body: unknown, status: number): string => {
 export function readRefusal(reply: Reply, what: string): string {
   if (reply.status === 401 || reply.status === 403) return `Not available to your role: you do not have permission for ${what} in the hub.`;
   if (reply.status === 404) return `No ${what} found. Check the code or id with search.`;
-  return `The hub answered: ${errText(reply.body, reply.status)}`;
+  return `The hub answered: ${readErrorText(reply.body, reply.status)}`;
 }
 
 // Columns that change on every touch (a view, the Board order) and say nothing about the record itself.
@@ -393,14 +393,14 @@ const display = (fieldValue: unknown): string => {
 const BINARY = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/;
 
 // Why a value cannot be shown whole, or null. Nothing in a summary or on the approval screen is ever cut short.
-export function unshowable(key: string, fieldValue: unknown): string | null {
+function unshowable(key: string, fieldValue: unknown): string | null {
   if (fieldValue === undefined || fieldValue === null) return null;
   const shown = typeof fieldValue === "string" ? fieldValue : JSON.stringify(fieldValue);
   if (BINARY.test(shown)) return `${key} holds binary data, which cannot be shown for confirmation. Make this change in the hub instead.`;
   if (shown.length > MAX_SHOWN_VALUE) return `${key} is ${shown.length} characters, more than the ${MAX_SHOWN_VALUE} that can be shown whole for confirmation. Make this change in the hub instead.`;
   return null;
 }
-const same = (left: unknown, right: unknown) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+const isSameValue = (left: unknown, right: unknown) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 
 type Target = { params: Record<string, string>; label: string };
 
@@ -419,27 +419,31 @@ function parseTarget(entry: CatalogEntry, raw: unknown): Target | { error: strin
   return { params, label: names.map((name) => params[name]).join("/") };
 }
 
+const entityLabel = (entry: CatalogEntry): string => entry.entity.replace(/_/g, " ");
+const nowMsOf = (deps: ActionDeps): number => deps.now?.() ?? Date.now();
+const storableTier = (entry: CatalogEntry): "high" | "normal" => (entry.tier === "high" ? "high" : "normal");
+
 type BeforeRead = { ok: true; record: UnknownRecord | null } | { ok: false; text: string; status: number };
 
 async function readRecord(deps: ActionDeps, entry: CatalogEntry, target: Target): Promise<BeforeRead> {
   if (!entry.read) return { ok: true, record: null };
   const readPath = fillReadPath(entry.read, target.params);
-  const what = `${entry.entity.replace(/_/g, " ")} ${target.label}`;
+  const what = `${entityLabel(entry)} ${target.label}`;
   if (!readPath) return { ok: false, text: `That target is not a valid ${paramNames(entry.path).join(" / ")} for ${entry.id}.`, status: 400 };
   const reply = await deps.read(readPath);
   if (reply.status !== 200) return { ok: false, text: readRefusal(reply, what), status: reply.status };
   const held = asRecord(reply.body)[entry.read.key];
   if (!entry.read.listBy) return { ok: true, record: asRecord(held) };
   const { field, param } = entry.read.listBy;
-  const found = Array.isArray(held) ? (held as unknown[]).map(asRecord).find((row) => asText(row[field]) === target.params[param]) : undefined;
+  const found = asRecordList(held).find((row) => asText(row[field]) === target.params[param]);
   return found ? { ok: true, record: found } : { ok: false, text: `No ${what} found that you can see in the hub.`, status: 404 };
 }
 
-const fieldOf = (entry: CatalogEntry, key: string): string => entry.body?.[key]?.field ?? key;
+const readBodyFieldName = (entry: CatalogEntry, key: string): string => entry.body?.[key]?.field ?? key;
 
 // What the stale check compares: the fields being changed plus the entry's watch list; a delete with no watch list compares the record.
 function seenFields(entry: CatalogEntry, record: UnknownRecord, body: UnknownRecord): UnknownRecord {
-  const fields = new Set<string>([...Object.keys(body).map((key) => fieldOf(entry, key)), ...(entry.read?.watch ?? [])]);
+  const fields = new Set<string>([...Object.keys(body).map((key) => readBodyFieldName(entry, key)), ...(entry.read?.watch ?? [])]);
   if (fields.size === 0 || (entry.kind === "delete" && !entry.read?.watch)) for (const key of Object.keys(record)) if (!NOISE.has(key)) fields.add(key);
   return Object.fromEntries([...fields].filter((key) => key in record).map((key) => [key, record[key]]));
 }
@@ -456,7 +460,7 @@ export type ProposeOutcome =
   | { ok: true; confirmationId: string; action: string; tier: Tier; target: string; summary: string; before: UnknownRecord | null; after: UnknownRecord | "deleted"; warnings: string[]; expiresInMinutes: number; approval: "chat" | "in_app" }
   | { ok: false; text: string; status: number; target: string };
 
-export type ProposeExtras = { lines?: string[]; warnings?: string[] };
+type ProposeExtras = { lines?: string[]; warnings?: string[] };
 
 // Generic, catalog-driven; writes NO business data (only the proposal row, which lapses after ACTION_TTL_MS).
 export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarget: unknown, changes: unknown, extras: ProposeExtras = {}): Promise<ProposeOutcome> {
@@ -484,9 +488,9 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   let after: UnknownRecord | "deleted";
   if (entry.kind === "delete") {
     // What is deleted is the whole record; a field too long to show is named with its length (it is not a value being set).
-    before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, was]) => [key, unshowable(key, was) ? `(${display(was).length} characters, deleted with the record)` : was])) : null;
+    before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, previousValue]) => [key, unshowable(key, previousValue) ? `(${display(previousValue).length} characters, deleted with the record)` : previousValue])) : null;
     after = "deleted";
-    lines.push(`Delete ${entry.entity.replace(/_/g, " ")} ${target.label}${recordName(record)}: it will be gone for good.`);
+    lines.push(`Delete ${entityLabel(entry)} ${target.label}${recordName(record)}: it will be gone for good.`);
   } else if (entry.kind === "create") {
     after = body;
     for (const [key, fieldValue] of Object.entries(body)) lines.push(`${key}: (none) → ${display(fieldValue)}`);
@@ -494,16 +498,16 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     before = {};
     after = {};
     for (const [key, fieldValue] of Object.entries(body)) {
-      const was = record ? record[fieldOf(entry, key)] : undefined;
-      if (record && same(was, fieldValue)) continue;
-      before[key] = was ?? null;
+      const previousValue = record ? record[readBodyFieldName(entry, key)] : undefined;
+      if (record && isSameValue(previousValue, fieldValue)) continue;
+      before[key] = previousValue ?? null;
       after[key] = fieldValue;
-      lines.push(`${key}: ${record ? display(was) : "(not readable before)"} → ${display(fieldValue)}`);
+      lines.push(`${key}: ${record ? display(previousValue) : "(not readable before)"} → ${display(fieldValue)}`);
     }
-    if (entry.kind === "update" && Object.keys(body).length && !lines.length) return refuse(`Nothing to change: ${entry.entity.replace(/_/g, " ")} ${target.label} already has those values.`, 400, targetName);
-    if (entry.kind === "action") lines.unshift(`${(entry.verb ?? entry.id).replace(/^./, (first) => first.toUpperCase())} ${entry.entity.replace(/_/g, " ")} ${target.label}${recordName(record)}.`);
+    if (entry.kind === "update" && Object.keys(body).length && !lines.length) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
+    if (entry.kind === "action") lines.unshift(`${(entry.verb ?? entry.id).replace(/^./, (first) => first.toUpperCase())} ${entityLabel(entry)} ${target.label}${recordName(record)}.`);
   }
-  const shownValues: [string, unknown][] = [...Object.entries(body), ...Object.entries(before ?? {}).map(([key, was]): [string, unknown] => [`${key} (now)`, was])];
+  const shownValues: [string, unknown][] = [...Object.entries(body), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
   for (const [key, fieldValue] of shownValues) {
     const tooBig = unshowable(key, fieldValue);
     if (tooBig) return refuse(`Not proposed: ${tooBig}`, 400, targetName);
@@ -515,19 +519,19 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   }
   const summary = [
     `${entry.summary} As ${deps.userName}.`,
-    `Action: ${entry.id} (${entry.tier} risk). Target: ${entry.entity.replace(/_/g, " ")} ${target.label}${recordName(record)}.`,
+    `Action: ${entry.id} (${entry.tier} risk). Target: ${entityLabel(entry)} ${target.label}${recordName(record)}.`,
     ...(extras.lines ?? []),
     ...lines,
   ].join("\n");
 
   const confirmationId = newActionId();
-  const now = deps.now?.() ?? Date.now();
+  const now = nowMsOf(deps);
   await deps.store.create({
     id: confirmationId,
     tokenId: deps.tokenId,
     userId: deps.userId,
     kind: entry.id,
-    tier: entry.tier === "high" ? "high" : "normal",
+    tier: storableTier(entry),
     // before / after ride along whole, for the approval screen.
     payload: { path, params: target.params, label: target.label, body, before, after, ...(record && entry.kind !== "create" ? { seen: seenFields(entry, record, body) } : {}) },
     summary,
@@ -554,11 +558,11 @@ function describeWrite(entry: CatalogEntry, label: string, reply: Reply): { ok: 
   if (reply.status >= 200 && reply.status < 300) {
     const created = asRecord(reply.body);
     const createdName = asText(created.code ?? created.id ?? asRecord(created[entry.entity]).id);
-    return { ok: true, text: `Done: ${entry.id} on ${entry.entity.replace(/_/g, " ")} ${entry.kind === "create" && createdName ? createdName : label}.` };
+    return { ok: true, text: `Done: ${entry.id} on ${entityLabel(entry)} ${entry.kind === "create" && createdName ? createdName : label}.` };
   }
-  if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the hub refused: ${errText(reply.body, reply.status)}` };
-  if (reply.status === 404) return { ok: false, text: `Not done - ${entry.entity.replace(/_/g, " ")} ${label} was not found.` };
-  return { ok: false, text: `Not done - the hub answered: ${errText(reply.body, reply.status)}` };
+  if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the hub refused: ${readErrorText(reply.body, reply.status)}` };
+  if (reply.status === 404) return { ok: false, text: `Not done - ${entityLabel(entry)} ${label} was not found.` };
+  return { ok: false, text: `Not done - the hub answered: ${readErrorText(reply.body, reply.status)}` };
 }
 
 export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
@@ -566,7 +570,7 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
   let target = `confirm:${confirmationId.slice(0, 40)}`;
   const fail = (text: string, status: number): Outcome => ({ ok: false, text, status, target });
   if (!ACTION_ID.test(confirmationId)) return fail("Give the confirmationId from propose_change or a propose_… tool.", 400);
-  const now = deps.now?.() ?? Date.now();
+  const now = nowMsOf(deps);
   const nowIso = new Date(now).toISOString();
   const gone = "That confirmation is unknown, already used, cancelled, expired (10 minutes) or not yours. Propose it again.";
   const pending = await deps.store.peek(confirmationId, deps.tokenId, deps.userId, nowIso);
@@ -619,14 +623,14 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
 async function claimWithLimit(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, mode: ClaimMode, now: number): Promise<{ ok: true; row: PendingRow } | { ok: false; reason: "gone" | "limit" | "down"; text: string; status: number }> {
   let claim: ClaimResult;
   try {
-    claim = await deps.store.claim(confirmationId, deps.userId, mode, new Date(now).toISOString(), writeSlots(deps.userId, entry.tier === "high" ? "high" : "normal", now));
+    claim = await deps.store.claim(confirmationId, deps.userId, mode, new Date(now).toISOString(), writeSlots(deps.userId, storableTier(entry), now));
   } catch (error) {
     console.error("[mcp] claim / write limiter failed:", error);
     return { ok: false, reason: "down", text: "Not done - the AI connector could not check today's action limit just now. Try again in a minute.", status: 503 };
   }
   if (claim.ok) return claim;
   if (claim.reason === "gone") return { ok: false, reason: "gone", text: "", status: 404 };
-  return { ok: false, reason: "limit", text: writeSlotRefusal(entry.tier === "high" ? "high" : "normal", claim.fullSlot) ?? "Daily limit reached.", status: 429 };
+  return { ok: false, reason: "limit", text: writeSlotRefusal(storableTier(entry), claim.fullSlot) ?? "Daily limit reached.", status: 429 };
 }
 
 // The one call, for a proposal already claimed (by the connector, or by the person's Approve in the hub).
@@ -652,10 +656,10 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
     }
     const seen = asRecord(claimed.payload.seen);
     before = fresh.record ? seenFields(entry, fresh.record, body) : null;
-    const changed = Object.keys(seen).filter((key) => !same(seen[key], fresh.record?.[key]));
+    const changed = Object.keys(seen).filter((key) => !isSameValue(seen[key], fresh.record?.[key]));
     if (changed.length) {
       await deps.store.finish(confirmationId, 409, `changed since proposal: ${changed.join(", ")}`);
-      return fail(`Not done - ${entry.entity.replace(/_/g, " ")} ${label} was changed by someone since the summary was shown (${changed.join(", ")}). Look at it again and propose the change again.`, 409);
+      return fail(`Not done - ${entityLabel(entry)} ${label} was changed by someone since the summary was shown (${changed.join(", ")}). Look at it again and propose the change again.`, 409);
     }
   }
 
@@ -700,7 +704,7 @@ export async function approveAction(deps: ActionDeps, raw: unknown): Promise<Out
   const confirmationId = asText(raw).trim();
   const fail = (text: string, status: number): Outcome => ({ ok: false, text, status, target: `approve:${confirmationId.slice(0, 40)}` });
   if (!ACTION_ID.test(confirmationId)) return fail("Unknown AI action.", 400);
-  const now = deps.now?.() ?? Date.now();
+  const now = nowMsOf(deps);
   const pending = await deps.store.peekAwaiting(confirmationId, deps.userId, new Date(now).toISOString());
   const gone = "This AI action is not waiting for your approval: it was already approved or rejected, it lapsed, or someone else proposed it.";
   if (!pending) return fail(gone, 404);
@@ -720,7 +724,7 @@ export async function rejectAction(deps: ActionDeps, raw: unknown): Promise<Outc
   const confirmationId = asText(raw).trim();
   const target = `reject:${confirmationId.slice(0, 40)}`;
   if (!ACTION_ID.test(confirmationId)) return { ok: false, text: "Unknown AI action.", status: 400, target };
-  const rejected = await deps.store.reject(confirmationId, deps.userId, new Date(deps.now?.() ?? Date.now()).toISOString());
+  const rejected = await deps.store.reject(confirmationId, deps.userId, new Date(nowMsOf(deps)).toISOString());
   if (!rejected) return { ok: false, text: "This AI action is not waiting for your approval.", status: 404, target };
   const entry = catalogEntry(rejected.kind);
   await deps.audit({ entity: entry?.entity ?? "ai_action", entityId: confirmationId, action: "ai_rejected", before: null, after: { actionId: rejected.kind, confirmationId }, note: `Rejected in the hub by ${deps.userName}; nothing was changed` });
@@ -736,7 +740,7 @@ export function createdIdOf(replyBody: unknown): string | null {
     const value = reply[key];
     if ((typeof value === "string" && value) || typeof value === "number") return String(value);
   }
-  if (Array.isArray(reply.ids) && reply.ids.length) return reply.ids.map((one) => asText(one)).join(",");
+  if (Array.isArray(reply.ids) && reply.ids.length) return reply.ids.map((replyId) => asText(replyId)).join(",");
   for (const nested of Object.values(reply)) {
     if (!nested || typeof nested !== "object" || Array.isArray(nested)) continue;
     const found = createdIdOf(Object.fromEntries(ID_KEYS.map((key) => [key, asRecord(nested)[key]])));
@@ -749,7 +753,7 @@ export async function cancelAction(deps: ActionDeps, raw: unknown): Promise<Outc
   const confirmationId = asText(raw).trim();
   const target = `cancel:${confirmationId.slice(0, 40)}`;
   if (!ACTION_ID.test(confirmationId)) return { ok: false, text: "Give the confirmationId from propose_change or a propose_… tool.", status: 400, target };
-  const done = await deps.store.cancel(confirmationId, deps.tokenId, deps.userId, new Date(deps.now?.() ?? Date.now()).toISOString());
+  const done = await deps.store.cancel(confirmationId, deps.tokenId, deps.userId, new Date(nowMsOf(deps)).toISOString());
   return done
     ? { ok: true, text: "Cancelled. Nothing was changed.", status: 200, target }
     : { ok: false, text: "Nothing to cancel: that confirmation is unknown, already used or cancelled, or not yours.", status: 404, target };

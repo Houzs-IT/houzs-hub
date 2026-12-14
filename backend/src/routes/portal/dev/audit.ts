@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { auditEntryOut, auditTarget, mayReadAudit, type AuditLogRow } from "../../../services/audit/audit-read.ts";
+import { AUDIT_PAGE_SIZE, auditEntryOut, auditTarget, mayReadAudit, type AuditLogRow } from "../../../services/audit/audit-read.ts";
 import type { DevApp } from "../../../types";
 
 const auditRoute = new Hono<DevApp>();
@@ -20,7 +20,7 @@ auditRoute.get("/audit", async (c) => {
   const from = isoOrNull(query.from);
   const to = isoOrNull(query.to);
   const page = Math.max(1, Number(query.page) || 1);
-  const pageSize = Math.min(PAGE_SIZE_MAX, Math.max(1, Number(query.page_size) || 50));
+  const pageSize = Math.min(PAGE_SIZE_MAX, Math.max(1, Number(query.page_size) || AUDIT_PAGE_SIZE));
   const where = sql`entity = ${target.entity} AND entity_id = ${target.id}
     ${from ? sql`AND at >= ${from}::timestamptz` : sql``} ${to ? sql`AND at < ${to}::timestamptz` : sql``}`;
   const db = c.get("db");

@@ -39,7 +39,7 @@ export type AuditRow = {
   ip: string | null;
 };
 
-export const MASK = "***";
+const MASK = "***";
 
 // Field names whose values are never stored: passwords, PINs, tokens, keys, full card or bank numbers.
 const SECRET_PARTS = ["password", "passcode", "passwd", "token", "secret", "apikey", "api_key", "keyhash", "key_hash", "cvv", "cvc", "cardnumber", "card_number", "accountnumber", "account_number", "iban", "verifier", "authorization", "cookie"];
@@ -53,7 +53,7 @@ const MAX_DEPTH = 6;
 // Yes/no flags about a secret (mustChangePassword, hasToken) say nothing secret.
 const FLAG_FIELD = /^(must|has|is|can)[A-Z_]/;
 
-export function isSecretField(name: string): boolean {
+function isSecretField(name: string): boolean {
   if (FLAG_FIELD.test(name)) return false;
   const lower = name.toLowerCase();
   if (SECRET_PARTS.some((part) => lower.includes(part))) return true;
@@ -61,7 +61,7 @@ export function isSecretField(name: string): boolean {
   return lower === "pin" || lower.endsWith("_pin") || lower.startsWith("pin_") || name.endsWith("Pin");
 }
 
-export function maskText(value: string): string {
+function maskText(value: string): string {
   const masked = value.replace(CREDENTIAL_TEXT, MASK).replace(LONG_NUMBER, MASK);
   return masked.length > MAX_TEXT ? `${masked.slice(0, MAX_TEXT)}...` : masked;
 }
@@ -86,7 +86,7 @@ export function maskSecrets(value: unknown, depth = 0): unknown {
 }
 
 // Bookkeeping columns that change on every touch and say nothing about what the person did.
-export const NOISE_FIELDS = new Set([
+const NOISE_FIELDS = new Set([
   "updatedAt",
   "updated_at",
   "updatedBy",
@@ -99,14 +99,14 @@ export const NOISE_FIELDS = new Set([
   "boardRank",
 ]);
 
-const asRecord = (value: unknown): Record<string, unknown> | null =>
+export const asRecord = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 
 const comparable = (value: unknown) => JSON.stringify(value ?? null, (_key, fieldValue: unknown) => (typeof fieldValue === "bigint" ? fieldValue.toString() : fieldValue));
 const sameValue = (left: unknown, right: unknown) => comparable(left) === comparable(right);
 
 // Only the fields that differ; a field in after but missing from before counts as changed from null.
-export function changedFields(before: unknown, after: unknown): { before: Record<string, unknown>; after: Record<string, unknown> } {
+function changedFields(before: unknown, after: unknown): { before: Record<string, unknown>; after: Record<string, unknown> } {
   const beforeRecord = asRecord(before) ?? {};
   const afterRecord = asRecord(after) ?? {};
   const changedBefore: Record<string, unknown> = {};
@@ -176,7 +176,7 @@ const header = (read: (name: string) => string | undefined, name: string) =>
   (read(name) ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 200);
 
 // The ERP's API key is the shared account; X-Reporter-Id and X-Person-* name the real person behind it.
-export function personFromHeaders(system: string, reporterId: string, read: (name: string) => string | undefined, nameHint?: string | null): OnBehalfOf {
+function personFromHeaders(system: string, reporterId: string, read: (name: string) => string | undefined, nameHint?: string | null): OnBehalfOf {
   const person: OnBehalfOf = { system, id: reporterId.slice(0, 200) };
   const name = header(read, "X-Person-Name") || (nameHint ?? "").trim().slice(0, 200);
   const email = header(read, "X-Person-Email");
@@ -201,5 +201,7 @@ export function systemActor(system: string, reporterId: string, read: (name: str
   const person = personFromHeaders(system, reporterId, read, nameHint);
   return { kind: "person", userId: null, name: person.name ?? `${system} user ${person.id}`, system, onBehalfOf: person, via: "sys" };
 }
+
+export const staffActor = (userId: number, name: string, via: AuditVia): AuditActor => ({ kind: "staff", userId, name, system: null, onBehalfOf: null, via });
 
 export const CRON_ACTOR: AuditActor = { kind: "system", userId: null, name: "System", system: null, onBehalfOf: null, via: "cron" };

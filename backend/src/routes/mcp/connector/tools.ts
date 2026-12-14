@@ -16,13 +16,14 @@ import { NO_WRITE_SWITCHES } from "../../../services/mcp/write-catalog";
 import { getDb, type DB } from "../../../db/client";
 import { auditAs } from "../../../services/audit";
 import { AnswerCache, CACHEABLE_TOOLS, needLabel, PROMPT_TOOLS, QUICK_OUTPUT_SCHEMA, ROLE_PROMPTS, STRUCTURED_TOOLS, toolAllowed, withHubLinks, type Switches } from "../../../services/mcp/visibility";
-import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../../../services/mcp/all-pages";
+import { ALL_PAGES_MAX_ROWS, endedEarly, joinedReply, readAllPages } from "../../../services/mcp/all-pages";
 import { classifyPath, isBlockedPath, moduleCatalog, readablePaths, redactSecrets, type RouteInfo } from "../../../services/mcp/access";
 import { logCall, takeSlots } from "../../../services/mcp/store";
 import { filesNote, fillFromStorage, sizeFromHeaders, ticketFileReply, ticketFiles, type StoredCheck } from "../../../services/mcp/get-document";
 import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
 import { AUDIT_TRAIL_TOOL, auditTrailQuery } from "../../../services/mcp/audit-trail";
-import { GENERIC_FAILURE, markQuoted, originOf, publicFailure, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
+import { YMD } from "../../../services/mcp/coerce";
+import { GENERIC_FAILURE, executionCtxOf, markQuoted, originOf, publicFailure, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
 
 // The whole app, for in-process tool calls; set by index.ts (importing it here would be circular).
 type FetchApp = { fetch: (req: Request, env: Env, ctx?: unknown) => Response | Promise<Response>; routes: RouteInfo[] };
@@ -217,17 +218,12 @@ const isExactPath = (path: string): boolean => {
 };
 
 // Where a request built from this path lands once new Request has normalised it ("/./" dropped, ".." folded).
-export const landedPathOf = (req: Request): string => new URL(req.url).pathname;
+const landedPathOf = (req: Request): string => new URL(req.url).pathname;
 
 async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: string, extraHeaders: Record<string, string> = {}, fileRead = false): Promise<Response> {
   if (!appRef) throw new Error("MCP app not initialised");
   if (pathWithQuery.split("?")[0].includes("%")) return Response.json({ error: "Invalid path" }, { status: 400 });
-  let ctx: unknown;
-  try {
-    ctx = c.executionCtx;
-  } catch {
-    ctx = undefined;
-  }
+  const ctx = executionCtxOf(c);
   const headers: Record<string, string> = { accept: "application/json", ...extraHeaders, authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret() };
   const req = new Request(originOf(c) + pathWithQuery, { method: "GET", headers });
   const landed = landedPathOf(req);
@@ -270,12 +266,7 @@ export async function innerAsPerson(raw: Request, env: Env, ctx: unknown, db: un
 async function innerAction(c: Context<HonoEnv>, id: Identity, token: string, actionId: string, route: { method: string; path: string; body: unknown }): Promise<{ status: number; body: unknown }> {
   if (!appRef) throw new Error("MCP app not initialised");
   if (route.path.includes("%")) return { status: 400, body: { error: "Invalid path" } };
-  let ctx: unknown;
-  try {
-    ctx = c.executionCtx;
-  } catch {
-    ctx = undefined;
-  }
+  const ctx = executionCtxOf(c);
   if (!isExactPath(route.path)) return { status: 400, body: { error: "Invalid path" } };
   armConfirmedAction(actionId, id.tokenId, route.method, route.path);
   const req = new Request(originOf(c) + route.path, {
@@ -350,53 +341,50 @@ export async function readEndpoint(
   return { result: text((notes.length ? notes.join(" ") + "\n" : "") + replyText), status: readResult.status, note: "", target: readResult.target, body: readResult.value, removed: [...readResult.removed] };
 }
 
-async function readAllPagesEndpoint(c: Context<HonoEnv>, token: string, rawPath: string, query: Record<string, unknown> | undefined, fields: string[]): Promise<Outcome> {
-  const startPage = Math.max(1, Math.floor(Number(query?.page ?? 1)) || 1);
-  let target = rawPath;
-  const removed = new Set<string>();
-  const pages = await readAllPages(async (page) => {
-    const v = await readValue(c, token, rawPath, { ...(query ?? {}), page });
-    if (page === startPage) target = v.target;
-    if (!v.ok) return v;
-    for (const k of v.removed) removed.add(k);
-    return { ok: true, value: v.value };
-  }, startPage);
-  if (!pages.ok) return { result: text(pages.message, true), status: pages.status, note: pages.note, target };
-  const picked = pages.rows.map((row) => pickFields(row, fields));
-  const render = (n: number): string => {
-    const joined = joinedReply({ ...pages, rows: picked.slice(0, n) }) as { allPages: Record<string, unknown> };
-    if (n < picked.length) joined.allPages = { ...joined.allPages, rowsReturned: n, cutBecause: `reply over ${MAX_RESULT_CHARS} characters: pass fields, or continue with query.page` };
-    return JSON.stringify(fields.length ? { allPages: joined.allPages, ...(pickFields(joined, fields) as Record<string, unknown>) } : joined);
-  };
-  let low = 0;
-  let high = picked.length;
-  if (render(high).length <= MAX_RESULT_CHARS) low = high;
-  while (low < high) {
-    const mid = Math.ceil((low + high) / 2);
-    if (render(mid).length <= MAX_RESULT_CHARS) low = mid;
-    else high = mid - 1;
-  }
-  const removedNote = removed.size ? `Credential fields removed: ${[...removed].join(", ")}.\n` : "";
-  return { result: text(removedNote + render(low)), status: 200, note: `all_pages: ${pages.pagesRead} pages, ${pages.rows.length} rows`, target: `${target} [all_pages]` };
-}
-
-// Every list a tool reads in full goes through readAllPages: the one all_pages helper and its one cap.
-async function readWholeList(c: Context<HonoEnv>, token: string, path: string, query: Record<string, unknown>, stopAfter?: (pageRows: unknown[]) => boolean): Promise<ReadValue & { truncated?: boolean }> {
+async function readPagesWithRemoved(c: Context<HonoEnv>, token: string, path: string, query: Record<string, unknown> | undefined, startPage: number, stopAfter?: (pageRows: unknown[]) => boolean) {
   const removed = new Set<string>();
   let target = path;
   const pages = await readAllPages(
     async (page) => {
-      const pageRead = await readValue(c, token, path, { ...query, page });
-      if (page === 1) target = pageRead.target;
+      const pageRead = await readValue(c, token, path, { ...(query ?? {}), page });
+      if (page === startPage) target = pageRead.target;
       if (!pageRead.ok) return pageRead;
       for (const key of pageRead.removed) removed.add(key);
       return { ok: true, value: pageRead.value };
     },
-    1,
+    startPage,
     stopAfter,
   );
+  return { pages, removed, target };
+}
+
+async function readAllPagesEndpoint(c: Context<HonoEnv>, token: string, rawPath: string, query: Record<string, unknown> | undefined, fields: string[]): Promise<Outcome> {
+  const startPage = Math.max(1, Math.floor(Number(query?.page ?? 1)) || 1);
+  const { pages, removed, target } = await readPagesWithRemoved(c, token, rawPath, query, startPage);
+  if (!pages.ok) return { result: text(pages.message, true), status: pages.status, note: pages.note, target };
+  const picked = pages.rows.map((row) => pickFields(row, fields));
+  const renderRows = (rowCount: number): string => {
+    const joined = joinedReply({ ...pages, rows: picked.slice(0, rowCount) }) as { allPages: Record<string, unknown> };
+    if (rowCount < picked.length) joined.allPages = { ...joined.allPages, rowsReturned: rowCount, cutBecause: `reply over ${MAX_RESULT_CHARS} characters: pass fields, or continue with query.page` };
+    return JSON.stringify(fields.length ? { allPages: joined.allPages, ...(pickFields(joined, fields) as Record<string, unknown>) } : joined);
+  };
+  let fittingRows = 0;
+  let totalRows = picked.length;
+  if (renderRows(totalRows).length <= MAX_RESULT_CHARS) fittingRows = totalRows;
+  while (fittingRows < totalRows) {
+    const midpoint = Math.ceil((fittingRows + totalRows) / 2);
+    if (renderRows(midpoint).length <= MAX_RESULT_CHARS) fittingRows = midpoint;
+    else totalRows = midpoint - 1;
+  }
+  const removedNote = removed.size ? `Credential fields removed: ${[...removed].join(", ")}.\n` : "";
+  return { result: text(removedNote + renderRows(fittingRows)), status: 200, note: `all_pages: ${pages.pagesRead} pages, ${pages.rows.length} rows`, target: `${target} [all_pages]` };
+}
+
+// Every list a tool reads in full goes through readAllPages: the one all_pages helper and its one cap.
+async function readWholeList(c: Context<HonoEnv>, token: string, path: string, query: Record<string, unknown>, stopAfter?: (pageRows: unknown[]) => boolean): Promise<ReadValue & { truncated?: boolean }> {
+  const { pages, removed, target } = await readPagesWithRemoved(c, token, path, query, 1, stopAfter);
   if (!pages.ok) return { ok: false, status: pages.status, message: pages.message, note: pages.note, target };
-  return { ok: true, status: 200, value: joinedReply(pages), removed, target, truncated: /cap|failed|not a list/.test(pages.stoppedBecause) };
+  return { ok: true, status: 200, value: joinedReply(pages), removed, target, truncated: endedEarly(pages.stoppedBecause) };
 }
 
 const failed = (read: Extract<ReadValue, { ok: false }>, target: string): Outcome => ({ result: text(read.message, true), status: read.status, note: read.note, target });
@@ -404,21 +392,20 @@ const failed = (read: Extract<ReadValue, { ok: false }>, target: string): Outcom
 const part = (read: ReadValue, what: string): BriefPart =>
   read.ok ? { ok: true, value: read.value } : { ok: false, message: read.status === 401 || read.status === 403 ? `You do not have access to ${what} in the hub.` : read.message };
 
-const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const cleanAssignee = (rawValue: unknown): string =>
   String(rawValue ?? "")
     .split(",")
-    .map((x) => x.trim().toLowerCase())
-    .filter((x) => x === "me" || x === "none" || /^\d{1,9}$/.test(x))
+    .map((assigneeToken) => assigneeToken.trim().toLowerCase())
+    .filter((assigneeToken) => assigneeToken === "me" || assigneeToken === "none" || /^\d{1,9}$/.test(assigneeToken))
     .join(",");
 const cleanQ = (rawValue: unknown): string => String(rawValue ?? "").trim().slice(0, 100);
 const qsOf = (params: Record<string, unknown>): string =>
-  new URLSearchParams(Object.entries(params).filter(([, rawValue]) => rawValue !== "" && rawValue !== undefined && rawValue !== null).map(([k, rawValue]) => [k, String(rawValue)])).toString();
+  new URLSearchParams(Object.entries(params).filter(([, rawValue]) => rawValue !== "" && rawValue !== undefined && rawValue !== null).map(([paramName, rawValue]) => [paramName, String(rawValue)])).toString();
 const dropEmpty = (params: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(params).filter(([, rawValue]) => rawValue !== "" && rawValue !== undefined));
 
 // A page or button this person may not use gets the no-permission note and no picture.
 async function showMeTool(c: Context<HonoEnv>, id: Identity, args: Record<string, unknown>): Promise<Outcome> {
-  const argText = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim().slice(0, 300) : undefined);
+  const argText = (argName: string) => (typeof args[argName] === "string" ? (args[argName] as string).trim().slice(0, 300) : undefined);
   const asked = [argText("guide_id"), argText("path"), argText("label")].filter(Boolean).join(" ");
   const hit = resolveShot({ guide_id: argText("guide_id"), path: argText("path"), label: argText("label"), step: typeof args.step === "number" ? args.step : undefined });
   if ("error" in hit) return { result: text(JSON.stringify({ matched: false, message: hit.error })), status: 200, note: NO_GUIDE_NOTE, target: redactQuestion(asked || "show_me") };
@@ -459,7 +446,7 @@ function proposed(proposal: ProposeOutcome): Outcome {
 
 export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<Outcome> {
   const ok = (body: unknown, target: string): Outcome => ({ result: text(JSON.stringify(body)), status: 200, note: "", target });
-  const bad = (message: string, target = ""): Outcome => ({ result: text(message, true), status: 400, note: "", target });
+  const refuseBuild = (message: string, target = ""): Outcome => ({ result: text(message, true), status: 400, note: "", target });
 
   // Help tools are pure and read nothing; canDo follows the person's own permissions.
   if (isHowtoTool(name)) return runHowtoTool({ user: id.user, origin: originOf(c) }, name, args);
@@ -471,12 +458,12 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       let to = args.to;
       if (args.period !== undefined && args.period !== "") {
         const period = periodWindow(args.period, args.from, args.to, myToday());
-        if ("error" in period) return bad(period.error);
+        if ("error" in period) return refuseBuild(period.error);
         from = period.current.from;
         to = period.current.to;
       }
       const dateWindow = ticketWindow(from, to, myToday());
-      if ("error" in dateWindow) return bad(dateWindow.error);
+      if ("error" in dateWindow) return refuseBuild(dateWindow.error);
       const system = typeof args.system === "string" && /^[A-Za-z0-9]{1,12}$/.test(args.system.trim()) ? args.system.trim().toUpperCase() : null;
       const target = `tickets:${dateWindow.from}..${dateWindow.to}${system ? `:${system}` : ""}`;
       // The stats read only adds "assigned to you"; the report alone answers the rest.
@@ -552,12 +539,12 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     }
     case "export_excel": {
       const listName = String(args.list ?? "");
-      if (listName !== "tickets") return bad('Unknown list. Lists you can export: "tickets".', `export:${listName.slice(0, 40)}`);
+      if (listName !== "tickets") return refuseBuild('Unknown list. Lists you can export: "tickets".', `export:${listName.slice(0, 40)}`);
       const from = typeof args.from === "string" && YMD.test(args.from) ? args.from : "";
       const to = typeof args.to === "string" && YMD.test(args.to) ? args.to : "";
-      if ((args.from && !from) || (args.to && !to)) return bad("Give from and to as YYYY-MM-DD.", "export:tickets");
-      const part = partArg(args.part);
-      if (part === null) return bad("part is a whole number from 1.", "export:tickets");
+      if ((args.from && !from) || (args.to && !to)) return refuseBuild("Give from and to as YYYY-MM-DD.", "export:tickets");
+      const partNumber = partArg(args.part);
+      if (partNumber === null) return refuseBuild("part is a whole number from 1.", "export:tickets");
       const filters = {
         status: cleanList(args.status, TICKET_STATUS_FILTERS) || "all",
         priority: cleanList(args.priority, TICKET_PRIORITY_FILTERS),
@@ -582,14 +569,14 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const fileName = exportFileName("tickets", myToday());
       const bytes = await buildXlsx(scrubReplyText("Tickets"), columns, scrubExportRows(rows));
       const exportArgs = JSON.stringify(dropEmpty({ list: "tickets", ...filters, from, to, fields: Array.isArray(args.fields) ? args.fields : undefined }));
-      const sent = await filePart({ bytes, fileName, mimeType: XLSX_TYPE, uriKind: "export", uriId: "tickets", part, callFor: (next) => `export_excel ${exportArgs.slice(0, -1)},"part":${next}}` });
+      const sent = await filePart({ bytes, fileName, mimeType: XLSX_TYPE, uriKind: "export", uriId: "tickets", part: partNumber, callFor: (next) => `export_excel ${exportArgs.slice(0, -1)},"part":${next}}` });
       if (!sent.ok) return { result: text(sent.message, true), status: sent.status, note: `${bytes.length} bytes`, target };
       const summary = {
         ...sent.meta,
         rows: rows.length,
         truncated,
         ...(truncated ? { note: `Cut at ${EXPORT_ROW_CAP} rows - narrow the filters or the date range for the rest.` } : {}),
-        columns: columns.map((col) => col.header),
+        columns: columns.map((column) => column.header),
         ...(notFound.length
           ? {
               fieldsNotFound: notFound,
@@ -608,7 +595,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     case "search": {
       const searchText = String(args.query ?? args.q ?? "").trim().slice(0, 100);
       const target = `search:${searchText}`;
-      if (!searchText) return bad("Give a ticket code or a few words to search for.", target);
+      if (!searchText) return refuseBuild("Give a ticket code or a few words to search for.", target);
       const readResult = await readValue(c, token, "/api/v1/dev/tickets", { q: searchText, status: "all", sort: "updated", page_size: 10, page: 1 });
       if (!readResult.ok) return failed(readResult, target);
       return ok({ results: ticketSearchResults(readResult.value, originOf(c)) }, target);
@@ -616,14 +603,14 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     case "get_document": {
       const code = String(args.number ?? args.code ?? "").trim().toUpperCase();
       const target = `document:${code}`;
-      if (!TICKET_CODE.test(code)) return bad("Give a ticket code, e.g. HC-0042.", target);
+      if (!TICKET_CODE.test(code)) return refuseBuild("Give a ticket code, e.g. HC-0042.", target);
       const readResult = await readValue(c, token, `/api/v1/dev/tickets/${encodeURIComponent(code)}`, undefined);
       if (!readResult.ok) return failed(readResult, target);
       const files = args.attachments === false ? [] : ticketFiles(readResult.value);
-      const doc = ticketDocument(readResult.value, originOf(c), MAX_RESULT_CHARS);
+      const ticketBody = ticketDocument(readResult.value, originOf(c), MAX_RESULT_CHARS);
       // One byte of each stored file, read as the person through the same route get_file uses.
       const listed = await fillFromStorage(code, files, (attachmentId) => storedSize(c, token, attachmentId));
-      const body = { ...doc, files: listed, filesNote: args.attachments === false ? undefined : filesNote(listed, readResult.value) };
+      const body = { ...ticketBody, files: listed, filesNote: args.attachments === false ? undefined : filesNote(listed, readResult.value) };
       let textBody = JSON.stringify(body);
       if (textBody.length > MAX_RESULT_CHARS) textBody = textBody.slice(0, MAX_RESULT_CHARS);
       return { result: text(textBody), status: 200, note: `${files.length} files listed`, target };
@@ -647,14 +634,14 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     }
     case "audit_trail": {
       const trail = auditTrailQuery(args);
-      if (!trail.ok) return bad(trail.message, trail.target);
+      if (!trail.ok) return refuseBuild(trail.message, trail.target);
       const readResult = await readValue(c, token, "/api/v1/dev/audit", trail.query);
       return readResult.ok ? ok(readResult.value, trail.target) : failed(readResult, trail.target);
     }
     case "fetch": {
       const code = String(args.id ?? "").trim();
       const target = `fetch:${code}`;
-      if (!TICKET_CODE.test(code)) return bad("Give a ticket code from search, e.g. HC-0042.", target);
+      if (!TICKET_CODE.test(code)) return refuseBuild("Give a ticket code from search, e.g. HC-0042.", target);
       const readResult = await readValue(c, token, `/api/v1/dev/tickets/${encodeURIComponent(code)}`, undefined);
       if (!readResult.ok) return failed(readResult, target);
       return ok(ticketDocument(readResult.value, originOf(c), MAX_RESULT_CHARS), target);
@@ -689,7 +676,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     case "list_endpoints": {
       const prefix = String(args.prefix ?? "");
       const pathCheck = classifyPath(prefix);
-      if (!pathCheck.ok) return bad(pathCheck.reason, prefix);
+      if (!pathCheck.ok) return refuseBuild(pathCheck.reason, prefix);
       return ok({ prefix: pathCheck.path, endpoints: readablePaths(mcpAppRoutes(), pathCheck.path).slice(0, 300) }, prefix);
     }
     case "erp_get": {
@@ -702,7 +689,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     default: {
       if (Object.hasOwn(WRAPPER_ENTRY, name)) return proposed(await runWrapper(actionDeps(c, store, id, token), name, args));
       const round4Answer = await runRound4Tool(name, args, { read: (path, query) => readValue(c, token, path, query), origin: originOf(c), today: myToday(), nowMs: Date.now() });
-      if (!round4Answer) return bad(`Unknown tool: ${name}`);
+      if (!round4Answer) return refuseBuild(`Unknown tool: ${name}`);
       return round4Answer.ok ? ok(round4Answer.body, round4Answer.target) : { result: text(round4Answer.message, true), status: round4Answer.status, note: round4Answer.note, target: round4Answer.target };
     }
   }
@@ -712,27 +699,27 @@ export const NO_SWITCHES: Switches = NO_WRITE_SWITCHES;
 export const allowedFor = (user: DevUser, switches: Switches) => (name: string) => toolAllowed(name, user.perms, switches, WRAPPER_ENTRY);
 
 export async function visibleTools(store: McpDb, user: DevUser): Promise<Record<string, unknown>[]> {
-  const ok = allowedFor(user, await mcpActionStore(store).switches());
-  return TOOLS.filter((t) => ok(t.name)).map((t) => (STRUCTURED_TOOLS.has(t.name) ? { ...t, outputSchema: QUICK_OUTPUT_SCHEMA } : t));
+  const isToolAllowed = allowedFor(user, await mcpActionStore(store).switches());
+  return TOOLS.filter((tool) => isToolAllowed(tool.name)).map((tool) => (STRUCTURED_TOOLS.has(tool.name) ? { ...tool, outputSchema: QUICK_OUTPUT_SCHEMA } : tool));
 }
 
 export const ALL_PROMPTS = [DAILY_BRIEF_PROMPT, ...PROMPTS, ...ROLE_PROMPTS, ...HOWTO_PROMPTS];
 
 export function visiblePrompts(user: DevUser): typeof ALL_PROMPTS {
-  const ok = allowedFor(user, NO_SWITCHES);
-  return ALL_PROMPTS.filter((p) => ok((PROMPT_TOOLS[p.name] ?? [""])[0]));
+  const isToolAllowed = allowedFor(user, NO_SWITCHES);
+  return ALL_PROMPTS.filter((prompt) => isToolAllowed((PROMPT_TOOLS[prompt.name] ?? [""])[0]));
 }
 
-function structured(name: string, r: ToolResult, origin: string): ToolResult {
-  const raw = firstText(r);
+function structured(name: string, toolResult: ToolResult, origin: string): ToolResult {
+  const raw = firstText(toolResult);
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return { ...r, structuredContent: { text: raw, truncated: true } };
+    return { ...toolResult, structuredContent: { text: raw, truncated: true } };
   }
   const value = withHubLinks(name, parsed, origin);
-  return { ...r, content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+  return { ...toolResult, content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
 }
 
 const answerCache = new AnswerCache<Outcome>();
@@ -753,16 +740,16 @@ export async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, 
       outcome = { result: text(refused, true), status: refused === LIMITER_DOWN ? 503 : 429, note: refused === LIMITER_DOWN ? "limiter down" : "rate limited", target: "" };
     } else {
       // A tool hidden from tools/list answers "no access" by the same check; action tools give their own plain refusals (which switch, which permission).
-      const known = TOOLS.some((t) => t.name === name);
+      const known = TOOLS.some((tool) => tool.name === name);
       const isAction = Object.hasOwn(WRAPPER_ENTRY, name) || name === "propose_change" || name === "confirm_action" || name === "cancel_action";
       if (known && !isAction && !allowedFor(id.user, NO_SWITCHES)(name)) {
         outcome = { result: text(`You do not have access to this in the hub (${name} needs the "${needLabel(name)}" permission).`, true), status: 403, note: "no permission", target: name };
       } else {
         // Heavy summaries are reused for 60 s per person + permissions + arguments.
         const key = CACHEABLE_TOOLS.has(name) ? AnswerCache.key(id.user.id, id.user.perms, name, args) : "";
-        const hit = key ? answerCache.get(key) : null;
-        if (hit) {
-          outcome = { ...hit, note: hit.note ? `cached,${hit.note}` : "cached" };
+        const cachedOutcome = key ? answerCache.get(key) : null;
+        if (cachedOutcome) {
+          outcome = { ...cachedOutcome, note: cachedOutcome.note ? `cached,${cachedOutcome.note}` : "cached" };
         } else {
           outcome = await runTool(c, store, id, token, name, args);
           if (STRUCTURED_TOOLS.has(name) && !outcome.result.isError) outcome = { ...outcome, result: structured(name, outcome.result, originOf(c)) };

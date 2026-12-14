@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb, schema } from "../../db/client";
 import { ACCOUNT_DISABLED, endSession, sessionUserId, startSession } from "../../middleware/dev-auth";
-import { auditAs, clientIp, type AuditActor } from "../../services/audit";
+import { auditAs, clientIp, staffActor, type AuditActor } from "../../services/audit";
 import { DUMMY_HASH, EMAIL_RE, USERNAME_RE, verifyPassword } from "../../services/crypto";
 import type { Env } from "../../types";
 
@@ -16,7 +16,7 @@ const typedLogin = (login: string) => (USERNAME_RE.test(login) || EMAIL_RE.test(
 
 const signInActor = (user: { id: number; name: string } | undefined, login: string): AuditActor =>
   user
-    ? { kind: "staff", userId: user.id, name: user.name, system: null, onBehalfOf: null, via: "portal" }
+    ? staffActor(user.id, user.name, "portal")
     : { kind: "anonymous", userId: null, name: typedLogin(login), system: null, onBehalfOf: null, via: "portal" };
 
 auth.post("/login", async (c) => {

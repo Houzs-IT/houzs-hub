@@ -9,21 +9,21 @@ export type PageShape = { rows: unknown[]; key: string | null; total: number | n
 export function pageShape(body: unknown): PageShape | null {
   if (Array.isArray(body)) return { rows: body, key: null, total: null };
   if (!body || typeof body !== "object") return null;
-  const o = body as Record<string, unknown>;
+  const bodyRecord = body as Record<string, unknown>;
   let key: string | null = null;
-  for (const [k, v] of Object.entries(o)) {
-    if (Array.isArray(v) && (key === null || v.length > (o[key] as unknown[]).length)) key = k;
+  for (const [entryKey, entryValue] of Object.entries(bodyRecord)) {
+    if (Array.isArray(entryValue) && (key === null || entryValue.length > (bodyRecord[key] as unknown[]).length)) key = entryKey;
   }
   if (key === null) return null;
   let total: number | null = null;
-  for (const t of TOTAL_KEYS) {
-    const n = o[t];
-    if (typeof n === "number" && Number.isFinite(n) && n >= 0) {
-      total = n;
+  for (const totalKey of TOTAL_KEYS) {
+    const totalValue = bodyRecord[totalKey];
+    if (typeof totalValue === "number" && Number.isFinite(totalValue) && totalValue >= 0) {
+      total = totalValue;
       break;
     }
   }
-  return { rows: o[key] as unknown[], key, total };
+  return { rows: bodyRecord[key] as unknown[], key, total };
 }
 
 export type PageRead = { ok: true; value: unknown } | { ok: false; message: string; status: number; note: string };
@@ -46,37 +46,37 @@ export async function readAllPages(read: (page: number) => Promise<PageRead>, st
       stoppedBecause = `page cap (${ALL_PAGES_MAX_PAGES} pages) reached`;
       break;
     }
-    const r = await read(page);
-    if (!r.ok) {
-      if (pagesRead === 0) return r;
-      stoppedBecause = `page ${page} failed: ${r.message}`;
+    const pageRead = await read(page);
+    if (!pageRead.ok) {
+      if (pagesRead === 0) return pageRead;
+      stoppedBecause = `page ${page} failed: ${pageRead.message}`;
       break;
     }
-    const s = pageShape(r.value);
-    if (!s) {
+    const currentShape = pageShape(pageRead.value);
+    if (!currentShape) {
       if (pagesRead === 0) return { ok: false, status: 400, message: "This endpoint does not return a list, so all_pages cannot page it. Call erp_get without all_pages.", note: "all_pages: not a list" };
       stoppedBecause = `page ${page} was not a list`;
       break;
     }
     pagesRead++;
     if (pagesRead === 1) {
-      shape = s;
-      first = r.value;
-      pageSize = s.rows.length;
-      firstKey = s.rows.length ? JSON.stringify(s.rows[0]) : "";
-    } else if (s.rows.length && JSON.stringify(s.rows[0]) === firstKey) {
+      shape = currentShape;
+      first = pageRead.value;
+      pageSize = currentShape.rows.length;
+      firstKey = currentShape.rows.length ? JSON.stringify(currentShape.rows[0]) : "";
+    } else if (currentShape.rows.length && JSON.stringify(currentShape.rows[0]) === firstKey) {
       stoppedBecause = "this endpoint ignores the page parameter: the first page is all it gives";
       pagesRead--;
       break;
     }
-    rows.push(...s.rows);
+    rows.push(...currentShape.rows);
     if (rows.length >= ALL_PAGES_MAX_ROWS) {
       rows.length = ALL_PAGES_MAX_ROWS;
       stoppedBecause = `row cap (${ALL_PAGES_MAX_ROWS} rows) reached`;
       break;
     }
-    if (s.rows.length === 0 || s.rows.length < pageSize) break;
-    if (stopAfter?.(s.rows)) {
+    if (currentShape.rows.length === 0 || currentShape.rows.length < pageSize) break;
+    if (stopAfter?.(currentShape.rows)) {
       stoppedBecause = "the rest is outside what was asked";
       break;
     }
@@ -85,10 +85,12 @@ export async function readAllPages(read: (page: number) => Promise<PageRead>, st
   return { ok: true, rows, key: shape?.key ?? null, total: shape?.total ?? null, pagesRead, firstPage: startPage, stoppedBecause, first };
 }
 
-export function joinedReply(r: Extract<AllPagesResult, { ok: true }>): unknown {
-  const allPages = { rowsRead: r.rows.length, total: r.total, pagesRead: r.pagesRead, fromPage: r.firstPage, nextPage: /cap|failed|not a list/.test(r.stoppedBecause) ? r.firstPage + r.pagesRead : null, stoppedBecause: r.stoppedBecause };
-  if (r.key === null) return { allPages, rows: r.rows };
-  const rest = { ...(r.first as Record<string, unknown>) };
-  rest[r.key] = r.rows;
+export const endedEarly = (stoppedBecause: string): boolean => /cap|failed|not a list/.test(stoppedBecause);
+
+export function joinedReply(allPagesResult: Extract<AllPagesResult, { ok: true }>): unknown {
+  const allPages = { rowsRead: allPagesResult.rows.length, total: allPagesResult.total, pagesRead: allPagesResult.pagesRead, fromPage: allPagesResult.firstPage, nextPage: endedEarly(allPagesResult.stoppedBecause) ? allPagesResult.firstPage + allPagesResult.pagesRead : null, stoppedBecause: allPagesResult.stoppedBecause };
+  if (allPagesResult.key === null) return { allPages, rows: allPagesResult.rows };
+  const rest = { ...(allPagesResult.first as Record<string, unknown>) };
+  rest[allPagesResult.key] = allPagesResult.rows;
   return { allPages, ...rest };
 }

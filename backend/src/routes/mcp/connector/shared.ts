@@ -7,6 +7,14 @@ export type HonoEnv = { Bindings: Env };
 
 export const originOf = (c: Context<HonoEnv>): string => new URL(c.req.url).origin;
 
+export const executionCtxOf = (c: { executionCtx: unknown }): unknown => {
+  try {
+    return c.executionCtx;
+  } catch {
+    return undefined;
+  }
+};
+
 export const isMcpAdmin = (user: DevUser): boolean => user.perms.includes(MCP_ADMIN_PERMISSION);
 
 export const plain = (message: string, status: 400 | 403 = 400) =>
@@ -15,7 +23,7 @@ export const plain = (message: string, status: 400 | 403 = 400) =>
 export type Identity = { tokenId: string; clientId: string; user: DevUser };
 // A file tool adds the file itself after the JSON text: an image item (never SVG) or a resource with a blob.
 export type ToolResult = { content: ({ type: "text"; text: string } | ImageItem | ResourceItem)[]; isError?: boolean; structuredContent?: Record<string, unknown> };
-export const firstText = (result: ToolResult): string => result.content.find((x): x is { type: "text"; text: string } => x.type === "text")?.text ?? "";
+export const firstText = (result: ToolResult): string => result.content.find((part): part is { type: "text"; text: string } => part.type === "text")?.text ?? "";
 export const text = (textContent: string, isError = false): ToolResult => ({ content: [{ type: "text", text: textContent }], ...(isError ? { isError: true } : {}) });
 
 export type Outcome = { result: ToolResult; status: number; note: string; target: string };
