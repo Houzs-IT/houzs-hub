@@ -43,11 +43,17 @@ const bestOfTwo = (scrub, bytes) => {
   return best;
 };
 
+// Linear code takes about 0.4 s at the cap locally and up to 1.2 s on a busy CI runner; the quadratic versions take over a minute there.
+const BUDGET_MS_BY_SIZE = [
+  [200 * 1024, 1000],
+  [TEXT_FILE_MAX_BYTES, 5000],
+];
+
 for (const [name, [build, scrub]] of Object.entries(SHAPES)) {
-  test(`cpu: ${name} at 200 KB and at the text cap each take under 1 s`, () => {
-    for (const size of [200 * 1024, TEXT_FILE_MAX_BYTES]) {
+  test(`cpu: ${name} stays under 1 s at 200 KB and 5 s at the text cap`, () => {
+    for (const [size, budgetMs] of BUDGET_MS_BY_SIZE) {
       const took = bestOfTwo(scrub, encode(build(size)));
-      assert.ok(took < 1000, `${name} at ${size} bytes took ${Math.round(took)} ms`);
+      assert.ok(took < budgetMs, `${name} at ${size} bytes took ${Math.round(took)} ms (budget ${budgetMs} ms)`);
     }
   });
 }
