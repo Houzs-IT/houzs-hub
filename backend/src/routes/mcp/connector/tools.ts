@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import type { Env } from "../../../types";
 import { type McpDb } from "../../../services/mcp/db";
 import type { DevUser } from "../../../types";
-import { borrowDb, lendDb, markApprovedAction, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
+import { borrowDb, lendDb, markApprovedAction, markFileRead, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
 import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchResults, ticketWindow } from "../../../services/mcp/quick";
 import { buildDailyBrief, cleanList, cleanSystems, DAILY_BRIEF_PROMPT, dayCount, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, TICKET_PRIORITY_FILTERS, TICKET_STATUS_FILTERS, TICKET_TYPE_FILTERS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
 import { periodWindow, PERIODS, ROUND4_TOOLS, runRound4Tool } from "../../../services/mcp/period-tools";
@@ -16,7 +16,7 @@ import { getDb, type DB } from "../../../db/client";
 import { auditAs } from "../../../services/audit";
 import { AnswerCache, CACHEABLE_TOOLS, needLabel, PROMPT_TOOLS, QUICK_OUTPUT_SCHEMA, ROLE_PROMPTS, STRUCTURED_TOOLS, toolAllowed, withHubLinks, type Switches } from "../../../services/mcp/visibility";
 import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../../../services/mcp/all-pages";
-import { classifyPath, moduleCatalog, readablePaths, redactSecrets, type RouteInfo } from "../../../services/mcp/access";
+import { classifyPath, isBlockedPath, moduleCatalog, readablePaths, redactSecrets, type RouteInfo } from "../../../services/mcp/access";
 import { logCall, takeSlots } from "../../../services/mcp/store";
 import { filesNote, fillFromStorage, sizeFromHeaders, ticketFileReply, ticketFiles, type StoredCheck } from "../../../services/mcp/get-document";
 import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
@@ -209,7 +209,16 @@ export const TOOLS = [
   AUDIT_TRAIL_TOOL,
 ];
 
-async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: string, extraHeaders: Record<string, string> = {}): Promise<Response> {
+// A write path the router will see exactly as written: passes the read check and is not reshaped by it.
+const isExactPath = (path: string): boolean => {
+  const decided = classifyPath(path);
+  return decided.ok && decided.path === path;
+};
+
+// Where a request built from this path lands once new Request has normalised it ("/./" dropped, ".." folded).
+export const landedPathOf = (req: Request): string => new URL(req.url).pathname;
+
+async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: string, extraHeaders: Record<string, string> = {}, fileRead = false): Promise<Response> {
   if (!appRef) throw new Error("MCP app not initialised");
   if (pathWithQuery.split("?")[0].includes("%")) return Response.json({ error: "Invalid path" }, { status: 400 });
   let ctx: unknown;
@@ -220,6 +229,13 @@ async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: strin
   }
   const headers: Record<string, string> = { accept: "application/json", ...extraHeaders, authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret() };
   const req = new Request(originOf(c) + pathWithQuery, { method: "GET", headers });
+  const landed = landedPathOf(req);
+  if (fileRead) {
+    if (!/^\/api\/v1\/dev\/attachments\/\d+$/.test(landed)) return Response.json({ error: "Invalid path" }, { status: 400 });
+    markFileRead(req);
+  } else if (landed !== pathWithQuery.split("?")[0] || isBlockedPath(landed)) {
+    return Response.json({ error: "Invalid path" }, { status: 400 });
+  }
   // The inner read uses this request's postgres client (devAuth borrowDb), not a new connection.
   const db = borrowDb(c.req.raw);
   if (db) lendDb(req, db);
@@ -228,7 +244,7 @@ async function innerGet(c: Context<HonoEnv>, token: string, pathWithQuery: strin
 
 // One byte of a stored file, read as the person through the same route get_file uses: its total size, or 404 when gone.
 async function storedSize(c: Context<HonoEnv>, token: string, attachmentId: number): Promise<StoredCheck> {
-  const probe = await innerGet(c, token, `/api/v1/dev/attachments/${attachmentId}`, { Range: "bytes=0-0" });
+  const probe = await innerGet(c, token, `/api/v1/dev/attachments/${attachmentId}`, { Range: "bytes=0-0" }, true);
   await probe.body?.cancel();
   return { status: probe.status, size: probe.ok ? sizeFromHeaders(probe.headers) : null };
 }
@@ -238,6 +254,8 @@ async function storedSize(c: Context<HonoEnv>, token: string, attachmentId: numb
 export async function innerAsPerson(raw: Request, env: Env, ctx: unknown, db: unknown, route: { method: string; path: string; body?: unknown }): Promise<{ status: number; body: unknown }> {
   if (!appRef) throw new Error("MCP app not initialised");
   if (route.path.split("?")[0].includes("%")) return { status: 400, body: { error: "Invalid path" } };
+  const asPersonPath = route.path.split("?")[0];
+  if (!isExactPath(asPersonPath)) return { status: 400, body: { error: "Invalid path" } };
   const headers: Record<string, string> = { cookie: raw.headers.get("cookie") ?? "", accept: "application/json" };
   if (route.body !== undefined) headers["content-type"] = "application/json";
   const req = new Request(new URL(raw.url).origin + route.path, { method: route.method, headers, ...(route.body !== undefined ? { body: JSON.stringify(route.body) } : {}) });
@@ -257,6 +275,7 @@ async function innerAction(c: Context<HonoEnv>, id: Identity, token: string, act
   } catch {
     ctx = undefined;
   }
+  if (!isExactPath(route.path)) return { status: 400, body: { error: "Invalid path" } };
   armConfirmedAction(actionId, id.tokenId, route.method, route.path);
   const req = new Request(originOf(c) + route.path, {
     method: route.method,
@@ -614,7 +633,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
         {
           readTicket: (code) => readValue(c, token, `/api/v1/dev/tickets/${encodeURIComponent(code)}`, undefined),
           readAttachment: async (attachmentId) => {
-            const fileResponse = await innerGet(c, token, `/api/v1/dev/attachments/${attachmentId}`);
+            const fileResponse = await innerGet(c, token, `/api/v1/dev/attachments/${attachmentId}`, {}, true);
             return { status: fileResponse.status, bytes: fileResponse.status === 200 ? new Uint8Array(await fileResponse.arrayBuffer()) : null };
           },
           statAttachment: (attachmentId) => storedSize(c, token, attachmentId),

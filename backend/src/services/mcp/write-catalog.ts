@@ -348,8 +348,16 @@ export function fillPath(entry: CatalogEntry, params: Record<string, string>): s
   return filled;
 }
 
-export function fillReadPath(read: ReadSpec, params: Record<string, string>): string {
-  return read.path.replace(/:([A-Za-z]+)/g, (_match, name: string) => params[name] ?? "");
+// The before-read's ids pass the same rule as the write's: no "/", "%", "?" or "#", and never a "." or ".." segment.
+export function fillReadPath(read: ReadSpec, params: Record<string, string>): string | null {
+  const safe = new RegExp(`^${DEFAULT_PARAM}$`);
+  let bad = false;
+  const filled = read.path.replace(/:([A-Za-z]+)/g, (_match, name: string) => {
+    const paramValue = params[name] ?? "";
+    if (!safe.test(paramValue)) bad = true;
+    return paramValue;
+  });
+  return bad ? null : filled;
 }
 
 // The fence: a method + path an action may write, only when its entry is not excluded.

@@ -8,7 +8,8 @@ import { effective, type Perm } from "../services/perms";
 import type { DevApp, DevUser, Env } from "../types";
 import type { DB } from "../db/client";
 import { MCP_TOKEN_PREFIX, hasMcpAccess, resolveAccessToken, MCP_ADMIN_PERMISSION } from "../services/mcp/store";
-import { MCP_INNER_HEADER, borrowDb, isApprovedAction, isMcpInner, recallVerified } from "../services/mcp/inner";
+import { MCP_INNER_HEADER, borrowDb, isApprovedAction, isFileRead, isMcpInner, recallVerified } from "../services/mcp/inner";
+import { classifyPath, isBlockedPath } from "../services/mcp/access";
 import { mcpDbOf } from "../services/mcp/db";
 import { MCP_ACTION_HEADER, takeConfirmedAction } from "../services/mcp/write-actions";
 
@@ -76,7 +77,11 @@ export const devAuth = createMiddleware<DevApp>(async (c, next) => {
   if (bearer.startsWith(MCP_TOKEN_PREFIX)) {
     if (!isMcpInner(c.req.header(MCP_INNER_HEADER))) return c.json({ error: "AI Connector tokens only work through the connector" }, 403);
     // The raw path, before Hono decodes it: the connector never sends percent-encoding, so any "%" is refused.
-    if (new URL(c.req.url).pathname.includes("%")) return c.json({ error: "Invalid path" }, 400);
+    const landedPath = new URL(c.req.url).pathname;
+    if (landedPath.includes("%")) return c.json({ error: "Invalid path" }, 400);
+    // The blocklist again, on the path this request actually landed on (after URL normalisation), not the one the AI typed.
+    const fileRead = isFileRead(c.req.raw) && landedPath.startsWith("/api/v1/dev/attachments/");
+    if (!fileRead && (isBlockedPath(landedPath) || !classifyPath(landedPath).ok)) return c.json({ error: "Not available through the AI connector" }, 403);
     const isWrite = c.req.method !== "GET" && c.req.method !== "HEAD";
     const actionId = c.req.header(MCP_ACTION_HEADER);
     if (isWrite && !actionId) return c.json({ error: "The AI Connector is read-only" }, 403);
