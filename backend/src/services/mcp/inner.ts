@@ -66,3 +66,15 @@ export function markApprovedAction(req: Request): void {
 export function isApprovedAction(req: Request): boolean {
   return approvedCalls.has(req);
 }
+
+// get_file's own read of /api/v1/dev/attachments/:id: the one blocked prefix a connector token may land on.
+// Only this object can carry the mark; a path the AI sends never can.
+const fileReads = new WeakSet<Request>();
+
+export function markFileRead(req: Request): void {
+  fileReads.add(req);
+}
+
+export function isFileRead(req: Request): boolean {
+  return fileReads.has(req);
+}

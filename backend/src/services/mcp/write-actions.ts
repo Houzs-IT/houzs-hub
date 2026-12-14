@@ -365,8 +365,10 @@ type BeforeRead = { ok: true; record: UnknownRecord | null } | { ok: false; text
 
 async function readRecord(deps: ActionDeps, entry: CatalogEntry, target: Target): Promise<BeforeRead> {
   if (!entry.read) return { ok: true, record: null };
-  const reply = await deps.read(fillReadPath(entry.read, target.params));
+  const readPath = fillReadPath(entry.read, target.params);
   const what = `${entry.entity.replace(/_/g, " ")} ${target.label}`;
+  if (!readPath) return { ok: false, text: `That target is not a valid ${paramNames(entry.path).join(" / ")} for ${entry.id}.`, status: 400 };
+  const reply = await deps.read(readPath);
   if (reply.status !== 200) return { ok: false, text: readRefusal(reply, what), status: reply.status };
   const held = asRecord(reply.body)[entry.read.key];
   if (!entry.read.listBy) return { ok: true, record: asRecord(held) };

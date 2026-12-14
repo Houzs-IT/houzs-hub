@@ -25,7 +25,7 @@ test("security 10: any '%' in a connector path is refused (erp_get, catalog, wri
   assert.equal(catalogEntryFor("PATCH", "/api/v1/dev/tickets/ZZ%2D1"), null);
   armConfirmedAction("mcpa_pct", "tokA", "PATCH", "/api/v1/dev/tickets/ZZ%2D1");
   assert.equal(takeConfirmedAction("mcpa_pct", "tokA", "PATCH", "/api/v1/dev/tickets/ZZ%2D1"), false);
-  assert.match(src("../src/middleware/dev-auth.ts"), /new URL\(c\.req\.url\)\.pathname\.includes\("%"\)\) return c\.json\(\{ error: "Invalid path" \}, 400\)/);
+  assert.match(src("../src/middleware/dev-auth.ts"), /if \(landedPath\.includes\("%"\)\) return c\.json\(\{ error: "Invalid path" \}, 400\)/);
   assert.match(tools(), /if \(pathWithQuery\.split\("\?"\)\[0\]\.includes\("%"\)\)/, "innerGet");
   assert.match(tools(), /if \(route\.path\.includes\("%"\)\) return \{ status: 400/, "innerAction");
 });
@@ -202,4 +202,35 @@ test("security 13: people's text in tool results is labelled as quoted data, not
   assert.equal(markQuoted("how_to", help), help, "the hub's own help text is not quoted data");
   const error = { content: [{ type: "text", text: "No" }], isError: true };
   assert.equal(markQuoted("fetch", error), error);
+});
+
+test("security 11: dot segments, ';', whitespace and mixed case cannot reach a blocked prefix", async () => {
+  const { isBlockedPath } = await import("../src/services/mcp/access.ts");
+  const { fillReadPath } = await import("../src/services/mcp/write-catalog.ts");
+  // Before the fix these passed the check, then new Request() normalised them onto the blocked route.
+  for (const path of ["/api/v1/./sys/health", "/api/v1/dev/./live", "/api/v1/./dev/attachments/1", "/api/v1/./ai-connector/me", "/api/v1/dev/tickets/.", "/api/v1/dev/.", "/api/v1/./auth/me"]) {
+    assert.equal(new URL(path, "http://x").pathname === path, false, `${path} is normalised by URL`);
+    assert.equal(classifyPath(path).ok, false, path);
+  }
+  for (const path of ["/api/v1/dev/tickets;x=1", "/api/v1/dev/tick ets", "/api/v1/dev/tickets\t/1", "/api/v1/dev/tickets\u0000/1", "/api/v1/dev/tickets/\n1"]) assert.equal(classifyPath(path).ok, false, JSON.stringify(path));
+  for (const path of ["/api/v1/SYS/health", "/api/v1/Dev/Live", "/api/v1/dev/ATTACHMENTS/1", "/API/v1/auth/me"]) assert.equal(classifyPath(path).ok, false, path);
+  assert.equal(isBlockedPath("/api/v1/Dev/Attachments/3"), true);
+  // Real paths still pass, including ids with a dot inside.
+  assert.equal(classifyPath("/api/v1/dev/tickets/HC-12").ok, true);
+  assert.equal(classifyPath("/api/v1/dev/accounts/v1.2").ok, true);
+  // Write targets and their before-reads cannot carry a dot segment, slash, "%", "?" or "#".
+  const update = WRITE_CATALOG.find((entry) => entry.id === "tickets_update");
+  for (const code of [".", "..", "a/b", "a?b", "a#b", "a%2e"]) {
+    assert.equal(fillPath(update, { code }), null, code);
+    assert.equal(fillReadPath(update.read, { code }), null, code);
+  }
+  assert.equal(fillReadPath(update.read, { code: "HC-12" }), "/api/v1/dev/tickets/HC-12");
+});
+
+test("security 11: the blocklist is enforced again on the path a connector request lands on", () => {
+  const devAuth = src("../src/middleware/dev-auth.ts");
+  assert.match(devAuth, /const landedPath = new URL\(c\.req\.url\)\.pathname;/);
+  assert.match(devAuth, /isBlockedPath\(landedPath\) \|\| !classifyPath\(landedPath\)\.ok/);
+  assert.match(tools(), /landed !== pathWithQuery\.split\("\?"\)\[0\] \|\| isBlockedPath\(landed\)/, "innerGet");
+  assert.match(tools(), /markFileRead\(req\)/, "get_file's attachment read is the only blocked-prefix exception");
 });
