@@ -1,17 +1,20 @@
 // Text attachments are cleaned of meeting passcodes and sign-in links window by window, so memory stays near the file's own size.
-import { isRunBreak, LINK_WITHHELD, LONG_RUN_SECRET, scrubLinksInText } from "./link-scrub.ts";
+import { isRunBreak, LINK_WITHHELD, LongRunCheck, MEETING_CONTEXT, scrubLinksInText } from "./link-scrub.ts";
 
 const TEXT_EXTENSION = /\.(txt|csv|tsv|ics|vcf|json|xml|md|html?|eml|log|ya?ml|rtf|ini|conf)$/i;
 const TEXT_MIME = /^(text\/|application\/(json|xml|x-yaml|yaml|rtf)|message\/rfc822)/i;
 const SNIFF_BYTES = 8 * 1024;
 const WINDOW_BYTES = 128 * 1024;
 const LONG_RUN_CHUNK = 64 * 1024;
-// ZIP (xlsx, docx), PNG, JPEG, OLE (xls, doc), gzip: binary whatever the name says. PDF, GIF and RIFF start with ASCII, so they
-// only stop the content check; a file named or typed as text that starts with those letters is still cleaned.
-const BINARY_MAGIC = [[0x50, 0x4b, 0x03, 0x04], [0x89, 0x50, 0x4e, 0x47], [0xff, 0xd8, 0xff], [0xd0, 0xcf, 0x11, 0xe0], [0x1f, 0x8b]];
-const ASCII_MAGIC = [[0x25, 0x50, 0x44, 0x46], [0x47, 0x49, 0x46, 0x38], [0x52, 0x49, 0x46, 0x46]];
-// A cut right after a label would part it from its value ("Passcode:" | "987654"), so such a cut is not used.
-const LABEL_TAIL = /(?:pass[ \t]*code|password|host[ \t]*key|conference[ \t]*id|laluan|pin|\u5bc6\u7801|\bis)[ \t]*(?:[:\uff1a=\-\u2013\u2014][ \t]*)?\r?\n?$/i;
+// PDF, ZIP (xlsx, docx), PNG, JPEG, OLE (xls, doc), gzip: binary whatever the name or recorded type says, sent unchanged.
+// GIF and RIFF start with ASCII letters, so they only stop the content check; a file named or typed as text is still cleaned.
+const BINARY_MAGIC = [[0x25, 0x50, 0x44, 0x46], [0x50, 0x4b, 0x03, 0x04], [0x89, 0x50, 0x4e, 0x47], [0xff, 0xd8, 0xff], [0xd0, 0xcf, 0x11, 0xe0], [0x1f, 0x8b]];
+const ASCII_MAGIC = [[0x47, 0x49, 0x46, 0x38], [0x52, 0x49, 0x46, 0x46]];
+// A cut right after a label would part it from its value ("Passcode:" | "987654"), so such a cut is avoided.
+const LABEL_TAIL = /(?:pass[ \t]*code|password|host[ \t]*key|conference[ \t]*id|laluan|pin|\u5bc6\u7801|\bis)[ \t]*(?:[:\uff1a=\-\u2013\u2014][ \t]*)?(?:[\r\n][ \t]*)*$/i;
+const TAIL_UNITS = 48;
+// Only the last few breaks of a window are tried as cuts, so a file of labels costs no more than any other.
+const CUT_TRIES = 64;
 
 type Encoding = "utf-8" | "utf-16le" | "utf-16be" | "one-byte";
 
@@ -44,8 +47,9 @@ function isMostlyPrintable(sample: Uint8Array): boolean {
 
 // By the file's own name or type, or by its content: UTF-16, or a first 8 KB without NULs that is mostly printable.
 export function isTextFile(fileName: string, mimeType: string, bytes?: Uint8Array): boolean {
+  if (bytes && startsWithAny(bytes, BINARY_MAGIC)) return false;
   if (TEXT_EXTENSION.test(fileName.trim()) || TEXT_MIME.test(mimeType.trim())) return true;
-  if (!bytes || bytes.length === 0 || startsWithAny(bytes, BINARY_MAGIC) || startsWithAny(bytes, ASCII_MAGIC)) return false;
+  if (!bytes || bytes.length === 0 || startsWithAny(bytes, ASCII_MAGIC)) return false;
   if (bomEncoding(bytes) !== null || utf16ByNuls(bytes) !== null) return true;
   const sample = bytes.subarray(0, SNIFF_BYTES);
   if (sample.includes(0)) return false;
@@ -107,36 +111,52 @@ class TextFileReader {
     return this.encoding === "one-byte" ? oneByteText(slice) : new TextDecoder(this.encoding, { fatal: false, ignoreBOM: true }).decode(slice);
   }
 
-  endsWithLabel(cut: number): boolean {
-    return LABEL_TAIL.test(this.decodeLoose(Math.max(0, cut - 48 * this.unit), cut));
+  // Where the label at the end of the text before cut starts, or null when that text does not end with a label.
+  labelStartBefore(cut: number): number | null {
+    let tailStart = Math.max(0, cut - TAIL_UNITS * this.unit);
+    while (this.encoding === "utf-8" && tailStart < cut && (this.bytes[tailStart] & 0xc0) === 0x80) tailStart++;
+    const tail = this.decodeLoose(tailStart, cut);
+    const label = LABEL_TAIL.exec(tail);
+    if (!label) return null;
+    const prefix = tail.slice(0, label.index);
+    const prefixBytes = this.encoding === "utf-8" ? new TextEncoder().encode(prefix).length : prefix.length * this.unit;
+    return Math.min(cut, tailStart + prefixBytes);
   }
 
-  // Where this window ends: after a line break, else after any run break, never right after a label; null when the window is one run.
+  // Where this window ends (always after start): after a line break, else after any run break, not right after a label.
+  // When every tried break follows a label, the window ends before that label, so the label goes to the next window with its value.
+  // null: no break at all, the window is one long run.
   windowEnd(start: number): number | null {
     const limit = Math.min(this.bytes.length, start + WINDOW_BYTES);
     if (limit === this.bytes.length) return limit;
+    let lastBreak = -1;
     for (const wantsLineBreak of [true, false]) {
-      for (let at = limit - this.unit; at >= start; at -= this.unit) {
-        const isCandidate = wantsLineBreak ? this.codeAt(at) === 0x0a : this.isBreakAt(at);
-        if (isCandidate && !this.endsWithLabel(at + this.unit)) return at + this.unit;
+      let tries = 0;
+      for (let at = limit - this.unit; at >= start && tries < CUT_TRIES; at -= this.unit) {
+        if (wantsLineBreak ? this.codeAt(at) !== 0x0a : !this.isBreakAt(at)) continue;
+        tries++;
+        if (lastBreak < 0 && this.isBreakAt(at)) lastBreak = at;
+        if (this.labelStartBefore(at + this.unit) === null) return at + this.unit;
       }
     }
-    return null;
+    if (lastBreak < 0) return null;
+    const labelStart = this.labelStartBefore(lastBreak + this.unit);
+    return labelStart !== null && labelStart > start ? labelStart : lastBreak + this.unit;
   }
 
+  // Always past start, so the caller moves on even when start is itself a break.
   runEnd(start: number): number {
-    let at = start;
+    let at = start + this.unit;
     while (at < this.bytes.length && !this.isBreakAt(at)) at += this.unit;
-    return at;
+    return Math.min(at, this.bytes.length);
   }
 
   // A run longer than a window is not decoded whole: it is checked in chunks (overlapping, so a word across two is seen).
-  longRunNamesSecret(start: number, end: number): boolean {
+  isLongRunWithheld(start: number, end: number): boolean {
+    const check = new LongRunCheck();
     const step = LONG_RUN_CHUNK * this.unit;
-    for (let at = start; at < end; at += step) {
-      if (LONG_RUN_SECRET.test(this.decodeLoose(at, Math.min(end, at + step + 8 * this.unit)))) return true;
-    }
-    return false;
+    for (let at = start; at < end; at += step) check.feed(this.decodeLoose(at, Math.min(end, at + step + 8 * this.unit)));
+    return check.shouldWithhold;
   }
 }
 
@@ -144,13 +164,15 @@ function scrubWindows(bytes: Uint8Array, encoding: Encoding): Uint8Array | null 
   const reader = new TextFileReader(bytes, encoding);
   const pieces: Uint8Array[] = [];
   let hasChanged = false;
+  let meetingSeen = false;
+  // Every pass moves start forward by at least one unit (windowEnd and runEnd both return more than start), so this ends.
   for (let start = 0; start < bytes.length; ) {
     const end = reader.windowEnd(start);
     if (end === null) {
       const runEnd = reader.runEnd(start);
-      const isSecret = reader.longRunNamesSecret(start, runEnd);
-      pieces.push(isSecret ? encodeAs(LINK_WITHHELD, encoding) : bytes.subarray(start, runEnd));
-      hasChanged ||= isSecret;
+      const isWithheld = reader.isLongRunWithheld(start, runEnd);
+      pieces.push(isWithheld ? encodeAs(LINK_WITHHELD, encoding) : bytes.subarray(start, runEnd));
+      hasChanged ||= isWithheld;
       start = runEnd;
       continue;
     }
@@ -160,7 +182,8 @@ function scrubWindows(bytes: Uint8Array, encoding: Encoding): Uint8Array | null 
     } catch {
       return null;
     }
-    const cleaned = scrubLinksInText(windowText);
+    meetingSeen ||= MEETING_CONTEXT.test(windowText);
+    const cleaned = scrubLinksInText(windowText, meetingSeen);
     if (cleaned === windowText) {
       pieces.push(bytes.subarray(start, end));
     } else {

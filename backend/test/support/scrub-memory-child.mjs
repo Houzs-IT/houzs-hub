@@ -7,6 +7,7 @@ const patterns = {
   ampRun: "a=b&",
   escRun: "a\\/",
   midRuns: `https://x/?${"%2541&a=b".repeat(900)} `,
+  labelsOnly: "Password:\n",
 };
 const encoder = new TextEncoder();
 const head = encoder.encode(shape.endsWith("Run") ? "https://x/?" : "");

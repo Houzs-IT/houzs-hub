@@ -151,15 +151,12 @@ test("text files: chosen by the file's own name or type, rewritten only when the
 test("text files: cleaned whole before splitting, octet-stream .txt too; binary untouched; over the text cap refused", async () => {
   const call = (bytes, fileName, mimeType, part = 1) => filePart({ bytes, fileName, mimeType, uriKind: "attachment", uriId: "HC-1:1", part, callFor: (next) => `part ${next}` });
   const link = "https://zoom.us/j/8123?pwd=AbCdEfGh";
-  const head = "x".repeat(PART_MAX_BYTES - 20) + " ";
-  const big = new TextEncoder().encode(head + link + " tail");
-  const joined = [];
-  for (let part = 1; part <= 2; part++) {
-    const sent = await call(big, "export.log", "application/octet-stream", part);
-    assert.equal(sent.ok, true);
-    joined.push(Buffer.from(sent.item.resource.blob, "base64"));
-  }
-  const whole = Buffer.concat(joined).toString("utf8");
+  assert.ok(TEXT_FILE_MAX_BYTES <= PART_MAX_BYTES, "a text file fits one part, so it is never split");
+  const head = "x".repeat(TEXT_FILE_MAX_BYTES - 60) + " ";
+  const atCap = await call(new TextEncoder().encode(head + link + " tail"), "export.log", "application/octet-stream");
+  assert.equal(atCap.ok, true);
+  assert.equal(atCap.meta.parts, 1);
+  const whole = Buffer.from(atCap.item.resource.blob, "base64").toString("utf8");
   assert.doesNotMatch(whole, /AbCdEfGh/);
   assert.ok(whole.endsWith(" https://zoom.us/j/8123 tail"));
 
@@ -237,10 +234,10 @@ test("export_excel: cells and the sheet name go through the reply scrub before t
   assert.match(src("../src/routes/mcp/connector/tools.ts"), /buildXlsx\(scrubReplyText\("Tickets"\), columns, scrubExportRows\(rows\)\)/);
 });
 
-test("memory: a 15 MB text file of each hostile shape goes through filePart and the reply within a 60 MB heap", () => {
+test("memory: a text file at the cap, of each hostile shape, goes through filePart and the reply within a 60 MB heap", () => {
   const child = new URL("./support/scrub-memory-child.mjs", import.meta.url).pathname;
   const flags = process.execArgv.filter((flag) => flag.startsWith("--experimental") || flag.startsWith("--disable-warning"));
-  for (const shape of ["prose", "ampRun", "escRun", "midRuns"]) {
+  for (const shape of ["prose", "ampRun", "escRun", "midRuns", "labelsOnly"]) {
     const run = spawnSync(process.execPath, ["--max-old-space-size=60", ...flags, "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", child, shape, String(TEXT_FILE_MAX_BYTES / 1024 / 1024)], { encoding: "utf8" });
     assert.equal(run.status, 0, `${shape}: ${run.stderr.slice(-400)}`);
     assert.ok(Number(run.stdout) > 10 * 1024 * 1024, shape);
@@ -280,8 +277,13 @@ test("text detection: Latin-1 .dat by printable bytes; magic bytes only stop the
   const call = (bytes, fileName, mimeType) => filePart({ bytes, fileName, mimeType, uriKind: "attachment", uriId: "HC-1:1", part: 1, callFor: (next) => `part ${next}` });
   assert.deepEqual(Buffer.from((await call(latinDat, "export.dat", "application/octet-stream")).item.resource.blob, "base64"), Buffer.from("R\xe9union https://zoom.us/j/1 \x93ok\x94", "latin1"));
   assert.equal(isTextFile("a.dat", "application/octet-stream", Uint8Array.from([0x01, 0x02, 0x03, 0x41, 0x42, 0x05, 0x06, 0x07])), false);
-  const pdfNamedTxt = new TextEncoder().encode("%PDF is how the memo starts https://zoom.us/j/1?pwd=AbCd");
-  assert.equal(new TextDecoder().decode(scrubTextFileBytes(pdfNamedTxt)), "%PDF is how the memo starts https://zoom.us/j/1");
+  const gifNamedTxt = new TextEncoder().encode("GIF8 is how the memo starts https://zoom.us/j/1?pwd=AbCd");
+  assert.equal(new TextDecoder().decode(scrubTextFileBytes(gifNamedTxt)), "GIF8 is how the memo starts https://zoom.us/j/1");
+  const pdfAsText = new TextEncoder().encode("%PDF-1.4 https://zoom.us/j/1?pwd=AbCd");
+  assert.equal(isTextFile("a.txt", "text/plain", pdfAsText), false, "%PDF is never text");
+  assert.equal(scrubTextFileBytes(pdfAsText), pdfAsText);
+  const pdfSent = await call(pdfAsText, "a.txt", "text/plain");
+  assert.deepEqual(Buffer.from(pdfSent.item.resource.blob, "base64"), Buffer.from(pdfAsText));
   const zipNamedTxt = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, ...new TextEncoder().encode(" https://zoom.us/j/1?pwd=AbCd")]);
   assert.equal(scrubTextFileBytes(zipNamedTxt), zipNamedTxt);
 });
@@ -299,6 +301,45 @@ test("plain-text passcodes: prose with small numbers stays; dashes, 'is', '=' an
     ["Passcode: 987654 to join", `Passcode: ${W} to join`],
   ];
   for (const [said, expected] of cases) assert.equal(scrubLinksInText(said), expected, said);
+});
+
+test("text files: files where every break follows a label end quickly and keep each label with its value", () => {
+  for (const unit of ["pin ", "Passcode: ", "is ", "Password:\n", "Passcode:\r", "x is\n"]) {
+    const fileText = `Meeting ID: 1 ${unit.repeat(Math.ceil((200 * 1024) / unit.length))}987654 end`;
+    const startedAt = Date.now();
+    const cleaned = new TextDecoder().decode(scrubTextFileBytes(new TextEncoder().encode(fileText)));
+    assert.ok(Date.now() - startedAt < 1000, `${JSON.stringify(unit)} took ${Date.now() - startedAt} ms`);
+    if (!unit.includes("is")) assert.doesNotMatch(cleaned, /987654/, JSON.stringify(unit));
+  }
+  const labels = `${"word ".repeat(26214)}${"Passcode: 1234 ".repeat(20000)}`;
+  const cleaned = new TextDecoder().decode(scrubTextFileBytes(new TextEncoder().encode(labels)));
+  assert.doesNotMatch(cleaned, /1234/);
+});
+
+test("plain-text passcodes: CR-only line ends and blank lines between label and value", () => {
+  const W = VALUE_WITHHELD;
+  assert.equal(scrubLinksInText("Passcode:\r987654\rbye"), `Passcode:\r${W}\rbye`);
+  assert.equal(scrubLinksInText("Passcode:\n\n987654"), `Passcode:\n\n${W}`);
+  assert.equal(scrubLinksInText("Passcode:\r\n\r\n987654"), `Passcode:\r\n\r\n${W}`);
+  assert.equal(scrubLinksInText("Password\n\nQ8wErty"), `Password\n\n${W}`);
+});
+
+test("text files: a meeting link earlier in the file makes a later PIN count", () => {
+  const fileText = `Join https://zoom.us/j/1\n${"words and more words\n".repeat(20000)}PIN: 4455#\n`;
+  const cleaned = new TextDecoder().decode(scrubTextFileBytes(new TextEncoder().encode(fileText)));
+  assert.ok(cleaned.endsWith(`PIN: ${VALUE_WITHHELD}\n`));
+  assert.equal(scrubLinksInText("PIN: 4455"), "PIN: 4455");
+});
+
+test("long runs: fail-closed for sign-in hints next to a link mark; data:image base64 is left alone", () => {
+  const pad = "a=b&".repeat(RUN_CAP / 4);
+  for (const run of [`https://x/accept-invite?${pad}`, `https://x/?${pad}&jwt=1`, `https://x/${"Zx9Yw8Vu7Ts6Rq5Po4"}?${pad}`]) assert.equal(scrubLinksInText(`see ${run} end`), `see ${LINK_WITHHELD} end`, run.slice(0, 40));
+  const image = `data:image/png;base64,${"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg".repeat(200)}==`;
+  assert.equal(scrubLinksInText(`<img src=${image}>`), `<img src=${image}>`);
+  const fileImage = new TextEncoder().encode(`x ${image.replace(/==$/, "").repeat(3)} y`);
+  assert.equal(scrubTextFileBytes(fileImage), fileImage);
+  const notImage = `data:image/png;base64,${"QUJD".repeat(RUN_CAP)}?pwd=1`;
+  assert.equal(scrubLinksInText(notImage), LINK_WITHHELD);
 });
 
 test("link scrub: every connector reply goes through it (callTool last step, prompts)", () => {

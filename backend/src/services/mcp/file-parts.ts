@@ -4,8 +4,9 @@ import { isTextFile, scrubTextFileBytes } from "./text-file-scrub.ts";
 // A file tool answers with the file itself, never a link. Over 10 MB it comes in parts; over 100 MB it is refused.
 export const PART_MAX_BYTES = 10 * 1024 * 1024;
 export const FILE_MAX_BYTES = 100 * 1024 * 1024;
-// Text files are cleaned whole before splitting, window by window; at 15 MB the worst measured case needs under 30 MB of heap.
-export const TEXT_FILE_MAX_BYTES = 15 * 1024 * 1024;
+// Text files are cleaned whole before splitting, window by window. In a Worker the stored file, the cleaned copy, base64 and the reply
+// all count against 128 MB, so text is capped well below the 100 MB file limit.
+export const TEXT_FILE_MAX_BYTES = 10 * 1024 * 1024;
 export const FILE_URI_SCHEME = "houzs-hub-file";
 
 export type ImageItem = { type: "image"; data: string; mimeType: string };
@@ -40,10 +41,11 @@ export type FileInput = {
 const EMBEDDABLE_IMAGE = /^image\/(jpeg|png|webp|gif)$/;
 const megabytes = (byteCount: number): string => (byteCount / 1024 / 1024).toFixed(1);
 
+// Encoded in pieces of a multiple of 3 bytes, so the whole file never sits in memory twice as a binary string and base64.
 export function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
+  const pieces: string[] = [];
+  for (let i = 0; i < bytes.length; i += 0x6000) pieces.push(btoa(String.fromCharCode(...bytes.subarray(i, i + 0x6000))));
+  return pieces.join("");
 }
 
 // The iPhone app cannot download a name with %, spaces or non-ASCII, so names are never percent-encoded.
