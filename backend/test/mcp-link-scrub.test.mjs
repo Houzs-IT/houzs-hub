@@ -410,7 +410,7 @@ test("e-mail files: quoted-printable and base64 text parts are decoded, cleaned 
   assert.match(out, new RegExp(`Reset: ${LINK_WITHHELD.replace(/[()]/g, "\\$&")} \u00e9t\u00e9`));
   assert.ok(out.includes(BODY_WITHHELD));
   assert.doesNotMatch(out, /AbCd|987654|Q1w2E3|not base64/);
-  assert.equal((out.match(/Content-Transfer-Encoding: 8bit/g) ?? []).length, 3);
+  assert.equal((out.match(/Content-Transfer-Encoding: 8bit/g) ?? []).length, 2);
   assert.match(out, /Content-Type: text\/html; charset=utf-8\r\n/);
   assert.ok(out.includes("Content-Type: image/png\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--b1--"));
   const plain = new TextEncoder().encode("Subject: hi\r\n\r\nnothing here\r\n");

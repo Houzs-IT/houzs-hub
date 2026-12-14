@@ -21,7 +21,7 @@ const NAMED_ENTITY: Record<string, string> = { quot: '"', apos: "'", lt: "<", gt
 const LABEL_WORDS = "(?:meeting[ \\t]{0,3})?pass[ \\t]{0,3}code|(?:meeting[ \\t]{0,3})?password|host[ \\t]{0,3}key|phone[ \\t]{0,3}conference[ \\t]{0,3}id|kata[ \\t]{0,3}laluan|pin|\\u5bc6\\u7801";
 // Explicit separators (colon, "=" with a space, a dash) come first; then "is", a line break, or only spaces. Every part is bounded,
 // so one try costs a constant amount wherever it starts.
-const LABEL_SEPARATOR = "[ \\t]{0,8}[:\\uff1a][ \\t]{0,8}(?:(?:\\r\\n?|\\n)[ \\t]{0,8}){0,3}|[ \\t]{0,8}=[ \\t]{1,8}|[ \\t]{1,8}=[ \\t]{0,8}|[ \\t]{1,8}[-\\u2013\\u2014][ \\t]{0,8}|[ \\t]{1,8}is[ \\t]{1,8}|[ \\t]{0,8}(?:(?:\\r\\n?|\\n)[ \\t]{0,8}){1,3}|[ \\t]{1,8}";
+const LABEL_SEPARATOR = "[ \\t]{0,8}[:\\uff1a][ \\t]{0,8}(?:(?:\\r\\n?|\\n|\\\\[nr])[ \\t]{0,8}){0,3}|[ \\t]{0,8}=[ \\t]{1,8}|[ \\t]{1,8}=[ \\t]{0,8}|[ \\t]{1,8}[-\\u2013\\u2014][ \\t]{0,8}|[ \\t]{1,8}is[ \\t]{1,8}|[ \\t]{0,8}(?:(?:\\r\\n?|\\n|\\\\[nr])[ \\t]{0,8}){1,3}|[ \\t]{1,8}";
 const VALUE_CHARS = "[^\\s\"'\\\\,;<>()]";
 // A quoted value, digit groups up to "#", or one word (its first 64 characters; an accepted value is then taken to its end).
 const LABEL_VALUE = `"[^"\\n,:{}[\\]]{1,40}"|'[^'\\n,:{}[\\]]{1,40}'|\\u201c[^\\u201d\\n]{1,40}\\u201d|\\d{1,20}(?: \\d{1,20}){0,10}#?(?![A-Za-z0-9])|${VALUE_CHARS}{1,64}`;
@@ -29,7 +29,9 @@ const VALUE_REST = new RegExp(`${VALUE_CHARS}*`, "y");
 // A second short part of the same code ("Ab3 cD"): it has a digit or mixed case, checked case-sensitively.
 const SECOND_PART = new RegExp(`^ (${VALUE_CHARS}{1,20})(?!${VALUE_CHARS})`);
 const LABEL_ONLY = new RegExp(`^(?:${LABEL_WORDS})[:\\uff1a]?$`, "i");
-const SECRET_LABEL = new RegExp(`(?<![a-z])(${LABEL_WORDS})(?![a-z])(${LABEL_SEPARATOR})(${LABEL_VALUE})`, "gi");
+const DIGIT_REST = /(?: \d{1,20})*#?/y;
+// A label starts a word, or follows a literal \n, \r or \t escape (iCalendar text, JSON read as text), but not an escaped backslash.
+const SECRET_LABEL = new RegExp(`(?:(?<=(?<!\\\\)\\\\[nrt])|(?<![a-z]))(${LABEL_WORDS})(?![a-z])(${LABEL_SEPARATOR})(${LABEL_VALUE})`, "gi");
 const PROSE_WORDS = new Set("expiring|expiry|must|click|reset|changed|change|required|require|requires|please|expired|expire|expires|updated|update|sent|send|below|above|here|there|will|should|would|could|cannot|again|policy|manager|protected|protection|enabled|disabled|incorrect|invalid|wrong|forgot|forgotten|field|fields|needed|needs|need|optional|blank|empty|none|same|reuse|length|strength|strong|weak|login|account|email|user|users|form|page|link|this|that|with|from|have|been|then|when|your|their|only|also|into|after|before|does|done|still|later|first|again|given|shown|hidden|entered|enter|typed|saved|stored|lock|locked|unlock|rules|rule|history|hint|prompt|screen|dialog|button|reader|holder|code|codes|number|issue|issues|problem|problems|work|works|working|fails|failed|error|errors|isnt|wasnt|dont|doesnt".split("|"));
 export const MEETING_CONTEXT = /meeting[ \t]{0,3}id|conference[ \t]{0,3}id|zoom\.us\/|zoommtg:|teams\.(microsoft|live)\.com|meet\.google\.com|webex\.com/i;
 export const VALUE_WITHHELD = "(withheld)";
@@ -169,15 +171,23 @@ function scrubLabelledSecrets(said: string, meetingSeen: boolean): string {
     // A rejected value may itself be the next label ("Passcode: Passcode: 1"), so the search resumes just after this one.
     SECRET_LABEL.lastIndex = match.index + 1;
     if (/^pin$/i.test(label) && !hasMeeting) continue;
-    const code = value.replace(/[.!?]+$/, "");
+    // A 64-character match is the start of a longer word: it is judged as it is (no trimming) and only taken to its end once
+    // accepted, so a rejected label never scans past its own match.
+    const isWordStart = value.length === 64;
+    const code = isWordStart ? value : value.replace(/[.!?]+$/, "");
     let end = match.index + whole.length;
     if (!looksLikeCode(code, /[:\uff1a=\-\u2013\u2014]/.test(separator), said.slice(end, end + 40))) continue;
-    if (code === value && value.length === 64) {
+    let tail = value.slice(code.length);
+    if (isWordStart) {
       VALUE_REST.lastIndex = end;
-      end += VALUE_REST.exec(said)?.[0].length ?? 0;
+      const rest = VALUE_REST.exec(said)?.[0] ?? "";
+      end += rest.length;
+      tail = /[.!?]+$/.exec(rest)?.[0] ?? "";
+    } else if (/^\d[\d ]*#?$/.test(value) && !value.endsWith("#")) {
+      DIGIT_REST.lastIndex = end;
+      end += DIGIT_REST.exec(said)?.[0].length ?? 0;
     }
     SECRET_LABEL.lastIndex = end;
-    let tail = value.slice(code.length);
     const second = tail ? null : SECOND_PART.exec(said.slice(end, end + 22));
     if (second && /\d|[a-z][A-Z]/.test(second[1])) {
       end += second[0].length;
@@ -200,7 +210,8 @@ export const RUN_CAP = 8 * 1024;
 const LONG_RUN_SECRET = /pwd|pass|token|code|key|sig/i;
 const LONG_RUN_SIGN_IN = /reset|forgot|invite|invitation|magic|verif|confirm|activat|onetime|otp|sso|signin|login|callback|accept|[?&#;](?:jwt|zak|oobcode|auth|sso)=/i;
 const DATA_IMAGE_HEAD = /^data:image\/[a-z0-9.+-]{1,40};base64,/i;
-const OPAQUE_PIECE = /[A-Za-z0-9_\-.~+]{16,}/g;
+const OPAQUE_PIECE = /[A-Za-z0-9_\-.~+]{16,64}/g;
+export const LONG_RUN_CHUNK = 64 * 1024;
 const hasOpaquePiece = (chunk: string): boolean => {
   OPAQUE_PIECE.lastIndex = 0;
   for (let match = OPAQUE_PIECE.exec(chunk); match; match = OPAQUE_PIECE.exec(chunk)) if (/[a-z]/i.test(match[0]) && /\d/.test(match[0])) return true;
@@ -235,9 +246,10 @@ export class LongRunCheck {
   }
 }
 
+// Fed in overlapping chunks: no pattern ever runs over the whole of a multi-megabyte run.
 const isLongRunWithheld = (run: string): boolean => {
   const check = new LongRunCheck();
-  check.feed(run);
+  for (let at = 0; at < run.length; at += LONG_RUN_CHUNK) check.feed(run.slice(at, at + LONG_RUN_CHUNK + 8));
   return check.shouldWithhold;
 };
 

@@ -1,23 +1,23 @@
 // An e-mail file is cleaned part by part: quoted-printable and base64 text bodies are decoded first (an encoded link or
 // passcode would slip past otherwise) and sent decoded as 8bit UTF-8. A text body that cannot be decoded cleanly is withheld.
 import { MEETING_CONTEXT, scrubLinksInText } from "./link-scrub.ts";
-import { isTextFile, textWindowEnd } from "./text-file-scrub.ts";
+import { isTextFile, oneByteText, textWindowEnd } from "./text-file-scrub.ts";
 
 const EML_EXTENSION = /\.eml$/i;
 const EML_MIME = /^message\/rfc822/i;
 const MAX_DEPTH = 20;
 export const BODY_WITHHELD = "(withheld: this part could not be read to check it for passcodes and sign-in links)";
+// In text that could not be parsed as MIME, a block of base64 lines after a "Content-Transfer-Encoding: base64" header is withheld.
+const BASE64_HEADER = /^content-transfer-encoding:[ \t]*"?base64"?[ \t]*\r?$/gim;
+const HEADER_OR_BLANK_LINE = /^(?:[A-Za-z0-9-]{1,80}:|[ \t]|\r?$)/;
+const BASE64_LINE = /^[A-Za-z0-9+/=]{4,}\r?$/;
+const BASE64_BLOCK_LINES = 4;
 const ONE_BYTE_CHARSETS = /^(us-ascii|ascii|iso-8859-1|latin1|l1|windows-1252|cp1252)$/i;
 
 export const isEmlFile = (fileName: string, mimeType: string): boolean => EML_EXTENSION.test(fileName.trim()) || EML_MIME.test(mimeType.trim());
 
 type Headers = { contentType: string; boundary: string | null; charset: string | null; transferEncoding: string; fileName: string };
 
-function oneByteText(bytes: Uint8Array): string {
-  const chunks: string[] = [];
-  for (let at = 0; at < bytes.length; at += 8192) chunks.push(String.fromCharCode(...bytes.subarray(at, at + 8192)));
-  return chunks.join("");
-}
 
 function oneByteBytes(text: string): Uint8Array {
   const safe = text.replace(/[^\x00-\xff]/g, (char) => encodeURIComponent(char));
@@ -125,8 +125,48 @@ class EmlScrubber {
     this.meetingSeen = MEETING_CONTEXT.test(this.text);
   }
 
-  // Text left as it is stored (headers, 7bit / 8bit bodies, MIME lines): cleaned on a one-byte view, so other bytes map back unchanged.
+  // Searches stop at end, so a part never scans the rest of the file.
+  find(needle: string, from: number, end: number): number {
+    if (from >= end) return -1;
+    const at = this.text.slice(from, end).indexOf(needle);
+    return at < 0 ? -1 : from + at;
+  }
+
+  // Text left as it is stored (headers, 7bit / 8bit bodies, MIME lines, anything not parsed): cleaned on a one-byte view, so other
+  // bytes map back unchanged. A base64 block under a base64 header is withheld, so an encoded body never passes unchecked.
   keepCleaned(start: number, end: number): void {
+    if (end <= start) return;
+    const segment = this.text.slice(start, end);
+    let cursor = start;
+    BASE64_HEADER.lastIndex = 0;
+    for (let header = BASE64_HEADER.exec(segment); header; header = BASE64_HEADER.exec(segment)) {
+      let lineStart = this.nextLine(segment, header.index);
+      while (lineStart < segment.length && HEADER_OR_BLANK_LINE.test(this.lineAt(segment, lineStart))) lineStart = this.nextLine(segment, lineStart);
+      const blockStart = lineStart;
+      let lines = 0;
+      while (lineStart < segment.length && BASE64_LINE.test(this.lineAt(segment, lineStart))) {
+        lineStart = this.nextLine(segment, lineStart);
+        lines++;
+      }
+      BASE64_HEADER.lastIndex = Math.max(BASE64_HEADER.lastIndex, lineStart);
+      if (lines < BASE64_BLOCK_LINES) continue;
+      this.cleanText(cursor, start + blockStart);
+      this.replaceWith(`${BODY_WITHHELD}\r\n`);
+      cursor = start + lineStart;
+    }
+    this.cleanText(cursor, end);
+  }
+
+  nextLine(segment: string, from: number): number {
+    const lineEnd = segment.indexOf("\n", from);
+    return lineEnd < 0 ? segment.length : lineEnd + 1;
+  }
+
+  lineAt(segment: string, from: number): string {
+    return segment.slice(from, this.nextLine(segment, from)).replace(/\n$/, "");
+  }
+
+  cleanText(start: number, end: number): void {
     for (let windowStart = start; windowStart < end; ) {
       const windowEnd = textWindowEnd(this.text, windowStart, end);
       const stored = this.text.slice(windowStart, windowEnd);
@@ -157,9 +197,9 @@ class EmlScrubber {
   }
 
   entity(start: number, end: number, depth: number): void {
-    const crlf = this.text.indexOf("\r\n\r\n", start);
-    const lf = this.text.indexOf("\n\n", start);
-    const candidates = [crlf >= 0 && crlf < end ? crlf + 4 : -1, lf >= 0 && lf < end ? lf + 2 : -1].filter((at) => at >= 0);
+    const crlf = this.find("\r\n\r\n", start, end);
+    const lf = this.find("\n\n", start, end);
+    const candidates = [crlf >= 0 ? crlf + 4 : -1, lf >= 0 ? lf + 2 : -1].filter((at) => at >= 0);
     if (!candidates.length || depth > MAX_DEPTH) return this.keepCleaned(start, end);
     const bodyStart = Math.min(...candidates);
     const block = this.text.slice(start, bodyStart);
@@ -168,18 +208,35 @@ class EmlScrubber {
       this.keepCleaned(start, bodyStart);
       return this.multipart(bodyStart, end, headers.boundary, depth);
     }
-    if (headers.contentType === "message/rfc822") {
+    const isEncoded = headers.transferEncoding === "quoted-printable" || headers.transferEncoding === "base64";
+    if (headers.contentType === "message/rfc822" && !isEncoded) {
       this.keepCleaned(start, bodyStart);
       return this.entity(bodyStart, end, depth + 1);
     }
-    if (headers.transferEncoding !== "quoted-printable" && headers.transferEncoding !== "base64") return this.keepCleaned(start, end);
+    if (!isEncoded) return this.keepCleaned(start, end);
     const body = this.text.slice(bodyStart, end);
     const decoded = headers.transferEncoding === "base64" ? decodeBase64(body) : decodeQuotedPrintable(body);
-    const isText = headers.contentType.startsWith("text/") || (decoded !== null && isTextFile(headers.fileName, headers.contentType, decoded));
-    if (!isText) return this.keepCleaned(start, end);
-    const bodyText = decoded ? decodeCharset(decoded, headers.charset) : null;
     const ending = /\r\n$/.test(block) ? "\r\n" : "\n";
-    this.replaceWith(decodedHeaders(this.text.slice(start, bodyStart)));
+    // Base64 that does not decode cannot be checked: its body is withheld whatever its type.
+    if (decoded === null) {
+      this.keepCleaned(start, bodyStart);
+      return this.replaceWith(`${BODY_WITHHELD}${ending}`);
+    }
+    if (headers.contentType === "message/rfc822") {
+      this.replaceWith(decodedHeaders(block));
+      this.pieces.push(scrubEml(decoded, depth + 1));
+      this.hasChanged = true;
+      return;
+    }
+    const isText = headers.contentType.startsWith("text/") || isTextFile(headers.fileName, headers.contentType, decoded);
+    if (!isText) {
+      // Decoded and found binary (an image, a PDF): the stored body goes out as it is.
+      this.keepCleaned(start, bodyStart);
+      this.pieces.push(this.bytes.subarray(bodyStart, end));
+      return;
+    }
+    const bodyText = decodeCharset(decoded, headers.charset);
+    this.replaceWith(decodedHeaders(block));
     if (bodyText === null) this.replaceWith(`${BODY_WITHHELD}${ending}`);
     else this.addDecoded(bodyText);
   }
@@ -188,11 +245,11 @@ class EmlScrubber {
     const delimiter = `--${boundary}`;
     let cursor = start;
     let partStart = -1;
-    for (let at = this.text.indexOf(delimiter, start); at >= 0 && at < end; at = this.text.indexOf(delimiter, at + delimiter.length)) {
+    for (let at = this.find(delimiter, start, end); at >= 0; at = this.find(delimiter, at + delimiter.length, end)) {
       const isLineStart = at === start || this.text[at - 1] === "\n";
       if (!isLineStart) continue;
-      const lineEnd = this.text.indexOf("\n", at);
-      const afterLine = lineEnd < 0 || lineEnd >= end ? end : lineEnd + 1;
+      const lineEnd = this.find("\n", at, end);
+      const afterLine = lineEnd < 0 ? end : lineEnd + 1;
       // The line break before a delimiter belongs to the delimiter.
       const bodyEnd = at > start && this.text[at - 1] === "\n" ? at - (this.text[at - 2] === "\r" ? 2 : 1) : at;
       if (partStart < 0) this.keepCleaned(cursor, bodyEnd);
@@ -210,9 +267,11 @@ class EmlScrubber {
   }
 }
 
-export function scrubEmlBytes(bytes: Uint8Array): Uint8Array {
+export const scrubEmlBytes = (bytes: Uint8Array): Uint8Array => scrubEml(bytes, 0);
+
+function scrubEml(bytes: Uint8Array, depth: number): Uint8Array {
   const scrubber = new EmlScrubber(bytes);
-  scrubber.entity(0, bytes.length, 0);
+  scrubber.entity(0, bytes.length, depth);
   if (!scrubber.hasChanged) return bytes;
   const out = new Uint8Array(scrubber.pieces.reduce((total, piece) => total + piece.length, 0));
   let offset = 0;
