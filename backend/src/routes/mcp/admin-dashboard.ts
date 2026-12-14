@@ -16,12 +16,13 @@ import {
 import { isMcpAdmin, mcpAppRoutes, readEndpoint } from "./connector";
 import { NO_GUIDE_NOTE } from "../../services/mcp/howto";
 import { EXPORT_ROW_CAP, RATE_LIMITS } from "../../services/mcp/daily-tools";
-import { ACTION_TTL_MS, mcpActionStore, setActionSwitches, SWITCH_KEYS, switchAuditEntries, WRITE_LIMITS } from "../../services/mcp/write-actions";
-import { auditMany } from "../../services/audit";
+import { ACTION_TTL_MS, mcpActionStore, setActionSwitches, SWITCH_KEYS, WRITE_LIMITS } from "../../services/mcp/write-actions";
+import { actorOf, clientIp, markAudited } from "../../services/audit";
 import { HIGH_SWITCH, MODULE_LABELS, moduleSwitchKey, WRITE_CATALOG, WRITE_MODULES } from "../../services/mcp/write-catalog";
-import { connectorUrl, denyUnlessAdmin, iso, num, readText, type HonoEnv } from "./admin-shared";
+import { connectorUrl, denyUnlessAdmin, iso, num, readText, sameOriginWrites, type HonoEnv } from "./admin-shared";
 
 const dashboard = new Hono<HonoEnv>();
+dashboard.use("/admin/*", sameOriginWrites);
 
 dashboard.get("/admin/overview", async (c) => {
   const denied = denyUnlessAdmin(c);
@@ -132,13 +133,17 @@ function denyUnlessSwitchAdmin(c: Context<HonoEnv>): Response | null {
   return denyUnlessAdmin(c);
 }
 
-async function applySwitches(c: Context<HonoEnv>, keys: readonly string[], enabled: boolean, note: string | null): Promise<Response> {
+async function applySwitches(c: Context<HonoEnv>, keys: readonly string[], enabled: boolean, expected: readonly string[] | null, note: string | null): Promise<Response> {
   const db = mcpDbOf(c.get("db"));
-  const changes = await setActionSwitches(db, keys, enabled, c.get("user").id);
-  // Always called: it also keeps the catch-all request row away, so a switch already in place leaves no row at all.
-  await auditMany(c, switchAuditEntries(changes, note));
-  return c.json({ ok: true, changed: changes.map((change) => change.key), actions: await actionsState(db) });
+  const outcome = await setActionSwitches(db, { keys, enabled, expected, actor: actorOf(c), note, ip: clientIp(c) });
+  markAudited(c);
+  if (!outcome.matches) {
+    return c.json({ error: "The switches changed since you opened this. Check the list again.", code: "switches_changed", wouldChange: outcome.wouldChange, actions: await actionsState(db) }, 409);
+  }
+  return c.json({ ok: true, changed: outcome.changes.map((change) => change.key), actions: await actionsState(db) });
 }
+
+const asKeyList = (value: unknown): string[] | null => (Array.isArray(value) && value.every((key) => typeof key === "string") ? (value as string[]) : null);
 
 dashboard.post("/admin/actions", async (c) => {
   const denied = denyUnlessSwitchAdmin(c);
@@ -146,17 +151,19 @@ dashboard.post("/admin/actions", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { key?: unknown; enabled?: unknown };
   const key = typeof body.key === "string" ? body.key : "";
   if (!SWITCH_KEYS.includes(key) || typeof body.enabled !== "boolean") return c.json({ error: `key must be one of ${SWITCH_KEYS.join(", ")} and enabled true or false` }, 400);
-  return applySwitches(c, [key], body.enabled, null);
+  return applySwitches(c, [key], body.enabled, null, null);
 });
 
-// Every switch on the page (main, each module, high-risk) in one statement. The person's yes, their own permissions,
-// Approve for high-risk actions and the daily limits are untouched.
+// Every switch on the page (main, each module, high-risk) in one statement, and only if the switches it would change
+// are exactly the ones the admin was shown (expected). The person's yes, their own permissions, Approve for high-risk
+// actions and the daily limits are untouched.
 dashboard.post("/admin/actions/all", async (c) => {
   const denied = denyUnlessSwitchAdmin(c);
   if (denied) return denied;
-  const body = (await c.req.json().catch(() => ({}))) as { enabled?: unknown };
-  if (typeof body.enabled !== "boolean") return c.json({ error: "enabled must be true or false" }, 400);
-  return applySwitches(c, SWITCH_KEYS, body.enabled, body.enabled ? "Turn all on" : "Turn all off");
+  const body = (await c.req.json().catch(() => ({}))) as { enabled?: unknown; expected?: unknown };
+  const expected = asKeyList(body.expected);
+  if (typeof body.enabled !== "boolean" || !expected) return c.json({ error: "enabled must be true or false, and expected the list of switch keys you were shown" }, 400);
+  return applySwitches(c, SWITCH_KEYS, body.enabled, expected, body.enabled ? "Turn all on" : "Turn all off");
 });
 
 async function grant(c: Context<HonoEnv>, userId: number): Promise<void> {

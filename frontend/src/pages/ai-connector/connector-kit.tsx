@@ -10,7 +10,7 @@ export async function call<T>(path: string, init?: RequestInit): Promise<T> {
     location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
     return new Promise<T>(() => {});
   }
-  if (!response.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
+  if (!response.ok) throw Object.assign(new Error(payload.error ?? `Request failed (${response.status})`), { status: response.status });
   return payload as T;
 }
 export const hub = {

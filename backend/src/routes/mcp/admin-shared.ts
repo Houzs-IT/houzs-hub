@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { createMiddleware } from "hono/factory";
 import type { DevApp } from "../../types";
 import { isMcpAdmin } from "./connector";
 
@@ -13,3 +14,14 @@ export function denyUnlessAdmin(c: Context<HonoEnv>): Response | null {
 }
 
 export const connectorUrl = (c: Context<HonoEnv>): string => `${new URL(c.req.url).origin}/api/mcp`;
+
+// Admin changes only from the hub's own pages: Sec-Fetch-Site when the browser sends it (it survives the dev proxy),
+// else Origin, which must be this host. A request with neither is refused.
+export const sameOriginWrites = createMiddleware<HonoEnv>(async (c, next) => {
+  if (c.req.method === "GET" || c.req.method === "HEAD" || c.req.method === "OPTIONS") return next();
+  const fetchSite = c.req.header("Sec-Fetch-Site");
+  const origin = c.req.header("Origin");
+  const isOwnPage = fetchSite ? fetchSite === "same-origin" : origin === new URL(c.req.url).origin;
+  if (!isOwnPage) return c.json({ error: "Admin changes must come from the hub's own AI Connector page." }, 403);
+  await next();
+});
