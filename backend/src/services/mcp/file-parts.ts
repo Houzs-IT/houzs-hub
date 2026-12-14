@@ -1,8 +1,11 @@
 import { PDFDocument } from "pdf-lib";
+import { isTextFile, scrubTextFileBytes } from "./link-scrub.ts";
 
 // A file tool answers with the file itself, never a link. Over 10 MB it comes in parts; over 100 MB it is refused.
 export const PART_MAX_BYTES = 10 * 1024 * 1024;
 export const FILE_MAX_BYTES = 100 * 1024 * 1024;
+// Text files are cleaned of meeting passcodes and sign-in links whole, before splitting; the decoded copies must fit the Worker's 128 MB memory.
+export const TEXT_FILE_MAX_BYTES = 15 * 1024 * 1024;
 export const FILE_URI_SCHEME = "houzs-hub-file";
 
 export type ImageItem = { type: "image"; data: string; mimeType: string };
@@ -105,10 +108,15 @@ const outOfRange = (part: number, parts: number, name: string): FilePart => ({
 });
 
 export async function filePart(input: FileInput): Promise<FilePart> {
-  const size = input.bytes.byteLength;
   const mimeType = input.mimeType.toLowerCase();
   const fileName = safeFileName(input.fileName);
-  if (size > FILE_MAX_BYTES) return { ok: false, status: 413, message: `${fileName} is ${megabytes(size)} MB, over the ${megabytes(FILE_MAX_BYTES)} MB the connector can send. It is not sent.` };
+  if (input.bytes.byteLength > FILE_MAX_BYTES) return { ok: false, status: 413, message: `${fileName} is ${megabytes(input.bytes.byteLength)} MB, over the ${megabytes(FILE_MAX_BYTES)} MB the connector can send. It is not sent.` };
+  const isText = isTextFile(input.fileName, mimeType);
+  if (isText && input.bytes.byteLength > TEXT_FILE_MAX_BYTES) {
+    return { ok: false, status: 413, message: `${fileName} is a ${megabytes(input.bytes.byteLength)} MB text file, over the ${megabytes(TEXT_FILE_MAX_BYTES)} MB of text the connector can check and send. Open it in the hub instead.` };
+  }
+  input = isText ? { ...input, bytes: scrubTextFileBytes(input.bytes) } : input;
+  const size = input.bytes.byteLength;
   const base = { fileName, mimeType, size };
   const uriFor = (name: string) => fileUri(input.uriKind, input.uriId, name);
   if (size <= PART_MAX_BYTES) {

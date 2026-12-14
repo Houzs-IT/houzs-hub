@@ -11,6 +11,7 @@ import { HOWTO_INSTRUCTIONS, howtoPromptText } from "../../../services/mcp/howto
 import { WRITE_LIMITS } from "../../../services/mcp/write-actions";
 import { rolePromptText } from "../../../services/mcp/visibility";
 import { hasMcpAccess, resolveAccessToken } from "../../../services/mcp/store";
+import { scrubLinksInText } from "../../../services/mcp/link-scrub";
 import { oauthRoutes } from "./oauth";
 import { callTool, runTool, allowedFor, NO_SWITCHES, visibleTools, visiblePrompts, ALL_PROMPTS, readEndpoint, setMcpApp, mcpAppRoutes, MAX_RESULT_CHARS } from "./tools";
 import { originOf, isMcpAdmin, firstText, unquoted, type HonoEnv, type Identity, type ToolResult } from "./shared";
@@ -74,7 +75,7 @@ async function handleRpc(c: Context<HonoEnv>, store: McpDb, id: Identity, token:
       const visible = visiblePrompts(id.user).some((x) => x.name === promptName);
       const promptBody = !visible ? null : promptName === DAILY_BRIEF_PROMPT.name ? DAILY_BRIEF_TEXT : (promptText(promptName, promptArgs) ?? rolePromptText(promptName, promptArgs) ?? howtoPromptText(promptName, promptArgs));
       if (promptBody === null) return { jsonrpc: "2.0", id: rpcRequest.id ?? null, error: { code: -32602, message: `Unknown prompt: ${promptName}` } };
-      return reply({ description: ALL_PROMPTS.find((x) => x.name === promptName)?.description ?? "", messages: [{ role: "user", content: { type: "text", text: promptBody } }] });
+      return reply({ description: ALL_PROMPTS.find((x) => x.name === promptName)?.description ?? "", messages: [{ role: "user", content: { type: "text", text: scrubLinksInText(promptBody) } }] });
     }
     default:
       if (rpcRequest.id === undefined || rpcRequest.id === null || (rpcRequest.method ?? "").startsWith("notifications/")) return null;

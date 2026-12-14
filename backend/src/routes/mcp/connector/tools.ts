@@ -7,6 +7,7 @@ import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET
 import { buildDailyBrief, cleanList, cleanSystems, DAILY_BRIEF_PROMPT, dayCount, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, TICKET_PRIORITY_FILTERS, TICKET_STATUS_FILTERS, TICKET_TYPE_FILTERS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
 import { periodWindow, PERIODS, ROUND4_TOOLS, runRound4Tool } from "../../../services/mcp/period-tools";
 import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
+import { scrubToolResult } from "../../../services/mcp/link-scrub";
 import { HOWTO_PROMPTS, HOWTO_TOOLS, isHowtoTool, redactQuestion, runHowtoTool, NO_GUIDE_NOTE } from "../../../services/mcp/howto";
 import { annotatedHtml, mayUse, noPermissionText, resolveShot, SHOW_ME_TOOL, showMeContent, showMeText } from "../../../services/mcp/show-me";
 import { aiConnectorActor, armConfirmedAction, canActAtAll, cancelAction, confirmAction, listWriteActions, MCP_ACTION_HEADER, mcpActionStore, proposeChange, type ActionDeps, type ProposeOutcome } from "../../../services/mcp/write-actions";
@@ -775,6 +776,7 @@ export async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, 
     outcome = { result: text(GENERIC_FAILURE, true), status: 500, note: "error", target: "" };
   }
   outcome = { ...outcome, result: markQuoted(name, publicFailure(outcome.result, outcome.status, [LIMITER_DOWN])) };
+  outcome = { ...outcome, result: scrubToolResult(outcome.result) };
   const done = logCall(store, { tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target: outcome.target, status: outcome.status, ok: !outcome.result.isError, note: outcome.note, ms: Date.now() - startedAtMs });
   try {
     c.executionCtx.waitUntil(done);
