@@ -3,7 +3,7 @@ import { Button, hub } from "./connector-kit";
 import type { ActionsState } from "./connector-kit";
 
 const MAIN_SWITCH = "actions_enabled";
-const MAIN_LABEL = "Allow AI actions (the main switch)";
+const MAIN_LABEL = "Allow AI actions";
 const STALE = "The switches changed since you opened this. Check the list again.";
 
 // One request flips the main switch and every switch below it; the backend writes all or none, and refuses (409) when
@@ -16,7 +16,7 @@ export default function TurnAllSwitches({ a, busy, reload }: { a: ActionsState; 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const switches = [{ key: MAIN_SWITCH, label: MAIN_LABEL, enabled: a.enabled }, ...a.list];
+  const switches = [{ key: MAIN_SWITCH, label: MAIN_LABEL, enabled: a.enabled }, ...a.list.map((x) => ({ key: x.key, label: x.name ?? x.label, enabled: x.enabled }))];
   const labelOf = (key: string) => switches.find((x) => x.key === key)?.label ?? key;
   const toChange = switches.filter((x) => x.enabled !== turningOn);
   const allOn = switches.every((x) => x.enabled);

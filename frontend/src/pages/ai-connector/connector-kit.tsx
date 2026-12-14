@@ -44,7 +44,9 @@ export type Overview = {
   staff: Person[];
   actions?: ActionsState;
 };
-export type ActionsState = { enabled: boolean; perDay: number; perDayHigh?: number; confirmMinutes: number; list: { key: string; label: string; hint?: string; enabled: boolean }[] };
+export type ActionSwitch = { key: string; label: string; name?: string; changes?: string; needs?: string; isHighRisk?: boolean; hint?: string; enabled: boolean };
+export type ActionsState = { enabled: boolean; perDay: number; perDayHigh?: number; confirmMinutes: number; list: ActionSwitch[] };
+export type SwitchChange = { id: string; at: string | null; by: string; key: string; name: string; before: boolean; after: boolean; note: string };
 export type LeakRow = { path: string; outcome: "opened" | "refused" | "error"; status: number; hidden: string[]; sensitive: string[] };
 
 export const CARD = "card";

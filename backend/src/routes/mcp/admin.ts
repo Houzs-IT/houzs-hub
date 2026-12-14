@@ -16,6 +16,7 @@ import {
 } from "../../services/mcp/store";
 import { isMcpAdmin } from "./connector";
 import dashboardRoute from "./admin-dashboard";
+import switchHistoryRoute from "./admin-switch-history";
 import approvalsRoute from "./approvals";
 import { connectorUrl, iso, readText, type HonoEnv } from "./admin-shared";
 
@@ -126,6 +127,7 @@ app.post("/consent/:id", async (c) => {
 });
 
 app.route("/", dashboardRoute);
+app.route("/", switchHistoryRoute);
 
 export { analyseBody, type LeakRow } from "./admin-dashboard";
 

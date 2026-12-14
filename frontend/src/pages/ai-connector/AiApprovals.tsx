@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, Section, hub, when } from "./connector-kit";
+import { Button, Empty, Section, hub, when } from "./connector-kit";
 
 type ApprovalState = "waiting" | "expired" | "approved" | "failed" | "rejected";
 type Approval = {
@@ -32,7 +32,8 @@ function Values({ label, values }: { label: string; values: unknown }) {
 }
 
 // High-risk changes an AI app proposed for you. Nothing ran yet: Approve does it once, as you, through the hub's own screens' rules.
-export default function AiApprovals() {
+// showEmpty: the admin layout always shows this section, with a line when nothing is waiting.
+export default function AiApprovals({ showEmpty = false }: { showEmpty?: boolean }) {
   const [approvals, setApprovals] = useState<Approval[] | null>(null);
   const [hours, setHours] = useState(24);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -69,8 +70,9 @@ export default function AiApprovals() {
     }
   };
 
-  if (!approvals || approvals.length === 0) return null;
-  const waiting = approvals.filter((approval) => approval.state === "waiting").length;
+  if (!showEmpty && (!approvals || approvals.length === 0)) return null;
+  const shownApprovals = approvals ?? [];
+  const waiting = shownApprovals.filter((approval) => approval.state === "waiting").length;
   return (
     <div id="approvals">
       <Section title={`AI actions waiting for your approval${waiting ? ` (${waiting})` : ""}`} sub={`High-risk changes an AI app proposed for you. Nothing has been done yet: Approve carries it out once, as you; Reject or ${hours} hours without an answer changes nothing.`}>
@@ -79,8 +81,9 @@ export default function AiApprovals() {
             {message.text}
           </div>
         )}
+        {shownApprovals.length === 0 && <Empty>{approvals ? "Nothing is waiting for your approval." : "Loading…"}</Empty>}
         <ul className="divide-y divide-line">
-          {approvals.map((approval) => (
+          {shownApprovals.map((approval) => (
             <li key={approval.id} className="space-y-2 px-4 py-3 sm:px-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="font-medium text-ink">
