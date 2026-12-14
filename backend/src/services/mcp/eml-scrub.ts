@@ -7,11 +7,12 @@ const EML_EXTENSION = /\.eml$/i;
 const EML_MIME = /^message\/rfc822/i;
 const MAX_DEPTH = 20;
 export const BODY_WITHHELD = "(withheld: this part could not be read to check it for passcodes and sign-in links)";
-// In text that could not be parsed as MIME, a block of base64 lines after a "Content-Transfer-Encoding: base64" header is withheld.
-const BASE64_HEADER = /^content-transfer-encoding:[ \t]*"?base64"?[ \t]*\r?$/gim;
-const HEADER_OR_BLANK_LINE = /^(?:[A-Za-z0-9-]{1,80}:|[ \t]|\r?$)/;
-const BASE64_LINE = /^[A-Za-z0-9+/=]{4,}\r?$/;
-const BASE64_BLOCK_LINES = 4;
+// In text that could not be parsed as MIME, base64 lines after a "Content-Transfer-Encoding: base64" header are withheld
+// when any of them is long enough to hold a passcode ("Passcode: 987654" is 24 characters of base64).
+const BASE64_HEADER = /^content-transfer-encoding[ \t]*:[ \t]*"?base64"?[ \t]*\r?$/gim;
+const HEADER_OR_BLANK_LINE = /^(?:[A-Za-z0-9-]{1,80}[ \t]*:|[ \t]|\r?$)/;
+const BASE64_LINE = /^[A-Za-z0-9+/=]{4,}[ \t]*\r?$/;
+const BASE64_MIN_SECRET_LINE = 16;
 const ONE_BYTE_CHARSETS = /^(us-ascii|ascii|iso-8859-1|latin1|l1|windows-1252|cp1252)$/i;
 
 export const isEmlFile = (fileName: string, mimeType: string): boolean => EML_EXTENSION.test(fileName.trim()) || EML_MIME.test(mimeType.trim());
@@ -27,12 +28,12 @@ function oneByteBytes(text: string): Uint8Array {
 
 function readHeaders(block: string): Headers {
   const unfolded = block.replace(/\r?\n[ \t]+/g, " ");
-  const typeLine = /^content-type:[ \t]*([^\r\n]*)/im.exec(unfolded)?.[1] ?? "text/plain";
+  const typeLine = /^content-type[ \t]*:[ \t]*([^\r\n]*)/im.exec(unfolded)?.[1] ?? "text/plain";
   return {
     contentType: (typeLine.split(";")[0] ?? "").trim().toLowerCase() || "text/plain",
     boundary: /boundary="?([^";\r\n]{1,200})"?/i.exec(typeLine)?.[1] ?? null,
     charset: /charset="?([^";\s]{1,40})"?/i.exec(typeLine)?.[1] ?? null,
-    transferEncoding: (/^content-transfer-encoding:[ \t]*([^\s;]+)/im.exec(unfolded)?.[1] ?? "7bit").toLowerCase(),
+    transferEncoding: (/^content-transfer-encoding[ \t]*:[ \t]*([^\s;]+)/im.exec(unfolded)?.[1] ?? "7bit").toLowerCase(),
     fileName: /(?:file)?name\*?="?([^";\r\n]{1,200})"?/i.exec(unfolded)?.[1] ?? "",
   };
 }
@@ -43,8 +44,8 @@ function decodedHeaders(block: string): string {
   const out: string[] = [];
   for (let at = 0; at < lines.length; at++) {
     const line = lines[at];
-    const isEncoding = /^content-transfer-encoding:/i.test(line);
-    const isType = /^content-type:/i.test(line);
+    const isEncoding = /^content-transfer-encoding[ \t]*:/i.test(line);
+    const isType = /^content-type[ \t]*:/i.test(line);
     if (!isEncoding && !isType) {
       out.push(line);
       continue;
@@ -145,13 +146,13 @@ class EmlScrubber {
       let lineStart = this.nextLine(segment, header.index);
       while (lineStart < segment.length && HEADER_OR_BLANK_LINE.test(this.lineAt(segment, lineStart))) lineStart = this.nextLine(segment, lineStart);
       const blockStart = lineStart;
-      let lines = 0;
-      while (lineStart < segment.length && BASE64_LINE.test(this.lineAt(segment, lineStart))) {
+      let hasLongLine = false;
+      for (let line = this.lineAt(segment, lineStart); lineStart < segment.length && BASE64_LINE.test(line); line = this.lineAt(segment, lineStart)) {
+        hasLongLine ||= line.trimEnd().length >= BASE64_MIN_SECRET_LINE;
         lineStart = this.nextLine(segment, lineStart);
-        lines++;
       }
       BASE64_HEADER.lastIndex = Math.max(BASE64_HEADER.lastIndex, lineStart);
-      if (lines < BASE64_BLOCK_LINES) continue;
+      if (!hasLongLine) continue;
       this.cleanText(cursor, start + blockStart);
       this.replaceWith(`${BODY_WITHHELD}\r\n`);
       cursor = start + lineStart;

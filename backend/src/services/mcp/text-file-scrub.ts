@@ -16,7 +16,6 @@ const TAIL_UNITS = 48;
 const FOLDED_EXTENSION = /\.(ics|vcf)$/i;
 const FOLDED_MIME = /^text\/(calendar|vcard|x-vcard)/i;
 const FOLDED_HEAD = /^(\ufeff)?BEGIN:(VCALENDAR|VCARD)/i;
-const FOLD = /\r?\n[ \t]/g;
 // Only the last few breaks of a window are tried as cuts, so a file of labels costs no more than any other.
 const CUT_TRIES = 64;
 
@@ -259,19 +258,49 @@ function scrubFolded(bytes: Uint8Array, encoding: Encoding): Uint8Array | null {
   } catch {
     return null;
   }
-  const unfolded = fileText.replace(FOLD, "");
+  const unfolded = unfold(fileText);
+  fileText = "";
   const meetingSeen = MEETING_CONTEXT.test(unfolded);
-  const pieces: Uint8Array[] = [];
-  let isCleaned = false;
+  // First pass: only the windows that changed are kept. Nothing is encoded unless something changed.
+  const cuts: number[] = [];
+  const changed = new Map<number, string>();
   for (let start = 0; start < unfolded.length; ) {
     const end = textWindowEnd(unfolded, start, unfolded.length);
     const windowText = unfolded.slice(start, end);
     const cleaned = scrubLinksInText(windowText, meetingSeen);
-    isCleaned ||= cleaned !== windowText;
-    pieces.push(encodeAs(cleaned, encoding));
+    if (cleaned !== windowText) changed.set(cuts.length, cleaned);
+    cuts.push(end);
     start = end;
   }
-  return isCleaned ? joinPieces(pieces) : bytes;
+  if (!changed.size) return bytes;
+  const pieces: Uint8Array[] = [];
+  for (let at = 0, start = 0; at < cuts.length; start = cuts[at++]) pieces.push(encodeAs(changed.get(at) ?? unfolded.slice(start, cuts[at]), encoding));
+  return joinPieces(pieces);
+}
+
+// Folds removed with a loop over line breaks: a global replace over millions of folds builds a large intermediate list.
+function unfold(text: string): string {
+  const groups: string[] = [];
+  let parts: string[] = [];
+  let partsLength = 0;
+  let from = 0;
+  for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) {
+    const next = text.charCodeAt(at + 1);
+    if (next !== 0x20 && next !== 0x09) continue;
+    const cut = at > from && text.charCodeAt(at - 1) === 0x0d ? at - 1 : at;
+    parts.push(text.slice(from, cut));
+    partsLength += cut - from;
+    from = at + 2;
+    if (partsLength >= WINDOW_BYTES) {
+      groups.push(parts.join(""));
+      parts = [];
+      partsLength = 0;
+    }
+  }
+  if (!groups.length && !parts.length) return text;
+  parts.push(text.slice(from));
+  groups.push(parts.join(""));
+  return groups.join("");
 }
 
 // UTF-8, UTF-16 (with or without a BOM) and one-byte files (Latin-1, Windows-1252) are cleaned; anything else is sent as stored.

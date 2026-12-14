@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scrubLinksInText, scrubReplyText, VALUE_WITHHELD } from "../src/services/mcp/link-scrub.ts";
+import { LINK_WITHHELD, scrubLinksInText, scrubReplyText, VALUE_WITHHELD } from "../src/services/mcp/link-scrub.ts";
 import { scrubTextFileBytes } from "../src/services/mcp/text-file-scrub.ts";
 import { BODY_WITHHELD, scrubEmlBytes } from "../src/services/mcp/eml-scrub.ts";
 import { TEXT_FILE_MAX_BYTES } from "../src/services/mcp/file-parts.ts";
@@ -101,4 +101,39 @@ test("e-mail files: broken structure fails closed for base64 bodies", () => {
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...Array.from({ length: 120 }, (_, at) => at)]).toString("base64");
   const image = `Content-Type: multipart/mixed; boundary=B\r\n\r\n--B\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\n\r\n${png}\r\n--B--\r\n`;
   assert.ok(decode(scrubEmlBytes(encode(image))).includes(png), "a decodable binary attachment is sent as stored");
+});
+
+test("e-mail files: short base64 bodies in broken mail are withheld; spaced headers and trailing blanks count", () => {
+  const short = b64("Passcode: 987654");
+  const cases = {
+    noBoundary: `Content-Type: multipart/mixed\r\n\r\n--B\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\n${short}\r\n--B--\r\n`,
+    wrongBoundary: `Content-Type: multipart/mixed; boundary=Z\r\n\r\n--B\r\nContent-Transfer-Encoding: base64\r\n\r\n${short}\r\n--B--\r\n`,
+    noBlankLine: `Content-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n${short}\r\n`,
+    spacedHeader: `Content-Type: multipart/mixed\r\n\r\n--B\r\nContent-Transfer-Encoding : base64\r\n\r\n${short}\r\n`,
+    trailingBlanks: `Content-Type: multipart/mixed\r\n\r\n--B\r\nContent-Transfer-Encoding: base64\r\n\r\n${short}  \t\r\n`,
+  };
+  for (const [name, eml] of Object.entries(cases)) {
+    const out = decode(scrubEmlBytes(encode(eml)));
+    assert.ok(!out.includes(short), name);
+    assert.ok(out.includes(BODY_WITHHELD), name);
+  }
+  const parsed = `Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding : base64\r\n\r\n${short}\r\n`;
+  assert.match(decode(scrubEmlBytes(encode(parsed))), new RegExp(`Passcode: ${VALUE_WITHHELD.replace(/[()]/g, "\\$&")}`));
+  const tiny = `Content-Type: multipart/mixed\r\n\r\n--B\r\nContent-Transfer-Encoding: base64\r\n\r\nT0s=\r\n`;
+  assert.equal(decode(scrubEmlBytes(encode(tiny))), tiny);
+});
+
+test("calendar files: folded every 13 bytes, unfolded without a global replace, cleaned the same", () => {
+  const ics = `BEGIN:VCALENDAR\r\nDESCRIPTION:Meeting ID: 1 Passcode: 98\r\n 7654${" x\r\n ".repeat(20000)}end\r\n`;
+  const out = decode(scrubTextFileBytes(encode(ics), "a.ics", "text/calendar"));
+  assert.match(out, new RegExp(`Passcode: ${VALUE_WITHHELD.replace(/[()]/g, "\\$&")}`));
+  assert.ok(!out.includes("\r\n "));
+  assert.ok(out.endsWith(" x x xend\r\n"));
+  const untouched = encode(`BEGIN:VCALENDAR\r\nSUMMARY:Lunch${" x\r\n ".repeat(20000)}\r\n`);
+  assert.equal(scrubTextFileBytes(untouched, "a.ics", "text/calendar"), untouched);
+});
+
+test("link scrub: a path with no host and a sign-in key is withheld", () => {
+  assert.equal(scrubLinksInText("Open /reset/Ab12Cd34Ef56Gh78Ij90 now"), `Open ${LINK_WITHHELD} now`);
+  assert.equal(scrubLinksInText("see /reset/password and /usr/local/bin"), "see /reset/password and /usr/local/bin");
 });

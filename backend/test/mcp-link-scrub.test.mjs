@@ -238,7 +238,7 @@ test("export_excel: cells and the sheet name go through the reply scrub before t
 test("memory: a text file at the cap, of each hostile shape, goes through filePart and the reply within a 60 MB heap", () => {
   const child = new URL("./support/scrub-memory-child.mjs", import.meta.url).pathname;
   const flags = process.execArgv.filter((flag) => flag.startsWith("--experimental") || flag.startsWith("--disable-warning"));
-  for (const shape of ["prose", "ampRun", "escRun", "midRuns", "labelsOnly", "emlQp", "emlBase64", "icsFold"]) {
+  for (const shape of ["prose", "ampRun", "escRun", "midRuns", "labelsOnly", "emlQp", "emlBase64", "icsFold", "icsFoldEvery13"]) {
     const run = spawnSync(process.execPath, ["--max-old-space-size=60", ...flags, "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", child, shape, String(TEXT_FILE_MAX_BYTES / 1024 / 1024)], { encoding: "utf8" });
     assert.equal(run.status, 0, `${shape}: ${run.stderr.slice(-400)}`);
     assert.ok(Number(run.stdout) > 5 * 1024 * 1024, shape);

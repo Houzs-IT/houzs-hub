@@ -110,7 +110,8 @@ function isSignInLink(view: string): boolean {
   return path.split("/").some(isOpaqueKey) || someParam(view, (_, valueStart) => isOpaqueKey(valueAt(view, valueStart)));
 }
 
-const looksLikeLink = (view: string): boolean => /:\/\/|^www\.|\?/i.test(view);
+// A path with no host ("/reset/<token>") counts too: the reader can put it after the hub's own address.
+const looksLikeLink = (view: string): boolean => /:\/\/|^www\.|^\/|\?/i.test(view);
 
 function dropPasscodes(link: string): string {
   const firstSeparator = link.search(/[?#]/);
