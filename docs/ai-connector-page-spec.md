@@ -1,6 +1,6 @@
 # AI Connector page: one look for every system (owner decision, 14 Dec 2026)
 
-All 7 systems (IT Support, HRIS, Connect, The Conts, Dream Crafter, Houzs, 2990, Hookka) get the same AI Connector admin page layout. Page text in English, following each repo's own wording rules.
+Every system (IT Support, HRIS, Connect, The Conts, Dream Crafter, Houzs, 2990, Hookka) get the same AI Connector admin page layout. Page text in English, following each repo's own wording rules.
 
 ## Layout, top to bottom
 1. **Card 1: master switch.** Title "Allow AI actions" with the master switch. Beside it, two buttons: "Turn all on" and "Turn all off".
