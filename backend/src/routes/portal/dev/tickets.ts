@@ -334,14 +334,14 @@ type Changes = {
 // Status and assignee changes are public timeline events; priority, type and module stay internal.
 // ponytail: the events insert and the ticket update are two statements without a
 // transaction; wrap them in db.transaction if a half-applied change is ever seen.
-async function applyChanges(c: Context<DevApp>, db: DB, ticket: Ticket, me: User, changes: Changes, at: string) {
+async function applyChanges(c: Context<DevApp>, db: DB, ticket: Ticket, actor: User, changes: Changes, at: string) {
   const patch: Partial<Ticket> = {};
   const auditEntries: AuditEntry[] = [];
   const auditChange = (action: string, before: Record<string, unknown>, after: Record<string, unknown>) =>
     auditEntries.push({ entity: "ticket", entityId: ticket.code, action, before, after });
   const events: (typeof schema.ticketEvents.$inferInsert)[] = [];
   const event = (kind: "assign" | "status" | "priority" | "type" | "module", visibility: "public" | "internal", fromValue: string | null, toValue: string | null) =>
-    events.push({ ticketId: ticket.id, kind, visibility, authorKind: "developer", authorName: me.name, userId: me.id, fromValue, toValue, createdAt: at });
+    events.push({ ticketId: ticket.id, kind, visibility, authorKind: "developer", authorName: actor.name, userId: actor.id, fromValue, toValue, createdAt: at });
   let publicTouch = false;
 
   if (changes.assigneeId !== undefined && changes.assigneeId !== ticket.assigneeId) {

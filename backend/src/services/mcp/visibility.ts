@@ -49,8 +49,6 @@ const LABEL: Record<string, string> = {
   accounts_edit: "Edit account ownership",
 };
 
-export { holdsNeeds };
-
 export function needLabel(name: string): string {
   const toolNeeds = TOOL_NEEDS[name];
   if (!toolNeeds) return "this";
@@ -63,12 +61,12 @@ const GENERIC_WRITE_TOOLS = new Set(["propose_change", "confirm_action", "cancel
 
 // A propose_… wrapper: main switch + its module's switch (+ the high switch) + the route's permission.
 // propose_change / confirm_action / cancel_action: listed while any one action passes that test.
-export function toolAllowed(name: string, perms: readonly string[], sw: Switches, wrapperEntry: Record<string, string>): boolean {
+export function toolAllowed(name: string, perms: readonly string[], switches: Switches, wrapperEntry: Record<string, string>): boolean {
   if (Object.hasOwn(wrapperEntry, name)) {
     const entry = catalogEntry(wrapperEntry[name]);
-    return entry !== undefined && mayAct(entry, perms, sw);
+    return entry !== undefined && mayAct(entry, perms, switches);
   }
-  if (GENERIC_WRITE_TOOLS.has(name)) return WRITE_CATALOG.some((entry) => mayAct(entry, perms, sw));
+  if (GENERIC_WRITE_TOOLS.has(name)) return WRITE_CATALOG.some((entry) => mayAct(entry, perms, switches));
   return holdsNeeds(perms, TOOL_NEEDS[name]);
 }
 

@@ -15,7 +15,7 @@ import {
   LOCAL_APP_LABEL,
 } from "../../services/mcp/store";
 import { isMcpAdmin } from "./connector";
-import dashboardRoute from "./admin-dashboard";
+import dashboardRoute, { INTERNAL_CLIENT_SQL_LIST } from "./admin-dashboard";
 import switchHistoryRoute from "./admin-switch-history";
 import approvalsRoute from "./approvals";
 import { connectorUrl, iso, readText, type HonoEnv } from "./admin-shared";
@@ -39,7 +39,7 @@ app.get("/me", async (c) => {
     .prepare(
       `SELECT t.id, t.created_at, t.last_used_at, cl.client_name, cl.redirect_uris
          FROM mcp_tokens t LEFT JOIN mcp_oauth_clients cl ON cl.client_id = t.client_id
-        WHERE t.user_id = ? AND t.revoked_at IS NULL AND t.refresh_expires_at > ? AND t.client_id NOT IN ('mcpc_leak_check', 'mcpc_morning_brief')
+        WHERE t.user_id = ? AND t.revoked_at IS NULL AND t.refresh_expires_at > ? AND t.client_id NOT IN (${INTERNAL_CLIENT_SQL_LIST})
         ORDER BY t.created_at DESC`,
     )
     .bind(user.id, new Date().toISOString())

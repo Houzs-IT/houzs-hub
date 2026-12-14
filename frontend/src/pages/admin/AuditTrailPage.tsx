@@ -32,16 +32,16 @@ const ENTITIES = [
   ["request", "Other change (by path)"],
 ] as const;
 
-const shown = (value: unknown) => (value === null || value === undefined || value === "" ? "-" : typeof value === "object" ? JSON.stringify(value) : String(value));
+const formatChangeValue = (value: unknown) => (value === null || value === undefined || value === "" ? "-" : typeof value === "object" ? JSON.stringify(value) : String(value));
 
-function whoLine(who: Entry["who"]) {
-  const person = who.onBehalfOf;
+function describeActor(actor: Entry["who"]) {
+  const person = actor.onBehalfOf;
   if (person) {
     const details = [person.email, person.company, person.department].filter(Boolean).join(", ");
-    return `${person.name ?? `User ${person.id}`} (${who.system} user ${person.id}${details ? `, ${details}` : ""}) via ${who.system}'s API key`;
+    return `${person.name ?? `User ${person.id}`} (${actor.system} user ${person.id}${details ? `, ${details}` : ""}) via ${actor.system}'s API key`;
   }
-  if (who.kind === "staff") return `${who.name}${who.userId ? ` (user ${who.userId})` : ""}`;
-  return who.name;
+  if (actor.kind === "staff") return `${actor.name}${actor.userId ? ` (user ${actor.userId})` : ""}`;
+  return actor.name;
 }
 
 export default function AuditTrailPage() {
@@ -68,7 +68,7 @@ export default function AuditTrailPage() {
       .finally(() => setIsLoading(false));
   }, [entity, id, page]);
 
-  const search = (e: FormEvent) => {
+  const handleSearch = (e: FormEvent) => {
     e.preventDefault();
     if (draftId.trim()) setParams({ entity: draftEntity, id: draftId.trim() });
   };
@@ -82,7 +82,7 @@ export default function AuditTrailPage() {
         Who changed a record, when, and the fields before and after. You see the history of records you may open. Passwords and card numbers are never kept.
       </p>
 
-      <form onSubmit={search} className="mt-4 flex flex-wrap items-end gap-2">
+      <form onSubmit={handleSearch} className="mt-4 flex flex-wrap items-end gap-2">
         <label className="flex flex-col text-meta text-ink-subtle">
           Record
           <select className="input mt-1 min-h-10" value={draftEntity} onChange={(e) => setDraftEntity(e.target.value)}>
@@ -125,7 +125,7 @@ export default function AuditTrailPage() {
                 <tr key={entry.id} className="border-b border-line-subtle align-top">
                   <td className="whitespace-nowrap px-3 py-2">{fmtDateTime(entry.at)}</td>
                   <td className="px-3 py-2">
-                    {whoLine(entry.who)}
+                    {describeActor(entry.who)}
                     <div className="text-meta text-ink-subtle">
                       {entry.via === "ai_connector" || entry.via === "mcp" ? "AI Connector" : entry.via}
                       {entry.ip ? ` · ${entry.ip}` : ""}
@@ -139,7 +139,7 @@ export default function AuditTrailPage() {
                     {entry.changes.length === 0 && <span className="text-ink-subtle">-</span>}
                     {entry.changes.map((change) => (
                       <div key={change.field} className="break-words">
-                        <span className="font-semibold">{change.field}</span>: {shown(change.before)} {"->"} {shown(change.after)}
+                        <span className="font-semibold">{change.field}</span>: {formatChangeValue(change.before)} {"->"} {formatChangeValue(change.after)}
                       </div>
                     ))}
                   </td>

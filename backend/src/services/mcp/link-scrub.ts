@@ -1,10 +1,11 @@
 // Meeting passcodes (Zoom ?pwd=, Teams /meet/?p=) and sign-in links (one-time tokens, reset, invite, magic) never reach the AI app.
 // Matching runs on a decoded view (percent, \/ and \uXXXX, HTML entities) so an encoded form cannot slip past.
 
+import type { ResourceItem } from "./file-parts.ts";
+
 export const LINK_WITHHELD = "(link withheld)";
 
 type TextPart = { type: "text"; text: string };
-type ResourcePart = { type: "resource"; resource: { uri: string; mimeType: string; blob: string } };
 type ScrubbableResult = { content: ({ type: string } & Record<string, unknown>)[]; structuredContent?: Record<string, unknown> };
 
 const PASSCODE_NAME = /^(pwd|pw|pass|passwd|passcode|password|pin|pincode|pin_code|tk|.*pwd|.*passw(or)?d|.*passcode)$/;
@@ -54,8 +55,8 @@ export function decodeLinkView(raw: string): string {
       .replace(/\\\//g, "/")
       .replace(/\\u([0-9a-f]{4})/gi, (_, hex: string) => codePoint(parseInt(hex, 16)))
       .replace(/\\x([0-9a-f]{2})/gi, (_, hex: string) => codePoint(parseInt(hex, 16)))
-      .replace(/&#(\d{1,7});?|&#x([0-9a-f]{1,6});?|&amp;?|&([a-z]{1,10});/gi, (whole, dec?: string, hex?: string, named?: string) => {
-        if (dec) return codePoint(parseInt(dec, 10));
+      .replace(/&#(\d{1,7});?|&#x([0-9a-f]{1,6});?|&amp;?|&([a-z]{1,10});/gi, (whole, decimalCode?: string, hex?: string, named?: string) => {
+        if (decimalCode) return codePoint(parseInt(decimalCode, 10));
         if (hex) return codePoint(parseInt(hex, 16));
         if (named) return NAMED_ENTITY[named.toLowerCase()] ?? whole;
         return "&";
@@ -299,9 +300,9 @@ export function scrubLinksDeep(node: unknown, depth = 0): unknown {
   if (typeof node === "string") return scrubLinksInText(node);
   if (depth > 60 || node === null || typeof node !== "object") return node;
   if (Array.isArray(node)) return node.map((element) => scrubLinksDeep(element, depth + 1));
-  const out: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(node as Record<string, unknown>)) out[key] = scrubLinksDeep(child, depth + 1);
-  return out;
+  const scrubbedNode: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(node as Record<string, unknown>)) scrubbedNode[key] = scrubLinksDeep(child, depth + 1);
+  return scrubbedNode;
 }
 
 function parsedJson(said: string): { ok: true; value: unknown } | { ok: false } {
@@ -340,7 +341,7 @@ export function scrubToolResult<T extends ScrubbableResult>(result: T): T {
       return { ...textPart, text: scrubReplyText(textPart.text) };
     }
     if (part.type === "resource") {
-      const { resource } = part as unknown as ResourcePart;
+      const { resource } = part as unknown as ResourceItem;
       return { ...part, resource: { ...resource, uri: scrubLinksInText(resource.uri) } };
     }
     return part;

@@ -1,5 +1,5 @@
 // get_document lists a ticket's attachments; get_file returns one of them as the file itself.
-import { FILE_MAX_BYTES, filePart, partArg, safeFileName, type FileItem } from "./file-parts.ts";
+import { FILE_MAX_BYTES, filePart, megabytes, partArg, safeFileName, type FileItem } from "./file-parts.ts";
 
 // size is null when the hub did not record it; the list fills it from the stored file (fillFromStorage).
 export type TicketFile = { id: number; name: string; mimeType: string; size: number | null; from: string };
@@ -37,21 +37,21 @@ export function mimeFor(recorded: unknown, fileName: string): string {
 export function ticketFiles(body: unknown): TicketFile[] {
   const events = (body as { events?: unknown } | null)?.events;
   if (!Array.isArray(events)) return [];
-  const out: TicketFile[] = [];
+  const foundFiles: TicketFile[] = [];
   for (const e of events as Record<string, unknown>[]) {
     if (!Array.isArray(e?.attachments)) continue;
     const author = String(e.authorName ?? e.author_name ?? "").trim();
     const at = String(e.createdAt ?? e.created_at ?? "");
     const from = e.kind === "created" ? "ticket" : `${String(e.kind ?? "comment")}${author ? ` by ${author}` : ""}${at ? ` at ${at}` : ""}`;
-    for (const a of e.attachments as Record<string, unknown>[]) {
-      const id = Number(a.id);
+    for (const attachment of e.attachments as Record<string, unknown>[]) {
+      const id = Number(attachment.id);
       if (!Number.isInteger(id)) continue;
-      const name = String(a.filename ?? `attachment-${id}`);
-      const size = a.size === null || a.size === undefined || a.size === "" ? null : Number(a.size);
-      out.push({ id, name, mimeType: mimeFor(a.mime, name), size: Number.isFinite(size) ? size : null, from });
+      const name = String(attachment.filename ?? `attachment-${id}`);
+      const size = attachment.size === null || attachment.size === undefined || attachment.size === "" ? null : Number(attachment.size);
+      foundFiles.push({ id, name, mimeType: mimeFor(attachment.mime, name), size: Number.isFinite(size) ? size : null, from });
     }
   }
-  return out;
+  return foundFiles;
 }
 
 export type StoredCheck = { status: number; size: number | null };
@@ -94,7 +94,7 @@ export function filesNote(listed: ListedFile[], body: unknown): string | undefin
   if (listed.length) return "Attachments on the ticket and on its comments are listed, not attached. Call get_file {id: fileId} for the one the person wants.";
   const events = (body as { events?: unknown; ticket?: Record<string, unknown> } | null) ?? {};
   const texts = [String(events.ticket?.description ?? ""), ...(Array.isArray(events.events) ? (events.events as Record<string, unknown>[]).map((e) => String(e.body ?? "")) : [])];
-  if (texts.some((t) => MENTIONS_FILE.test(t))) {
+  if (texts.some((text) => MENTIONS_FILE.test(text))) {
     return "Attachment missing: the text mentions a file, but no file reached the hub with this ticket or any of its comments (nothing was uploaded). Ask the reporter to attach it again.";
   }
   return undefined;
@@ -110,7 +110,7 @@ export function parseTicketFileId(raw: unknown): { code: string; attachmentId: n
 }
 
 export function ticketFileList(code: string, files: TicketFile[]): ListedFile[] {
-  return files.map((f) => ({ fileId: ticketFileId(code, f), name: safeFileName(f.name), mimeType: f.mimeType, sizeKB: f.size === null ? null : Math.round(f.size / 1024), from: f.from }));
+  return files.map((file) => ({ fileId: ticketFileId(code, file), name: safeFileName(file.name), mimeType: file.mimeType, sizeKB: file.size === null ? null : Math.round(file.size / 1024), from: file.from }));
 }
 
 export type TicketRead = { ok: true; value: unknown } | { ok: false; status: number; message: string; note: string };
@@ -130,27 +130,29 @@ export async function ticketFileReply(deps: TicketFileDeps, rawId: unknown, rawP
   if (part === null) return { ok: false, status: 400, message: "part is a whole number from 1.", note: "bad part" };
   const ticketRead = await deps.readTicket(ref.code);
   if (!ticketRead.ok) return ticketRead;
-  const file = ticketFiles(ticketRead.value).find((f) => f.id === ref.attachmentId);
+  const file = ticketFiles(ticketRead.value).find((ticketFile) => ticketFile.id === ref.attachmentId);
   if (!file) return { ok: false, status: 404, message: "That file is not on this ticket (or no longer is). Call get_document again for the current list.", note: "not listed" };
+  const attachmentMissing = (): TicketFileReply => ({ ok: false, status: 404, message: `Attachment missing: ${safeFileName(file.name)} is recorded on ticket ${ref.code} but the file is no longer in the hub's storage. Ask the person who attached it to attach it again.`, note: "attachment missing" });
+  const tooBig = (byteCount: number): TicketFileReply => ({ ok: false, status: 413, message: `${safeFileName(file.name)} is ${megabytes(byteCount)} MB, over the ${FILE_MAX_BYTES / 1024 / 1024} MB the connector can send. It is not sent.`, note: "too big" });
   // A missing or zero size is never taken as "small": the stored size decides whole file vs parts and the 100 MB refusal.
   let size = file.size ?? 0;
   if (size <= 0) {
     const stored = await deps.statAttachment(file.id);
     if (stored.status === 404) {
-      return { ok: false, status: 404, message: `Attachment missing: ${safeFileName(file.name)} is recorded on ticket ${ref.code} but the file is no longer in the hub's storage. Ask the person who attached it to attach it again.`, note: "attachment missing" };
+      return attachmentMissing();
     }
     if (stored.size === null) return { ok: false, status: 502, message: "The file's size could not be read.", note: "size unknown" };
     size = stored.size;
   }
   if (size > FILE_MAX_BYTES) {
-    return { ok: false, status: 413, message: `${safeFileName(file.name)} is ${(size / 1024 / 1024).toFixed(1)} MB, over the ${FILE_MAX_BYTES / 1024 / 1024} MB the connector can send. It is not sent.`, note: "too big" };
+    return tooBig(size);
   }
   const attachment = await deps.readAttachment(file.id);
   if (attachment.status === 404) {
-    return { ok: false, status: 404, message: `Attachment missing: ${safeFileName(file.name)} is recorded on ticket ${ref.code} but the file is no longer in the hub's storage. Ask the person who attached it to attach it again.`, note: "attachment missing" };
+    return attachmentMissing();
   }
   if (attachment.bytes && attachment.bytes.length > FILE_MAX_BYTES) {
-    return { ok: false, status: 413, message: `${safeFileName(file.name)} is ${(attachment.bytes.length / 1024 / 1024).toFixed(1)} MB, over the ${FILE_MAX_BYTES / 1024 / 1024} MB the connector can send. It is not sent.`, note: "too big" };
+    return tooBig(attachment.bytes.length);
   }
   if (attachment.status !== 200 || !attachment.bytes) return { ok: false, status: attachment.status === 200 ? 500 : attachment.status, message: `The file could not be read (HTTP ${attachment.status}).`, note: "file read failed" };
   const fileId = ticketFileId(ref.code, file);

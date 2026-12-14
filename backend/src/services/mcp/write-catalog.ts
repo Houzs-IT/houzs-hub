@@ -41,8 +41,8 @@ const TICKET_PRIORITIES = ["high", "medium", "low"] as const;
 const TICKET_TYPES = ["bug", "development"] as const;
 
 const text = (max = 500, extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "text", max, ...extra });
-const int = (extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "int", ...extra });
-const num = (extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "number", ...extra });
+const integerField = (extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "int", ...extra });
+const numberField = (extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "number", ...extra });
 const bool: FieldSpec = { type: "bool" };
 const date = (extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "date", ...extra });
 const listOf = (max = 200): FieldSpec => ({ type: "list", max });
@@ -67,7 +67,7 @@ const CHARGE_BODY = {
   projectRef: text(),
   module: text(),
   notes: text(2000),
-  amount: num({ nullable: true }),
+  amount: numberField({ nullable: true }),
   currency: oneOf(["USD", "MYR"]),
   billed: text(40),
   status: text(40),
@@ -75,22 +75,22 @@ const CHARGE_BODY = {
   systemCode: text(20),
   splitByUsage: bool,
   splits: json,
-  accountId: int({ nullable: true }),
+  accountId: integerField({ nullable: true }),
 };
-const LINE_BODY = { txnDate: date(), amountMyr: num(), checkedByHand: bool, card: text(), description: text(), registerId: text(), notes: text(2000) };
-const CARD_BODY = { nickname: text(60), bank: text(), holder: text(), company: text(), notes: text(2000), last4: text(4), statementDay: int({ nullable: true }) };
+const LINE_BODY = { txnDate: date(), amountMyr: numberField(), checkedByHand: bool, card: text(), description: text(), registerId: text(), notes: text(2000) };
+const CARD_BODY = { nickname: text(60), bank: text(), holder: text(), company: text(), notes: text(2000), last4: text(4), statementDay: integerField({ nullable: true }) };
 const INVOICE_BODY = {
   invoiceNo: text(100),
   invoiceDate: date(),
   vendor: text(200),
   currency: oneOf(["USD", "MYR"]),
-  total: num(),
+  total: numberField(),
   billTo: text(200),
   notes: text(2000),
   periodFrom: date({ nullable: true }),
   periodTo: date({ nullable: true }),
-  statementLineId: int({ nullable: true }),
-  chargeId: int({ nullable: true }),
+  statementLineId: integerField({ nullable: true }),
+  chargeId: integerField({ nullable: true }),
   lines: json,
 };
 const ACCOUNT_BODY = {
@@ -105,13 +105,13 @@ const ACCOUNT_BODY = {
   nextStep: text(),
   status: text(40),
 };
-const HEALTH_TARGET_BODY = { name: text(120), checkUrl: text(500), pageUrl: text(500), systemCode: text(20), active: bool, sort: int() };
+const HEALTH_TARGET_BODY = { name: text(120), checkUrl: text(500), pageUrl: text(500), systemCode: text(20), active: bool, sort: integerField() };
 // guestEmails is left out on purpose: inviting people outside the company stays in the hub.
 const MEETING_BODY = {
   title: text(200),
   start: { type: "datetime", required: true } as FieldSpec,
   end: { type: "datetime", required: true } as FieldSpec,
-  roomId: int({ nullable: true }),
+  roomId: integerField({ nullable: true }),
   attendees: listOf(100),
   videoType: text(20),
   videoUrl: text(500),
@@ -125,19 +125,19 @@ const ROOM_BODY = {
   location: text(80),
   address: text(300),
   floor: text(80),
-  seats: int({ required: true }),
+  seats: integerField({ required: true }),
   equipment: listOf(20),
   days: listOf(7),
-  openFrom: int(),
-  openTo: int(),
+  openFrom: integerField(),
+  openTo: integerField(),
   closures: json,
   color: text(7),
-  bufferMin: int(),
-  maxHours: int(),
-  advanceDays: int(),
+  bufferMin: integerField(),
+  maxHours: integerField(),
+  advanceDays: integerField(),
   active: bool,
 };
-const LINK_BODY = { name: text(80), rooms: listOf(50), hosts: listOf(20), days: listOf(7), length: int(), from: int(), to: int(), audience: oneOf(["anyone", "staff"]), until: date() };
+const LINK_BODY = { name: text(80), rooms: listOf(50), hosts: listOf(20), days: listOf(7), length: integerField(), from: integerField(), to: integerField(), audience: oneOf(["anyone", "staff"]), until: date() };
 
 const SYSTEM_API = "System API: other systems call it with their own API key, never a staff session.";
 const SYSTEM_REPORT = "Machine report from another system (its API key), not a person's action.";
@@ -153,7 +153,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
     body: { system_code: text(20, { required: true }), title: text(200, { required: true }), description: text(10_000), type: oneOf(TICKET_TYPES), priority: oneOf(TICKET_PRIORITIES), reporter_name: text(120) } },
   { id: "tickets_pickup", method: "POST", path: "/api/v1/dev/tickets/:code/pickup", module: "tickets", tier: "normal", summary: "Pick up a ticket: assign it to me (and In progress if it was Open).", needs: IT, entity: "ticket", kind: "action", verb: "pick up", read: TICKET_READ },
   { id: "tickets_update", method: "PATCH", path: "/api/v1/dev/tickets/:code", module: "tickets", tier: "normal", summary: "Change a ticket's status, priority, type, assignee or module.", needs: IT, entity: "ticket", kind: "update", read: TICKET_READ,
-    body: { status: oneOf(TICKET_STATUSES), priority: oneOf(TICKET_PRIORITIES), type: oneOf(TICKET_TYPES), assignee_id: int({ nullable: true, field: "assigneeId" }), module: text(60, { nullable: true }) } },
+    body: { status: oneOf(TICKET_STATUSES), priority: oneOf(TICKET_PRIORITIES), type: oneOf(TICKET_TYPES), assignee_id: integerField({ nullable: true, field: "assigneeId" }), module: text(60, { nullable: true }) } },
   { id: "tickets_reorder", method: "POST", path: "/api/v1/dev/tickets/reorder", module: "tickets", tier: "normal", summary: "Set the Board order of up to 200 tickets (no timeline event).", needs: IT, entity: "ticket", kind: "action", verb: "reorder",
     body: { codes: { type: "list", max: 200, required: true } } },
   { id: "tickets_delete", method: "DELETE", path: "/api/v1/dev/tickets/:code", module: "tickets", tier: "high", summary: "Delete a ticket for good, with its comments and files.", needs: [["it", "delete_tickets"]], entity: "ticket", kind: "delete", read: TICKET_READ },
@@ -164,7 +164,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   { id: "tickets_comment_delete", method: "DELETE", path: "/api/v1/dev/tickets/:code/comments/:id", module: "tickets", tier: "high", summary: "Delete a comment and its files (my own, or anyone's with Delete tickets).", needs: IT, entity: "ticket", kind: "delete", read: COMMENT_READ },
 
   { id: "notifications_read", method: "POST", path: "/api/v1/dev/notifications/read", module: "notifications", tier: "normal", summary: "Mark one notification (id) or all of mine as read.", needs: [["it", "notifications"]], entity: "notification", kind: "action", verb: "mark read",
-    body: { id: int() } },
+    body: { id: integerField() } },
 
   // My account: the email is a sign-in name, so changing it is a sign-in setting.
   // Name only: the sign-in email is what account recovery trusts, so it is never changed through the AI connector.
@@ -214,7 +214,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   { id: "billing_invoice_update", method: "PATCH", path: "/api/v1/dev/billing/invoices/:id", module: "billing", tier: "high", summary: "Change an invoice and its lines.", needs: BILLING_EDIT, entity: "invoice", kind: "update", read: listRead("/api/v1/dev/billing", "invoices"), body: INVOICE_BODY },
   { id: "billing_invoice_delete", method: "DELETE", path: "/api/v1/dev/billing/invoices/:id", module: "billing", tier: "high", summary: "Delete an invoice and its PDF.", needs: BILLING_EDIT, entity: "invoice", kind: "delete", read: listRead("/api/v1/dev/billing", "invoices") },
   { id: "billing_ref_update", method: "PATCH", path: "/api/v1/dev/billing/refs/:ref", module: "billing", tier: "high", summary: "Name a vendor project ref, mark it in use, or tie it to a charge.", needs: BILLING_EDIT, entity: "project_ref", kind: "update", read: listRead("/api/v1/dev/billing", "projectRefs", "ref", "ref"),
-    body: { name: text(200), inUse: bool, chargeId: int({ nullable: true }) } },
+    body: { name: text(200), inUse: bool, chargeId: integerField({ nullable: true }) } },
 
   // Meetings: the portal forwards /api/v1/meetings/* to the meetings code as the person; the route checks organiser and room rights.
   { id: "meetings_create", method: "POST", path: "/api/v1/meetings/meetings", module: "meetings", tier: "normal", summary: "Book a meeting (room and / or video) as the organiser; attendees get an email invite.", needs: null, entity: "meeting", kind: "create", body: MEETING_BODY, openWorld: true },
@@ -366,13 +366,13 @@ export function fillPath(entry: CatalogEntry, params: Record<string, string>): s
 // The before-read's ids pass the same rule as the write's: no "/", "%", "?" or "#", and never a "." or ".." segment.
 export function fillReadPath(read: ReadSpec, params: Record<string, string>): string | null {
   const safe = new RegExp(`^${DEFAULT_PARAM}$`);
-  let bad = false;
+  let hasUnsafeValue = false;
   const filled = read.path.replace(/:([A-Za-z]+)/g, (_match, name: string) => {
     const paramValue = params[name] ?? "";
-    if (!safe.test(paramValue)) bad = true;
+    if (!safe.test(paramValue)) hasUnsafeValue = true;
     return paramValue;
   });
-  return bad ? null : filled;
+  return hasUnsafeValue ? null : filled;
 }
 
 // The fence: a method + path an action may write, only when its entry is not excluded.

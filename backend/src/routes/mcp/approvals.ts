@@ -6,24 +6,17 @@ import { aiConnectorActor, APPROVAL_TTL_MS, approveAction, mcpActionStore, rejec
 import { catalogEntry } from "../../services/mcp/write-catalog";
 import { auditAs } from "../../services/audit";
 import { innerAsPerson } from "./connector/tools";
+import { executionCtxOf } from "./connector/shared";
 import type { HonoEnv } from "./admin-shared";
 
 // "AI actions waiting for your approval": high-risk proposals an AI app made for this person. Mounted under admin.ts,
 // which refuses the connector's own token, so only the person's normal hub session reaches these routes.
 const app = new Hono<HonoEnv>();
 
-const executionOf = (c: Context<HonoEnv>): unknown => {
-  try {
-    return c.executionCtx;
-  } catch {
-    return undefined;
-  }
-};
-
 function personDeps(c: Context<HonoEnv>): ActionDeps {
   const user = c.get("user");
   const db = c.get("db");
-  const asPerson = (route: { method: string; path: string; body?: unknown }) => innerAsPerson(c.req.raw, c.env, executionOf(c), db, route);
+  const asPerson = (route: { method: string; path: string; body?: unknown }) => innerAsPerson(c.req.raw, c.env, executionCtxOf(c), db, route);
   return {
     store: mcpActionStore(mcpDbOf(db)),
     tokenId: "",
@@ -37,9 +30,11 @@ function personDeps(c: Context<HonoEnv>): ActionDeps {
   };
 }
 
+const APPROVAL_HISTORY_DAYS = 7;
+
 type ApprovalState = "waiting" | "expired" | "approved" | "failed" | "rejected";
 
-export function approvalState(row: ApprovalRow, nowMs: number): ApprovalState {
+function approvalState(row: ApprovalRow, nowMs: number): ApprovalState {
   if (row.cancelledAt) return "rejected";
   if (row.usedAt) return row.resultStatus !== null && row.resultStatus >= 200 && row.resultStatus < 300 ? "approved" : "failed";
   return row.expiresAt && Date.parse(row.expiresAt) <= nowMs ? "expired" : "waiting";
@@ -47,7 +42,7 @@ export function approvalState(row: ApprovalRow, nowMs: number): ApprovalState {
 
 app.get("/", async (c) => {
   const nowMs = Date.now();
-  const rows = await mcpActionStore(mcpDbOf(c.get("db"))).awaiting(c.get("user").id, new Date(nowMs - 7 * 86_400_000).toISOString());
+  const rows = await mcpActionStore(mcpDbOf(c.get("db"))).awaiting(c.get("user").id, new Date(nowMs - APPROVAL_HISTORY_DAYS * 86_400_000).toISOString());
   return c.json({
     hoursToApprove: APPROVAL_TTL_MS / 3_600_000,
     actions: rows.map((row) => {

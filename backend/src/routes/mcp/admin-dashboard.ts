@@ -43,7 +43,7 @@ dashboard.get("/admin/overview", async (c) => {
            FROM mcp_tokens t JOIN users u ON u.id = t.user_id
            LEFT JOIN mcp_oauth_clients cl ON cl.client_id = t.client_id
            
-          WHERE t.revoked_at IS NULL AND t.refresh_expires_at > ? AND t.client_id NOT IN ('mcpc_leak_check', 'mcpc_morning_brief')
+          WHERE t.revoked_at IS NULL AND t.refresh_expires_at > ? AND t.client_id NOT IN (${INTERNAL_CLIENT_SQL_LIST})
           ORDER BY t.last_used_at DESC NULLS LAST, t.created_at DESC`,
       )
       .bind(nowIso)
@@ -72,7 +72,7 @@ dashboard.get("/admin/overview", async (c) => {
       .prepare(
         `SELECT (SELECT COUNT(*) FROM mcp_calls WHERE created_at > ?) AS calls_24h,
                 (SELECT COUNT(*) FROM mcp_calls WHERE created_at > ? AND ok = 0) AS refused_24h,
-                (SELECT COUNT(DISTINCT user_id) FROM mcp_tokens WHERE revoked_at IS NULL AND refresh_expires_at > ? AND client_id NOT IN ('mcpc_leak_check', 'mcpc_morning_brief')) AS people`,
+                (SELECT COUNT(DISTINCT user_id) FROM mcp_tokens WHERE revoked_at IS NULL AND refresh_expires_at > ? AND client_id NOT IN (${INTERNAL_CLIENT_SQL_LIST})) AS people`,
       )
       .bind(dayAgo, dayAgo, nowIso)
       .first<Record<string, unknown>>(),
@@ -231,7 +231,9 @@ dashboard.post("/admin/revoke", async (c) => {
 export type LeakRow = { path: string; outcome: "opened" | "refused" | "error"; status: number; hidden: string[]; sensitive: string[] };
 const LEAK_CLIENT_ID = "mcpc_leak_check";
 // The hub's own callers have no redirect address; their stored name is the hub's own.
-const INTERNAL_CLIENTS = new Set([LEAK_CLIENT_ID, BRIEF_CLIENT_ID]);
+export const INTERNAL_CLIENT_IDS = [LEAK_CLIENT_ID, BRIEF_CLIENT_ID] as const;
+const INTERNAL_CLIENTS = new Set<string>(INTERNAL_CLIENT_IDS);
+export const INTERNAL_CLIENT_SQL_LIST = INTERNAL_CLIENT_IDS.map((clientId) => `'${clientId}'`).join(", ");
 const LEAK_PAGE = 20;
 const LEAK_PARALLEL = 4;
 
@@ -239,7 +241,7 @@ export function analyseBody(path: string, status: number, isError: boolean, body
   if (status === 401 || status === 403) return { path, outcome: "refused", status, hidden: [], sensitive: [] };
   if (isError) return { path, outcome: "error", status, hidden: [], sensitive: [] };
   const keys = [...jsonKeys(body)];
-  return { path, outcome: "opened", status, hidden: removed, sensitive: keys.filter((k) => SENSITIVE_KEY.test(k) && !SECRET_KEY.test(k)).sort() };
+  return { path, outcome: "opened", status, hidden: removed, sensitive: keys.filter((key) => SENSITIVE_KEY.test(key) && !SECRET_KEY.test(key)).sort() };
 }
 
 dashboard.post("/admin/leak-check", async (c) => {

@@ -32,7 +32,7 @@ export async function startSession(c: Context<{ Bindings: Env }>, userId: number
 
 export const ACCOUNT_DISABLED = "Your account has been disabled. Ask an IT admin to turn it back on.";
 
-export async function sessionUserId(c: Context<{ Bindings: Env }>): Promise<number | null> {
+export async function sessionUserId<E extends { Bindings: Env }>(c: Context<E>): Promise<number | null> {
   const token = getCookie(c, COOKIE);
   const payload = token ? await verify(token, secret(c.env), "HS256").catch(() => null) : null;
   const id = Number(payload?.sub);
@@ -110,10 +110,8 @@ export const devAuth = createMiddleware<DevApp>(async (c, next) => {
     return;
   }
 
-  const token = getCookie(c, COOKIE);
-  const payload = token ? await verify(token, secret(c.env), "HS256").catch(() => null) : null;
-  const id = Number(payload?.sub);
-  if (!Number.isInteger(id)) return c.json({ error: "Not signed in" }, 401);
+  const id = await sessionUserId(c);
+  if (id === null) return c.json({ error: "Not signed in" }, 401);
 
   const db = getDb(c.env);
   const user = await loadUser(db, id);

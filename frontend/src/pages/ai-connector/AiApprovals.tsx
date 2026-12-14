@@ -39,7 +39,7 @@ export default function AiApprovals({ showEmpty = false }: { showEmpty?: boolean
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [tick, setTick] = useState(0);
-  const reload = useCallback(() => setTick((t) => t + 1), []);
+  const reload = useCallback(() => setTick((currentTick) => currentTick + 1), []);
 
   useEffect(() => {
     const abortController = new AbortController();

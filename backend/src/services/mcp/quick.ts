@@ -1,11 +1,10 @@
-import { asRecord, asRecordList, asText, num, type UnknownRecord } from "./coerce.ts";
+import { asRecord, asRecordList, asText, num, YMD, type UnknownRecord } from "./coerce.ts";
 import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
 
 
 // ISO timestamps sort as plain strings; localeCompare is far slower over 2,000+ health checks.
 const cmp = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
 
-const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
 
 export function myToday(now: Date = new Date()): string {

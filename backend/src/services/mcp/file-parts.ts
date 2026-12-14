@@ -40,7 +40,7 @@ export type FileInput = {
 };
 
 const EMBEDDABLE_IMAGE = /^image\/(jpeg|png|webp|gif)$/;
-const megabytes = (byteCount: number): string => (byteCount / 1024 / 1024).toFixed(1);
+export const megabytes = (byteCount: number): string => (byteCount / 1024 / 1024).toFixed(1);
 
 // Encoded in pieces of a multiple of 3 bytes, so the whole file never sits in memory twice as a binary string and base64.
 export function toBase64(bytes: Uint8Array): string {
@@ -63,9 +63,9 @@ export function partArg(rawPart: unknown): number | null {
 }
 
 async function pdfOfPages(source: PDFDocument, pages: number[]): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  for (const page of await doc.copyPages(source, pages)) doc.addPage(page);
-  return doc.save();
+  const pdfDocument = await PDFDocument.create();
+  for (const page of await pdfDocument.copyPages(source, pages)) pdfDocument.addPage(page);
+  return pdfDocument.save();
 }
 
 // A page over the limit stands alone in its group.
@@ -126,13 +126,13 @@ export async function filePart(input: FileInput): Promise<FilePart> {
     if (input.part !== 1) return outOfRange(input.part, 1, fileName);
     return { ok: true, meta: { ...base, parts: 1, part: 1, partName: fileName, partSize: size }, item: itemFor(input.bytes, mimeType, uriFor(fileName)), note: `${mimeType} ${size}B` };
   }
-  const pdf = mimeType === "application/pdf" ? await splitPdf(input.bytes, input.part) : null;
-  if (pdf && pdf.groups.length) {
-    if (!pdf.bytes) return outOfRange(input.part, pdf.groups.length, fileName);
-    const parts = pdf.groups.length;
-    const pages = pdf.groups[input.part - 1];
+  const splitResult = mimeType === "application/pdf" ? await splitPdf(input.bytes, input.part) : null;
+  if (splitResult && splitResult.groups.length) {
+    if (!splitResult.bytes) return outOfRange(input.part, splitResult.groups.length, fileName);
+    const parts = splitResult.groups.length;
+    const pages = splitResult.groups[input.part - 1];
     const range = `${pages[0] + 1}-${pages[pages.length - 1] + 1}`;
-    const partName = `${fileName.replace(/\.pdf$/i, "")}-pages-${range}-of-${pdf.pageCount}.pdf`;
+    const partName = `${fileName.replace(/\.pdf$/i, "")}-pages-${range}-of-${splitResult.pageCount}.pdf`;
     return {
       ok: true,
       meta: {
@@ -140,12 +140,12 @@ export async function filePart(input: FileInput): Promise<FilePart> {
         parts,
         part: input.part,
         partName,
-        partSize: pdf.bytes.byteLength,
+        partSize: splitResult.bytes.byteLength,
         pages: range,
         next: input.part < parts ? `Part ${input.part} of ${parts}. Next: ${input.callFor(input.part + 1)}.` : `Last part (${parts} of ${parts}).`,
       },
-      item: { type: "resource", resource: { uri: uriFor(partName), mimeType: "application/pdf", blob: toBase64(pdf.bytes) } },
-      note: `pdf part ${input.part}/${parts} pages ${range} ${pdf.bytes.byteLength}B of ${size}B`,
+      item: { type: "resource", resource: { uri: uriFor(partName), mimeType: "application/pdf", blob: toBase64(splitResult.bytes) } },
+      note: `pdf part ${input.part}/${parts} pages ${range} ${splitResult.bytes.byteLength}B of ${size}B`,
     };
   }
   const parts = Math.ceil(size / PART_MAX_BYTES);

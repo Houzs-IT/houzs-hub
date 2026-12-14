@@ -1,4 +1,7 @@
 import type { Perm } from "../perms.ts";
+import { asRecord } from "./audit-core.ts";
+
+export const AUDIT_PAGE_SIZE = 50;
 
 // Each record's history needs the same permission as the record's own page.
 export const AUDIT_ENTITY_PERMS: Record<string, readonly Perm[]> = {
@@ -67,7 +70,7 @@ const asObject = (value: unknown): Record<string, unknown> | null => {
       return null;
     }
   }
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  return asRecord(value);
 };
 
 export function auditEntryOut(row: AuditLogRow) {
