@@ -13,25 +13,40 @@ const b64 = (text) => Buffer.from(text, "utf8").toString("base64");
 const B64_LINE = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAxMjM0";
 const nestedPart = (at) => `--B\r\nContent-Type: multipart/mixed; boundary=C${at}\r\n\r\n--C${at}\r\nContent-Type: text/plain\r\n\r\nx https://zoom.us/j/1?pwd=Q\r\n`;
 
+const ics = (bytes) => scrubTextFileBytes(bytes, "a.ics", "text/calendar");
+const txt = (bytes) => scrubTextFileBytes(bytes, "a.txt", "text/plain");
 const SHAPES = {
-  icsInlineAttach: (size) => scrubTextFileBytes(encode(fill("BEGIN:VCALENDAR\r\nATTACH;ENCODING=BASE64;VALUE=BINARY:", `${B64_LINE}\r\n `, size)), "a.ics", "text/calendar"),
-  icsAllFolds: (size) => scrubTextFileBytes(encode(fill("BEGIN:VCALENDAR\r\n", "x\r\n ", size)), "a.ics", "text/calendar"),
-  emlTinyParts: (size) => scrubEmlBytes(encode(fill("Content-Type: multipart/mixed; boundary=B\r\n\r\n", "--B\r\nx\r\n", size))),
-  emlNestedUnclosed: (size) => {
-    const parts = ["Content-Type: multipart/mixed; boundary=B\r\n\r\n"];
-    for (let at = 0, length = 0; length < size; at++) length += parts[parts.push(nestedPart(at)) - 1].length;
-    return scrubEmlBytes(encode(parts.join("")));
-  },
-  escapedLabels: (size) => scrubTextFileBytes(encode(fill("Meeting ID: 1 ", "\\nPasscode: 987654", size)), "a.txt", "text/plain"),
-  escapedLabelChain: (size) => scrubTextFileBytes(encode(fill("", "\\nPasscode:", size)), "a.txt", "text/plain"),
+  icsInlineAttach: [(size) => fill("BEGIN:VCALENDAR\r\nATTACH;ENCODING=BASE64;VALUE=BINARY:", `${B64_LINE}\r\n `, size), ics],
+  icsAllFolds: [(size) => fill("BEGIN:VCALENDAR\r\n", "x\r\n ", size), ics],
+  emlTinyParts: [(size) => fill("Content-Type: multipart/mixed; boundary=B\r\n\r\n", "--B\r\nx\r\n", size), scrubEmlBytes],
+  emlNestedUnclosed: [
+    (size) => {
+      const parts = ["Content-Type: multipart/mixed; boundary=B\r\n\r\n"];
+      for (let at = 0, length = 0; length < size; at++) length += parts[parts.push(nestedPart(at)) - 1].length;
+      return parts.join("");
+    },
+    scrubEmlBytes,
+  ],
+  escapedLabels: [(size) => fill("Meeting ID: 1 ", "\\nPasscode: 987654", size), txt],
+  escapedLabelChain: [(size) => fill("", "\\nPasscode:", size), txt],
 };
 
-for (const [name, run] of Object.entries(SHAPES)) {
+// The file is built before the clock starts: only the scrub is timed, best of two runs (other test files share the CPU).
+// The quadratic versions of these shapes took from 7 s at 200 KB to over a minute.
+const bestOfTwo = (scrub, bytes) => {
+  let best = Infinity;
+  for (let round = 0; round < 2; round++) {
+    const started = performance.now();
+    scrub(bytes);
+    best = Math.min(best, performance.now() - started);
+  }
+  return best;
+};
+
+for (const [name, [build, scrub]] of Object.entries(SHAPES)) {
   test(`cpu: ${name} at 200 KB and at the text cap each take under 1 s`, () => {
     for (const size of [200 * 1024, TEXT_FILE_MAX_BYTES]) {
-      const started = performance.now();
-      run(size);
-      const took = performance.now() - started;
+      const took = bestOfTwo(scrub, encode(build(size)));
       assert.ok(took < 1000, `${name} at ${size} bytes took ${Math.round(took)} ms`);
     }
   });

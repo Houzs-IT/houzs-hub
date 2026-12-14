@@ -153,11 +153,11 @@ const MAY_HOLD_LABEL = /pass|pin|host|conference|laluan|\u5bc6\u7801/i;
 
 // A code is quoted, or has a digit (at least 4 characters unless after a colon, "=" or dash), or after one of those is
 // 4 to 20 letters that are not an ordinary word and not followed by more words ("Password: Expiring soon").
-function looksLikeCode(value: string, isExplicit: boolean, after: string): boolean {
+function looksLikeCode(value: string, isExplicit: boolean, said: string, end: number): boolean {
   if (LABEL_ONLY.test(value)) return false;
   if (/^["'\u201c]/.test(value)) return true;
   if (/\d/.test(value)) return isExplicit || value.replace(/[^A-Za-z0-9]/g, "").length >= 4;
-  return isExplicit && /^[A-Za-z]{4,20}$/.test(value) && !PROSE_WORDS.has(value.toLowerCase()) && !/^[ \t]+[a-z]/.test(after);
+  return isExplicit && /^[A-Za-z]{4,20}$/.test(value) && !PROSE_WORDS.has(value.toLowerCase()) && !/^[ \t]+[a-z]/.test(said.slice(end, end + 40));
 }
 
 function scrubLabelledSecrets(said: string, meetingSeen: boolean): string {
@@ -170,25 +170,26 @@ function scrubLabelledSecrets(said: string, meetingSeen: boolean): string {
     const [whole, label, separator, value] = match;
     // A rejected value may itself be the next label ("Passcode: Passcode: 1"), so the search resumes just after this one.
     SECRET_LABEL.lastIndex = match.index + 1;
-    if (/^pin$/i.test(label) && !hasMeeting) continue;
+    if (label.length === 3 && !hasMeeting) continue; // "pin", the only three-letter label
     // A 64-character match is the start of a longer word: it is judged as it is (no trimming) and only taken to its end once
     // accepted, so a rejected label never scans past its own match.
     const isWordStart = value.length === 64;
-    const code = isWordStart ? value : value.replace(/[.!?]+$/, "");
+    const code = isWordStart || !/[.!?]$/.test(value) ? value : value.replace(/[.!?]+$/, "");
     let end = match.index + whole.length;
-    if (!looksLikeCode(code, /[:\uff1a=\-\u2013\u2014]/.test(separator), said.slice(end, end + 40))) continue;
+    if (!looksLikeCode(code, /[:\uff1a=\-\u2013\u2014]/.test(separator), said, end)) continue;
     let tail = value.slice(code.length);
     if (isWordStart) {
       VALUE_REST.lastIndex = end;
       const rest = VALUE_REST.exec(said)?.[0] ?? "";
       end += rest.length;
       tail = /[.!?]+$/.exec(rest)?.[0] ?? "";
-    } else if (/^\d[\d ]*#?$/.test(value) && !value.endsWith("#")) {
+    } else if (value.length >= 21 && /^\d[\d ]*$/.test(value)) {
+      // Eleven digit groups matched: any further groups go too.
       DIGIT_REST.lastIndex = end;
       end += DIGIT_REST.exec(said)?.[0].length ?? 0;
     }
     SECRET_LABEL.lastIndex = end;
-    const second = tail ? null : SECOND_PART.exec(said.slice(end, end + 22));
+    const second = tail || said[end] !== " " ? null : SECOND_PART.exec(said.slice(end, end + 22));
     if (second && /\d|[a-z][A-Z]/.test(second[1])) {
       end += second[0].length;
       tail = "";
@@ -205,12 +206,12 @@ function scrubLabelledSecrets(said: string, meetingSeen: boolean): string {
 // Runs are the text between whitespace and " ' < > ` ( ) [ ] { } |.
 const RUN_BREAK = new Set([0x22, 0x27, 0x3c, 0x3e, 0x60, 0x28, 0x29, 0x5b, 0x5d, 0x7b, 0x7d, 0x7c, 0x85, 0xa0, 0x1680, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff]);
 export const isRunBreak = (code: number): boolean => code <= 0x20 || RUN_BREAK.has(code) || (code >= 0x2000 && code <= 0x200a);
-const isLinkSign = (code: number): boolean => code === 0x3d || code === 0x2f || code === 0x25 || code === 0x26 || code === 0x5c;
 export const RUN_CAP = 8 * 1024;
 const LONG_RUN_SECRET = /pwd|pass|token|code|key|sig/i;
 const LONG_RUN_SIGN_IN = /reset|forgot|invite|invitation|magic|verif|confirm|activat|onetime|otp|sso|signin|login|callback|accept|[?&#;](?:jwt|zak|oobcode|auth|sso)=/i;
 const DATA_IMAGE_HEAD = /^data:image\/[a-z0-9.+-]{1,40};base64,/i;
-const OPAQUE_PIECE = /[A-Za-z0-9_\-.~+]{16,64}/g;
+// Tried only where a piece starts, so a chunk is read once; chunks keep each match to at most LONG_RUN_CHUNK characters.
+const OPAQUE_PIECE = /(?<![A-Za-z0-9_\-.~+])[A-Za-z0-9_\-.~+]{16,}/g;
 export const LONG_RUN_CHUNK = 64 * 1024;
 const hasOpaquePiece = (chunk: string): boolean => {
   OPAQUE_PIECE.lastIndex = 0;
@@ -235,8 +236,9 @@ export class LongRunCheck {
     } else if (this.isDataImage) {
       this.isDataImage = /^[A-Za-z0-9+/=]*$/.test(chunk);
     }
-    if (this.isDataImage) return;
-    this.hasSecretWord ||= LONG_RUN_SECRET.test(chunk);
+    if (this.isDataImage || this.hasSecretWord) return;
+    this.hasSecretWord = LONG_RUN_SECRET.test(chunk);
+    if (this.hasSecretWord) return;
     this.hasLinkMark ||= chunk.includes("://") || chunk.includes("?");
     this.hasSignInHint ||= LONG_RUN_SIGN_IN.test(chunk) || hasOpaquePiece(chunk);
   }
@@ -255,30 +257,27 @@ const isLongRunWithheld = (run: string): boolean => {
 
 function scrubRun(run: string): string {
   if (run.length > RUN_CAP) return isLongRunWithheld(run) ? LINK_WITHHELD : run;
+  // Only \n, \r and \t escapes, and no = / % &: nothing in it can decode to a link.
+  if (!/[=/%&]|\\[^nrt]/.test(run)) return run;
   if (!run.includes("\\")) return scrubLink(run);
   const pieces = run.split(ESCAPE_SPLIT);
   for (let at = 0; at < pieces.length; at += 2) if (/[=/%&\\]/.test(pieces[at])) pieces[at] = scrubLink(pieces[at]);
   return pieces.join("");
 }
 
-// One index loop over the text; only runs holding = / % & or \ are looked at, and the text is copied only when one changes.
+// Each = / % & or \ found is widened to its run; the search goes on after that run, so every character is looked at a bounded
+// number of times. The text is copied only when a run changes.
+const LINK_SIGN = /[=/%&\\]/g;
 function scrubRuns(said: string): string {
   let pieces: string[] | null = null;
   let copiedTo = 0;
-  let at = 0;
-  while (at < said.length) {
-    if (isRunBreak(said.charCodeAt(at))) {
-      at++;
-      continue;
-    }
-    const start = at;
-    let hasLinkSign = false;
-    for (; at < said.length; at++) {
-      const code = said.charCodeAt(at);
-      if (isRunBreak(code)) break;
-      if (!hasLinkSign && isLinkSign(code)) hasLinkSign = true;
-    }
-    if (!hasLinkSign) continue;
+  LINK_SIGN.lastIndex = 0;
+  for (let sign = LINK_SIGN.exec(said); sign; sign = LINK_SIGN.exec(said)) {
+    let start = sign.index;
+    while (start > copiedTo && !isRunBreak(said.charCodeAt(start - 1))) start--;
+    let at = sign.index + 1;
+    while (at < said.length && !isRunBreak(said.charCodeAt(at))) at++;
+    LINK_SIGN.lastIndex = at;
     const run = said.slice(start, at);
     const cleaned = scrubRun(run);
     if (cleaned === run) continue;

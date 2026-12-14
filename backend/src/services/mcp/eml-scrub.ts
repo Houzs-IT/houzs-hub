@@ -1,7 +1,7 @@
 // An e-mail file is cleaned part by part: quoted-printable and base64 text bodies are decoded first (an encoded link or
 // passcode would slip past otherwise) and sent decoded as 8bit UTF-8. A text body that cannot be decoded cleanly is withheld.
 import { MEETING_CONTEXT, scrubLinksInText } from "./link-scrub.ts";
-import { isTextFile, oneByteText, textWindowEnd } from "./text-file-scrub.ts";
+import { isTextFile, joinPieces, oneByteText, textWindowEnd } from "./text-file-scrub.ts";
 
 const EML_EXTENSION = /\.eml$/i;
 const EML_MIME = /^message\/rfc822/i;
@@ -17,7 +17,6 @@ const ONE_BYTE_CHARSETS = /^(us-ascii|ascii|iso-8859-1|latin1|l1|windows-1252|cp
 export const isEmlFile = (fileName: string, mimeType: string): boolean => EML_EXTENSION.test(fileName.trim()) || EML_MIME.test(mimeType.trim());
 
 type Headers = { contentType: string; boundary: string | null; charset: string | null; transferEncoding: string; fileName: string };
-
 
 function oneByteBytes(text: string): Uint8Array {
   const safe = text.replace(/[^\x00-\xff]/g, (char) => encodeURIComponent(char));
@@ -117,6 +116,9 @@ class EmlScrubber {
   readonly text: string;
   readonly meetingSeen: boolean;
   readonly pieces: Uint8Array[] = [];
+  // Stored bytes kept as they are, merged while they stay contiguous, so a file of many tiny parts builds few pieces.
+  private keptFrom = 0;
+  private keptTo = 0;
   hasChanged = false;
 
   constructor(bytes: Uint8Array) {
@@ -172,9 +174,9 @@ class EmlScrubber {
       const stored = this.text.slice(windowStart, windowEnd);
       const cleaned = scrubLinksInText(stored, this.meetingSeen);
       if (cleaned === stored) {
-        this.pieces.push(this.bytes.subarray(windowStart, windowEnd));
+        this.keepStored(windowStart, windowEnd);
       } else {
-        this.pieces.push(oneByteBytes(cleaned));
+        this.add(oneByteBytes(cleaned));
         this.hasChanged = true;
       }
       windowStart = windowEnd;
@@ -185,14 +187,33 @@ class EmlScrubber {
   addDecoded(bodyText: string): void {
     for (let windowStart = 0; windowStart < bodyText.length; ) {
       const windowEnd = textWindowEnd(bodyText, windowStart, bodyText.length);
-      this.pieces.push(new TextEncoder().encode(scrubLinksInText(bodyText.slice(windowStart, windowEnd), this.meetingSeen)));
+      this.add(new TextEncoder().encode(scrubLinksInText(bodyText.slice(windowStart, windowEnd), this.meetingSeen)));
       windowStart = windowEnd;
     }
     this.hasChanged = true;
   }
 
+  keepStored(start: number, end: number): void {
+    if (end <= start) return;
+    if (this.keptTo !== start) {
+      this.flushKept();
+      this.keptFrom = start;
+    }
+    this.keptTo = end;
+  }
+
+  flushKept(): void {
+    if (this.keptTo > this.keptFrom) this.pieces.push(this.bytes.subarray(this.keptFrom, this.keptTo));
+    this.keptFrom = this.keptTo;
+  }
+
+  add(piece: Uint8Array): void {
+    this.flushKept();
+    this.pieces.push(piece);
+  }
+
   replaceWith(text: string): void {
-    this.pieces.push(new TextEncoder().encode(text));
+    this.add(new TextEncoder().encode(text));
     this.hasChanged = true;
   }
 
@@ -224,7 +245,7 @@ class EmlScrubber {
     }
     if (headers.contentType === "message/rfc822") {
       this.replaceWith(decodedHeaders(block));
-      this.pieces.push(scrubEml(decoded, depth + 1));
+      this.add(scrubEml(decoded, depth + 1));
       this.hasChanged = true;
       return;
     }
@@ -232,7 +253,7 @@ class EmlScrubber {
     if (!isText) {
       // Decoded and found binary (an image, a PDF): the stored body goes out as it is.
       this.keepCleaned(start, bodyStart);
-      this.pieces.push(this.bytes.subarray(bodyStart, end));
+      this.keepStored(bodyStart, end);
       return;
     }
     const bodyText = decodeCharset(decoded, headers.charset);
@@ -254,7 +275,7 @@ class EmlScrubber {
       const bodyEnd = at > start && this.text[at - 1] === "\n" ? at - (this.text[at - 2] === "\r" ? 2 : 1) : at;
       if (partStart < 0) this.keepCleaned(cursor, bodyEnd);
       else this.entity(partStart, Math.max(partStart, bodyEnd), depth + 1);
-      this.pieces.push(this.bytes.subarray(Math.max(cursor, bodyEnd), afterLine));
+      this.keepStored(Math.max(cursor, bodyEnd), afterLine);
       cursor = afterLine;
       partStart = afterLine;
       if (this.text.startsWith(`${delimiter}--`, at)) {
@@ -273,11 +294,6 @@ function scrubEml(bytes: Uint8Array, depth: number): Uint8Array {
   const scrubber = new EmlScrubber(bytes);
   scrubber.entity(0, bytes.length, depth);
   if (!scrubber.hasChanged) return bytes;
-  const out = new Uint8Array(scrubber.pieces.reduce((total, piece) => total + piece.length, 0));
-  let offset = 0;
-  for (const piece of scrubber.pieces) {
-    out.set(piece, offset);
-    offset += piece.length;
-  }
-  return out;
+  scrubber.flushKept();
+  return joinPieces(scrubber.pieces);
 }

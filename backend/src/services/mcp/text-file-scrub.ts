@@ -206,7 +206,7 @@ class TextFileReader {
   }
 }
 
-function joinPieces(pieces: Uint8Array[]): Uint8Array {
+export function joinPieces(pieces: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(pieces.reduce((total, piece) => total + piece.length, 0));
   let offset = 0;
   for (const piece of pieces) {
