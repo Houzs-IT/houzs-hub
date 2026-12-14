@@ -3,6 +3,8 @@ import { Bot, Copy, RefreshCw } from "lucide-react";
 import AiApprovals from "./AiApprovals";
 import AiBriefCard from "./AiBriefCard";
 import AdminView from "./AdminView";
+import AiActionSwitches from "./AiActionSwitches";
+import SwitchHistory from "./SwitchHistory";
 import { Button, Section, cn, hub, when } from "./connector-kit";
 import type { Overview } from "./connector-kit";
 
@@ -100,6 +102,7 @@ export default function AiConnectorPage() {
     }
   };
 
+  const isAdminLayout = Boolean(me?.isAdmin && ov?.actions);
   return (
     // Layout's <main> is overflow-hidden, so the page scrolls inside itself (h-full overflow-auto).
     // relative: keeps the absolute sr-only label inside instead of stretching the document.
@@ -127,6 +130,15 @@ export default function AiConnectorPage() {
       )}
       {!me && !err && <p className="text-sm text-ink-subtle">Loading…</p>}
 
+      {/* The AI Connector layout every system shares: docs/ai-connector-page-spec.md */}
+      {isAdminLayout && ov?.actions && (
+        <>
+          <AiActionSwitches a={ov.actions} reload={reload} />
+          <AiApprovals key={tick} showEmpty />
+          <SwitchHistory key={`history-${tick}`} />
+        </>
+      )}
+
       {me && (
         <Section title="Your connector address" sub={me.allowed ? "Paste it into your AI app (steps below)." : "AI Connector is not turned on for you yet."}>
           <div className="px-4 py-3 sm:px-5">
@@ -143,7 +155,7 @@ export default function AiConnectorPage() {
         </Section>
       )}
 
-      {me && <AiApprovals key={tick} />}
+      {me && !isAdminLayout && <AiApprovals key={tick} />}
 
       {me?.allowed && <AiBriefCard />}
 

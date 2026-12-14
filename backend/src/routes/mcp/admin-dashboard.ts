@@ -9,7 +9,6 @@ import {
   appLabel,
   hasMcpAccess,
   issueTokens,
-  MCP_TOKEN_PREFIX,
   revokeToken,
   revokeUserTokens,
 } from "../../services/mcp/store";
@@ -18,8 +17,8 @@ import { NO_GUIDE_NOTE } from "../../services/mcp/howto";
 import { EXPORT_ROW_CAP, RATE_LIMITS } from "../../services/mcp/daily-tools";
 import { ACTION_TTL_MS, mcpActionStore, setActionSwitches, SWITCH_KEYS, WRITE_LIMITS } from "../../services/mcp/write-actions";
 import { actorOf, clientIp, markAudited } from "../../services/audit";
-import { HIGH_SWITCH, MODULE_LABELS, moduleSwitchKey, WRITE_CATALOG, WRITE_MODULES } from "../../services/mcp/write-catalog";
-import { connectorUrl, denyUnlessAdmin, iso, num, readText, sameOriginWrites, type HonoEnv } from "./admin-shared";
+import { HIGH_SWITCH, MODULE_CHANGES, MODULE_LABELS, moduleSwitchKey, WRITE_CATALOG, WRITE_MODULES } from "../../services/mcp/write-catalog";
+import { connectorUrl, denyUnlessAdmin, denyUnlessSwitchAdmin, HIGH_SWITCH_NAME, iso, moduleName, moduleNeedsText, num, readText, sameOriginWrites, type HonoEnv } from "./admin-shared";
 
 const dashboard = new Hono<HonoEnv>();
 dashboard.use("/admin/*", sameOriginWrites);
@@ -113,24 +112,25 @@ async function actionsState(db: ReturnType<typeof mcpDbOf>) {
       ...WRITE_MODULES.map((module) => ({
         key: moduleSwitchKey(module),
         label: MODULE_LABELS[module] ?? module,
+        name: moduleName(module),
+        changes: MODULE_CHANGES[module] ?? "",
+        needs: moduleNeedsText(module),
+        isHighRisk: false,
         hint: `${catalogCount(module, "normal")} normal and ${catalogCount(module, "high")} high-risk actions. Each still needs the person's own permission, like the same button in the hub.`,
         enabled: actionSwitches.modules[module] === true,
       })),
       {
         key: HIGH_SWITCH,
         label: "High-risk actions (deletes, cancels, money, users and roles, sign-in settings)",
+        name: HIGH_SWITCH_NAME,
+        changes: "Deletes, cancels, money, users and roles, sign-in settings. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses).",
+        needs: "the same as the action's module, whose switch must be on too",
+        isHighRisk: true,
         hint: "Needs its module switch too. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses).",
         enabled: actionSwitches.high,
       },
     ],
   };
-}
-
-// The AI must never switch its own actions on: a connector token (or a request it set off) is refused here as well as at devAuth.
-function denyUnlessSwitchAdmin(c: Context<HonoEnv>): Response | null {
-  const bearer = /^Bearer\s+(\S+)/i.exec(c.req.header("Authorization") ?? "")?.[1] ?? "";
-  if (c.get("viaMcp") || c.get("aiApproved") || bearer.startsWith(MCP_TOKEN_PREFIX)) return c.json({ error: "AI action switches can only be changed on the AI Connector page, never through the AI." }, 403);
-  return denyUnlessAdmin(c);
 }
 
 async function applySwitches(c: Context<HonoEnv>, keys: readonly string[], enabled: boolean, expected: readonly string[] | null, note: string | null): Promise<Response> {

@@ -261,6 +261,8 @@ export const SCREENS: Screen[] = [
       { label: "Allow AI actions", what: "Main switch for AI changes; then one switch per module and one for high-risk actions.", need: perm("users"), guide: "approve-ai-access" },
       { label: "Turn all on", what: "Turns on the main switch, every module and high-risk actions in one go, after a confirm listing them. Each action still needs the person's yes and their own permission; high-risk ones still need Approve.", need: perm("users"), guide: "approve-ai-access" },
       { label: "Turn all off", what: "Turns every AI action switch off in one go.", need: perm("users"), guide: "approve-ai-access" },
+      { label: "AI write actions", what: "One row per module: what it lets the AI change, which permission it needs, and its switch; the High risk row is here too.", need: perm("users"), guide: "approve-ai-access" },
+      { label: "Change history", what: "Every AI action switch change, newest first: who, when, which switch, before and after.", need: perm("users"), guide: "approve-ai-access" },
     ],
     tabs: ["Claude", "ChatGPT"],
   },

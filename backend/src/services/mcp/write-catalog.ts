@@ -304,6 +304,20 @@ export const MODULE_LABELS: Record<string, string> = {
   meeting_rooms: "Meeting rooms (add and change rooms)",
 };
 
+// One line per module for the AI Connector page: what its switch lets the AI change.
+export const MODULE_CHANGES: Record<string, string> = {
+  tickets: "Log tickets, comment, pick up, change status, priority, type or assignee, reorder the Board, delete tickets and comments.",
+  notifications: "Mark ticket notifications as read.",
+  account: "Change the person's own display name.",
+  users: "Change a user's name, roles or on / off, and delete users.",
+  roles: "Create, rename and delete roles and change their permissions.",
+  health: "Run health checks and add, change or stop checking systems.",
+  accounts: "Add, change and remove accounts in the Account ownership register.",
+  billing: "Charges, payment cards, statement lines, vendor invoices and cost settings.",
+  meetings: "Book, change, start, end and cancel meetings, Meet links and guest booking links.",
+  meeting_rooms: "Add meeting rooms and change their settings.",
+};
+
 export type WriteSwitches = { main: boolean; high: boolean; modules: Record<string, boolean> };
 export const NO_WRITE_SWITCHES: WriteSwitches = { main: false, high: false, modules: {} };
 
