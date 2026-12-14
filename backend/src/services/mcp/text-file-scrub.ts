@@ -13,6 +13,11 @@ const ASCII_MAGIC = [[0x47, 0x49, 0x46, 0x38], [0x52, 0x49, 0x46, 0x46]];
 // A cut right after a label would part it from its value ("Passcode:" | "987654"), so such a cut is avoided.
 const LABEL_TAIL = /(?:pass[ \t]*code|password|host[ \t]*key|conference[ \t]*id|laluan|pin|\u5bc6\u7801|\bis)[ \t]*(?:[:\uff1a=\-\u2013\u2014][ \t]*)?(?:[\r\n][ \t]*)*$/i;
 const TAIL_UNITS = 48;
+// iCalendar and vCard fold long lines (a line break, then a space or tab): those files are read unfolded.
+const FOLDED_EXTENSION = /\.(ics|vcf)$/i;
+const FOLDED_MIME = /^text\/(calendar|vcard|x-vcard)/i;
+const FOLDED_HEAD = /^(\ufeff)?BEGIN:(VCALENDAR|VCARD)/i;
+const FOLD = /\r?\n[ \t]/g;
 // Only the last few breaks of a window are tried as cuts, so a file of labels costs no more than any other.
 const CUT_TRIES = 64;
 
@@ -76,15 +81,35 @@ function oneByteText(bytes: Uint8Array): string {
   return chunks.join("");
 }
 
+// The same window rule for text already decoded (e-mail parts): after a line break that does not follow a label, else after
+// the last space, else at the window size. Always past start.
+export function textWindowEnd(text: string, start: number, end: number): number {
+  const limit = Math.min(end, start + WINDOW_BYTES);
+  if (limit === end) return end;
+  let tries = 0;
+  for (let at = text.lastIndexOf("\n", limit - 1); at >= start && tries < CUT_TRIES; at = text.lastIndexOf("\n", at - 1), tries++) {
+    if (!LABEL_TAIL.test(text.slice(Math.max(start, at + 1 - TAIL_UNITS), at + 1))) return at + 1;
+  }
+  const space = text.lastIndexOf(" ", limit - 1);
+  return space > start ? space + 1 : limit;
+}
+
+export function isFoldedText(fileName: string, mimeType: string, bytes: Uint8Array): boolean {
+  if (FOLDED_EXTENSION.test(fileName.trim()) || FOLDED_MIME.test(mimeType.trim())) return true;
+  return FOLDED_HEAD.test(new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(bytes.subarray(0, 32)));
+}
+
 class TextFileReader {
   readonly bytes: Uint8Array;
   readonly encoding: Encoding;
+  readonly isFolded: boolean;
   readonly unit: number;
   private readonly strict: TextDecoder | null;
 
-  constructor(bytes: Uint8Array, encoding: Encoding) {
+  constructor(bytes: Uint8Array, encoding: Encoding, isFolded: boolean) {
     this.bytes = bytes;
     this.encoding = encoding;
+    this.isFolded = isFolded;
     this.unit = encoding === "utf-16le" || encoding === "utf-16be" ? 2 : 1;
     this.strict = encoding === "one-byte" ? null : new TextDecoder(encoding, { fatal: true, ignoreBOM: true });
   }
@@ -123,6 +148,29 @@ class TextFileReader {
     return Math.min(cut, tailStart + prefixBytes);
   }
 
+  readable(windowText: string): string {
+    return this.isFolded ? windowText.replace(FOLD, "") : windowText;
+  }
+
+  // In a folded file, a cut inside a fold (its line break, or the space or tab after it) would keep the two halves apart.
+  splitsFold(at: number): boolean {
+    if (!this.isFolded) return false;
+    const code = this.codeAt(at);
+    const isBlank = (position: number) => position < this.bytes.length && (this.codeAt(position) === 0x20 || this.codeAt(position) === 0x09);
+    if (code === 0x0a) return isBlank(at + this.unit);
+    if (code === 0x0d) return isBlank(at + this.unit) || (at + this.unit < this.bytes.length && this.codeAt(at + this.unit) === 0x0a && isBlank(at + 2 * this.unit));
+    return (code === 0x20 || code === 0x09) && at >= this.unit && this.codeAt(at - this.unit) === 0x0a;
+  }
+
+  // A meeting link or ID anywhere in the file makes every PIN in it count, also one before the link.
+  hasMeetingAnywhere(): boolean {
+    const step = WINDOW_BYTES;
+    for (let at = 0; at < this.bytes.length; at += step) {
+      if (MEETING_CONTEXT.test(this.readable(this.decodeLoose(at, Math.min(this.bytes.length, at + step + 64 * this.unit))))) return true;
+    }
+    return false;
+  }
+
   // Where this window ends (always after start): after a line break, else after any run break, not right after a label.
   // When every tried break follows a label, the window ends before that label, so the label goes to the next window with its value.
   // null: no break at all, the window is one long run.
@@ -134,6 +182,7 @@ class TextFileReader {
       let tries = 0;
       for (let at = limit - this.unit; at >= start && tries < CUT_TRIES; at -= this.unit) {
         if (wantsLineBreak ? this.codeAt(at) !== 0x0a : !this.isBreakAt(at)) continue;
+        if (this.splitsFold(at)) continue;
         tries++;
         if (lastBreak < 0 && this.isBreakAt(at)) lastBreak = at;
         if (this.labelStartBefore(at + this.unit) === null) return at + this.unit;
@@ -160,11 +209,11 @@ class TextFileReader {
   }
 }
 
-function scrubWindows(bytes: Uint8Array, encoding: Encoding): Uint8Array | null {
-  const reader = new TextFileReader(bytes, encoding);
+function scrubWindows(bytes: Uint8Array, encoding: Encoding, isFolded: boolean): Uint8Array | null {
+  const reader = new TextFileReader(bytes, encoding, isFolded);
   const pieces: Uint8Array[] = [];
   let hasChanged = false;
-  let meetingSeen = false;
+  const meetingSeen = reader.hasMeetingAnywhere();
   // Every pass moves start forward by at least one unit (windowEnd and runEnd both return more than start), so this ends.
   for (let start = 0; start < bytes.length; ) {
     const end = reader.windowEnd(start);
@@ -182,9 +231,10 @@ function scrubWindows(bytes: Uint8Array, encoding: Encoding): Uint8Array | null 
     } catch {
       return null;
     }
-    meetingSeen ||= MEETING_CONTEXT.test(windowText);
-    const cleaned = scrubLinksInText(windowText, meetingSeen);
-    if (cleaned === windowText) {
+    // A folded window is cleaned unfolded and, when something changed, sent unfolded (still valid iCalendar / vCard).
+    const readable = reader.readable(windowText);
+    const cleaned = scrubLinksInText(readable, meetingSeen);
+    if (cleaned === readable) {
       pieces.push(bytes.subarray(start, end));
     } else {
       pieces.push(encodeAs(cleaned, encoding));
@@ -203,13 +253,14 @@ function scrubWindows(bytes: Uint8Array, encoding: Encoding): Uint8Array | null 
 }
 
 // UTF-8, UTF-16 (with or without a BOM) and one-byte files (Latin-1, Windows-1252) are cleaned; anything else is sent as stored.
-export function scrubTextFileBytes(bytes: Uint8Array): Uint8Array {
+export function scrubTextFileBytes(bytes: Uint8Array, fileName = "", mimeType = ""): Uint8Array {
   if (startsWithAny(bytes, BINARY_MAGIC)) return bytes;
+  const isFolded = isFoldedText(fileName, mimeType, bytes);
   const utf16 = bomEncoding(bytes) ?? utf16ByNuls(bytes);
-  if (utf16) return scrubWindows(bytes, utf16) ?? bytes;
-  const asUtf8 = scrubWindows(bytes, "utf-8");
+  if (utf16) return scrubWindows(bytes, utf16, isFolded) ?? bytes;
+  const asUtf8 = scrubWindows(bytes, "utf-8", isFolded);
   if (asUtf8) return asUtf8;
   // Not UTF-8: one byte per character, so every byte maps back unchanged. A file with NULs is binary.
   if (bytes.includes(0)) return bytes;
-  return scrubWindows(bytes, "one-byte") ?? bytes;
+  return scrubWindows(bytes, "one-byte", isFolded) ?? bytes;
 }

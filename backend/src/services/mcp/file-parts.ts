@@ -1,5 +1,6 @@
 import { PDFDocument } from "pdf-lib";
 import { isTextFile, scrubTextFileBytes } from "./text-file-scrub.ts";
+import { isEmlFile, scrubEmlBytes } from "./eml-scrub.ts";
 
 // A file tool answers with the file itself, never a link. Over 10 MB it comes in parts; over 100 MB it is refused.
 export const PART_MAX_BYTES = 10 * 1024 * 1024;
@@ -117,7 +118,7 @@ export async function filePart(input: FileInput): Promise<FilePart> {
   if (isText && input.bytes.byteLength > TEXT_FILE_MAX_BYTES) {
     return { ok: false, status: 413, message: `${fileName} is a ${megabytes(input.bytes.byteLength)} MB text file, over the ${megabytes(TEXT_FILE_MAX_BYTES)} MB of text the connector can check and send. Open it in the hub instead.` };
   }
-  input = isText ? { ...input, bytes: scrubTextFileBytes(input.bytes) } : input;
+  if (isText) input = { ...input, bytes: isEmlFile(input.fileName, mimeType) ? scrubEmlBytes(input.bytes) : scrubTextFileBytes(input.bytes, input.fileName, mimeType) };
   const size = input.bytes.byteLength;
   const base = { fileName, mimeType, size };
   const uriFor = (name: string) => fileUri(input.uriKind, input.uriId, name);

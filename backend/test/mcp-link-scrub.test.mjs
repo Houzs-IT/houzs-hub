@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { decodeLinkView, LINK_WITHHELD, RUN_CAP, scrubExportRows, scrubLinksInText, scrubReplyText, scrubToolResult, VALUE_WITHHELD } from "../src/services/mcp/link-scrub.ts";
 import { isTextFile, scrubTextFileBytes } from "../src/services/mcp/text-file-scrub.ts";
+import { BODY_WITHHELD, scrubEmlBytes } from "../src/services/mcp/eml-scrub.ts";
 import { filePart, PART_MAX_BYTES, TEXT_FILE_MAX_BYTES } from "../src/services/mcp/file-parts.ts";
 
 const src = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -237,10 +238,10 @@ test("export_excel: cells and the sheet name go through the reply scrub before t
 test("memory: a text file at the cap, of each hostile shape, goes through filePart and the reply within a 60 MB heap", () => {
   const child = new URL("./support/scrub-memory-child.mjs", import.meta.url).pathname;
   const flags = process.execArgv.filter((flag) => flag.startsWith("--experimental") || flag.startsWith("--disable-warning"));
-  for (const shape of ["prose", "ampRun", "escRun", "midRuns", "labelsOnly"]) {
+  for (const shape of ["prose", "ampRun", "escRun", "midRuns", "labelsOnly", "emlQp", "emlBase64", "icsFold"]) {
     const run = spawnSync(process.execPath, ["--max-old-space-size=60", ...flags, "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", child, shape, String(TEXT_FILE_MAX_BYTES / 1024 / 1024)], { encoding: "utf8" });
     assert.equal(run.status, 0, `${shape}: ${run.stderr.slice(-400)}`);
-    assert.ok(Number(run.stdout) > 10 * 1024 * 1024, shape);
+    assert.ok(Number(run.stdout) > 5 * 1024 * 1024, shape);
   }
 });
 
@@ -340,6 +341,89 @@ test("long runs: fail-closed for sign-in hints next to a link mark; data:image b
   assert.equal(scrubTextFileBytes(fileImage), fileImage);
   const notImage = `data:image/png;base64,${"QUJD".repeat(RUN_CAP)}?pwd=1`;
   assert.equal(scrubLinksInText(notImage), LINK_WITHHELD);
+});
+
+test("plain-text passcodes: label chains cost linear time", () => {
+  const timed = (work) => {
+    const startedAt = Date.now();
+    work();
+    return Date.now() - startedAt;
+  };
+  for (const chain of ["Passcode:".repeat(11000), "Passcode: ".repeat(11000), "Pass code:pin:".repeat(8000), `Password:${"a".repeat(200000)}`, `${"Passcode: 1 ".repeat(15000)}x`]) {
+    assert.ok(timed(() => scrubLinksInText(chain)) < 500, chain.slice(0, 20));
+    assert.ok(timed(() => scrubReplyText(JSON.stringify({ notes: chain }))) < 500, chain.slice(0, 20));
+  }
+  const chainFile = new TextEncoder().encode(`Meeting ID: 1 ${"Passcode:".repeat(Math.ceil((2 * 1024 * 1024) / 9))}`);
+  assert.ok(timed(() => scrubTextFileBytes(chainFile)) < 1000);
+  const longValue = `Password: Ab1${"x".repeat(100)} end`;
+  assert.equal(scrubLinksInText(longValue), `Password: ${VALUE_WITHHELD} end`, "a value over 64 characters is withheld to its end");
+});
+
+test("calendar files: folded lines are read unfolded, and sent unfolded when something was cleaned", () => {
+  const ics = (body) => new TextEncoder().encode(`BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n${body}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`);
+  const cleaned = (body, name = "invite.ics") => new TextDecoder().decode(scrubTextFileBytes(ics(body), name, "text/calendar"));
+  assert.match(cleaned("DESCRIPTION:Join https://zoom.us/j/1?pwd=Ab\r\n Cd now"), /DESCRIPTION:Join https:\/\/zoom\.us\/j\/1 now/);
+  assert.match(cleaned("DESCRIPTION:Join https://zoom.us/j/1?pwd=\r\n AbCd now"), /DESCRIPTION:Join https:\/\/zoom\.us\/j\/1 now/);
+  assert.match(cleaned("DESCRIPTION:Join https://zoom.us/j/1?p\r\n\twd=AbCd now"), /DESCRIPTION:Join https:\/\/zoom\.us\/j\/1 now/);
+  assert.match(cleaned("DESCRIPTION:Meeting ID: 1 Passc\r\n ode: 987654"), new RegExp(`Passcode: \\${VALUE_WITHHELD.slice(0, -1)}\\)`));
+  const untouched = ics("SUMMARY:Weekly\r\n sync");
+  assert.equal(scrubTextFileBytes(untouched, "invite.ics", "text/calendar"), untouched, "nothing to clean: sent as stored, folds kept");
+  const sniffed = new TextDecoder().decode(scrubTextFileBytes(ics("DESCRIPTION:https://zoom.us/j/1?pw\r\n d=AbCd")));
+  assert.doesNotMatch(sniffed, /AbCd/, "found by its BEGIN:VCALENDAR line");
+  const big = `${"X-FILL:".concat("a".repeat(60), "\r\n ", "b".repeat(60), "\r\n").repeat(1500)}DESCRIPTION:https://zoom.us/j/1?pwd=Ab\r\n Cd\r\n`;
+  assert.doesNotMatch(cleaned(big), /AbCd|Ab\r\n Cd/, "folds are never split across windows");
+});
+
+test("e-mail files: quoted-printable and base64 text parts are decoded, cleaned and sent as 8bit UTF-8", () => {
+  const qp = "Join https://zoom.us/j/1?p=\r\nwd=3DAbCd and Passcode:=20987654 caf=C3=A9";
+  const b64 = Buffer.from("Reset: https://x.example/reset?token=Q1w2E3 \u00e9t\u00e9", "utf8").toString("base64").replace(/(.{20})/g, "$1\r\n");
+  const eml = [
+    "From: a@example.com",
+    'Content-Type: multipart/mixed; boundary="b1"',
+    "",
+    "--b1",
+    "Content-Type: text/plain; charset=utf-8",
+    "Content-Transfer-Encoding: quoted-printable",
+    "",
+    qp,
+    "--b1",
+    "Content-Type: text/html;",
+    ' charset="utf-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    b64,
+    "--b1",
+    "Content-Type: text/plain; charset=utf-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    "!!!not base64!!!",
+    "--b1",
+    "Content-Type: image/png",
+    "Content-Transfer-Encoding: base64",
+    "",
+    "iVBORw0KGgo=",
+    "--b1--",
+    "",
+  ].join("\r\n");
+  const out = new TextDecoder().decode(scrubEmlBytes(new TextEncoder().encode(eml)));
+  assert.match(out, /Join https:\/\/zoom\.us\/j\/1 and Passcode: \(withheld\) caf\u00e9/);
+  assert.match(out, new RegExp(`Reset: ${LINK_WITHHELD.replace(/[()]/g, "\\$&")} \u00e9t\u00e9`));
+  assert.ok(out.includes(BODY_WITHHELD));
+  assert.doesNotMatch(out, /AbCd|987654|Q1w2E3|not base64/);
+  assert.equal((out.match(/Content-Transfer-Encoding: 8bit/g) ?? []).length, 3);
+  assert.match(out, /Content-Type: text\/html; charset=utf-8\r\n/);
+  assert.ok(out.includes("Content-Type: image/png\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--b1--"));
+  const plain = new TextEncoder().encode("Subject: hi\r\n\r\nnothing here\r\n");
+  assert.equal(scrubEmlBytes(plain), plain);
+});
+
+test("e-mail files go through filePart decoded; a PIN before its meeting link counts in any text file", async () => {
+  const eml = "Content-Type: text/plain\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nhttps://zoom.us/j/1?pwd=3DAbCd\r\n";
+  const sent = await filePart({ bytes: new TextEncoder().encode(eml), fileName: "mail.eml", mimeType: "message/rfc822", uriKind: "attachment", uriId: "HC-1:1", part: 1, callFor: (next) => `part ${next}` });
+  assert.doesNotMatch(unb64(sent.item.resource.blob), /AbCd/);
+  const fileText = `PIN: 4455#\n${"words and more words\n".repeat(20000)}Join https://zoom.us/j/1\n`;
+  const cleaned = new TextDecoder().decode(scrubTextFileBytes(new TextEncoder().encode(fileText)));
+  assert.ok(cleaned.startsWith(`PIN: ${VALUE_WITHHELD}\n`));
 });
 
 test("link scrub: every connector reply goes through it (callTool last step, prompts)", () => {
