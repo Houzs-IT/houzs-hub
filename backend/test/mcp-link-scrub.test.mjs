@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { decodeLinkView, isTextFile, LINK_WITHHELD, scrubLinksInText, scrubReplyText, scrubTextFileBytes, scrubToolResult, VALUE_WITHHELD } from "../src/services/mcp/link-scrub.ts";
+import { decodeLinkView, isTextFile, LINK_WITHHELD, scrubExportRows, scrubLinksInText, scrubReplyText, scrubTextFileBytes, scrubToolResult, VALUE_WITHHELD } from "../src/services/mcp/link-scrub.ts";
 import { filePart, PART_MAX_BYTES, TEXT_FILE_MAX_BYTES } from "../src/services/mcp/file-parts.ts";
 
 const src = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -136,8 +136,8 @@ test("text files: chosen by the file's own name or type, rewritten only when the
 
   const utf8 = new TextEncoder().encode("Café https://zoom.us/j/1?pwd=AbCd");
   assert.equal(new TextDecoder().decode(scrubTextFileBytes(utf8)), "Café https://zoom.us/j/1");
-  const latin1 = Uint8Array.from(Buffer.from("Caf\xe9 https://zoom.us/j/1?pwd=AbCd", "latin1"));
-  assert.equal(scrubTextFileBytes(latin1), latin1, "Latin-1 is sent unchanged");
+  const latin1 = Uint8Array.from(Buffer.from("Caf\xe9 \x93q\x94 https://zoom.us/j/1?pwd=AbCd \xff", "latin1"));
+  assert.deepEqual(Buffer.from(scrubTextFileBytes(latin1)), Buffer.from("Caf\xe9 \x93q\x94 https://zoom.us/j/1 \xff", "latin1"), "Latin-1 / 1252 bytes map back unchanged");
   const utf16 = Uint8Array.from([0xff, 0xfe, ...Buffer.from("Passcode: 99 https://zoom.us/j/1?pwd=AbCd", "utf16le")]);
   const cleaned16 = scrubTextFileBytes(utf16);
   assert.deepEqual([cleaned16[0], cleaned16[1]], [0xff, 0xfe]);
@@ -163,8 +163,8 @@ test("text files: cleaned whole before splitting, octet-stream .txt too; binary 
 
   const small = await call(new TextEncoder().encode(`Passcode: 1 ${link}`), "invite.txt", "application/octet-stream");
   assert.equal(unb64(small.item.resource.blob), `Passcode: ${VALUE_WITHHELD} https://zoom.us/j/8123`);
-  const binary = new TextEncoder().encode(link);
-  assert.equal(unb64((await call(binary, "dump.bin", "application/octet-stream")).item.resource.blob), link);
+  const binary = Uint8Array.from([0x00, 0x01, 0x02, 0x00, ...new TextEncoder().encode(link), 0x00, 0xfe]);
+  assert.deepEqual(Buffer.from((await call(binary, "dump.bin", "application/octet-stream")).item.resource.blob, "base64"), Buffer.from(binary));
 
   const tooBig = await call(new Uint8Array(TEXT_FILE_MAX_BYTES + 1), "huge.csv", "text/csv");
   assert.equal(tooBig.ok, false);
@@ -178,6 +178,61 @@ test("text files: one multi-megabyte run of escapes or entities is scanned witho
     const cleaned = new TextDecoder().decode(scrubTextFileBytes(new TextEncoder().encode(fileText)));
     assert.doesNotMatch(cleaned, /AbCd/, unit);
   }
+});
+
+test("text detection: text/*, more extensions, trimmed names, and content sniffing", async () => {
+  for (const [name, mime] of [["a.tsv", ""], ["card.vcf", ""], ["c.yaml", ""], ["c.YML", ""], ["d.rtf", ""], ["e.ini", ""], ["f.conf", ""], [" notes.txt  ", ""], ["x", "text/x-anything"], ["y", " text/plain "]]) assert.equal(isTextFile(name, mime), true, name);
+  const sniffed = new TextEncoder().encode("Meeting ID: 1 Passcode: 987654 https://zoom.us/j/1?pwd=AbCd");
+  assert.equal(isTextFile("upload", "application/octet-stream", sniffed), true);
+  assert.equal(isTextFile("photo.png", "image/png", Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x41])), false);
+  assert.equal(isTextFile("doc.pdf", "application/pdf", new TextEncoder().encode("%PDF-1.7 https://zoom.us/j/1?pwd=AbCd")), false);
+  assert.equal(isTextFile("blob", "application/octet-stream", Uint8Array.from([0x41, 0x00, 0x42, 0x43, 0x00, 0x00, 0x7f])), false);
+  assert.equal(isTextFile("u16", "application/octet-stream", Uint8Array.from(Buffer.from("Passcode: 1234 ok", "utf16le"))), true);
+
+  const call = (bytes, fileName, mimeType) => filePart({ bytes, fileName, mimeType, uriKind: "attachment", uriId: "HC-1:1", part: 1, callFor: (next) => `part ${next}` });
+  const sent = await call(sniffed, "upload", "application/octet-stream");
+  assert.equal(unb64(sent.item.resource.blob), `Meeting ID: 1 Passcode: ${VALUE_WITHHELD} https://zoom.us/j/1`);
+  const bigSniffed = new Uint8Array(TEXT_FILE_MAX_BYTES + 1).fill(0x61);
+  const refused = await call(bigSniffed, "upload", "application/octet-stream");
+  assert.equal(refused.ok, false);
+  assert.equal(refused.status, 413);
+});
+
+test("text files: UTF-16 without a BOM is found by its NUL pattern and kept as UTF-16", () => {
+  const le = Uint8Array.from(Buffer.from("Join https://zoom.us/j/1?pwd=AbCd now", "utf16le"));
+  assert.equal(Buffer.from(scrubTextFileBytes(le)).toString("utf16le"), "Join https://zoom.us/j/1 now");
+  const be = Uint8Array.from(Buffer.from("Join https://zoom.us/j/1?pwd=AbCd now", "utf16le").swap16());
+  assert.equal(Buffer.from(scrubTextFileBytes(be)).swap16().toString("utf16le"), "Join https://zoom.us/j/1 now");
+});
+
+test("plain-text passcodes: digit groups, quotes, no colon, dash, next line, more labels; prose is left alone", () => {
+  const W = VALUE_WITHHELD;
+  const cases = [
+    ["Meeting ID: 1 PIN: 123 456 789# then", `Meeting ID: 1 PIN: ${W} then`],
+    ["Passcode: 987 654 to join", `Passcode: ${W} to join`],
+    ['Password: "Abc def"', `Password: ${W}`],
+    ["Passcode: 'zXy9'", `Passcode: ${W}`],
+    ["Passcode 987654", `Passcode ${W}`],
+    ["Passcode - 987654", `Passcode - ${W}`],
+    ["Passcode:\n987654\nThanks", `Passcode:\n${W}\nThanks`],
+    ["Password\n  Q8wErty\nbye", `Password\n  ${W}\nbye`],
+    ["Password:\nKangaroo", `Password:\n${W}`],
+    ["https://teams.microsoft.com/l/meetup-join/x Phone conference ID: 123 456 789#", `https://teams.microsoft.com/l/meetup-join/x Phone conference ID: ${W}`],
+    ["Kata laluan: Rahsia88", `Kata laluan: ${W}`],
+    ["\u5bc6\u7801\uff1a654321", `\u5bc6\u7801\uff1a${W}`],
+    ["Host key: 112233.", `Host key: ${W}.`],
+  ];
+  for (const [said, expected] of cases) assert.equal(scrubLinksInText(said), expected, said);
+  const prose = ["Password must be 8 characters", "Password: must change", "Password: reset.", "Your password changed yesterday", "Password\nPlease click below", "Password - required", "Passcode is on the invite", "Click the password field", "password policy updated", "Passcode: click here"];
+  for (const said of prose) assert.equal(scrubLinksInText(said), said, said);
+  const cutJson = '{"notes":"Passcode: ","next":"x"}';
+  assert.equal(scrubLinksInText(cutJson), cutJson, "a JSON quote after the label is not taken as a value");
+});
+
+test("export_excel: cells and the sheet name go through the reply scrub before the .xlsx is built", () => {
+  const rows = scrubExportRows([{ code: "HC-1", title: "Zoom https://zoom.us/j/1?pwd=AbCd", notes: "Meeting ID: 1 Passcode: 987654", amount: 1.5, price: "1.50" }]);
+  assert.deepEqual(rows, [{ code: "HC-1", title: "Zoom https://zoom.us/j/1", notes: `Meeting ID: 1 Passcode: ${VALUE_WITHHELD}`, amount: 1.5, price: "1.50" }]);
+  assert.match(src("../src/routes/mcp/connector/tools.ts"), /buildXlsx\(scrubReplyText\("Tickets"\), columns, scrubExportRows\(rows\)\)/);
 });
 
 test("link scrub: every connector reply goes through it (callTool last step, prompts)", () => {

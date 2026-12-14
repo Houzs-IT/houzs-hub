@@ -18,10 +18,19 @@ const TEAMS_MEET = /\/\/teams\.(microsoft|live)\.com\/meet\//i;
 const LINK_RUN = /[^\s"'<>`()[\]{}|]+/g;
 const ESCAPE_SPLIT = /(\\[nrt"\\]|\\$)/;
 const NAMED_ENTITY: Record<string, string> = { quot: '"', apos: "'", lt: "<", gt: ">", sol: "/", colon: ":", quest: "?", equals: "=", num: "#", percnt: "%", period: ".", semi: ";", excl: "!", nbsp: " " };
-const TEXT_EXTENSION = /\.(txt|csv|ics|json|xml|md|html?|eml|log)$/i;
-const TEXT_MIME = /^(text\/(plain|csv|calendar|markdown|html|xml)|application\/(json|xml)|message\/rfc822)/i;
+const TEXT_EXTENSION = /\.(txt|csv|tsv|ics|vcf|json|xml|md|html?|eml|log|ya?ml|rtf|ini|conf)$/i;
+const TEXT_MIME = /^(text\/|application\/(json|xml|x-yaml|yaml|rtf)|message\/rfc822)/i;
+const SNIFF_BYTES = 8 * 1024;
+// PDF, ZIP (xlsx, docx), PNG, JPEG, GIF, OLE (xls, doc), RIFF, gzip: never read as text, whatever their first bytes look like.
+const BINARY_MAGIC = [[0x25, 0x50, 0x44, 0x46], [0x50, 0x4b, 0x03, 0x04], [0x89, 0x50, 0x4e, 0x47], [0xff, 0xd8, 0xff], [0x47, 0x49, 0x46, 0x38], [0xd0, 0xcf, 0x11, 0xe0], [0x52, 0x49, 0x46, 0x46], [0x1f, 0x8b]];
 // Plain-text meeting secrets ("Passcode: 987654"). PIN only counts next to a meeting link or meeting ID.
-const SECRET_LABEL = /(?<![a-z])((?:meeting[ \t]*)?pass[ \t]*code|(?:meeting[ \t]*)?password|host[ \t]*key|pin)([ \t]*[:\uff1a][ \t]*)([^\s"\\,;<>]+)/gi;
+const LABEL_WORDS = "(?:meeting[ \\t]*)?pass[ \\t]*code|(?:meeting[ \\t]*)?password|host[ \\t]*key|phone[ \\t]*conference[ \\t]*id|kata[ \\t]*laluan|pin|\\u5bc6\\u7801";
+// Label, then a colon or dash (explicit), or only spaces / a line break; then a quoted value, digit groups up to "#", or one word.
+const SECRET_LABEL = new RegExp(
+  `(?<![a-z])(${LABEL_WORDS})(?![a-z])((?:[ \\t]*[:\\uff1a][ \\t]*(?:\\r?\\n[ \\t]*)?)|(?:[ \\t]+-[ \\t]*)|(?:[ \\t]*\\r?\\n[ \\t]*)|(?:[ \\t]+))("[^"\\n,:{}[\\]]{1,40}"|'[^'\\n,:{}[\\]]{1,40}'|\\u201c[^\\u201d\\n]{1,40}\\u201d|\\d+(?: \\d+)*#?(?![A-Za-z0-9])|[^\\s"'\\\\,;<>()]+)`,
+  "gi",
+);
+const PROSE_WORDS = new Set("must|click|reset|changed|change|required|require|requires|please|expired|expire|expires|updated|update|sent|send|below|above|here|there|will|should|would|could|cannot|again|policy|manager|protected|protection|enabled|disabled|incorrect|invalid|wrong|forgot|forgotten|field|fields|needed|needs|need|optional|blank|empty|none|same|reuse|length|strength|strong|weak|login|account|email|user|users|form|page|link|this|that|with|from|have|been|then|when|your|their|only|also|into|after|before|does|done|still|later|first|again|given|shown|hidden|entered|enter|typed|saved|stored|lock|locked|unlock|rules|rule|history|hint|prompt|screen|dialog|button|reader|holder|code|codes|number|issue|issues|problem|problems|work|works|working|fails|failed|error|errors|isnt|wasnt|dont|doesnt".split("|"));
 const MEETING_CONTEXT = /meeting[ \t]*id|conference[ \t]*id|zoom\.us\/|zoommtg:|teams\.(microsoft|live)\.com|meet\.google\.com|webex\.com/i;
 export const VALUE_WITHHELD = "(withheld)";
 
@@ -116,10 +125,23 @@ function scrubLink(raw: string): string {
   return LINK_WITHHELD;
 }
 
+const MAY_HOLD_LABEL = /pass|pin|host|conference|laluan|\u5bc6\u7801/i;
+
+// A code has a digit, or is quoted, or (after an explicit colon or dash) is 4 to 20 letters that are not an ordinary word.
+function looksLikeCode(value: string, isExplicit: boolean): boolean {
+  if (/^["'\u201c]/.test(value)) return true;
+  if (/\d/.test(value)) return true;
+  return isExplicit && /^[A-Za-z]{4,20}$/.test(value) && !PROSE_WORDS.has(value.toLowerCase());
+}
+
 function scrubLabelledSecrets(said: string): string {
-  if (!/[:\uff1a]/.test(said)) return said;
+  if (!MAY_HOLD_LABEL.test(said)) return said;
   const hasMeeting = MEETING_CONTEXT.test(said);
-  return said.replace(SECRET_LABEL, (whole, label: string, colon: string) => (/^pin$/i.test(label) && !hasMeeting ? whole : `${label}${colon}${VALUE_WITHHELD}`));
+  return said.replace(SECRET_LABEL, (whole, label: string, separator: string, value: string) => {
+    if (/^pin$/i.test(label) && !hasMeeting) return whole;
+    if (!looksLikeCode(value.replace(/[.!?]+$/, ""), /[:\uff1a-]/.test(separator))) return whole;
+    return `${label}${separator}${VALUE_WITHHELD}`;
+  });
 }
 
 export function scrubLinksInText(said: string): string {
@@ -148,9 +170,12 @@ function parsedJson(said: string): { ok: true; value: unknown } | { ok: false } 
 
 // JSON stays JSON: strings are cleaned inside the parsed value. A note line before the JSON (erp_get, quoted label) is cleaned as text.
 export function scrubReplyText(said: string): string {
-  if (!/[=/%&\\:\uff1a]/.test(said)) return said;
+  if (!/[=/%&\\]/.test(said) && !MAY_HOLD_LABEL.test(said)) return said;
   const whole = parsedJson(said);
-  if (whole.ok) return JSON.stringify(scrubLinksDeep(whole.value));
+  if (whole.ok) {
+    const cleaned = JSON.stringify(scrubLinksDeep(whole.value));
+    return cleaned === JSON.stringify(whole.value) ? said : cleaned;
+  }
   let lineBreak = said.indexOf("\n");
   for (let lines = 0; lineBreak >= 0 && lines < 4; lines++) {
     const rest = parsedJson(said.slice(lineBreak + 1));
@@ -160,31 +185,88 @@ export function scrubReplyText(said: string): string {
   return scrubLinksInText(said);
 }
 
-export const isTextFile = (fileName: string, mimeType: string): boolean => TEXT_EXTENSION.test(fileName) || TEXT_MIME.test(mimeType);
+type TextEncoding = "utf-8" | "utf-16le" | "utf-16be" | "one-byte";
 
-function decodeStrict(bytes: Uint8Array): { text: string; encoding: "utf-8" | "utf-16le" | "utf-16be" } | null {
-  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
+const hasMagic = (bytes: Uint8Array): boolean => BINARY_MAGIC.some((magic) => magic.every((byte, at) => bytes[at] === byte));
+
+// BOM-less UTF-16: in the sample, nearly every byte on one side of each pair is NUL and almost none on the other.
+function utf16ByNuls(bytes: Uint8Array): "utf-16le" | "utf-16be" | null {
+  const sample = bytes.subarray(0, SNIFF_BYTES);
+  if (sample.length < 4) return null;
+  let evenNuls = 0;
+  let oddNuls = 0;
+  for (let at = 0; at + 1 < sample.length; at += 2) {
+    if (sample[at] === 0) evenNuls++;
+    if (sample[at + 1] === 0) oddNuls++;
+  }
+  const pairs = Math.floor(sample.length / 2);
+  if (oddNuls >= pairs * 0.9 && evenNuls <= pairs * 0.05) return "utf-16le";
+  if (evenNuls >= pairs * 0.9 && oddNuls <= pairs * 0.05) return "utf-16be";
+  return null;
+}
+
+const bomEncoding = (bytes: Uint8Array): "utf-16le" | "utf-16be" | null => (bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : null);
+
+function isUtf8Sample(bytes: Uint8Array): boolean {
+  const sample = bytes.subarray(0, SNIFF_BYTES);
+  if (sample.includes(0)) return false;
   try {
-    return { text: new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(bytes), encoding };
+    new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(sample, { stream: true });
+    return true;
   } catch {
-    return null;
+    return false;
   }
 }
 
-function encodeAs(fileText: string, encoding: "utf-8" | "utf-16le" | "utf-16be"): Uint8Array {
+// By the file's own name or type, or by its content: a known binary signature is never text; UTF-16 or clean UTF-8 without NULs is.
+export function isTextFile(fileName: string, mimeType: string, bytes?: Uint8Array): boolean {
+  if (TEXT_EXTENSION.test(fileName.trim()) || TEXT_MIME.test(mimeType.trim())) return true;
+  if (!bytes || bytes.length === 0 || hasMagic(bytes)) return false;
+  return bomEncoding(bytes) !== null || utf16ByNuls(bytes) !== null || isUtf8Sample(bytes);
+}
+
+function oneByteView(bytes: Uint8Array): string {
+  const chunks: string[] = [];
+  for (let at = 0; at < bytes.length; at += 8192) chunks.push(String.fromCharCode(...bytes.subarray(at, at + 8192)));
+  return chunks.join("");
+}
+
+function decodeFile(bytes: Uint8Array): { text: string; encoding: TextEncoding } | null {
+  const utf16 = bomEncoding(bytes) ?? utf16ByNuls(bytes);
+  const encoding = utf16 ?? "utf-8";
+  try {
+    return { text: new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(bytes), encoding };
+  } catch {
+    // Latin-1 / Windows-1252: one byte per character, so every byte maps back unchanged. A file with NULs is binary.
+    if (utf16 || bytes.includes(0)) return null;
+    return { text: oneByteView(bytes), encoding: "one-byte" };
+  }
+}
+
+function encodeAs(fileText: string, encoding: TextEncoding): Uint8Array {
   if (encoding === "utf-8") return new TextEncoder().encode(fileText);
+  if (encoding === "one-byte") {
+    const oneByteText = fileText.replace(/[^\x00-\xff]/g, (char) => encodeURIComponent(char));
+    const out = new Uint8Array(oneByteText.length);
+    for (let at = 0; at < oneByteText.length; at++) out[at] = oneByteText.charCodeAt(at);
+    return out;
+  }
   const out = new Uint8Array(fileText.length * 2);
   const view = new DataView(out.buffer);
   for (let i = 0; i < fileText.length; i++) view.setUint16(i * 2, fileText.charCodeAt(i), encoding === "utf-16le");
   return out;
 }
 
-// Only a file that decodes cleanly (UTF-8, or UTF-16 with a BOM) is rewritten; anything else (Latin-1, binary) is sent as stored.
+// UTF-8, UTF-16 (with or without a BOM) and one-byte files (Latin-1, Windows-1252) are cleaned; a file that is none of these is sent as stored.
 export function scrubTextFileBytes(bytes: Uint8Array): Uint8Array {
-  const decoded = decodeStrict(bytes);
+  const decoded = hasMagic(bytes) ? null : decodeFile(bytes);
   if (!decoded) return bytes;
   const cleaned = scrubLinksInText(decoded.text);
   return cleaned === decoded.text ? bytes : encodeAs(cleaned, decoded.encoding);
+}
+
+export function scrubExportRows<T extends Record<string, unknown>>(rows: T[]): T[] {
+  return rows.map((row) => Object.fromEntries(Object.entries(row).map(([key, cell]) => [key, typeof cell === "string" ? scrubReplyText(cell) : cell])) as T);
 }
 
 export function scrubToolResult<T extends ScrubbableResult>(result: T): T {

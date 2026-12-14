@@ -111,7 +111,7 @@ export async function filePart(input: FileInput): Promise<FilePart> {
   const mimeType = input.mimeType.toLowerCase();
   const fileName = safeFileName(input.fileName);
   if (input.bytes.byteLength > FILE_MAX_BYTES) return { ok: false, status: 413, message: `${fileName} is ${megabytes(input.bytes.byteLength)} MB, over the ${megabytes(FILE_MAX_BYTES)} MB the connector can send. It is not sent.` };
-  const isText = isTextFile(input.fileName, mimeType);
+  const isText = isTextFile(input.fileName, mimeType, input.bytes);
   if (isText && input.bytes.byteLength > TEXT_FILE_MAX_BYTES) {
     return { ok: false, status: 413, message: `${fileName} is a ${megabytes(input.bytes.byteLength)} MB text file, over the ${megabytes(TEXT_FILE_MAX_BYTES)} MB of text the connector can check and send. Open it in the hub instead.` };
   }
