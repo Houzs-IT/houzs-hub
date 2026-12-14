@@ -67,6 +67,11 @@ export async function auditAs(db: DB, actor: AuditActor, entry: AuditEntry): Pro
   await auditManyAs(db, actor, [entry]);
 }
 
+// A route that wrote its own audit rows inside its own statement: the catch-all must not add another row.
+export function markAudited(c: AnyContext): void {
+  recordedRequests.add(c.req.raw);
+}
+
 export async function auditMany(c: AnyContext, entries: AuditEntry[], db?: DB, nameHint?: string | null): Promise<void> {
   recordedRequests.add(c.req.raw);
   let actor: AuditActor;

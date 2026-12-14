@@ -270,6 +270,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("ai_connector_reject", "POST", "/api/v1/ai-connector/approvals/:id/reject", "ai_connector", "Reject a high-risk AI action I proposed.", "Approval is the person's own click in the hub; the AI app can never approve its own proposal."),
   excluded("ai_connector_consent", "POST", "/api/v1/ai-connector/consent/:id", "ai_connector", "Allow or deny an AI app (OAuth consent).", "OAuth consent: only in the person's own browser session."),
   excluded("ai_connector_switches", "POST", "/api/v1/ai-connector/admin/actions", "ai_connector", "Turn AI action switches on or off.", CONNECTOR_ITSELF),
+  excluded("ai_connector_switches_all", "POST", "/api/v1/ai-connector/admin/actions/all", "ai_connector", "Turn every AI action switch on or off at once.", CONNECTOR_ITSELF),
   excluded("ai_connector_decide_request", "POST", "/api/v1/ai-connector/admin/requests/:id/:decision", "ai_connector", "Approve or reject an access request.", CONNECTOR_ITSELF),
   excluded("ai_connector_grant", "POST", "/api/v1/ai-connector/admin/access", "ai_connector", "Give a person AI connector access.", CONNECTOR_ITSELF),
   excluded("ai_connector_remove", "DELETE", "/api/v1/ai-connector/admin/access/:userId", "ai_connector", "Take AI connector access away.", CONNECTOR_ITSELF),

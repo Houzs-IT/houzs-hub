@@ -268,14 +268,72 @@ export function mcpActionStore(db: McpDb): ActionStore {
   };
 }
 
-export async function setActionSwitch(db: McpDb, key: string, enabled: boolean, by: number): Promise<void> {
-  await db
-    .prepare(
-      `INSERT INTO mcp_settings (key, enabled, updated_by, updated_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT (key) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
+export type SwitchChange = { key: string; before: boolean; after: boolean };
+export type SwitchRequest = { keys: readonly string[]; enabled: boolean; expected: readonly string[] | null; actor: AuditActor; note: string | null; ip: string | null };
+export type SwitchResult = { matches: boolean; wouldChange: string[]; changes: SwitchChange[] };
+
+// Missing rows read as off, so seeding them off changes nothing; it gives the next statement a row to lock, so two
+// admins at once cannot both see "off" and both write an off to on row.
+export const SEED_SWITCHES_SQL = "INSERT INTO mcp_settings (key, enabled) SELECT jsonb_array_elements_text(?::text::jsonb), 0 ON CONFLICT (key) DO NOTHING";
+
+// ONE statement: the switches and their audit rows commit together or not at all. Rows are locked first; only the
+// switches that differ are written, and only if they are exactly the ones the admin was shown (expected), else none.
+export const SET_SWITCHES_SQL = `WITH wanted AS (SELECT DISTINCT jsonb_array_elements_text(?::text::jsonb) AS key),
+    locked AS (SELECT key, enabled FROM mcp_settings WHERE key IN (SELECT key FROM wanted) FOR UPDATE),
+    prior AS (SELECT wanted.key, COALESCE(locked.enabled, 0) AS enabled FROM wanted LEFT JOIN locked ON locked.key = wanted.key),
+    diff AS (SELECT key, enabled FROM prior WHERE enabled <> ?::int),
+    expected AS (SELECT jsonb_array_elements_text(?::text::jsonb) AS key),
+    gate AS (SELECT (NOT ?::boolean) OR (NOT EXISTS (SELECT key FROM diff EXCEPT SELECT key FROM expected) AND NOT EXISTS (SELECT key FROM expected EXCEPT SELECT key FROM diff)) AS ok),
+    changed AS (
+      INSERT INTO mcp_settings (key, enabled, updated_by, updated_at)
+      SELECT key, ?::int, ?::int, ?::timestamptz FROM diff WHERE (SELECT ok FROM gate)
+      ON CONFLICT (key) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
+      RETURNING key),
+    audited AS (
+      INSERT INTO audit_log (entity, entity_id, action, actor_kind, actor_user_id, actor_name, actor_system, actor_on_behalf_of, via, before, after, note, ip)
+      SELECT 'ai_action_switch', diff.key, ?::text, ?::text, ?::int, ?::text, ?::text, ?::text::jsonb, ?::text, jsonb_build_object('enabled', diff.enabled = 1), jsonb_build_object('enabled', ?::int = 1), ?::text, ?::text
+        FROM diff JOIN changed ON changed.key = diff.key
+      RETURNING entity_id)
+    SELECT (SELECT ok FROM gate) AS ok,
+      (SELECT COALESCE(json_agg(key ORDER BY key), '[]') FROM diff)::text AS would_change,
+      (SELECT COALESCE(json_agg(json_build_object('key', diff.key, 'before', diff.enabled) ORDER BY diff.key), '[]') FROM diff JOIN audited ON audited.entity_id = diff.key)::text AS changed`;
+
+const parseJsonList = <T,>(raw: unknown): T[] => {
+  const parsed: unknown = JSON.parse(String(raw ?? "[]"));
+  return Array.isArray(parsed) ? (parsed as T[]) : [];
+};
+
+export async function setActionSwitches(db: McpDb, request: SwitchRequest, nowIso = new Date().toISOString()): Promise<SwitchResult> {
+  const unknownKey = request.keys.find((key) => !SWITCH_KEYS.includes(key));
+  if (unknownKey !== undefined) throw new Error(`Unknown AI action switch: ${unknownKey}`);
+  if (!request.keys.length) return { matches: true, wouldChange: [], changes: [] };
+  const target = request.enabled ? 1 : 0;
+  const { actor } = request;
+  await db.prepare(SEED_SWITCHES_SQL).bind(JSON.stringify(request.keys)).run();
+  const outcome = await db
+    .prepare(SET_SWITCHES_SQL)
+    .bind(
+      JSON.stringify(request.keys),
+      target,
+      JSON.stringify(request.expected ?? []),
+      request.expected !== null,
+      target,
+      actor.userId,
+      nowIso,
+      request.enabled ? "switch_on" : "switch_off",
+      actor.kind,
+      actor.userId,
+      (actor.name || "Unknown").slice(0, 200),
+      actor.system,
+      actor.onBehalfOf ? JSON.stringify(actor.onBehalfOf) : null,
+      actor.via,
+      target,
+      request.note,
+      request.ip ? request.ip.slice(0, 64) : null,
     )
-    .bind(key, enabled ? 1 : 0, by, new Date().toISOString())
-    .run();
+    .first<UnknownRecord>();
+  const changes = parseJsonList<{ key: string; before: number }>(outcome?.changed).map((row) => ({ key: String(row.key), before: Number(row.before) === 1, after: request.enabled }));
+  return { matches: outcome?.ok === true, wouldChange: parseJsonList<string>(outcome?.would_change).map(String), changes };
 }
 
 export const clip = (text: string, maxLength: number) => (text.length > maxLength ? text.slice(0, maxLength - 1) + "…" : text);

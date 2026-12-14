@@ -102,6 +102,7 @@ test("fence: only non-excluded catalog routes, with safe targets", () => {
     ["POST", "/api/v1/auth/login"],
     ["POST", "/api/v1/sys/tickets"],
     ["POST", "/api/v1/ai-connector/admin/actions"],
+    ["POST", "/api/v1/ai-connector/admin/actions/all"],
     ["POST", "/api/v1/meetings/meetings/12/files"],
     ["POST", "/api/v1/meetings/meetings/12/delete"],
     ["PATCH", "/api/v1/dev/tickets/../admin/users/1"],
