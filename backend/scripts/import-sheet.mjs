@@ -137,7 +137,7 @@ for (const rejected of rejectedRows) console.log(`  REJECTED ${rejected.ts} "${r
 try {
   const existing = new Set((await sql`SELECT system_code || '|' || legacy_code AS legacy_key FROM tickets WHERE legacy_code IS NOT NULL`).map((row) => row.legacy_key));
   const todo = importableRows.filter((importRow) => !existing.has(`${importRow.system}|${importRow.legacy}`));
-  console.log(`Target ${target}: ${importableRows.length - todo.length} already imported, ${todo.length} to add.`);
+  console.log(`${target}: ${importableRows.length - todo.length} already imported, ${todo.length} to add.`);
   for (const importRow of todo) console.log(`  ${importRow.legacy}  ${importRow.system} ${importRow.type.padEnd(11)} ${importRow.priority.padEnd(6)} ${importRow.status.padEnd(11)} ${importRow.developer.padEnd(7)} ${importRow.name.padEnd(14)} ${importRow.title.slice(0, 70)}`);
 
   if (!apply) { console.log("\nDry run. Add --apply to write."); process.exit(0); }
