@@ -3,8 +3,9 @@
 -- "<system code>:<user id>" (services/meetings personKey).
 --
 -- Every email key still stored is rewritten to the person row(s) with that email in meeting_people:
---   1. organizer / booked_by of a meeting made in the hub (created_in IT): the IT row, since only a hub user
---      can have made it;
+--   1. booked_by of a meeting made in the hub (created_in IT): the IT row, since only a hub user can have
+--      booked it; its organizer too, but only when the organizer is the booker (a hub user can book for
+--      someone else, and an IT account that set that person's email must not get their meeting);
 --   2. the row in the meeting's own system, unless that system is IT;
 --   3. else one row from each system other than IT (each ERP vouches for its own staff's email);
 --   4. else the IT row.
@@ -13,8 +14,8 @@
 -- Across systems the same order picks the first. Attendees and notifications go to every chosen row;
 -- one-person columns (organizer, booked_by, who, uploaded_by, host_keys, created_by, updated_by) take the first.
 -- Keys with no person row stay as they are.
--- RE-RUN: safe and meant to be re-run: scripts/post-deploy.mjs runs it again after each Worker deploy, so email
--- keys the old Worker wrote while this was already applied are re-mapped too.
+-- RE-RUN: safe. scripts/post-deploy.mjs runs it again right after the Worker deploy that applied it (only
+-- within an hour of applying), so email keys the old Worker wrote in that window are re-mapped too.
 -- REVERSAL: none in SQL; restore from the backup taken before the deploy.
 
 CREATE TEMP TABLE person_key_map ON COMMIT DROP AS
@@ -55,7 +56,7 @@ CREATE OR REPLACE FUNCTION pg_temp.scoped_person_key(old_key TEXT, home_system T
 $$;
 
 UPDATE meetings SET
-  organizer = pg_temp.scoped_person_key(organizer, created_in, true),
+  organizer = pg_temp.scoped_person_key(organizer, created_in, organizer = booked_by),
   booked_by = pg_temp.scoped_person_key(booked_by, created_in, true)
 WHERE organizer IN (SELECT old_key FROM person_key_map) OR booked_by IN (SELECT old_key FROM person_key_map);
 

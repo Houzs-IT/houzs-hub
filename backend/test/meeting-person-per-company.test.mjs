@@ -66,7 +66,8 @@ test("migrations: email keys move to the right company's person (never a hub acc
       (1, 'ZZTEST HC board', now(), now() + interval '1 hour', 'md@zztest.example', 'md@zztest.example', 'HC'),
       (2, 'ZZTEST hub call', now(), now() + interval '1 hour', 'it5@zztest.example', 'it5@zztest.example', 'IT'),
       (3, 'ZZTEST HK review', now(), now() + interval '1 hour', 'HK:7', 'HK:7', 'HK'),
-      (4, 'ZZTEST hub sync', now(), now() + interval '1 hour', 'dual@zztest.example', 'dual@zztest.example', 'IT');
+      (4, 'ZZTEST hub sync', now(), now() + interval '1 hour', 'dual@zztest.example', 'dual@zztest.example', 'IT'),
+      (6, 'ZZTEST booked for the MD', now(), now() + interval '1 hour', 'md@zztest.example', 'it5@zztest.example', 'IT');
     INSERT INTO meeting_attendees (meeting_id, person_key) VALUES
       (1, 'it5@zztest.example'), (1, 'dual@zztest.example'), (2, 'md@zztest.example'), (3, 'md@zztest.example'),
       (3, 'sam@zztest.example'), (3, 'dup@zztest.example'), (3, 'new@zztest.example'), (4, 'dup@zztest.example');
@@ -82,9 +83,9 @@ test("migrations: email keys move to the right company's person (never a hub acc
 
   const people = await sql`SELECT system_code, external_id, person_key FROM meeting_people ORDER BY 1, 2`;
   for (const person of people) assert.equal(person.person_key, `${person.system_code}:${person.external_id}`);
-  const meetings = await sql`SELECT id, organizer, booked_by FROM meetings ORDER BY id`;
-  assert.deepEqual(meetings.map((meeting) => [meeting.organizer, meeting.booked_by]), [["HC:9", "HC:9"], ["IT:5", "IT:5"], ["HK:7", "HK:7"], ["IT:8", "IT:8"]],
-    "a meeting made in the hub keeps its hub organiser and booker, even when an ERP person has the same email");
+  const meetings = await sql`SELECT id, organizer, booked_by FROM meetings WHERE id <= 6 ORDER BY id`;
+  assert.deepEqual(meetings.map((meeting) => [meeting.organizer, meeting.booked_by]), [["HC:9", "HC:9"], ["IT:5", "IT:5"], ["HK:7", "HK:7"], ["IT:8", "IT:8"], ["HC:9", "IT:5"]],
+    "a meeting made in the hub keeps its hub booker (and organiser when that is the booker); booked for someone else, the organiser is the ERP person, never IT:66 who set the same email");
   const attendeesOf = async () => (await sql`SELECT meeting_id, person_key FROM meeting_attendees ORDER BY 1, 2`).map((attendee) => `${attendee.meeting_id} ${attendee.person_key}`);
   assert.deepEqual(await attendeesOf(), ["1 HC:21", "1 IT:5", "2 HC:9", "3 HC:9", "3 HC:99", "3 HK:12", "3 HK:6", "4 HC:99"]);
   const attendees = await attendeesOf();
@@ -127,6 +128,23 @@ test("migrations: email keys move to the right company's person (never a hub acc
   assert.equal((await sql`SELECT person_key FROM meeting_people WHERE system_code = 'HC' AND external_id = '9'`)[0].person_key, "HC:9");
   assert.equal((await sql`SELECT mime_type FROM meeting_files WHERE r2_key = 'zztest/4'`)[0].mime_type, "application/octet-stream");
   assert.deepEqual(await attendeesOf(), [...attendees, "5 HC:11", "5 HC:9"].sort(), "earlier meetings are untouched");
+
+  // A later deploy: 030 was applied more than an hour ago, so an email key left unclaimed is not handed out.
+  await sql.unsafe(`
+    UPDATE _migrations SET applied_at = now() - interval '2 hours';
+    INSERT INTO meetings (id, title, starts_at, ends_at, organizer, booked_by, created_in) VALUES
+      (7, 'ZZTEST old orphan', now(), now() + interval '1 hour', 'md@zztest.example', 'md@zztest.example', 'HC');
+    INSERT INTO meeting_files (meeting_id, r2_key, file_name, mime_type, size_bytes, uploaded_by) VALUES
+      (7, 'zztest/5', 'later.html', 'text/html', 1, 'HC:9');
+  `);
+  const laterDeploy = spawnSync(process.execPath, ["scripts/post-deploy.mjs"], {
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    env: { ...process.env, DATABASE_URL: `postgres://postgres:postgres@127.0.0.1:${port}/postgres` },
+    encoding: "utf8",
+  });
+  assert.equal(laterDeploy.status, 0, laterDeploy.stderr);
+  assert.deepEqual((await sql`SELECT organizer FROM meetings WHERE id = 7`).map((meeting) => meeting.organizer), ["md@zztest.example"], "no re-run after the deploy window");
+  assert.equal((await sql`SELECT mime_type FROM meeting_files WHERE r2_key = 'zztest/5'`)[0].mime_type, "text/html");
 });
 
 test("the deploy re-runs 030 and 031 after the Worker is live", () => {
@@ -139,4 +157,6 @@ test("the deploy re-runs 030 and 031 after the Worker is live", () => {
   const script = fs.readFileSync(new URL("../scripts/post-deploy.mjs", import.meta.url), "utf8");
   assert.match(script, new RegExp(MIGRATION.replace(/\./g, "\\.")));
   assert.match(script, new RegExp(FILE_TYPES_MIGRATION.replace(/\./g, "\\.")));
+  assert.match(script, /SET LOCAL lock_timeout/, "a re-run waits for locks only briefly");
+  assert.match(script, /applied_at > now\(\) - /, "only right after the deploy that applied them");
 });

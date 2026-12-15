@@ -1,23 +1,29 @@
 #!/usr/bin/env node
 // Runs after the Worker deploy. Migrations run before it, so until the new Worker takes over the old one can
 // still write rows in the old shape (email meeting keys, uploader-sent file types). These files are idempotent
-// and put such rows right; on a database already in the new shape they change nothing.
+// and put such rows right. Only right after the deploy that applied them: later, an unclaimed email key must not
+// go to whoever holds that email by then (e.g. a successor given a departed person's address).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect } from "./db.mjs";
 
 const DIR = "src/db/migrations";
 const RERUN_AFTER_DEPLOY = ["030_meeting_person_per_company.sql", "031_meeting_file_types.sql"];
+const WINDOW = "1 hour";
 const { sql, target } = connect();
 
 try {
-  const applied = new Set((await sql`SELECT name FROM _migrations`).map((row) => row.name));
+  const fresh = await sql`SELECT name FROM _migrations WHERE name = ANY(${RERUN_AFTER_DEPLOY}) AND applied_at > now() - ${WINDOW}::interval`;
+  const applied = new Set(fresh.map((row) => row.name));
   for (const fileName of RERUN_AFTER_DEPLOY) {
     if (!applied.has(fileName)) {
-      console.log(`Skipped ${fileName}: not applied yet (${target}).`);
+      console.log(`Skipped ${fileName}: not applied in the last ${WINDOW} (${target}).`);
       continue;
     }
-    await sql.begin((tx) => tx.unsafe(readFileSync(join(DIR, fileName), "utf8")));
+    await sql.begin(async (tx) => {
+      await tx.unsafe("SET LOCAL lock_timeout = '5s'");
+      await tx.unsafe(readFileSync(join(DIR, fileName), "utf8"));
+    });
     console.log(`Re-ran ${fileName} (${target}).`);
   }
 } finally {
