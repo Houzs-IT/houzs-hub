@@ -11,13 +11,28 @@ const patterns = {
   emlQp: "Join https://zoom.us/j/1?pwd=3DAbCd and Passcode:=20987654 caf=C3=A9 =\r\n",
   emlBase64: base64Lines(`Join https://zoom.us/j/1?pwd=AbCd Passcode: 987654 ${"x".repeat(171)}`.slice(0, 171)),
   icsFold: "DESCRIPTION:Join https://zoom.us/j/1?pwd=Ab\r\n Cd Passcode: 98\r\n 7654\r\n",
+  icsFoldEvery13: "Pin: 9a?pw\r\n ",
+  icsAllFoldsLf: "\n\t",
+  icsAllFoldsCrlf: "\r\n ",
+  emlWithheldBlocks: "Content-Transfer-Encoding: base64\r\n\r\nUGFzc2NvZGU6IDk4NzY1NA==\r\n",
+  emlOneBase64Line: "QUJD",
 };
 const heads = {
   emlQp: "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n",
   emlBase64: "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n",
   icsFold: "BEGIN:VCALENDAR\r\n",
+  icsFoldEvery13: "BEGIN:VCALENDAR\r\nDESCRIPTION:Meeting ID: 1 ",
+  icsAllFoldsLf: "BEGIN:VCALENDAR\nDESCRIPTION:Passcode: 987654",
+  icsAllFoldsCrlf: "BEGIN:VCALENDAR\r\nDESCRIPTION:Passcode: 987654",
+  emlWithheldBlocks: "Content-Type: multipart/mixed\r\n\r\n",
+  emlOneBase64Line: "Content-Type: multipart/mixed\r\n\r\nContent-Transfer-Encoding: base64\r\n\r\n",
 };
-const names = { emlQp: ["m.eml", "message/rfc822"], emlBase64: ["m.eml", "message/rfc822"], icsFold: ["c.ics", "text/calendar"] };
+const names = { emlQp: ["m.eml", "message/rfc822"], emlBase64: ["m.eml", "message/rfc822"], icsFold: ["c.ics", "text/calendar"], icsFoldEvery13: ["c.ics", "text/calendar"],
+  icsAllFoldsLf: ["c.ics", "text/calendar"],
+  icsAllFoldsCrlf: ["c.ics", "text/calendar"],
+  emlWithheldBlocks: ["m.eml", "message/rfc822"],
+  emlOneBase64Line: ["m.eml", "message/rfc822"],
+};
 
 // 171 bytes encode to 228 base64 characters: three 76-character lines, so the unit repeats as valid base64.
 function base64Lines(unitText) {
