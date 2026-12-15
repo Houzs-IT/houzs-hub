@@ -143,6 +143,9 @@ const SYSTEM_API = "System API: other systems call it with their own API key, ne
 const SYSTEM_REPORT = "Machine report from another system (its API key), not a person's action.";
 const CONNECTOR_ITSELF = "The AI connector's own setup: the connector never manages itself.";
 const CRON = "Cron tick: in-process with this isolate's secret only.";
+// The owner's rule: the AI connector never deletes anything (delete, remove, trash, discard, archive or hide). No switch
+// or tier turns it back on: the entries are excluded and neverDeleteRefusal refuses them again at propose and confirm.
+export const NEVER_DELETE_REASON = "delete is never offered through the AI connector";
 
 type ExcludedArgs = [id: string, method: WriteMethod, path: string, module: string, summary: string, reason: string];
 const excluded = (...[id, method, path, module, summary, reason]: ExcludedArgs): CatalogEntry => ({ id, method, path, module, tier: "excluded", summary, needs: null, entity: module, kind: "action", reason });
@@ -156,12 +159,12 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
     body: { status: oneOf(TICKET_STATUSES), priority: oneOf(TICKET_PRIORITIES), type: oneOf(TICKET_TYPES), assignee_id: integerField({ nullable: true, field: "assigneeId" }), module: text(60, { nullable: true }) } },
   { id: "tickets_reorder", method: "POST", path: "/api/v1/dev/tickets/reorder", module: "tickets", tier: "normal", summary: "Set the Board order of up to 200 tickets (no timeline event).", needs: IT, entity: "ticket", kind: "action", verb: "reorder",
     body: { codes: { type: "list", max: 200, required: true } } },
-  { id: "tickets_delete", method: "DELETE", path: "/api/v1/dev/tickets/:code", module: "tickets", tier: "high", summary: "Delete a ticket for good, with its comments and files.", needs: [["it", "delete_tickets"]], entity: "ticket", kind: "delete", read: TICKET_READ },
+  excluded("tickets_delete", "DELETE", "/api/v1/dev/tickets/:code", "tickets", "Delete a ticket for good, with its comments and files.", NEVER_DELETE_REASON),
   { id: "tickets_comment_add", method: "POST", path: "/api/v1/dev/tickets/:code/comments", module: "tickets", tier: "normal", summary: "Comment on a ticket (internal, or public for the reporter), optionally moving its status.", needs: IT, entity: "ticket", kind: "create", read: TICKET_READ,
     body: { body: text(10_000, { required: true }), visibility: oneOf(["public", "internal"], { required: true }), status: oneOf(TICKET_STATUSES) } },
   { id: "tickets_comment_edit", method: "PATCH", path: "/api/v1/dev/tickets/:code/comments/:id", module: "tickets", tier: "normal", summary: "Edit the text of my own comment.", needs: IT, entity: "ticket", kind: "update", read: COMMENT_READ,
     body: { body: text(10_000, { required: true }) } },
-  { id: "tickets_comment_delete", method: "DELETE", path: "/api/v1/dev/tickets/:code/comments/:id", module: "tickets", tier: "high", summary: "Delete a comment and its files (my own, or anyone's with Delete tickets).", needs: IT, entity: "ticket", kind: "delete", read: COMMENT_READ },
+  excluded("tickets_comment_delete", "DELETE", "/api/v1/dev/tickets/:code/comments/:id", "tickets", "Delete a comment and its files (my own, or anyone's with Delete tickets).", NEVER_DELETE_REASON),
 
   { id: "notifications_read", method: "POST", path: "/api/v1/dev/notifications/read", module: "notifications", tier: "normal", summary: "Mark one notification (id) or all of mine as read.", needs: [["it", "notifications"]], entity: "notification", kind: "action", verb: "mark read",
     body: { id: integerField() } },
@@ -178,41 +181,41 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   { id: "users_update", method: "PATCH", path: "/api/v1/dev/admin/users/:id", module: "users", tier: "high", summary: "Change a user's name, roles, or switch the account on or off.", needs: [["users"], ["roles"]], entity: "user", kind: "update", read: listRead("/api/v1/dev/admin/users", "users"),
     body: { name: text(60), roles: listOf(20), active: bool } },
   excluded("users_reset_password", "POST", "/api/v1/dev/admin/users/:id/reset-password", "users", "Hand a user a new random password.", "Its only output is a new password, and passwords never pass through the AI connector."),
-  { id: "users_delete", method: "DELETE", path: "/api/v1/dev/admin/users/:id", module: "users", tier: "high", summary: "Delete a user account (their tickets become unassigned).", needs: [["users"]], entity: "user", kind: "delete", read: listRead("/api/v1/dev/admin/users", "users") },
+  excluded("users_delete", "DELETE", "/api/v1/dev/admin/users/:id", "users", "Delete a user account (their tickets become unassigned).", NEVER_DELETE_REASON),
   { id: "roles_create", method: "POST", path: "/api/v1/dev/admin/roles", module: "roles", tier: "high", summary: "Create a role with permissions.", needs: [["roles"]], entity: "role", kind: "create",
     body: { name: text(60, { required: true }), permissions: listOf(30) } },
   { id: "roles_update", method: "PATCH", path: "/api/v1/dev/admin/roles/:key", module: "roles", tier: "high", summary: "Rename a role or change its permissions.", needs: [["roles"]], entity: "role", kind: "update", read: listRead("/api/v1/dev/admin/roles", "roles", "key", "key"),
     body: { name: text(60), permissions: listOf(30) } },
-  { id: "roles_delete", method: "DELETE", path: "/api/v1/dev/admin/roles/:key", module: "roles", tier: "high", summary: "Delete a role (not Admin or Developer).", needs: [["roles"]], entity: "role", kind: "delete", read: listRead("/api/v1/dev/admin/roles", "roles", "key", "key") },
+  excluded("roles_delete", "DELETE", "/api/v1/dev/admin/roles/:key", "roles", "Delete a role (not Admin or Developer).", NEVER_DELETE_REASON),
 
   // System health.
   { id: "health_check_now", method: "POST", path: "/api/v1/dev/health/check-now", module: "health", tier: "normal", summary: "Run the health checks of every system now.", needs: HEALTH_EDIT, entity: "health_target", kind: "action", verb: "check now" },
   { id: "health_target_create", method: "POST", path: "/api/v1/dev/health/targets", module: "health", tier: "normal", summary: "Add a system for the hub to check.", needs: HEALTH_EDIT, entity: "health_target", kind: "create", body: HEALTH_TARGET_BODY },
   { id: "health_target_update", method: "PATCH", path: "/api/v1/dev/health/targets/:id", module: "health", tier: "normal", summary: "Change a checked system's name, URLs, order or on/off.", needs: HEALTH_EDIT, entity: "health_target", kind: "update", read: listRead("/api/v1/dev/health", "targets"), body: HEALTH_TARGET_BODY },
-  { id: "health_target_delete", method: "DELETE", path: "/api/v1/dev/health/targets/:id", module: "health", tier: "high", summary: "Stop checking a system and drop its results.", needs: HEALTH_EDIT, entity: "health_target", kind: "delete", read: listRead("/api/v1/dev/health", "targets") },
+  excluded("health_target_delete", "DELETE", "/api/v1/dev/health/targets/:id", "health", "Stop checking a system and drop its results.", NEVER_DELETE_REASON),
 
   // Account ownership register (who controls each outside account): records, not access itself.
   { id: "accounts_create", method: "POST", path: "/api/v1/dev/accounts", module: "accounts", tier: "normal", summary: "Add an outside account to the Account ownership register.", needs: ACCOUNTS_EDIT, entity: "account", kind: "create", body: { ...ACCOUNT_BODY, name: text(200, { required: true }) } },
   { id: "accounts_update", method: "PATCH", path: "/api/v1/dev/accounts/:id", module: "accounts", tier: "normal", summary: "Change an account's owner, control, access, billing or next step.", needs: ACCOUNTS_EDIT, entity: "account", kind: "update", read: listRead("/api/v1/dev/accounts", "accounts"), body: ACCOUNT_BODY },
-  { id: "accounts_delete", method: "DELETE", path: "/api/v1/dev/accounts/:id", module: "accounts", tier: "high", summary: "Remove an account from the register.", needs: ACCOUNTS_EDIT, entity: "account", kind: "delete", read: listRead("/api/v1/dev/accounts", "accounts") },
+  excluded("accounts_delete", "DELETE", "/api/v1/dev/accounts/:id", "accounts", "Remove an account from the register.", NEVER_DELETE_REASON),
 
   // System billing: money, so high, except re-reading the vendor's cost report.
   { id: "billing_line_create", method: "POST", path: "/api/v1/dev/billing/lines", module: "billing", tier: "high", summary: "Add a card statement line.", needs: BILLING_EDIT, entity: "statement_line", kind: "create", body: LINE_BODY },
   { id: "billing_lines_bulk", method: "POST", path: "/api/v1/dev/billing/lines/bulk", module: "billing", tier: "high", summary: "Add up to 500 statement lines at once.", needs: BILLING_EDIT, entity: "statement_line", kind: "create", body: { lines: { type: "list", max: 500, required: true } } },
   { id: "billing_line_update", method: "PATCH", path: "/api/v1/dev/billing/lines/:id", module: "billing", tier: "high", summary: "Change a statement line.", needs: BILLING_EDIT, entity: "statement_line", kind: "update", read: listRead("/api/v1/dev/billing", "lines"), body: LINE_BODY },
-  { id: "billing_line_delete", method: "DELETE", path: "/api/v1/dev/billing/lines/:id", module: "billing", tier: "high", summary: "Delete a statement line.", needs: BILLING_EDIT, entity: "statement_line", kind: "delete", read: listRead("/api/v1/dev/billing", "lines") },
+  excluded("billing_line_delete", "DELETE", "/api/v1/dev/billing/lines/:id", "billing", "Delete a statement line.", NEVER_DELETE_REASON),
   { id: "billing_charge_create", method: "POST", path: "/api/v1/dev/billing/charges", module: "billing", tier: "high", summary: "Add a recurring charge (what a service costs and which card pays).", needs: BILLING_EDIT, entity: "charge", kind: "create", body: { ...CHARGE_BODY, vendor: text(200, { required: true }) } },
   { id: "billing_charge_update", method: "PATCH", path: "/api/v1/dev/billing/charges/:id", module: "billing", tier: "high", summary: "Change a charge (amount, card, status, split).", needs: BILLING_EDIT, entity: "charge", kind: "update", read: listRead("/api/v1/dev/billing", "charges"), body: CHARGE_BODY },
-  { id: "billing_charge_delete", method: "DELETE", path: "/api/v1/dev/billing/charges/:id", module: "billing", tier: "high", summary: "Delete a charge.", needs: BILLING_EDIT, entity: "charge", kind: "delete", read: listRead("/api/v1/dev/billing", "charges") },
+  excluded("billing_charge_delete", "DELETE", "/api/v1/dev/billing/charges/:id", "billing", "Delete a charge.", NEVER_DELETE_REASON),
   { id: "billing_card_create", method: "POST", path: "/api/v1/dev/billing/cards", module: "billing", tier: "high", summary: "Add a payment card (nickname and last 4 digits only).", needs: BILLING_EDIT, entity: "card", kind: "create", body: { ...CARD_BODY, nickname: text(60, { required: true }) } },
   { id: "billing_card_update", method: "PATCH", path: "/api/v1/dev/billing/cards/:id", module: "billing", tier: "high", summary: "Change a payment card's details.", needs: BILLING_EDIT, entity: "card", kind: "update", read: listRead("/api/v1/dev/billing", "cards"), body: CARD_BODY },
-  { id: "billing_card_delete", method: "DELETE", path: "/api/v1/dev/billing/cards/:id", module: "billing", tier: "high", summary: "Delete a payment card.", needs: BILLING_EDIT, entity: "card", kind: "delete", read: listRead("/api/v1/dev/billing", "cards") },
+  excluded("billing_card_delete", "DELETE", "/api/v1/dev/billing/cards/:id", "billing", "Delete a payment card.", NEVER_DELETE_REASON),
   { id: "billing_usage_refresh", method: "POST", path: "/api/v1/dev/billing/usage/refresh", module: "billing", tier: "normal", summary: "Read Anthropic's cost report again (read-only at Anthropic).", needs: BILLING_EDIT, entity: "usage", kind: "action", verb: "refresh", openWorld: true },
   { id: "billing_workspace_update", method: "PATCH", path: "/api/v1/dev/billing/workspaces", module: "billing", tier: "high", summary: "Set which system a vendor workspace's cost is billed to.", needs: BILLING_EDIT, entity: "workspace", kind: "update",
     body: { vendor: text(40, { required: true }), workspaceId: text(200, { required: true }), systemCode: text(20, { required: true }) } },
   { id: "billing_invoice_create", method: "POST", path: "/api/v1/dev/billing/invoices", module: "billing", tier: "high", summary: "Record a vendor invoice with its lines (no PDF: files stay in the hub).", needs: BILLING_EDIT, entity: "invoice", kind: "create", body: INVOICE_BODY },
   { id: "billing_invoice_update", method: "PATCH", path: "/api/v1/dev/billing/invoices/:id", module: "billing", tier: "high", summary: "Change an invoice and its lines.", needs: BILLING_EDIT, entity: "invoice", kind: "update", read: listRead("/api/v1/dev/billing", "invoices"), body: INVOICE_BODY },
-  { id: "billing_invoice_delete", method: "DELETE", path: "/api/v1/dev/billing/invoices/:id", module: "billing", tier: "high", summary: "Delete an invoice and its PDF.", needs: BILLING_EDIT, entity: "invoice", kind: "delete", read: listRead("/api/v1/dev/billing", "invoices") },
+  excluded("billing_invoice_delete", "DELETE", "/api/v1/dev/billing/invoices/:id", "billing", "Delete an invoice and its PDF.", NEVER_DELETE_REASON),
   { id: "billing_ref_update", method: "PATCH", path: "/api/v1/dev/billing/refs/:ref", module: "billing", tier: "high", summary: "Name a vendor project ref, mark it in use, or tie it to a charge.", needs: BILLING_EDIT, entity: "project_ref", kind: "update", read: listRead("/api/v1/dev/billing", "projectRefs", "ref", "ref"),
     body: { name: text(200), inUse: bool, chargeId: integerField({ nullable: true }) } },
 
@@ -292,10 +295,10 @@ export const moduleSwitchKey = (module: string): string => `mcp.write.${module}`
 export const WRITE_MODULES: readonly string[] = [...new Set(WRITE_CATALOG.filter((entry) => entry.tier !== "excluded").map((entry) => entry.module))];
 
 export const MODULE_LABELS: Record<string, string> = {
-  tickets: "Tickets (create, comment, assign, status, priority, pick up, delete)",
+  tickets: "Tickets (create, comment, assign, status, priority, pick up)",
   notifications: "Ticket notifications (mark read)",
   account: "My account (display name, sign-in email)",
-  users: "Users (add, change roles, switch off, delete)",
+  users: "Users (change name and roles, switch on or off)",
   roles: "Roles and permissions",
   health: "System health (checks and checked systems)",
   accounts: "Account ownership register",
@@ -306,13 +309,13 @@ export const MODULE_LABELS: Record<string, string> = {
 
 // One line per module for the AI Connector page: what its switch lets the AI change.
 export const MODULE_CHANGES: Record<string, string> = {
-  tickets: "Log tickets, comment, pick up, change status, priority, type or assignee, reorder the Board, delete tickets and comments.",
+  tickets: "Log tickets, comment, pick up, change status, priority, type or assignee, reorder the Board.",
   notifications: "Mark ticket notifications as read.",
   account: "Change the person's own display name.",
-  users: "Change a user's name, roles or on / off, and delete users.",
-  roles: "Create, rename and delete roles and change their permissions.",
-  health: "Run health checks and add, change or stop checking systems.",
-  accounts: "Add, change and remove accounts in the Account ownership register.",
+  users: "Change a user's name, roles or on / off.",
+  roles: "Create and rename roles and change their permissions.",
+  health: "Run health checks and add or change checked systems.",
+  accounts: "Add and change accounts in the Account ownership register.",
   billing: "Charges, payment cards, statement lines, vendor invoices and cost settings.",
   meetings: "Book, change, start, end and cancel meetings, Meet links and guest booking links.",
   meeting_rooms: "Add meeting rooms and change their settings.",
@@ -326,8 +329,53 @@ export function holdsNeeds(perms: readonly string[], needs: readonly (readonly s
   return needs.some((group) => group.every((permission) => perms.includes(permission)));
 }
 
+// Words that mean a record goes away or out of sight. Matched anywhere in a path or action id, so a param value
+// that happens to contain one is refused too (refusing is the safe side).
+const DELETE_WORDS = /delete|remove|trash|discard|archive|hide|hidden|purge|destroy|erase|wipe/i;
+// Body flags that delete or hide a record: { deleted: true }, { is_trashed: 1 }, { archived_at: "…" }, { hidden: true }.
+const DELETE_FLAG_KEY = /^(is_?)?(deleted?|trash(ed)?|archived?|removed?|discard(ed)?|hidden|hide|purged?)(_?at)?$/i;
+const DELETE_STATES = new Set(["deleted", "trashed", "archived", "removed", "discarded", "hidden", "purged"]);
+
+function deleteFlagIn(node: unknown, depth = 0): string | null {
+  if (depth > 8 || node === null || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const element of node) {
+      const found = deleteFlagIn(element, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  for (const [key, fieldValue] of Object.entries(node as Record<string, unknown>)) {
+    const truthy = fieldValue !== null && fieldValue !== undefined && fieldValue !== false && fieldValue !== 0 && fieldValue !== "" && fieldValue !== "0" && fieldValue !== "false";
+    if (DELETE_FLAG_KEY.test(key) && truthy) return key;
+    if (/^(visible|is_?visible|shown)$/i.test(key) && (fieldValue === false || fieldValue === 0 || fieldValue === "false")) return key;
+    if (/^(status|state)$/i.test(key) && typeof fieldValue === "string" && DELETE_STATES.has(fieldValue.trim().toLowerCase())) return `${key}: ${fieldValue}`;
+    const found = deleteFlagIn(fieldValue, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+// True for any entry that deletes, removes, trashes, discards, archives or hides, whatever its tier says.
+export function isDeleteEntry(entry: CatalogEntry): boolean {
+  if (entry.method === "DELETE" || entry.kind === "delete") return true;
+  if (DELETE_WORDS.test(entry.id) || DELETE_WORDS.test(entry.path)) return true;
+  return Object.keys(entry.body ?? {}).some((key) => DELETE_FLAG_KEY.test(key));
+}
+
+// The run-time refusal: by method DELETE, by a delete word in the path, or by a delete / hide flag in the body.
+export function neverDeleteRefusal(method: string, path: string, body?: unknown): string | null {
+  if (method.toUpperCase() === "DELETE") return `Not done: ${NEVER_DELETE_REASON} (method DELETE).`;
+  const word = path.match(DELETE_WORDS);
+  if (word) return `Not done: ${NEVER_DELETE_REASON} ("${word[0]}" in the path).`;
+  const deleteFlag = deleteFlagIn(body);
+  if (deleteFlag) return `Not done: ${NEVER_DELETE_REASON} (${deleteFlag} in the changes).`;
+  return null;
+}
+
 // The plain refusal naming the switch an admin must turn on, or null when every switch the entry needs is on.
 export function switchRefusal(entry: CatalogEntry, switches: WriteSwitches): string | null {
+  if (isDeleteEntry(entry)) return `${entry.id} is never available through the AI connector: ${NEVER_DELETE_REASON}.`;
   if (entry.tier === "excluded") return `${entry.id} is never available through the AI connector: ${entry.reason ?? "excluded"}`;
   if (!switches.main) return 'AI actions are switched off. An admin must turn on "Allow AI actions" on the AI Connector page.';
   if (!switches.modules[entry.module]) return `AI actions on ${MODULE_LABELS[entry.module] ?? entry.module} are switched off. An admin must turn on "${moduleSwitchKey(entry.module)}" on the AI Connector page.`;
@@ -375,11 +423,11 @@ export function fillReadPath(read: ReadSpec, params: Record<string, string>): st
   return hasUnsafeValue ? null : filled;
 }
 
-// The fence: a method + path an action may write, only when its entry is not excluded.
+// The fence: a method + path an action may write, only when its entry is not excluded and never a delete.
 export function writableEntryFor(method: string, path: string): CatalogEntry | null {
-  if (hasPercent(path)) return null;
+  if (hasPercent(path) || neverDeleteRefusal(method, path)) return null;
   const upper = method.toUpperCase();
-  return WRITE_CATALOG.find((entry) => entry.tier !== "excluded" && entry.method === upper && pathRegex(entry).test(path)) ?? null;
+  return WRITE_CATALOG.find((entry) => entry.tier !== "excluded" && !isDeleteEntry(entry) && entry.method === upper && pathRegex(entry).test(path)) ?? null;
 }
 
 export function catalogEntryFor(method: string, path: string): CatalogEntry | null {

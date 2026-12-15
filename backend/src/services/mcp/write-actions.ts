@@ -20,6 +20,9 @@ import {
   NO_WRITE_SWITCHES,
   paramNames,
   switchRefusal,
+  isDeleteEntry,
+  neverDeleteRefusal,
+  NEVER_DELETE_REASON,
   WRITE_CATALOG,
   WRITE_MODULES,
   writableEntryFor,
@@ -478,6 +481,8 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   if (!checked.ok) return refuse(checked.message, 400, targetName);
   const path = fillPath(entry, target.params);
   if (!path) return refuse(`That target is not a valid ${paramNames(entry.path).join(" / ")} for ${entry.id}.`, 400, targetName);
+  const neverDelete = neverDeleteRefusal(entry.method, path, checked.body);
+  if (neverDelete) return refuse(neverDelete, 403, targetName);
 
   const beforeRead = await readRecord(deps, entry, target);
   if (!beforeRead.ok) return refuse(beforeRead.text, beforeRead.status, targetName);
@@ -582,6 +587,12 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
   if (!entry || entry.tier === "excluded") {
     await deps.store.finish(confirmationId, 400, "not in the write catalog");
     return fail("Not done - that action is not in the AI connector's write catalog.", 400);
+  }
+  // A proposal made before the rule, or a row changed in the database, is refused again here.
+  const neverDelete = isDeleteEntry(entry) ? `Not done: ${NEVER_DELETE_REASON}.` : neverDeleteRefusal(entry.method, asText(pending.payload.path), pending.payload.body);
+  if (neverDelete) {
+    await deps.store.finish(confirmationId, 403, "never delete");
+    return fail(neverDelete, 403);
   }
   const label = asText(pending.payload.label);
   target = `${entry.id}:${label}`;
@@ -710,6 +721,8 @@ export async function approveAction(deps: ActionDeps, raw: unknown): Promise<Out
   if (!pending) return fail(gone, 404);
   const entry = catalogEntry(pending.kind);
   if (!entry || entry.tier !== "high") return fail("This action is not one that can be approved here.", 400);
+  const neverDelete = isDeleteEntry(entry) ? `Not done: ${NEVER_DELETE_REASON}.` : neverDeleteRefusal(entry.method, asText(pending.payload.path), pending.payload.body);
+  if (neverDelete) return fail(neverDelete, 403);
   const switchOff = switchRefusal(entry, await deps.store.switches());
   if (switchOff) return fail(switchOff, 403);
   if (!holdsNeeds(deps.perms, entry.needs)) return fail(`You no longer have the permission ${entry.id} needs.`, 403);

@@ -212,7 +212,7 @@ test("switch off: propose_change refuses with the switch an admin must turn on",
   assert.match(offMain.text, /"Allow AI actions"/);
   const offModule = await proposeChange(deps(memStore(switchesOn({ modules: ["meetings"] })), hub), "tickets_update", "ZZ-0042", { status: "closed" });
   assert.match(offModule.text, /"mcp\.write\.tickets"/);
-  const offHigh = await proposeChange(deps(memStore(switchesOn()), hub), "tickets_delete", "ZZ-0042", {});
+  const offHigh = await proposeChange(deps(memStore(switchesOn()), hub), "meetings_cancel", "40", {});
   assert.match(offHigh.text, new RegExp(`"${HIGH_SWITCH.replace(/\./g, "\\.")}"`));
   const excluded = await proposeChange(deps(memStore(switchesOn({ high: true })), hub), "account_password", undefined, {});
   assert.match(excluded.text, /never available through the AI connector/);
@@ -315,7 +315,7 @@ test("high: confirm_action writes nothing, returns no code or phrase, and leaves
   const store = memStore(switchesOn({ high: true }));
   const hub = fakeHub(["it", "delete_tickets"]);
   const d = deps(store, hub);
-  const proposal = await proposeChange(d, "tickets_delete", "ZZ-0042", {});
+  const proposal = await proposeChange(d, "meetings_cancel", "40", {});
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
   assert.equal(proposal.approval, "in_app");
   assert.ok(!("secondConfirmation" in proposal));
@@ -324,9 +324,9 @@ test("high: confirm_action writes nothing, returns no code or phrase, and leaves
   assert.match(reply.text, /never carried out from the chat/);
   assert.match(reply.text, /click Approve within 24 hours/);
   const said = JSON.stringify(reply);
-  assert.doesNotMatch(said, /phrase|second_confirmation|DELETE TICKET/i, "nothing the model could send back to approve it");
+  assert.doesNotMatch(said, /phrase|second_confirmation|CANCEL MEETING/i, "nothing the model could send back to approve it");
   assert.equal(hub.writes.length, 0);
-  assert.equal(hub.tickets.has("ZZ-0042"), true);
+  assert.equal(hub.meetings.get(40).status, "scheduled");
   assert.equal((await confirmAction(d, proposal.confirmationId)).status, 202, "confirming again still writes nothing");
   assert.equal(hub.writes.length, 0);
   const row = store.rows.get(proposal.confirmationId);
@@ -339,7 +339,7 @@ test("high: Approve in the hub by the person who proposed it runs it once; anoth
   const store = memStore(switchesOn({ high: true }));
   const hub = fakeHub(["it", "delete_tickets"]);
   const d = deps(store, hub);
-  const proposal = await proposeChange(d, "tickets_delete", "ZZ-0042", {});
+  const proposal = await proposeChange(d, "meetings_cancel", "40", {});
   await confirmAction(d, proposal.confirmationId);
   const inApp = (over = {}) => deps(store, hub, { tokenId: "", audits: d.audits, audit: d.audit, ...over });
 
@@ -349,12 +349,12 @@ test("high: Approve in the hub by the person who proposed it runs it once; anoth
 
   const [first, second] = await Promise.all([approveAction(inApp(), proposal.confirmationId), approveAction(inApp(), proposal.confirmationId)]);
   assert.deepEqual([first.ok, second.ok].sort(), [false, true], "a double click runs it once");
-  assert.deepEqual(hub.writes, [{ method: "DELETE", path: "/api/v1/dev/tickets/ZZ-0042", body: {} }]);
-  assert.equal(hub.tickets.has("ZZ-0042"), false);
+  assert.deepEqual(hub.writes, [{ method: "POST", path: "/api/v1/meetings/meetings/40/cancel", body: {} }]);
+  assert.equal(hub.meetings.get(40).status, "cancelled");
   assert.equal((await approveAction(inApp(), proposal.confirmationId)).status, 404);
-  assert.deepEqual(d.audits.map((entry) => entry.action), ["ai_proposed", "ai_approved", "tickets_delete"]);
+  assert.deepEqual(d.audits.map((entry) => entry.action), ["ai_proposed", "ai_approved", "meetings_cancel"]);
   assert.match(d.audits[2].note, /approved in the hub by ZZTEST Alice/);
-  assert.equal(d.audits[2].before.status, "open");
+  assert.equal(d.audits[2].before.status, "scheduled");
 });
 
 test("high: Reject and lapse never run it; a waiting action whose record changed is refused at Approve", async () => {
@@ -363,7 +363,7 @@ test("high: Reject and lapse never run it; a waiting action whose record changed
   const d = deps(store, hub);
   const inApp = (over = {}) => deps(store, hub, { tokenId: "", audits: d.audits, audit: d.audit, ...over });
 
-  const rejected = await proposeChange(d, "tickets_delete", "ZZ-0042", {});
+  const rejected = await proposeChange(d, "meetings_cancel", "40", {});
   await confirmAction(d, rejected.confirmationId);
   assert.equal((await rejectAction(inApp({ userId: 9 }), rejected.confirmationId)).status, 404, "only the proposer rejects");
   assert.equal((await rejectAction(inApp(), rejected.confirmationId)).ok, true);
@@ -374,13 +374,13 @@ test("high: Reject and lapse never run it; a waiting action whose record changed
   await confirmAction(d, lapsed.confirmationId);
   assert.equal((await approveAction(inApp({ now: () => NOW + 24 * 3600_000 + 1 }), lapsed.confirmationId)).status, 404, "expired: never run later");
 
-  const stale = await proposeChange(d, "tickets_delete", "ZZ-0042", {});
+  const stale = await proposeChange(d, "meetings_cancel", "40", {});
   await confirmAction(d, stale.confirmationId);
-  hub.tickets.get("ZZ-0042").status = "closed";
+  hub.meetings.get(40).status = "live";
   const refused = await approveAction(inApp(), stale.confirmationId);
   assert.equal(refused.status, 409);
   assert.equal(hub.writes.length, 0);
-  assert.equal(hub.tickets.get("ZZ-0042").status, "closed");
+  assert.equal(hub.meetings.get(40).status, "live");
 });
 
 test("high: the AI connector can never approve (approval routes refuse its token and are excluded from the catalog)", () => {
@@ -460,7 +460,7 @@ test("daily limit: the one rule refuses past 30 a day, and past 10 high-risk", a
   const day = "2026-11-27";
   store.counters.set(`write-high:u7:day:${day}`, WRITE_LIMITS.high);
   store.counters.set(`write:u7:day:${day}`, WRITE_LIMITS.high);
-  const high = await proposeChange(deps(store, hub), "tickets_delete", "ZZ-0042", {});
+  const high = await proposeChange(deps(store, hub), "meetings_cancel", "40", {});
   await confirmAction(deps(store, hub), high.confirmationId);
   const refusedHigh = await approveAction(deps(store, hub, { tokenId: "" }), high.confirmationId);
   assert.equal(refusedHigh.status, 429);
@@ -522,7 +522,7 @@ test("review: a high-risk approval refused at the 30-a-day cap uses up none of i
   const hub = fakeHub(["it", "delete_tickets"]);
   const day = "2026-11-27";
   store.counters.set(`write:u7:day:${day}`, WRITE_LIMITS.normal);
-  const high = await proposeChange(deps(store, hub), "tickets_delete", "ZZ-0042", {});
+  const high = await proposeChange(deps(store, hub), "meetings_cancel", "40", {});
   await confirmAction(deps(store, hub), high.confirmationId);
   const refused = await approveAction(deps(store, hub, { tokenId: "" }), high.confirmationId);
   assert.equal(refused.status, 429);
@@ -536,7 +536,7 @@ test("review: if the proposal cannot be marked waiting, the reply says propose a
   const store = memStore(switchesOn({ high: true }));
   const hub = fakeHub(["it", "delete_tickets"]);
   const d = deps(store, hub);
-  const proposal = await proposeChange(d, "tickets_delete", "ZZ-0042", {});
+  const proposal = await proposeChange(d, "meetings_cancel", "40", {});
   store.markAwaiting = async () => false;
   const reply = await confirmAction(d, proposal.confirmationId);
   assert.equal(reply.ok, false);
@@ -674,7 +674,7 @@ test("list_write_actions: only what this person may do with the switches on", ()
   const listed = listWriteActions(["it"], sw, undefined, WRAPPER_FOR_ACTION);
   const ids = listed.actions.map((a) => a.action_id);
   assert.ok(ids.includes("tickets_update") && ids.includes("tickets_create"));
-  assert.ok(!ids.includes("tickets_delete"), "high switch off");
+  assert.ok(!ids.some((id) => /delete/.test(id)), "never a delete");
   assert.ok(!ids.some((id) => id.startsWith("billing_")), "no billing permission");
   assert.equal(listed.actions.find((a) => a.action_id === "tickets_update").tool, "propose_ticket_update");
   assert.ok(listed.switchedOff.some((m) => m.module === "meetings" && /mcp\.write\.meetings/.test(m.ask)));
