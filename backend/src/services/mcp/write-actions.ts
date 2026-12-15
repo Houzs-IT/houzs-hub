@@ -21,6 +21,8 @@ import {
   paramNames,
   switchRefusal,
   isDeleteEntry,
+  keepChildren,
+  CHILD_LISTS,
   neverDeleteRefusal,
   NEVER_DELETE_REASON,
   WRITE_CATALOG,
@@ -459,6 +461,16 @@ const recordName = (record: UnknownRecord | null): string => {
   return key && asText(record[key]).length <= 200 ? ` "${asText(record[key])}"` : "";
 };
 
+// The child rows on file for an entry in CHILD_LISTS (invoice lines are a separate list in the billing read).
+async function childrenOnFile(deps: ActionDeps, entry: CatalogEntry, params: Record<string, string>, record: UnknownRecord | null): Promise<unknown[] | null> {
+  const spec = CHILD_LISTS[entry.id];
+  if (!spec) return null;
+  if (entry.id !== "billing_invoice_update") return Array.isArray(record?.[spec.field]) ? (record?.[spec.field] as unknown[]) : [];
+  const reply = await deps.read("/api/v1/dev/billing");
+  if (reply.status !== 200) return null;
+  return asRecordList(asRecord(reply.body).invoiceLines).filter((line) => asText(line.invoiceId) === params.id);
+}
+
 export type ProposeOutcome =
   | { ok: true; confirmationId: string; action: string; tier: Tier; target: string; summary: string; before: UnknownRecord | null; after: UnknownRecord | "deleted"; warnings: string[]; expiresInMinutes: number; approval: "chat" | "in_app" }
   | { ok: false; text: string; status: number; target: string };
@@ -487,7 +499,9 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   const beforeRead = await readRecord(deps, entry, target);
   if (!beforeRead.ok) return refuse(beforeRead.text, beforeRead.status, targetName);
   const record = beforeRead.record;
-  const body = checked.body;
+  const kept = keepChildren(entry.id, checked.body, await childrenOnFile(deps, entry, target.params, record));
+  if (!kept.ok) return refuse(kept.refusal, 403, targetName);
+  const body = kept.body;
   const lines: string[] = [];
   let before: UnknownRecord | null = null;
   let after: UnknownRecord | "deleted";
@@ -664,6 +678,11 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
     if (!fresh.ok) {
       await deps.store.finish(confirmationId, fresh.status, "re-read refused");
       return fail(`Not done - ${fresh.text}`, fresh.status);
+    }
+    const keptNow = keepChildren(entry.id, body, await childrenOnFile(deps, entry, params, fresh.record));
+    if (!keptNow.ok || !isSameValue(keptNow.body, body)) {
+      await deps.store.finish(confirmationId, 403, "never delete");
+      return fail(keptNow.ok ? `Not done: ${NEVER_DELETE_REASON} (rows were added since the proposal; propose it again).` : keptNow.refusal, 403);
     }
     const seen = asRecord(claimed.payload.seen);
     before = fresh.record ? seenFields(entry, fresh.record, body) : null;

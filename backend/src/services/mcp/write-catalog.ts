@@ -331,10 +331,10 @@ export function holdsNeeds(perms: readonly string[], needs: readonly (readonly s
 
 // Words that mean a record goes away or out of sight. Matched anywhere in a path or action id, so a param value
 // that happens to contain one is refused too (refusing is the safe side).
-const DELETE_WORDS = /delete|remove|trash|discard|archive|hide|hidden|purge|destroy|erase|wipe/i;
+const DELETE_WORDS = /delete|remove|trash|discard|(?<!un)archive|(?<!un)hide|hidden|purge|destroy|erase|wipe|dispos(?:e|al)/i;
 // Body flags that delete or hide a record: { deleted: true }, { is_trashed: 1 }, { archived_at: "…" }, { hidden: true }.
-const DELETE_FLAG_KEY = /^(is_?)?(deleted?|trash(ed)?|archived?|removed?|discard(ed)?|hidden|hide|purged?)(_?at)?$/i;
-const DELETE_STATES = new Set(["deleted", "trashed", "archived", "removed", "discarded", "hidden", "purged"]);
+const DELETE_FLAG_KEY = /^(is_?)?(deleted?|trash(ed)?|archived?|removed?|discard(ed)?|hidden|hide|purged?|disposed?)(_?at)?$/i;
+const DELETE_STATES = new Set(["deleted", "trashed", "archived", "removed", "discarded", "hidden", "purged", "disposed"]);
 
 function deleteFlagIn(node: unknown, depth = 0): string | null {
   if (depth > 8 || node === null || typeof node !== "object") return null;
@@ -371,6 +371,34 @@ export function neverDeleteRefusal(method: string, path: string, body?: unknown)
   const deleteFlag = deleteFlagIn(body);
   if (deleteFlag) return `Not done: ${NEVER_DELETE_REASON} (${deleteFlag} in the changes).`;
   return null;
+}
+
+// Child rows a route replaces wholesale (delete then insert). Through the AI connector none may be lost:
+// every row on file must still be in the proposed list, and a list left out means "keep what is there".
+type ChildList = { field: string; label: string; keyOf?: (row: Record<string, unknown>) => string; keepWhenMissing?: (row: Record<string, unknown>) => Record<string, unknown> };
+export const CHILD_LISTS: Readonly<Record<string, ChildList>> = {
+  // Invoice lines carry no id the client sends back, so the count may not drop.
+  billing_invoice_update: { field: "lines", label: "invoice lines" },
+  billing_charge_update: { field: "splits", label: "splits", keyOf: (row) => String(row.systemCode ?? "") },
+  // The route clears closures when the field is left out, so the ones on file are sent again.
+  rooms_update: { field: "closures", label: "closures", keyOf: (row) => `${String(row.from ?? "")}..${String(row.to ?? "")}`, keepWhenMissing: (row) => ({ from: row.from, to: row.to, reason: row.reason ?? "" }) },
+};
+
+export function keepChildren(entryId: string, body: Readonly<Record<string, unknown>>, existing: readonly unknown[] | null): { ok: true; body: Record<string, unknown> } | { ok: false; refusal: string } {
+  const spec = CHILD_LISTS[entryId];
+  const onFile = (existing ?? []).filter((row): row is Record<string, unknown> => !!row && typeof row === "object");
+  if (!spec || onFile.length === 0) return { ok: true, body: { ...body } };
+  const refuse = (why: string) => ({ ok: false as const, refusal: `Not done: ${NEVER_DELETE_REASON} (${why}).` });
+  // A charge split by usage, or given one system with no split list, has its splits cleared by the route.
+  if (entryId === "billing_charge_update" && (body.splitByUsage === true || body.splitByUsage === 1 || (!(spec.field in body) && typeof body.systemCode === "string" && body.systemCode))) {
+    return refuse(`it would clear the charge's ${onFile.length} ${spec.label}`);
+  }
+  if (!(spec.field in body)) return spec.keepWhenMissing ? { ok: true, body: { ...body, [spec.field]: onFile.map(spec.keepWhenMissing) } } : { ok: true, body: { ...body } };
+  const proposed = Array.isArray(body[spec.field]) ? (body[spec.field] as unknown[]).filter((row): row is Record<string, unknown> => !!row && typeof row === "object") : [];
+  if (!spec.keyOf) return proposed.length < onFile.length ? refuse(`${onFile.length} ${spec.label} on file, ${proposed.length} sent: lines would be lost`) : { ok: true, body: { ...body } };
+  const sent = new Set(proposed.map(spec.keyOf));
+  const lost = onFile.map(spec.keyOf).filter((key) => !sent.has(key));
+  return lost.length ? refuse(`${spec.label} on file left out: ${lost.join(", ")}`) : { ok: true, body: { ...body } };
 }
 
 // The plain refusal naming the switch an admin must turn on, or null when every switch the entry needs is on.

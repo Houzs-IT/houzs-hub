@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   isDeleteEntry,
+  keepChildren,
   mayAct,
   NEVER_DELETE_REASON,
   neverDeleteRefusal,
@@ -15,7 +16,7 @@ import { approveAction, confirmAction, listWriteActions, proposeChange } from ".
 // The owner's rule: the AI connector never deletes anything. Delete, remove, trash, discard, archive and hide are all
 // excluded, no switch or tier turns them back on, and propose / confirm refuse them again at run time.
 const ALL_ON = { main: true, high: true, modules: Object.fromEntries(WRITE_MODULES.map((module) => [module, true])) };
-const DELETE_WORDS = /delete|remove|trash|discard|archive|hide|hidden|purge|destroy|erase|wipe/i;
+const DELETE_WORDS = /delete|remove|trash|discard|(?<!un)archive|(?<!un)hide|hidden|purge|destroy|erase|wipe|dispos(?:e|al)/i;
 const CLOSED = [
   "tickets_delete",
   "tickets_comment_delete",
@@ -154,5 +155,49 @@ test("never delete: a delete proposal already in the database is refused at conf
   const outcome = await confirmAction(fakeDeps(fakeStore(flagged), writes), "mcpa_0123456789abcdef01234567");
   assert.equal(outcome.status, 403);
   assert.match(outcome.text, new RegExp(NEVER_DELETE_REASON));
+  assert.equal(writes.length, 0);
+});
+
+// Review of #143: routes that replace child rows wholesale (delete then insert) may not lose any through the connector.
+test("never delete: invoice lines, charge splits and room closures on file are never dropped", () => {
+  const lines = [{ id: 1, invoiceId: 9, amount: 10 }, { id: 2, invoiceId: 9, amount: 5 }];
+  assert.equal(keepChildren("billing_invoice_update", { lines: [] }, lines).ok, false, "lines: [] deletes every line");
+  assert.equal(keepChildren("billing_invoice_update", { lines: [{ description: "ZZTEST", amount: 15 }] }, lines).ok, false, "fewer lines");
+  assert.equal(keepChildren("billing_invoice_update", { lines: [{ amount: 11 }, { amount: 5 }, { amount: 1 }] }, lines).ok, true, "same or more lines (edited) is fine");
+
+  const splits = [{ systemCode: "erp", percent: 60 }, { systemCode: "hris", percent: 40 }];
+  assert.equal(keepChildren("billing_charge_update", { splits: [{ systemCode: "erp", percent: 100 }] }, splits).ok, false, "a split left out");
+  assert.equal(keepChildren("billing_charge_update", { splits: [] }, splits).ok, false);
+  assert.equal(keepChildren("billing_charge_update", { splitByUsage: true }, splits).ok, false, "split by usage clears the splits");
+  assert.equal(keepChildren("billing_charge_update", { systemCode: "erp" }, splits).ok, false, "one system with no split list clears them");
+  assert.equal(keepChildren("billing_charge_update", { splits: [{ systemCode: "erp", percent: 50 }, { systemCode: "hris", percent: 50 }] }, splits).ok, true, "percent changes are fine");
+  assert.equal(keepChildren("billing_charge_update", { status: "active" }, splits).ok, true, "splits untouched");
+  assert.equal(keepChildren("billing_charge_update", { systemCode: "erp" }, []).ok, true, "nothing on file to lose");
+
+  const closures = [{ id: 3, from: "2026-12-24", to: "2026-12-26", reason: "ZZTEST Christmas" }];
+  const missing = keepChildren("rooms_update", { name: "ZZTEST Room", seats: 6 }, closures);
+  assert.deepEqual(missing, { ok: true, body: { name: "ZZTEST Room", seats: 6, closures: [{ from: "2026-12-24", to: "2026-12-26", reason: "ZZTEST Christmas" }] } }, "left out means keep");
+  assert.equal(keepChildren("rooms_update", { name: "ZZTEST Room", seats: 6, closures: [] }, closures).ok, false);
+  assert.equal(keepChildren("rooms_update", { name: "ZZTEST Room", seats: 6, closures: [...closures, { from: "2027-01-01", to: "2027-01-01" }] }, closures).ok, true, "adding one is fine");
+});
+
+test("never delete: propose / confirm refuse an invoice update that drops its lines", async () => {
+  const created = [];
+  const writes = [];
+  const billing = { invoices: [{ id: 9, invoiceNo: "ZZ-INV-1", vendor: "ZZTEST", invoiceDate: "2026-12-01", currency: "USD", total: 15 }], invoiceLines: [{ id: 1, invoiceId: 9, amount: 10 }, { id: 2, invoiceId: 9, amount: 5 }] };
+  const store = { ...fakeStore(null), async create(row) { created.push(row); } };
+  const deps = { ...fakeDeps(store, writes), read: async () => ({ status: 200, body: billing }) };
+  const dropped = await proposeChange(deps, "billing_invoice_update", "9", { invoiceNo: "ZZ-INV-1", vendor: "ZZTEST", invoiceDate: "2026-12-01", currency: "USD", total: 15, lines: [] });
+  assert.equal(dropped.ok, false);
+  assert.equal(dropped.status, 403);
+  assert.match(dropped.text, new RegExp(NEVER_DELETE_REASON));
+  assert.equal(created.length, 0);
+
+  // A proposal stored when the invoice had one line, confirmed after a second was added: refused, nothing written.
+  const row = { kind: "billing_invoice_update", tier: "high", payload: { path: "/api/v1/dev/billing/invoices/9", params: { id: "9" }, label: "9", body: { invoiceNo: "ZZ-INV-1", vendor: "ZZTEST", invoiceDate: "2026-12-01", currency: "USD", total: 15, lines: [{ amount: 15 }] }, seen: {} }, summary: "x", firstConfirmedAt: null };
+  const approveStore = { ...fakeStore(row), async markAwaiting() {}, async claim() { return { ok: true, row }; } };
+  const approved = await approveAction({ ...fakeDeps(approveStore, writes), read: async () => ({ status: 200, body: billing }) }, "mcpa_0123456789abcdef01234567");
+  assert.equal(approved.ok, false);
+  assert.match(approved.text, /never offered through the AI connector \(invoice lines|1 sent/);
   assert.equal(writes.length, 0);
 });
