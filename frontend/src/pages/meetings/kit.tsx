@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { viewableType } from "./viewable-type";
 
 export const cn = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 
@@ -62,13 +63,35 @@ export const api = {
   post: <T = unknown,>(path: string, body?: unknown) => call<T>("POST", path, body ?? {}),
   patch: <T = unknown,>(path: string, body?: unknown) => call<T>("PATCH", path, body ?? {}),
   postForm: <T = unknown,>(path: string, form: FormData) => call<T>("POST", path, undefined, form),
-  async fetchBlobUrl(path: string, mime?: string): Promise<string> {
+  async fetchBlob(path: string): Promise<Blob> {
     const response = await fetch(url(path), { credentials: "include" });
     if (!response.ok) throw new MeetingsApiError("That file could not be opened.", response.status, "");
-    const blob = await response.blob();
-    return URL.createObjectURL(mime ? new Blob([blob], { type: mime }) : blob);
+    return response.blob();
   },
 };
+
+function downloadBlob(blob: Blob, fileName: string) {
+  const blobUrl = URL.createObjectURL(new Blob([blob], { type: "application/octet-stream" }));
+  const link = document.createElement("a");
+  link.href = blobUrl;
+  link.download = fileName || "file";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+}
+
+export async function openMeetingFile(path: string, file: { file_name: string; mime_type?: string }, keepMs: number): Promise<void> {
+  const viewAs = viewableType(file.mime_type);
+  if (!viewAs) {
+    downloadBlob(await api.fetchBlob(path), file.file_name);
+    return;
+  }
+  await openLoadedTab(async () => {
+    const blob = await api.fetchBlob(path);
+    return URL.createObjectURL(new Blob([blob], { type: viewableType(blob.type) ?? viewAs }));
+  }, keepMs);
+}
 
 export async function openLoadedTab(load: () => Promise<string>, keepMs: number): Promise<void> {
   const tab = window.open("", "_blank");
