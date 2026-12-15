@@ -278,6 +278,8 @@ function scrubFolded(bytes: Uint8Array, encoding: Encoding): Uint8Array | null {
   return joinPieces(pieces);
 }
 
+const UNFOLD_PARTS = 4096;
+
 // Folds removed with a loop over line breaks: a global replace over millions of folds builds a large intermediate list.
 function unfold(text: string): string {
   const groups: string[] = [];
@@ -288,16 +290,16 @@ function unfold(text: string): string {
     const next = text.charCodeAt(at + 1);
     if (next !== 0x20 && next !== 0x09) continue;
     const cut = at > from && text.charCodeAt(at - 1) === 0x0d ? at - 1 : at;
-    parts.push(text.slice(from, cut));
+    if (cut > from) parts.push(text.slice(from, cut));
     partsLength += cut - from;
     from = at + 2;
-    if (partsLength >= WINDOW_BYTES) {
+    if (partsLength >= WINDOW_BYTES || parts.length >= UNFOLD_PARTS) {
       groups.push(parts.join(""));
       parts = [];
       partsLength = 0;
     }
   }
-  if (!groups.length && !parts.length) return text;
+  if (from === 0) return text;
   parts.push(text.slice(from));
   groups.push(parts.join(""));
   return groups.join("");

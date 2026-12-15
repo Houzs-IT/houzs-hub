@@ -137,3 +137,47 @@ test("link scrub: a path with no host and a sign-in key is withheld", () => {
   assert.equal(scrubLinksInText("Open /reset/Ab12Cd34Ef56Gh78Ij90 now"), `Open ${LINK_WITHHELD} now`);
   assert.equal(scrubLinksInText("see /reset/password and /usr/local/bin"), "see /reset/password and /usr/local/bin");
 });
+
+test("e-mail files: base64 split into short lines, short values, folded headers, base64url and trailing junk are withheld", () => {
+  const passcode = b64("Passcode: 987654");
+  const split = (width) => passcode.match(new RegExp(`.{1,${width}}`, "g")).join("\r\n");
+  const broken = (header, body) => `Content-Type: multipart/mixed\r\n\r\n--B\r\n${header}\r\n\r\n${body}\r\n--B--\r\n`;
+  const cases = {
+    lines15: broken("Content-Transfer-Encoding: base64", split(15)),
+    lines12: broken("Content-Transfer-Encoding: base64", split(12)),
+    lines8: broken("Content-Transfer-Encoding: base64", split(8)),
+    lines4: broken("Content-Transfer-Encoding: base64", split(4)),
+    shortValue: broken("Content-Transfer-Encoding: base64", b64("PIN 9876")),
+    foldedHeader: broken("Content-Transfer-Encoding:\r\n base64", passcode),
+    base64url: broken("Content-Transfer-Encoding: base64", Buffer.from("Passcode: 987654??>>").toString("base64url")),
+    trailingJunk: broken("Content-Transfer-Encoding: base64", `${passcode}!`),
+  };
+  for (const [name, eml] of Object.entries(cases)) {
+    const out = decode(scrubEmlBytes(encode(eml)));
+    assert.ok(out.includes(BODY_WITHHELD), name);
+    const body = eml.split("\r\n\r\n")[2].split("\r\n")[0];
+    assert.ok(!out.includes(body), name);
+  }
+});
+
+test("e-mail files: many withheld blocks and one 10 MB base64 line finish without running out of stack", () => {
+  const block = `Content-Transfer-Encoding: base64\r\n\r\n${b64("Passcode: 987654")}\r\n`;
+  const many = decode(scrubEmlBytes(encode(`Content-Type: multipart/mixed\r\n\r\n${block.repeat(20000)}`)));
+  assert.equal(many.split(BODY_WITHHELD).length - 1, 20000);
+  const line = decode(scrubEmlBytes(encode(`Content-Type: multipart/mixed\r\n\r\nContent-Transfer-Encoding: base64\r\n\r\n${"QUJD".repeat(2.5 * 1024 * 1024)}\r\n`)));
+  assert.ok(line.includes(BODY_WITHHELD) && line.length < 1000);
+});
+
+test("calendar files: files of nothing but folds (LF and CRLF) unfold to the text around them", () => {
+  for (const fold of ["\n\t", "\r\n "]) {
+    const out = decode(scrubTextFileBytes(encode(`DESCRIPTION:Passcode: 98${fold.repeat(50000)}7654\r\n`), "a.ics", "text/calendar"));
+    assert.equal(out, `DESCRIPTION:Passcode: ${VALUE_WITHHELD}\r\n`);
+  }
+});
+
+test("link scrub: links with no scheme (host first, ./ or ../) and a sign-in key are withheld", () => {
+  for (const link of ["hub.houzs.example/reset/Ab12Cd34Ef56Gh78Ij90", "./reset/Ab12Cd34Ef56Gh78Ij90", "../invite/Ab12Cd34Ef56Gh78Ij90", "hub.houzs.example:8443/reset/Ab12Cd34Ef56Gh78Ij90"]) {
+    assert.equal(scrubLinksInText(`Open ${link} now`), `Open ${LINK_WITHHELD} now`, link);
+  }
+  assert.equal(scrubLinksInText("notes.txt and hub.houzs.example/help"), "notes.txt and hub.houzs.example/help");
+});

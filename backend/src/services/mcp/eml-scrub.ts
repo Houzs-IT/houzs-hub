@@ -1,18 +1,15 @@
 // An e-mail file is cleaned part by part: quoted-printable and base64 text bodies are decoded first (an encoded link or
 // passcode would slip past otherwise) and sent decoded as 8bit UTF-8. A text body that cannot be decoded cleanly is withheld.
 import { MEETING_CONTEXT, scrubLinksInText } from "./link-scrub.ts";
-import { isTextFile, joinPieces, oneByteText, textWindowEnd } from "./text-file-scrub.ts";
+import { ByteBuilder } from "./byte-builder.ts";
+import { base64Blocks } from "./eml-fallback.ts";
+import { isTextFile, oneByteText, textWindowEnd } from "./text-file-scrub.ts";
 
 const EML_EXTENSION = /\.eml$/i;
 const EML_MIME = /^message\/rfc822/i;
 const MAX_DEPTH = 20;
 export const BODY_WITHHELD = "(withheld: this part could not be read to check it for passcodes and sign-in links)";
-// In text that could not be parsed as MIME, base64 lines after a "Content-Transfer-Encoding: base64" header are withheld
-// when any of them is long enough to hold a passcode ("Passcode: 987654" is 24 characters of base64).
-const BASE64_HEADER = /^content-transfer-encoding[ \t]*:[ \t]*"?base64"?[ \t]*\r?$/gim;
-const HEADER_OR_BLANK_LINE = /^(?:[A-Za-z0-9-]{1,80}[ \t]*:|[ \t]|\r?$)/;
-const BASE64_LINE = /^[A-Za-z0-9+/=]{4,}[ \t]*\r?$/;
-const BASE64_MIN_SECRET_LINE = 16;
+const BODY_WITHHELD_LINE = new TextEncoder().encode(`${BODY_WITHHELD}\r\n`);
 const ONE_BYTE_CHARSETS = /^(us-ascii|ascii|iso-8859-1|latin1|l1|windows-1252|cp1252)$/i;
 
 export const isEmlFile = (fileName: string, mimeType: string): boolean => EML_EXTENSION.test(fileName.trim()) || EML_MIME.test(mimeType.trim());
@@ -116,7 +113,7 @@ class EmlScrubber {
   readonly bytes: Uint8Array;
   readonly text: string;
   readonly meetingSeen: boolean;
-  readonly pieces: Uint8Array[] = [];
+  readonly out = new ByteBuilder();
   // Stored bytes kept as they are, merged while they stay contiguous, so a file of many tiny parts builds few pieces.
   private keptFrom = 0;
   private keptTo = 0;
@@ -139,34 +136,14 @@ class EmlScrubber {
   // bytes map back unchanged. A base64 block under a base64 header is withheld, so an encoded body never passes unchecked.
   keepCleaned(start: number, end: number): void {
     if (end <= start) return;
-    const segment = this.text.slice(start, end);
     let cursor = start;
-    BASE64_HEADER.lastIndex = 0;
-    for (let header = BASE64_HEADER.exec(segment); header; header = BASE64_HEADER.exec(segment)) {
-      let lineStart = this.nextLine(segment, header.index);
-      while (lineStart < segment.length && HEADER_OR_BLANK_LINE.test(this.lineAt(segment, lineStart))) lineStart = this.nextLine(segment, lineStart);
-      const blockStart = lineStart;
-      let hasLongLine = false;
-      for (let line = this.lineAt(segment, lineStart); lineStart < segment.length && BASE64_LINE.test(line); line = this.lineAt(segment, lineStart)) {
-        hasLongLine ||= line.trimEnd().length >= BASE64_MIN_SECRET_LINE;
-        lineStart = this.nextLine(segment, lineStart);
-      }
-      BASE64_HEADER.lastIndex = Math.max(BASE64_HEADER.lastIndex, lineStart);
-      if (!hasLongLine) continue;
-      this.cleanText(cursor, start + blockStart);
-      this.replaceWith(`${BODY_WITHHELD}\r\n`);
-      cursor = start + lineStart;
+    for (const [blockStart, blockEnd] of base64Blocks(this.text, start, end)) {
+      this.cleanText(cursor, blockStart);
+      this.add(BODY_WITHHELD_LINE);
+      this.hasChanged = true;
+      cursor = blockEnd;
     }
     this.cleanText(cursor, end);
-  }
-
-  nextLine(segment: string, from: number): number {
-    const lineEnd = segment.indexOf("\n", from);
-    return lineEnd < 0 ? segment.length : lineEnd + 1;
-  }
-
-  lineAt(segment: string, from: number): string {
-    return segment.slice(from, this.nextLine(segment, from)).replace(/\n$/, "");
   }
 
   cleanText(start: number, end: number): void {
@@ -204,13 +181,13 @@ class EmlScrubber {
   }
 
   flushKept(): void {
-    if (this.keptTo > this.keptFrom) this.pieces.push(this.bytes.subarray(this.keptFrom, this.keptTo));
+    if (this.keptTo > this.keptFrom) this.out.append(this.bytes.subarray(this.keptFrom, this.keptTo));
     this.keptFrom = this.keptTo;
   }
 
   add(piece: Uint8Array): void {
     this.flushKept();
-    this.pieces.push(piece);
+    this.out.append(piece);
   }
 
   replaceWith(text: string): void {
@@ -296,5 +273,5 @@ function scrubEml(bytes: Uint8Array, depth: number): Uint8Array {
   scrubber.entity(0, bytes.length, depth);
   if (!scrubber.hasChanged) return bytes;
   scrubber.flushKept();
-  return joinPieces(scrubber.pieces);
+  return scrubber.out.finish();
 }
