@@ -20,7 +20,9 @@
 --      Created only if missing, so a re-run never overwrites the first copy.
 --   b. GATE: if a control column (meetings.organizer / booked_by, meeting_links.created_by / host_keys)
 --      would be a guess (rule 3 with two or more ERP systems holding that email, and none of them the
---      meeting's own), it raises an exception with counts only. The whole transaction, backup included,
+--      meeting's own), it raises an exception with counts only. One exception: a guessed organizer whose
+--      booker resolves cleanly becomes the booker, and every candidate for the organizer's email is added
+--      as an attendee (counted as "organizer fallbacks to the booker"). The whole transaction, backup included,
 --      rolls back, so the deploy stops before the Worker deploy and nothing changes.
 --   c. NOTICE with counts only (rows rewritten per column, email keys left unresolved). No emails or names
 --      are ever printed: the deploy log is public.
@@ -29,7 +31,7 @@
 -- applies to the re-run as well.
 --
 -- ROLLBACK: redeploy the previous Worker first, then run the block below (strip the leading "-- "). It puts
--- back every backed-up row as it was before 030 (and the file types as they were before 031). Later changes
+-- back every backed-up row as it was before 030 (file types stay safe; see the separate block below). Later changes
 -- to those same columns of those same rows are overwritten; attendees of the backed-up meetings are reset
 -- to the backed-up list; notification copies 030 added are deleted.
 -- ROLLBACK SQL BEGIN
@@ -40,13 +42,16 @@
 -- DELETE FROM meeting_notifications n WHERE n.id > (SELECT coalesce(max(id), 0) FROM meeting_bak_030_meeting_notifications) AND EXISTS (SELECT 1 FROM meeting_bak_030_meeting_notifications b WHERE b.meeting_id IS NOT DISTINCT FROM n.meeting_id AND b.created_at = n.created_at AND b.text_md5 = md5(n.text));
 -- UPDATE meeting_notifications n SET person_key = b.person_key FROM meeting_bak_030_meeting_notifications b WHERE n.id = b.id;
 -- UPDATE meeting_history h SET who = b.who FROM meeting_bak_030_meeting_history b WHERE h.id = b.id;
--- UPDATE meeting_files f SET uploaded_by = b.uploaded_by, mime_type = b.mime_type FROM meeting_bak_030_meeting_files b WHERE f.id = b.id;
+-- UPDATE meeting_files f SET uploaded_by = b.uploaded_by FROM meeting_bak_030_meeting_files b WHERE f.id = b.id;
 -- UPDATE meeting_admin_log l SET who = b.who FROM meeting_bak_030_meeting_admin_log b WHERE l.id = b.id;
 -- UPDATE meeting_rooms r SET updated_by = b.updated_by FROM meeting_bak_030_meeting_rooms b WHERE r.id = b.id;
 -- UPDATE meeting_links l SET created_by = b.created_by, host_keys = b.host_keys FROM meeting_bak_030_meeting_links b WHERE l.id = b.id;
 -- UPDATE meeting_people p SET person_key = b.person_key FROM meeting_bak_030_meeting_people b WHERE p.system_code = b.system_code AND p.external_id = b.external_id;
 -- COMMIT;
 -- ROLLBACK SQL END
+-- Not part of the rollback: the old file types are what let a file run as script (IT-02). Only if they are
+-- truly needed back, run this on its own:
+--   UPDATE meeting_files f SET mime_type = b.mime_type FROM meeting_bak_030_meeting_files b WHERE f.id = b.id;
 -- Drop the meeting_bak_030_* tables once the new identities are confirmed.
 
 CREATE TABLE IF NOT EXISTS meeting_bak_030_meetings AS SELECT id, organizer, booked_by FROM meetings;
@@ -121,16 +126,28 @@ CREATE OR REPLACE FUNCTION pg_temp.is_guess(old_key TEXT, home_system TEXT, pref
     AND (SELECT count(*) FROM person_key_map m WHERE m.old_key = $1 AND m.system_code <> 'IT') > 1
 $$;
 
+-- An organizer that would be a guess falls back to the booker, when the booker resolves without a guess to a
+-- person key (the booker really took part: they made the booking). Every candidate for the organizer's email
+-- is still added as an attendee, so the real organizer keeps the meeting.
+CREATE OR REPLACE FUNCTION pg_temp.organizer_falls_back(organizer TEXT, booked_by TEXT, home_system TEXT) RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
+  SELECT pg_temp.is_guess($1, $3, $1 = $2)
+    AND NOT pg_temp.is_guess($2, $3, true)
+    AND pg_temp.scoped_person_key($2, $3, true) NOT LIKE '%@%'
+$$;
+
 DO $$
 DECLARE
   organizer_guesses INTEGER;
+  organizer_fallbacks INTEGER;
   booker_guesses INTEGER;
   link_creator_guesses INTEGER;
   link_host_guesses INTEGER;
   label_guesses INTEGER;
   unresolved INTEGER;
 BEGIN
-  SELECT count(*) INTO organizer_guesses FROM meetings WHERE pg_temp.is_guess(organizer, created_in, organizer = booked_by);
+  SELECT count(*) INTO organizer_fallbacks FROM meetings WHERE pg_temp.organizer_falls_back(organizer, booked_by, created_in);
+  SELECT count(*) INTO organizer_guesses FROM meetings
+  WHERE pg_temp.is_guess(organizer, created_in, organizer = booked_by) AND NOT pg_temp.organizer_falls_back(organizer, booked_by, created_in);
   SELECT count(*) INTO booker_guesses FROM meetings WHERE pg_temp.is_guess(booked_by, created_in, true);
   SELECT count(*) INTO link_creator_guesses FROM meeting_links WHERE pg_temp.is_guess(created_by, created_in, false);
   SELECT count(*) INTO link_host_guesses FROM meeting_links l CROSS JOIN LATERAL unnest(l.host_keys) AS host(key) WHERE pg_temp.is_guess(host.key, l.created_in, false);
@@ -158,9 +175,10 @@ BEGIN
     UNION ALL SELECT unnest(host_keys) FROM meeting_links
   ) ref WHERE ref.key LIKE '%@%' AND ref.key NOT IN (SELECT old_key FROM person_key_map);
 
-  RAISE NOTICE '[030] rewriting: organizer %, booked_by %, attendees %, notifications %, history %, files %, admin log %, rooms %, link creator %, link hosts %, person rows %; attribution-only guesses %; email keys left unresolved %',
+  RAISE NOTICE '[030] rewriting: organizer %, booked_by %, organizer fallbacks to the booker %, attendees %, notifications %, history %, files %, admin log %, rooms %, link creator %, link hosts %, person rows %; attribution-only guesses %; email keys left unresolved %',
     (SELECT count(*) FROM meetings WHERE organizer IN (SELECT old_key FROM person_key_map)),
     (SELECT count(*) FROM meetings WHERE booked_by IN (SELECT old_key FROM person_key_map)),
+    organizer_fallbacks,
     (SELECT count(*) FROM meeting_attendees WHERE person_key IN (SELECT old_key FROM person_key_map)),
     (SELECT count(*) FROM meeting_notifications WHERE person_key IN (SELECT old_key FROM person_key_map)),
     (SELECT count(*) FROM meeting_history WHERE who IN (SELECT old_key FROM person_key_map)),
@@ -173,8 +191,17 @@ BEGIN
     label_guesses, unresolved;
 END $$;
 
+INSERT INTO meeting_attendees (meeting_id, person_key)
+  SELECT m.id, candidate.person_key
+  FROM meetings m CROSS JOIN LATERAL unnest(pg_temp.scoped_person_keys(m.organizer, m.created_in, false)) AS candidate(person_key)
+  WHERE pg_temp.organizer_falls_back(m.organizer, m.booked_by, m.created_in)
+  ON CONFLICT DO NOTHING;
+
 UPDATE meetings SET
-  organizer = pg_temp.scoped_person_key(organizer, created_in, organizer = booked_by),
+  organizer = CASE
+    WHEN pg_temp.organizer_falls_back(organizer, booked_by, created_in) THEN pg_temp.scoped_person_key(booked_by, created_in, true)
+    ELSE pg_temp.scoped_person_key(organizer, created_in, organizer = booked_by)
+  END,
   booked_by = pg_temp.scoped_person_key(booked_by, created_in, true)
 WHERE organizer IN (SELECT old_key FROM person_key_map) OR booked_by IN (SELECT old_key FROM person_key_map);
 

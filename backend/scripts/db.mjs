@@ -16,5 +16,6 @@ export function connect() {
     if (/^\[\d{3}\] /.test(notice.message)) console.log(notice.message);
   };
   const sql = postgres(url, { max: 1, ssl: local ? false : "require", onnotice: printTagged });
-  return { sql, target: `${hostname}:${port || 5432}${pathname}` };
+  // The deploy log is public: a remote database is never named in it.
+  return { sql, target: local ? `target: local ${hostname}:${port || 5432}${pathname}` : "target: production" };
 }
