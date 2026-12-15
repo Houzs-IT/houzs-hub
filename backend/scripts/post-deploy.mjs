@@ -20,11 +20,18 @@ try {
       console.log(`Skipped ${fileName}: not applied in the last ${WINDOW} (${target}).`);
       continue;
     }
-    await sql.begin(async (tx) => {
-      await tx.unsafe("SET LOCAL lock_timeout = '5s'");
-      await tx.unsafe(readFileSync(join(DIR, fileName), "utf8"));
-    });
-    console.log(`Re-ran ${fileName} (${target}).`);
+    try {
+      await sql.begin(async (tx) => {
+        await tx.unsafe("SET LOCAL lock_timeout = '5s'");
+        await tx.unsafe(readFileSync(join(DIR, fileName), "utf8"));
+      });
+      console.log(`Re-ran ${fileName} (${target}).`);
+    } catch (error) {
+      // 030's gate applies here too: a window row that would be a guess stays an unreachable email key
+      // (owned by no one) rather than going to a guessed person. The message carries counts only.
+      console.error(`Re-run of ${fileName} rolled back: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = 1;
+    }
   }
 } finally {
   await sql.end();

@@ -34,7 +34,8 @@ test("migrations: email keys move to the right company's person (never a hub acc
   const database = new EmbeddedPostgres({ databaseDir, port, user: "postgres", password: "postgres", persistent: false, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {} });
   await database.initialise();
   await database.start();
-  const sql = postgres(`postgres://postgres:postgres@127.0.0.1:${port}/postgres`, { max: 1, onnotice: () => {} });
+  const sql = postgres(`postgres://postgres:postgres@127.0.0.1:${port}/postgres`, { max: 1, onnotice: (notice) => notices.push(notice.message) });
+  const notices = [];
   t.after(async () => {
     await sql.end();
     await database.stop();
@@ -71,7 +72,9 @@ test("migrations: email keys move to the right company's person (never a hub acc
     INSERT INTO meeting_attendees (meeting_id, person_key) VALUES
       (1, 'it5@zztest.example'), (1, 'dual@zztest.example'), (2, 'md@zztest.example'), (3, 'md@zztest.example'),
       (3, 'sam@zztest.example'), (3, 'dup@zztest.example'), (3, 'new@zztest.example'), (4, 'dup@zztest.example');
-    INSERT INTO meeting_notifications (person_key, meeting_id, text) VALUES ('md@zztest.example', 2, 'ZZTEST invited');
+    INSERT INTO meeting_notifications (person_key, meeting_id, text) VALUES ('md@zztest.example', 2, 'ZZTEST invited'), ('sam@zztest.example', 6, 'ZZTEST booked');
+    INSERT INTO meeting_links (id, code, name, room_ids, length_min, days, from_hour, to_hour, host_keys, created_in, created_by) VALUES
+      (1, 'zztest-link', 'ZZTEST link', '{}', 30, '{1}', 9, 17, ARRAY['md@zztest.example', 'it5@zztest.example'], 'HC', 'md@zztest.example');
     INSERT INTO meeting_history (meeting_id, who, text) VALUES (1, 'md@zztest.example', 'booked it');
     INSERT INTO meeting_files (meeting_id, r2_key, file_name, mime_type, size_bytes, uploaded_by) VALUES
       (1, 'zztest/1', 'zztest.pdf', 'application/pdf', 1, 'md@zztest.example'),
@@ -79,7 +82,55 @@ test("migrations: email keys move to the right company's person (never a hub acc
       (1, 'zztest/3', 'logo.svg', 'Image/SVG+XML; charset=utf-8', 1, 'HK:7');
   `);
 
-  await sql.begin((tx) => tx.unsafe(fs.readFileSync(new URL(MIGRATION, MIGRATIONS), "utf8")));
+  const snapshot = async () => ({
+    meetings: await sql`SELECT id, organizer, booked_by FROM meetings WHERE id IN (1, 2, 3, 4, 6) ORDER BY id`,
+    attendees: await sql`SELECT meeting_id, person_key FROM meeting_attendees WHERE meeting_id IN (1, 2, 3, 4, 6) ORDER BY 1, 2`,
+    notifications: await sql`SELECT id, person_key, meeting_id FROM meeting_notifications ORDER BY id`,
+    history: await sql`SELECT id, who FROM meeting_history ORDER BY id`,
+    files: await sql`SELECT id, uploaded_by, mime_type FROM meeting_files WHERE r2_key IN ('zztest/1', 'zztest/2', 'zztest/3') ORDER BY id`,
+    links: await sql`SELECT id, created_by, host_keys FROM meeting_links ORDER BY id`,
+    people: await sql`SELECT system_code, external_id, person_key FROM meeting_people ORDER BY 1, 2`,
+  });
+  const original = await snapshot();
+  const migration030 = fs.readFileSync(new URL(MIGRATION, MIGRATIONS), "utf8");
+
+  // The gate: a hub user booked for sam@, who is in HC and HK and not in the hub. The organiser would be a
+  // guess between two companies, so 030 stops, prints counts only, and changes nothing (backup included).
+  await sql.unsafe(`
+    INSERT INTO meetings (id, title, starts_at, ends_at, organizer, booked_by, created_in) VALUES
+      (8, 'ZZTEST booked for Sam', now(), now() + interval '1 hour', 'sam@zztest.example', 'it5@zztest.example', 'IT');
+  `);
+  await assert.rejects(sql.begin((tx) => tx.unsafe(migration030)), (error) => {
+    assert.match(error.message, /^\[030\] stopped, nothing changed: 1 meeting control value\(s\) would be a guess .*organizer 1, booked_by 0/);
+    assert.doesNotMatch(error.message, /@|zztest|Sam/i, "counts only in the deploy log");
+    return true;
+  });
+  assert.deepEqual((await sql`SELECT organizer, booked_by FROM meetings WHERE id = 8`)[0], { organizer: "sam@zztest.example", booked_by: "it5@zztest.example" });
+  assert.deepEqual(await snapshot(), original, "nothing changed");
+  assert.equal((await sql`SELECT to_regclass('meeting_bak_030_meetings') AS name`)[0].name, null, "the backup rolled back with it");
+  await sql`DELETE FROM meetings WHERE id = 8`;
+
+  notices.length = 0;
+  await sql.begin((tx) => tx.unsafe(migration030));
+  const report = notices.find((message) => message.startsWith("[030] rewriting:"));
+  assert.ok(report, "a counts notice");
+  assert.match(report, /organizer 4, booked_by 4, attendees 8, .*link hosts 2, .*email keys left unresolved 0$/);
+  assert.doesNotMatch(report, /@|zztest/i, "counts only in the deploy log");
+
+  // The backup holds the original keys, behind RLS.
+  const backup = async () => ({
+    meetings: await sql`SELECT id, organizer, booked_by FROM meeting_bak_030_meetings ORDER BY id`,
+    attendees: await sql`SELECT meeting_id, person_key FROM meeting_bak_030_meeting_attendees ORDER BY 1, 2`,
+    notifications: await sql`SELECT id, person_key, meeting_id FROM meeting_bak_030_meeting_notifications ORDER BY id`,
+    history: await sql`SELECT id, who FROM meeting_bak_030_meeting_history ORDER BY id`,
+    files: await sql`SELECT id, uploaded_by, mime_type FROM meeting_bak_030_meeting_files ORDER BY id`,
+    links: await sql`SELECT id, created_by, host_keys FROM meeting_bak_030_meeting_links ORDER BY id`,
+    people: await sql`SELECT system_code, external_id, person_key FROM meeting_bak_030_meeting_people ORDER BY 1, 2`,
+  });
+  assert.deepEqual(await backup(), original, "backup tables match the original rows");
+  const unprotected = await sql`SELECT relname FROM pg_class WHERE relname LIKE 'meeting_bak_030_%' AND relkind = 'r' AND NOT relrowsecurity`;
+  assert.deepEqual([...unprotected], [], "RLS on every backup table");
+  assert.equal((await sql`SELECT count(*)::int AS n FROM pg_class WHERE relname LIKE 'meeting_bak_030_%' AND relkind = 'r'`)[0].n, 9);
 
   const people = await sql`SELECT system_code, external_id, person_key FROM meeting_people ORDER BY 1, 2`;
   for (const person of people) assert.equal(person.person_key, `${person.system_code}:${person.external_id}`);
@@ -93,12 +144,15 @@ test("migrations: email keys move to the right company's person (never a hub acc
   assert.equal(attendees.some((attendee) => attendee.endsWith(" HC:11")), false, "in a Hookka meeting sam@ is the Hookka Sam");
   assert.equal(attendees.some((attendee) => /HC:(100|200)$/.test(attendee)), false, "one HC dup@: same sync time, lowest numeric id (99, not text-first 100)");
   assert.equal(attendees.some((attendee) => attendee.endsWith(" HK:5")), false, "one HK new@: the newest synced row");
-  assert.deepEqual((await sql`SELECT person_key FROM meeting_notifications`).map((row) => row.person_key), ["HC:9"]);
+  assert.deepEqual((await sql`SELECT person_key FROM meeting_notifications ORDER BY 1`).map((row) => row.person_key), ["HC:11", "HC:9", "HK:12"],
+    "a notice for sam@ in a hub meeting goes to both ERP Sams");
+  assert.deepEqual((await sql`SELECT created_by, host_keys FROM meeting_links`)[0], { created_by: "HC:9", host_keys: ["HC:9", "IT:5"] });
   assert.equal((await sql`SELECT who FROM meeting_history`)[0].who, "HC:9");
   assert.equal((await sql`SELECT uploaded_by FROM meeting_files WHERE r2_key = 'zztest/1'`)[0].uploaded_by, "HC:9");
 
-  await sql.begin((tx) => tx.unsafe(fs.readFileSync(new URL(MIGRATION, MIGRATIONS), "utf8")));
+  await sql.begin((tx) => tx.unsafe(migration030));
   assert.deepEqual(await attendeesOf(), attendees, "running it again changes nothing");
+  assert.deepEqual(await backup(), original, "a re-run keeps the first backup");
 
   assert.ok(files.includes(FILE_TYPES_MIGRATION), `${FILE_TYPES_MIGRATION} exists`);
   await sql.begin((tx) => tx.unsafe(fs.readFileSync(new URL(FILE_TYPES_MIGRATION, MIGRATIONS), "utf8")));
@@ -122,6 +176,8 @@ test("migrations: email keys move to the right company's person (never a hub acc
     encoding: "utf8",
   });
   assert.equal(postDeploy.status, 0, postDeploy.stderr);
+  assert.match(postDeploy.stdout, /\[030\] rewriting: organizer 1, booked_by 1, attendees 2,/, "the deploy log shows counts");
+  assert.doesNotMatch(postDeploy.stdout + postDeploy.stderr, /@|zztest/i, "and nothing personal");
   assert.deepEqual((await sql`SELECT organizer, booked_by FROM meetings WHERE id = 5`).map((meeting) => [meeting.organizer, meeting.booked_by]), [["HC:9", "HC:9"]]);
   assert.deepEqual((await sql`SELECT person_key FROM meeting_attendees WHERE meeting_id = 5 ORDER BY 1`).map((row) => row.person_key), ["HC:11", "HC:9"],
     "an email whose person row is already re-keyed is still mapped (sam@ in an HC meeting is the HC Sam)");
@@ -145,6 +201,14 @@ test("migrations: email keys move to the right company's person (never a hub acc
   assert.equal(laterDeploy.status, 0, laterDeploy.stderr);
   assert.deepEqual((await sql`SELECT organizer FROM meetings WHERE id = 7`).map((meeting) => meeting.organizer), ["md@zztest.example"], "no re-run after the deploy window");
   assert.equal((await sql`SELECT mime_type FROM meeting_files WHERE r2_key = 'zztest/5'`)[0].mime_type, "text/html");
+  assert.deepEqual(await backup(), original, "the post-deploy re-run never overwrote the backup");
+
+  // The rollback block in the header puts every original row back.
+  const rollback = migration030.split("-- ROLLBACK SQL BEGIN\n")[1].split("-- ROLLBACK SQL END")[0]
+    .split("\n").filter(Boolean).map((line) => line.replace(/^-- /, "")).join("\n");
+  assert.match(rollback, /^BEGIN;[\s\S]*COMMIT;$/);
+  await sql.unsafe(rollback);
+  assert.deepEqual(await snapshot(), original, "rollback restores the originals");
 });
 
 test("the deploy re-runs 030 and 031 after the Worker is live", () => {

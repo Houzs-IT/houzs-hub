@@ -11,6 +11,10 @@ export function connect() {
   }
   const { hostname, port, pathname } = new URL(url);
   const local = hostname === "localhost" || hostname === "127.0.0.1";
-  const sql = postgres(url, { max: 1, ssl: local ? false : "require", onnotice: () => {} });
+  // Only a migration's own tagged notices ("[030] ...") are printed; they carry counts, never personal data.
+  const printTagged = (notice) => {
+    if (/^\[\d{3}\] /.test(notice.message)) console.log(notice.message);
+  };
+  const sql = postgres(url, { max: 1, ssl: local ? false : "require", onnotice: printTagged });
   return { sql, target: `${hostname}:${port || 5432}${pathname}` };
 }
