@@ -76,7 +76,7 @@ test("change history: same admin permission; connector tokens refused", async ()
 test("AI write actions rows: page names and the permission each module needs", () => {
   assert.equal(switchName("mcp.write.tickets"), "Tickets");
   assert.equal(switchName("mcp.write.roles"), "Roles and permissions");
-  assert.equal(moduleNeedsText("tickets"), "IT tickets; some actions: IT tickets + Delete tickets");
+  assert.equal(moduleNeedsText("tickets"), "IT tickets", "Delete tickets is never needed: no delete goes through the AI connector");
   assert.equal(moduleNeedsText("billing"), "Edit system billing");
   assert.equal(moduleNeedsText("meetings"), "signed in only (the record's own rules still apply)");
 });

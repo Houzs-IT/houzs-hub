@@ -164,5 +164,5 @@ test("counts: total, normal, high, excluded and per module (for the PR body)", a
   const perModule = Object.fromEntries(modules.map((module) => [module, { normal: count("normal", module), high: count("high", module), excluded: count("excluded", module) }]));
   assert.equal(count("normal") + count("high") + count("excluded"), WRITE_CATALOG.length);
   assert.equal(WRITE_CATALOG.length, (await registeredWrites()).length);
-  assert.ok(perModule.tickets.normal >= 5 && perModule.tickets.high >= 2);
+  assert.ok(perModule.tickets.normal >= 5 && perModule.tickets.excluded >= 2);
 });

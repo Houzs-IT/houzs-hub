@@ -20,6 +20,11 @@ import {
   NO_WRITE_SWITCHES,
   paramNames,
   switchRefusal,
+  isDeleteEntry,
+  keepChildren,
+  CHILD_LISTS,
+  neverDeleteRefusal,
+  NEVER_DELETE_REASON,
   WRITE_CATALOG,
   WRITE_MODULES,
   writableEntryFor,
@@ -456,6 +461,16 @@ const recordName = (record: UnknownRecord | null): string => {
   return key && asText(record[key]).length <= 200 ? ` "${asText(record[key])}"` : "";
 };
 
+// The child rows on file for an entry in CHILD_LISTS (invoice lines are a separate list in the billing read).
+async function childrenOnFile(deps: ActionDeps, entry: CatalogEntry, params: Record<string, string>, record: UnknownRecord | null): Promise<unknown[] | null> {
+  const spec = CHILD_LISTS[entry.id];
+  if (!spec) return null;
+  if (entry.id !== "billing_invoice_update") return Array.isArray(record?.[spec.field]) ? (record?.[spec.field] as unknown[]) : [];
+  const reply = await deps.read("/api/v1/dev/billing");
+  if (reply.status !== 200) return null;
+  return asRecordList(asRecord(reply.body).invoiceLines).filter((line) => asText(line.invoiceId) === params.id);
+}
+
 export type ProposeOutcome =
   | { ok: true; confirmationId: string; action: string; tier: Tier; target: string; summary: string; before: UnknownRecord | null; after: UnknownRecord | "deleted"; warnings: string[]; expiresInMinutes: number; approval: "chat" | "in_app" }
   | { ok: false; text: string; status: number; target: string };
@@ -478,11 +493,15 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   if (!checked.ok) return refuse(checked.message, 400, targetName);
   const path = fillPath(entry, target.params);
   if (!path) return refuse(`That target is not a valid ${paramNames(entry.path).join(" / ")} for ${entry.id}.`, 400, targetName);
+  const neverDelete = neverDeleteRefusal(entry.method, path, checked.body);
+  if (neverDelete) return refuse(neverDelete, 403, targetName);
 
   const beforeRead = await readRecord(deps, entry, target);
   if (!beforeRead.ok) return refuse(beforeRead.text, beforeRead.status, targetName);
   const record = beforeRead.record;
-  const body = checked.body;
+  const kept = keepChildren(entry.id, checked.body, await childrenOnFile(deps, entry, target.params, record));
+  if (!kept.ok) return refuse(kept.refusal, 403, targetName);
+  const body = kept.body;
   const lines: string[] = [];
   let before: UnknownRecord | null = null;
   let after: UnknownRecord | "deleted";
@@ -583,6 +602,12 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
     await deps.store.finish(confirmationId, 400, "not in the write catalog");
     return fail("Not done - that action is not in the AI connector's write catalog.", 400);
   }
+  // A proposal made before the rule, or a row changed in the database, is refused again here.
+  const neverDelete = isDeleteEntry(entry) ? `Not done: ${NEVER_DELETE_REASON}.` : neverDeleteRefusal(entry.method, asText(pending.payload.path), pending.payload.body);
+  if (neverDelete) {
+    await deps.store.finish(confirmationId, 403, "never delete");
+    return fail(neverDelete, 403);
+  }
   const label = asText(pending.payload.label);
   target = `${entry.id}:${label}`;
   const switchOff = switchRefusal(entry, await deps.store.switches());
@@ -654,6 +679,11 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
       await deps.store.finish(confirmationId, fresh.status, "re-read refused");
       return fail(`Not done - ${fresh.text}`, fresh.status);
     }
+    const keptNow = keepChildren(entry.id, body, await childrenOnFile(deps, entry, params, fresh.record));
+    if (!keptNow.ok || !isSameValue(keptNow.body, body)) {
+      await deps.store.finish(confirmationId, 403, "never delete");
+      return fail(keptNow.ok ? `Not done: ${NEVER_DELETE_REASON} (rows were added since the proposal; propose it again).` : keptNow.refusal, 403);
+    }
     const seen = asRecord(claimed.payload.seen);
     before = fresh.record ? seenFields(entry, fresh.record, body) : null;
     const changed = Object.keys(seen).filter((key) => !isSameValue(seen[key], fresh.record?.[key]));
@@ -710,6 +740,8 @@ export async function approveAction(deps: ActionDeps, raw: unknown): Promise<Out
   if (!pending) return fail(gone, 404);
   const entry = catalogEntry(pending.kind);
   if (!entry || entry.tier !== "high") return fail("This action is not one that can be approved here.", 400);
+  const neverDelete = isDeleteEntry(entry) ? `Not done: ${NEVER_DELETE_REASON}.` : neverDeleteRefusal(entry.method, asText(pending.payload.path), pending.payload.body);
+  if (neverDelete) return fail(neverDelete, 403);
   const switchOff = switchRefusal(entry, await deps.store.switches());
   if (switchOff) return fail(switchOff, 403);
   if (!holdsNeeds(deps.perms, entry.needs)) return fail(`You no longer have the permission ${entry.id} needs.`, 403);
