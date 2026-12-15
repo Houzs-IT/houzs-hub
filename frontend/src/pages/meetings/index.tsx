@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { PHONE_QUERY, useIsDesktop } from "../../lib/use-is-desktop";
-import { api, cn, openLoadedTab, TabStrip, useMediaQuery } from "./kit";
+import { api, cn, openMeetingFile, TabStrip, useMediaQuery } from "./kit";
 import {
   DAY, GRID_TO, HOUR, MIN, MONTH_NAMES, addDays, atHour, draftFrom, emptyDraft, fmtDay, ms, nextStart, peopleOf, startOfDay, startOfWeek,
   meetingColor, type ColorBy, type Draft, type Meeting, type Room, bestRoom } from "./meetings";
@@ -181,7 +181,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
       {detail && (
         <MeetingDetail m={detail.m} rooms={rooms} people={people} me={me} x={detail.x} y={detail.y} color={colorOf(detail.m)} history={detail.history} files={detail.files}
           canChange={canChange(detail.m)} busy={saving} onClose={() => setDetail(null)}
-          onFile={(f) => { openLoadedTab(() => api.fetchBlobUrl(`/api/meetings/meetings/${detail.m.id}/files/${f.id}`, f.mime_type), 60_000).catch((error) => showError(error)); }}
+          onFile={(f) => { openMeetingFile(`/api/meetings/meetings/${detail.m.id}/files/${f.id}`, f, 60_000).catch((error) => showError(error)); }}
           onEdit={() => { setPendingFiles([]); setEditor({ draft: draftFrom(detail.m), isNew: false }); setDetail(null); }}
           onCancel={() => setScopeAsk({ act: "cancel", draft: draftFrom(detail.m), m: detail.m })}
           onStart={() => void act(detail.m, "start")} onEnd={() => void act(detail.m, "end")} />

@@ -5,6 +5,7 @@ import { getDb } from "../../../db/client";
 import { MEETING_LIMITS, effStatus, history, isEnded, forViewer, inMeetingSql, mayReadMeetingContent, rows, seriesStarts, type MeetingRow } from "../../../services/meetings";
 import { cancelMeeting } from "../../../services/meetings/cancel-meeting";
 import { fillMeetLink } from "../../../services/meetings/google-meet";
+import { detectFileType, fileDownloadHeaders } from "../../../services/meetings/meeting-files";
 import { createMeetings, updateMeeting } from "../../../services/meetings/save-meeting";
 import { MEETING_COLS, REPEAT, conflictReply, getMeeting, isIsoDate, loadActorKey, loadMeetingFor, loadSeriesFollowing, mayChange, maySee, msToIso, publicMeeting, readDraft, withPeople, type MeetingWithPeople } from "./meetings-shared";
 import { audit, auditMany } from "../../../services/audit";
@@ -153,9 +154,10 @@ router.post("/meetings/:id{[0-9]+}/files", async (c) => {
   const saved: { id: number; file_name: string }[] = [];
   for (const file of files) {
     const key = `meetings/${meeting.id}/${crypto.randomUUID()}`;
-    await c.env.FILES.put(key, file.stream(), { httpMetadata: { contentType: file.type || "application/octet-stream" } });
+    const fileType = detectFileType(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
+    await c.env.FILES.put(key, file.stream(), { httpMetadata: { contentType: fileType } });
     const [row] = await rows<{ id: number }>(db, sql`INSERT INTO meeting_files (meeting_id, r2_key, file_name, mime_type, size_bytes, uploaded_by)
-      VALUES (${meeting.id}, ${key}, ${file.name.slice(0, 200)}, ${file.type || "application/octet-stream"}, ${file.size}, ${actor}) RETURNING id`);
+      VALUES (${meeting.id}, ${key}, ${file.name.slice(0, 200)}, ${fileType}, ${file.size}, ${actor}) RETURNING id`);
     saved.push({ id: row.id, file_name: file.name });
   }
   await history(db, meeting.id, actor, `added ${saved.length === 1 ? saved[0].file_name : `${saved.length} files`}`);
@@ -175,9 +177,7 @@ router.get("/meetings/:id{[0-9]+}/files/:fid{[0-9]+}", async (c) => {
   if (!fileRow) return c.json({ error: "File not found" }, 404);
   const storedFile = await c.env.FILES.get(fileRow.r2_key);
   if (!storedFile) return c.json({ error: "File not found" }, 404);
-  return new Response(storedFile.body, {
-    headers: { "Content-Type": fileRow.mime_type, "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(fileRow.file_name)}`, "X-Content-Type-Options": "nosniff" },
-  });
+  return new Response(storedFile.body, { headers: fileDownloadHeaders(fileRow.file_name, fileRow.mime_type) });
 });
 
 export const bookingRoutes = router;

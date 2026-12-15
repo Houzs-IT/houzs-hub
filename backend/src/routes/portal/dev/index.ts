@@ -2,7 +2,7 @@ import { and, asc, eq, gt } from "drizzle-orm";
 import { Hono } from "hono";
 import { schema } from "../../../db/client";
 import { need } from "../../../middleware/dev-auth";
-import { EMAIL_RE, MIN_PASSWORD, hashPassword, verifyPassword } from "../../../services/crypto";
+import { MIN_PASSWORD, hashPassword, verifyPassword } from "../../../services/crypto";
 import { InputError, TooLargeError, streamAttachment } from "../../../services/tickets";
 import type { DevApp } from "../../../types";
 import { broadcastTicketChanges, getLiveRoom } from "../../../live";
@@ -43,22 +43,22 @@ dev.get("/me", (c) => {
   return c.json({ user: { id, name, email, username, roles, roleName, perms, mustChangePassword } });
 });
 
-// An empty email clears it; old ticket comments keep the name they were written under.
+export const EMAIL_ADMIN_ONLY = "Only an IT admin can change your email. Ask one to update it on the Users page.";
+
+// Old ticket comments keep the name they were written under.
 dev.patch("/me", async (c) => {
   const me = c.get("user");
   const body = (await c.req.json().catch(() => ({}))) as { name?: unknown; email?: unknown };
-  const set: { name?: string; email?: string | null } = {};
+  const set: { name?: string } = {};
   if (body.name !== undefined) {
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name || name.length > 60) return c.json({ error: "Display name must be 1 to 60 characters" }, 400);
     set.name = name;
   }
+  // The email names you in Meetings across every company, so only an admin may change it (Users page).
   if (body.email !== undefined) {
     const email = (typeof body.email === "string" ? body.email.trim().toLowerCase() : "") || null;
-    if (email && !EMAIL_RE.test(email)) return c.json({ error: "Enter a valid email address or leave it empty" }, 400);
-    // Without a username the email is the only way to sign in.
-    if (!email && !me.username) return c.json({ error: "You have no username, so your email cannot be removed" }, 400);
-    set.email = email;
+    if (email !== (me.email ?? null)) return c.json({ error: EMAIL_ADMIN_ONLY }, 403);
   }
   if (Object.keys(set).length === 0) return c.json({ error: "Nothing to change" }, 400);
   try {

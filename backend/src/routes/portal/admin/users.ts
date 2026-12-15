@@ -77,7 +77,7 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "User not found" }, 404);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-  const set: Partial<Omit<AccessFields, "roles">> & { name?: string } = {};
+  const set: Partial<Omit<AccessFields, "roles">> & { name?: string; email?: string | null } = {};
   let roles: string[] | undefined;
 
   if (body.roles !== undefined) {
@@ -93,12 +93,18 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
   }
   if (body.active !== undefined) set.active = body.active ? 1 : 0;
   if (typeof body.name === "string" && body.name.trim()) set.name = body.name.trim().slice(0, 60);
+  // Only an admin sets an email: it names the person in Meetings and is a sign-in name.
+  if (body.email !== undefined) {
+    const email = (typeof body.email === "string" ? body.email.trim().toLowerCase() : "") || null;
+    if (email && !EMAIL_RE.test(email)) return c.json({ error: "Enter a valid email address or leave it empty" }, 400);
+    set.email = email;
+  }
   const hasUserFields = Object.keys(set).length > 0;
   if (!hasUserFields && !roles) return c.json({ error: "Nothing to change" }, 400);
 
   const touchesAccess = roles !== undefined || set.permAllow !== undefined || set.permDeny !== undefined;
   if (touchesAccess && !me.perms.includes("roles")) return c.json({ error: "You do not have permission for this" }, 403);
-  if ((set.active !== undefined || set.name !== undefined) && !me.perms.includes("users")) {
+  if ((set.active !== undefined || set.name !== undefined || set.email !== undefined) && !me.perms.includes("users")) {
     return c.json({ error: "You do not have permission for this" }, 403);
   }
   if (id === me.id && (touchesAccess || set.active !== undefined)) {
@@ -110,7 +116,8 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
   }
 
   const [before] = await db.select({ ...USER_COLS, roles: rolesOf(usersTable.id) }).from(usersTable).where(eq(usersTable.id, id));
-  const user = await db.transaction(async (tx) => {
+  if (set.email === null && before && !before.username) return c.json({ error: "This user has no username, so their email cannot be removed" }, 400);
+  const saveUser = () => db.transaction(async (tx) => {
     const [updated] = hasUserFields
       ? await tx.update(usersTable).set(set).where(eq(usersTable.id, id)).returning({ ...USER_COLS, roles: rolesOf(usersTable.id) })
       : await tx.select({ ...USER_COLS, roles: rolesOf(usersTable.id) }).from(usersTable).where(eq(usersTable.id, id));
@@ -119,6 +126,13 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
     await tx.insert(userRolesTable).values(roles.map((roleKey) => ({ userId: id, roleKey })));
     return { ...updated, roles };
   });
+  let user: Awaited<ReturnType<typeof saveUser>>;
+  try {
+    user = await saveUser();
+  } catch (error) {
+    if (isUniqueViolation(error)) return c.json({ error: "That email is already used by another account" }, 409);
+    throw error;
+  }
   if (!user) return c.json({ error: "User not found" }, 404);
   if (before) {
     const action = touchesAccess ? "permission_change" : set.active !== undefined ? (set.active ? "switch_on" : "switch_off") : "update";

@@ -750,8 +750,8 @@ export const HUB_GUIDES: HowtoGuide[] = [
     fields: [
       // routes/portal/dev/index.ts PATCH /me: "Display name must be 1 to 60 characters"
       { label: "Display name", required: true, format: "1 to 60 characters", validation: "Shown on tickets, comments and the assignee list.", example: "Ravi Kumar" },
-      // routes/portal/dev/index.ts: "Enter a valid email address or leave it empty"; "You have no username, so your email cannot be removed"
-      { label: "Email (optional)", required: false, format: "Email", validation: "Valid or empty; unique. You can also sign in with it.", example: "ravi@example.com" },
+      // routes/portal/dev/index.ts EMAIL_ADMIN_ONLY: the email names you in Meetings, so only an admin changes it
+      { label: "Email", required: false, format: "Shown only", validation: "Only an IT admin can change it (Users page, row menu, \"Change email\"). You can also sign in with it.", example: "ravi@example.com" },
       { label: "Current password", required: true, format: "Your password", validation: "Must be right (\"Your current password is wrong\").", example: "" },
       // services/crypto.ts MIN_PASSWORD = 10
       { label: "New password", required: true, format: "At least 10 characters", validation: "", example: "" },
@@ -759,7 +759,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     ],
     steps: [
       { do: "Click your name at the top right and choose \"My account\".", page: "/account", highlight: "My account" },
-      { do: "Under \"Profile\", change \"Display name\" or \"Email (optional)\" and save." },
+      { do: "Under \"Profile\", change \"Display name\" and save. To change your \"Email\", ask an IT admin." },
       { do: "Under \"Change password\", fill \"Current password\", \"New password\" and \"Confirm new password\", then click \"Change password\".", page: "/account", highlight: "Change password" },
       { do: "Pick a \"Notification sound\" and volume for new-ticket alerts.", page: "/account", highlight: "Notification sound" },
     ],
@@ -769,7 +769,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     undo: "Change it again.",
     approvals: [],
     deadlines: [],
-    commonMistakes: [{ mistake: "Removing your email when you have no username.", fix: "Keep the email: it is your only sign-in name." }],
+    commonMistakes: [{ mistake: "Trying to change your own email.", fix: "Ask an IT admin: \"Users\" → the row menu → \"Change email\"." }],
     workedExample: "Ravi's first sign-in: choose a password (10+ characters) → \"Save and continue\" → \"My account\" → Display name \"Ravi Kumar\".",
     related: ["morning-brief-settings"],
     nextStep: null,

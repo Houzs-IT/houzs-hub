@@ -134,9 +134,9 @@ export function effStatus(meeting: { status: string; starts_at: Date; ends_at: D
 
 export const isEnded = (meeting: { status: string; starts_at: Date; ends_at: Date }, now: number): boolean => effStatus(meeting, now) === "ended";
 
-export function personKey(system: string, externalId: string, email: string | null | undefined): string {
-  const normalizedEmail = (email ?? "").trim().toLowerCase();
-  return /^[^@\s]+@[^@\s]+$/.test(normalizedEmail) ? normalizedEmail : `${system}:${externalId}`;
+// Scoped by company: an email someone can set on their own account proves nothing about who they are in another system.
+export function personKey(system: string, externalId: string): string {
+  return `${system}:${externalId}`;
 }
 
 export async function loadRooms(db: Exec, onlyActive = false): Promise<Room[]> {
