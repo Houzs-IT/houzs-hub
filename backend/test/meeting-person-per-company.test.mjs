@@ -8,6 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import postgres from "postgres";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { personKey } from "../src/services/meetings/index.ts";
 
 const MIGRATIONS = new URL("../src/db/migrations/", import.meta.url);
@@ -43,20 +45,31 @@ test("migrations: email keys move to the right company's person (never a hub acc
   for (const name of files.filter((fileName) => fileName < MIGRATION)) await sql.unsafe(fs.readFileSync(new URL(name, MIGRATIONS), "utf8"));
 
   // md@ is a real HC person; IT user 66 set the same email on their own hub account. sam@ is in HC and HK.
+  // dual@ is a hub user who is also in HC. dup@ is three HC rows: 99 and 100 synced together, 200 older.
+  // new@ is two HK rows: 6 synced later than 5.
   await sql.unsafe(`
-    INSERT INTO meeting_people (system_code, external_id, person_key, name, email) VALUES
-      ('HC', '9', 'md@zztest.example', 'ZZTEST MD', 'md@zztest.example'),
-      ('IT', '66', 'md@zztest.example', 'ZZTEST Intruder', 'md@zztest.example'),
-      ('IT', '5', 'it5@zztest.example', 'ZZTEST IT', 'it5@zztest.example'),
-      ('HC', '11', 'sam@zztest.example', 'ZZTEST Sam HC', 'sam@zztest.example'),
-      ('HK', '12', 'sam@zztest.example', 'ZZTEST Sam HK', 'sam@zztest.example'),
-      ('HK', '7', 'HK:7', 'ZZTEST No Email', NULL);
+    INSERT INTO meeting_people (system_code, external_id, person_key, name, email, synced_at) VALUES
+      ('HC', '9', 'md@zztest.example', 'ZZTEST MD', 'md@zztest.example', now()),
+      ('IT', '66', 'md@zztest.example', 'ZZTEST Intruder', 'md@zztest.example', now()),
+      ('IT', '5', 'it5@zztest.example', 'ZZTEST IT', 'it5@zztest.example', now()),
+      ('IT', '8', 'dual@zztest.example', 'ZZTEST Dual hub', 'dual@zztest.example', now() - interval '1 day'),
+      ('HC', '21', 'dual@zztest.example', 'ZZTEST Dual HC', 'dual@zztest.example', now()),
+      ('HC', '11', 'sam@zztest.example', 'ZZTEST Sam HC', 'sam@zztest.example', now()),
+      ('HK', '12', 'sam@zztest.example', 'ZZTEST Sam HK', 'sam@zztest.example', now()),
+      ('HC', '100', 'dup@zztest.example', 'ZZTEST Dup 100', 'dup@zztest.example', '2026-12-01T00:00:00Z'),
+      ('HC', '99', 'dup@zztest.example', 'ZZTEST Dup 99', 'dup@zztest.example', '2026-12-01T00:00:00Z'),
+      ('HC', '200', 'dup@zztest.example', 'ZZTEST Dup 200', 'dup@zztest.example', '2026-11-01T00:00:00Z'),
+      ('HK', '5', 'new@zztest.example', 'ZZTEST New 5', 'new@zztest.example', '2026-11-01T00:00:00Z'),
+      ('HK', '6', 'new@zztest.example', 'ZZTEST New 6', 'new@zztest.example', '2026-12-01T00:00:00Z'),
+      ('HK', '7', 'HK:7', 'ZZTEST No Email', NULL, now());
     INSERT INTO meetings (id, title, starts_at, ends_at, organizer, booked_by, created_in) VALUES
       (1, 'ZZTEST HC board', now(), now() + interval '1 hour', 'md@zztest.example', 'md@zztest.example', 'HC'),
       (2, 'ZZTEST hub call', now(), now() + interval '1 hour', 'it5@zztest.example', 'it5@zztest.example', 'IT'),
-      (3, 'ZZTEST HK review', now(), now() + interval '1 hour', 'HK:7', 'HK:7', 'HK');
+      (3, 'ZZTEST HK review', now(), now() + interval '1 hour', 'HK:7', 'HK:7', 'HK'),
+      (4, 'ZZTEST hub sync', now(), now() + interval '1 hour', 'dual@zztest.example', 'dual@zztest.example', 'IT');
     INSERT INTO meeting_attendees (meeting_id, person_key) VALUES
-      (1, 'it5@zztest.example'), (2, 'md@zztest.example'), (3, 'md@zztest.example'), (3, 'sam@zztest.example');
+      (1, 'it5@zztest.example'), (1, 'dual@zztest.example'), (2, 'md@zztest.example'), (3, 'md@zztest.example'),
+      (3, 'sam@zztest.example'), (3, 'dup@zztest.example'), (3, 'new@zztest.example'), (4, 'dup@zztest.example');
     INSERT INTO meeting_notifications (person_key, meeting_id, text) VALUES ('md@zztest.example', 2, 'ZZTEST invited');
     INSERT INTO meeting_history (meeting_id, who, text) VALUES (1, 'md@zztest.example', 'booked it');
     INSERT INTO meeting_files (meeting_id, r2_key, file_name, mime_type, size_bytes, uploaded_by) VALUES
@@ -70,20 +83,60 @@ test("migrations: email keys move to the right company's person (never a hub acc
   const people = await sql`SELECT system_code, external_id, person_key FROM meeting_people ORDER BY 1, 2`;
   for (const person of people) assert.equal(person.person_key, `${person.system_code}:${person.external_id}`);
   const meetings = await sql`SELECT id, organizer, booked_by FROM meetings ORDER BY id`;
-  assert.deepEqual(meetings.map((meeting) => [meeting.organizer, meeting.booked_by]), [["HC:9", "HC:9"], ["IT:5", "IT:5"], ["HK:7", "HK:7"]]);
-  const attendees = await sql`SELECT meeting_id, person_key FROM meeting_attendees ORDER BY 1, 2`;
-  assert.deepEqual(attendees.map((attendee) => `${attendee.meeting_id} ${attendee.person_key}`), ["1 IT:5", "2 HC:9", "3 HC:9", "3 HK:12"]);
-  assert.equal(attendees.some((attendee) => attendee.person_key === "IT:66"), false, "the hub account that claimed md@ gets nothing");
-  assert.equal(attendees.some((attendee) => attendee.person_key === "HC:11"), false, "in a Hookka meeting sam@ is the Hookka Sam");
+  assert.deepEqual(meetings.map((meeting) => [meeting.organizer, meeting.booked_by]), [["HC:9", "HC:9"], ["IT:5", "IT:5"], ["HK:7", "HK:7"], ["IT:8", "IT:8"]],
+    "a meeting made in the hub keeps its hub organiser and booker, even when an ERP person has the same email");
+  const attendeesOf = async () => (await sql`SELECT meeting_id, person_key FROM meeting_attendees ORDER BY 1, 2`).map((attendee) => `${attendee.meeting_id} ${attendee.person_key}`);
+  assert.deepEqual(await attendeesOf(), ["1 HC:21", "1 IT:5", "2 HC:9", "3 HC:9", "3 HC:99", "3 HK:12", "3 HK:6", "4 HC:99"]);
+  const attendees = await attendeesOf();
+  assert.equal(attendees.some((attendee) => attendee.endsWith(" IT:66")), false, "the hub account that claimed md@ gets nothing");
+  assert.equal(attendees.some((attendee) => attendee.endsWith(" HC:11")), false, "in a Hookka meeting sam@ is the Hookka Sam");
+  assert.equal(attendees.some((attendee) => /HC:(100|200)$/.test(attendee)), false, "one HC dup@: same sync time, lowest numeric id (99, not text-first 100)");
+  assert.equal(attendees.some((attendee) => attendee.endsWith(" HK:5")), false, "one HK new@: the newest synced row");
   assert.deepEqual((await sql`SELECT person_key FROM meeting_notifications`).map((row) => row.person_key), ["HC:9"]);
   assert.equal((await sql`SELECT who FROM meeting_history`)[0].who, "HC:9");
   assert.equal((await sql`SELECT uploaded_by FROM meeting_files WHERE r2_key = 'zztest/1'`)[0].uploaded_by, "HC:9");
 
   await sql.begin((tx) => tx.unsafe(fs.readFileSync(new URL(MIGRATION, MIGRATIONS), "utf8")));
-  assert.equal((await sql`SELECT count(*)::int AS n FROM meeting_attendees`)[0].n, 4, "running it again changes nothing");
+  assert.deepEqual(await attendeesOf(), attendees, "running it again changes nothing");
 
   assert.ok(files.includes(FILE_TYPES_MIGRATION), `${FILE_TYPES_MIGRATION} exists`);
   await sql.begin((tx) => tx.unsafe(fs.readFileSync(new URL(FILE_TYPES_MIGRATION, MIGRATIONS), "utf8")));
   const types = await sql`SELECT r2_key, mime_type FROM meeting_files ORDER BY r2_key`;
   assert.deepEqual(types.map((file) => file.mime_type), ["application/pdf", "application/octet-stream", "application/octet-stream"], "stored HTML / SVG types become a download");
+
+  // The deploy window: migrations ran, the old Worker still answers for a moment and writes the old shape.
+  await sql.unsafe(`
+    UPDATE meeting_people SET person_key = 'md@zztest.example', synced_at = now() WHERE system_code = 'HC' AND external_id = '9';
+    INSERT INTO meetings (id, title, starts_at, ends_at, organizer, booked_by, created_in) VALUES
+      (5, 'ZZTEST booked in the window', now(), now() + interval '1 hour', 'md@zztest.example', 'md@zztest.example', 'HC');
+    INSERT INTO meeting_attendees (meeting_id, person_key) VALUES (5, 'sam@zztest.example'), (5, 'md@zztest.example');
+    INSERT INTO meeting_files (meeting_id, r2_key, file_name, mime_type, size_bytes, uploaded_by) VALUES
+      (5, 'zztest/4', 'window.html', 'text/html', 1, 'md@zztest.example');
+    CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());
+    INSERT INTO _migrations (name) VALUES ('${MIGRATION}'), ('${FILE_TYPES_MIGRATION}') ON CONFLICT DO NOTHING;
+  `);
+  const postDeploy = spawnSync(process.execPath, ["scripts/post-deploy.mjs"], {
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    env: { ...process.env, DATABASE_URL: `postgres://postgres:postgres@127.0.0.1:${port}/postgres` },
+    encoding: "utf8",
+  });
+  assert.equal(postDeploy.status, 0, postDeploy.stderr);
+  assert.deepEqual((await sql`SELECT organizer, booked_by FROM meetings WHERE id = 5`).map((meeting) => [meeting.organizer, meeting.booked_by]), [["HC:9", "HC:9"]]);
+  assert.deepEqual((await sql`SELECT person_key FROM meeting_attendees WHERE meeting_id = 5 ORDER BY 1`).map((row) => row.person_key), ["HC:11", "HC:9"],
+    "an email whose person row is already re-keyed is still mapped (sam@ in an HC meeting is the HC Sam)");
+  assert.equal((await sql`SELECT person_key FROM meeting_people WHERE system_code = 'HC' AND external_id = '9'`)[0].person_key, "HC:9");
+  assert.equal((await sql`SELECT mime_type FROM meeting_files WHERE r2_key = 'zztest/4'`)[0].mime_type, "application/octet-stream");
+  assert.deepEqual(await attendeesOf(), [...attendees, "5 HC:11", "5 HC:9"].sort(), "earlier meetings are untouched");
+});
+
+test("the deploy re-runs 030 and 031 after the Worker is live", () => {
+  const workflow = fs.readFileSync(new URL("../../.github/workflows/deploy.yml", import.meta.url), "utf8");
+  const deployAt = workflow.indexOf("npx wrangler deploy");
+  const migrateAt = workflow.indexOf("run db:migrate");
+  const postDeployAt = workflow.indexOf("run db:post-deploy");
+  assert.ok(migrateAt > 0 && deployAt > migrateAt, "migrations still run first");
+  assert.ok(postDeployAt > deployAt, "the re-run comes after the Worker deploy");
+  const script = fs.readFileSync(new URL("../scripts/post-deploy.mjs", import.meta.url), "utf8");
+  assert.match(script, new RegExp(MIGRATION.replace(/\./g, "\\.")));
+  assert.match(script, new RegExp(FILE_TYPES_MIGRATION.replace(/\./g, "\\.")));
 });
