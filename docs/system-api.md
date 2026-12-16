@@ -28,6 +28,7 @@ Each system has its own limit per minute, counted across every call behind `X-Re
 |---|---|
 | Writes (`POST`, `PATCH`, ...) | 60 |
 | Reads (`GET`) | 1200, since every reporter's unread badge polls through here |
+| Guests (`X-Reporter-Id: guest`, public booking), reads and writes together | 30, in their own bucket, so guests never use up staff calls |
 
 Over the limit the hub answers `429` with a `Retry-After` header (seconds). Wait and send again; with an `idempotency_key` a resend can never make a second ticket. If the hub cannot check the limit it answers `503`. The limits are `SYS_RATE_LIMITS` in `backend/src/services/sys-rate-limit.ts`. `/health`, `/ai-usage` and `/usage-costs` are not counted.
 
@@ -62,7 +63,7 @@ Send multipart form data (needed for files) or JSON.
 | `files` | | Up to 5 files, 10 MB each. Images, mp4, mov or pdf. |
 | `source_kind` | | What raised it, e.g. `mcp_error` for an AI connector wrong-answer report. Lower-case letters, digits and `_`, up to 40. |
 | `idempotency_key` | | Your own key for this report, 8 to 128 of `A-Z a-z 0-9 . _ : -`. Unique per system. |
-| `meta` | | A JSON object, 8 KB at most as compact JSON. In multipart form data send it as JSON text. Shown to IT on the ticket page, never to the reporter. |
+| `meta` | | A JSON object, 8 KB at most as Postgres stores it (a space after each comma and colon). No `\u0000` and no broken Unicode; numbers must be plain and within +/-9007199254740991 (send others as text). In multipart form data send it as JSON text. Shown to IT on the ticket page, never to the reporter. Anything refused answers `400`. |
 
 ### Resending safely: `idempotency_key`
 
@@ -71,6 +72,8 @@ A `POST /tickets` with an `idempotency_key` the system has already used creates 
 ```json
 { "code": "HR-0042", "status": "open", "created_at": "2026-12-16T03:00:00.000Z", "repeated": true }
 ```
+
+A key is unique per system. If it was first used for a different `X-Reporter-Id`, the hub answers `409` with an error only, no ticket details: send a new key.
 
 Build the key from what makes the report unique, e.g. `sha256(call_id or question + person + day)`, so a retry after a timeout returns the same ticket.
 

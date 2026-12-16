@@ -34,9 +34,10 @@ export const systemAuth = createMiddleware<SysApp>(async (c, next) => {
   const system = await systemForKey(c, db);
   if (system instanceof Response) return system;
 
+  const reporterId = (c.req.header("X-Reporter-Id") ?? "").trim();
   let fullSlot: number;
   try {
-    fullSlot = await takeSlots(mcpDbOf(db), sysSlots(system.code, c.req.method));
+    fullSlot = await takeSlots(mcpDbOf(db), sysSlots(system.code, c.req.method, reporterId));
   } catch (error) {
     // Fail closed, as the AI Connector's limiter does: an unchecked caller could flood the ticket queue.
     console.error("[sys] limiter failed:", error);
@@ -44,7 +45,6 @@ export const systemAuth = createMiddleware<SysApp>(async (c, next) => {
   }
   if (fullSlot >= 0) return c.json({ error: "Too many requests from this system. Try again in a minute." }, 429, { "Retry-After": String(secondsToNextMinute()) });
 
-  const reporterId = (c.req.header("X-Reporter-Id") ?? "").trim();
   if (!reporterId) return c.json({ error: "Missing X-Reporter-Id" }, 400);
 
   c.set("systemCode", system.code);

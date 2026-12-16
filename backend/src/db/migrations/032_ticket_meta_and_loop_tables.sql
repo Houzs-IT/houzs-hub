@@ -11,6 +11,8 @@
 --           ALTER TABLE tickets DROP CONSTRAINT IF EXISTS tickets_meta_size_check;
 --           DROP INDEX IF EXISTS tickets_source_kind_idx; DROP INDEX IF EXISTS tickets_idempotency_key_idx;
 --           ALTER TABLE tickets DROP COLUMN IF EXISTS idempotency_key, DROP COLUMN IF EXISTS source_kind, DROP COLUMN IF EXISTS meta;
+-- The deploy runs this in one transaction: give up rather than queue every ticket call behind a long lock.
+SET LOCAL lock_timeout = '5s';
 ALTER TABLE tickets ADD COLUMN IF NOT EXISTS meta jsonb;
 ALTER TABLE tickets ADD COLUMN IF NOT EXISTS source_kind text;
 ALTER TABLE tickets ADD COLUMN IF NOT EXISTS idempotency_key text;

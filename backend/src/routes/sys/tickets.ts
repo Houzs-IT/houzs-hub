@@ -18,7 +18,7 @@ import {
 } from "../../services/tickets";
 import type { SysApp } from "../../types";
 import { audit, auditMany } from "../../services/audit";
-import { createTicketOnce, findTicketByIdempotencyKey, readSince, readTicketExtras } from "../../services/ticket-meta";
+import { createTicketOnce, findTicketByIdempotencyKey, metaRefusal, readSince, readTicketExtras, repeatReply } from "../../services/ticket-meta";
 
 // X-Reporter-Id "system" is the system itself: with source_kind it lists every reporter's tickets of that kind in the calling system.
 const SYSTEM_REPORTER_ID = "system";
@@ -39,6 +39,8 @@ sys.onError(async (err, c) => {
   }
   if (err instanceof InputError) return c.json({ error: err.message }, 400);
   if (err instanceof TooLargeError) return c.json({ error: err.message }, 413);
+  const refusal = metaRefusal(err);
+  if (refusal) return c.json({ error: refusal }, 400);
   throw err;
 });
 
@@ -92,7 +94,10 @@ sys.post("/tickets", async (c) => {
         extras,
       }),
   });
-  if (isRepeat) return c.json({ code: ticket.code, status: ticket.status, created_at: ticket.createdAt, repeated: true }, 200);
+  if (isRepeat) {
+    const repeated = repeatReply(ticket, c.get("reporterId"));
+    return c.json(repeated.body, repeated.status);
+  }
   await audit(
     c,
     { entity: "ticket", entityId: ticket.code, action: "create", after: { code: ticket.code, systemCode, type: ticket.type, priority: ticket.priority, status: ticket.status, title: ticket.title, description: ticket.description, module: ticket.module, reporterName: ticket.reporterName, reporterDepartment: ticket.reporterDepartment, pageUrl: ticket.pageUrl, sourceKind: ticket.sourceKind }, note: files.length ? `${files.length} file(s)` : null },
