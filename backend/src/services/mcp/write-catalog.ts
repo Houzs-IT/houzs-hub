@@ -177,7 +177,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("account_presence", "POST", "/api/v1/dev/presence", "account", "Open-tab heartbeat (who is viewing which page).", "Internal heartbeat sent by open browser tabs every minute."),
 
   // Users and roles: all high (users, roles, permissions, access).
-  excluded("users_create", "POST", "/api/v1/dev/admin/users", "users", "Add a hub user with roles.", "New sign-in accounts are made in the hub only: a new account is a way in, so it is never created through the AI connector."),
+  excluded("users_create", "POST", "/api/v1/dev/admin/users", "users", "Add a hub user with roles.", "Its reply is the new account's first password, and passwords never pass through the AI connector. New sign-in accounts are made in the hub only."),
   { id: "users_update", method: "PATCH", path: "/api/v1/dev/admin/users/:id", module: "users", tier: "high", summary: "Change a user's name, roles, or switch the account on or off.", needs: [["users"], ["roles"]], entity: "user", kind: "update", read: listRead("/api/v1/dev/admin/users", "users"),
     body: { name: text(60), roles: listOf(20), active: bool } },
   excluded("users_reset_password", "POST", "/api/v1/dev/admin/users/:id/reset-password", "users", "Hand a user a new random password.", "Its only output is a new password, and passwords never pass through the AI connector."),
@@ -226,7 +226,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   { id: "meetings_cancel", method: "POST", path: "/api/v1/meetings/meetings/:id/cancel", module: "meetings", tier: "high", summary: "Cancel a meeting I organise (or it and the following ones); attendees get an email.", needs: null, entity: "meeting", kind: "action", verb: "cancel", read: MEETING_READ, openWorld: true,
     body: { scope: oneOf(["one", "following"]) } },
   { id: "meetings_start_end", method: "POST", path: "/api/v1/meetings/meetings/:id/:act", module: "meetings", tier: "normal", summary: "Start a meeting I organise, or end it now (frees the room).", needs: null, entity: "meeting", kind: "action", read: MEETING_READ, params: { act: "start|end" } },
-  excluded("meetings_files", "POST", "/api/v1/meetings/meetings/:id/files", "meetings", "Attach files to a meeting.", "File upload: files are handled separately."),
+  excluded("meetings_files", "POST", "/api/v1/meetings/meetings/:id/files", "meetings", "Attach files to a meeting.", "File upload: the AI connector reads files (get_meeting_file) but never uploads them; files are handled separately."),
   { id: "meetings_meet_link", method: "POST", path: "/api/v1/meetings/meet-link", module: "meetings", tier: "normal", summary: "Create a new Google Meet link to paste into a meeting.", needs: null, entity: "meeting", kind: "action", verb: "create a Meet link for", openWorld: true },
   { id: "meetings_notifications_read", method: "POST", path: "/api/v1/meetings/notifications/read", module: "meetings", tier: "normal", summary: "Mark all my meeting notifications as read.", needs: null, entity: "meeting_notification", kind: "action", verb: "mark read" },
   { id: "meetings_link_create", method: "POST", path: "/api/v1/meetings/links", module: "meetings", tier: "normal", summary: "Make a guest booking link (a page guests use to book a room).", needs: null, entity: "meeting_link", kind: "create", body: LINK_BODY },
