@@ -102,14 +102,36 @@ const UNLOGGED_PATHS = [
 ];
 const MAX_BODY_BYTES = 16_384;
 
+// Reads that hand out many tickets or a stored file at once, recorded like a change.
+const RECORDED_READS: { pattern: RegExp; action: string }[] = [
+  { pattern: /^\/api\/v1\/dev\/tickets\/(report|digest)$/, action: "export" },
+  { pattern: /^\/api\/v1\/dev\/attachments\/\d+$/, action: "download" },
+  { pattern: /^\/api\/v1\/dev\/billing\/.+\/file$/, action: "download" },
+];
+export const recordedReadAction = (method: string, path: string): string | null =>
+  method === "GET" ? (RECORDED_READS.find((read) => read.pattern.test(path))?.action ?? null) : null;
+
+const isKnownActor = (c: AnyContext): boolean => Boolean(readVar(c, "user") || readVar(c, "systemCode"));
+
 // Catch-all: any successful change no route recorded itself still leaves who, when, what path and the masked input.
+// Also: a signed-in person or system refused for lack of permission, and the bulk reads above.
 export const auditRequests = createMiddleware<{ Bindings: Env }>(async (c, next) => {
   await next();
   const method = c.req.method;
-  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
-  if (recordedRequests.has(c.req.raw) || c.res.status >= 400) return;
   const path = c.req.path;
-  if (UNLOGGED_PATHS.some((pattern) => pattern.test(path))) return;
+  if (recordedRequests.has(c.req.raw) || UNLOGGED_PATHS.some((pattern) => pattern.test(path))) return;
+  if (c.res.status === 403) {
+    if (isKnownActor(c)) await auditMany(c, [{ entity: "request", entityId: path, action: "denied", note: method }]);
+    return;
+  }
+  if (c.res.status >= 400) return;
+  const readAction = recordedReadAction(method, path);
+  if (readAction) {
+    // Range probes (the AI Connector's size check) read one byte; only whole reads count.
+    if (!c.req.header("Range")) await auditMany(c, [{ entity: "request", entityId: path, action: readAction, note: new URL(c.req.url).search.slice(0, 200) || null }]);
+    return;
+  }
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
   const isJson = (c.req.header("Content-Type") ?? "").includes("json");
   const isSmall = Number(c.req.header("Content-Length") ?? MAX_BODY_BYTES) <= MAX_BODY_BYTES;
   const input = isJson && isSmall ? await c.req.json().catch(() => null) : null;

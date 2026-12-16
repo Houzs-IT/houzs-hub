@@ -109,7 +109,7 @@ A system sends its own estimate of daily AI cost, per company and per module.
 
 - Limits: 256 KB, 40 days, 500 rows per day.
 - Each day sent **replaces** that day for the sender, so re-sending the last week is safe.
-- A company whose code is a billing system (e.g. `2990`) is counted for that system. Any other company is counted for the sender.
+- A company the sender may report for is counted for that system: today only Houzs ERP (`HC`) for `2990`. Any other company is counted for the sender.
 
 ```json
 { "vendor": "Anthropic",

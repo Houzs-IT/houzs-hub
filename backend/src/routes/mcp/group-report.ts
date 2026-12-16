@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { getDb } from "../../db/client";
 import { devAuth } from "../../middleware/dev-auth";
+import { sameOriginWrites } from "../../middleware/same-origin";
 import type { DevApp, Env } from "../../types";
 import { mcpDbOf, type McpDb } from "../../services/mcp/db";
 import { isMcpInner, MCP_INNER_HEADER } from "../../services/mcp/inner";
@@ -157,6 +158,7 @@ app.post("/tick", async (c) => {
 
 const admin = new Hono<DevApp>();
 admin.use("*", devAuth);
+admin.use("*", sameOriginWrites);
 admin.use("*", async (c, next) => {
   if (c.get("viaMcp")) return c.json({ error: "Not available through the AI connector" }, 403);
   if (!c.get("user").perms.includes(GROUP_REPORT_PERMISSION)) return c.json({ error: "Only an admin with Manage roles can use the group report." }, 403);

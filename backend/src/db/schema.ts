@@ -54,6 +54,12 @@ export const users = pgTable("users", {
   permAllow: text("perm_allow").notNull().default(""),
   permDeny: text("perm_deny").notNull().default(""),
   notificationsSeenId: integer("notifications_seen_id"),
+  sessionVersion: integer("session_version").notNull().default(0),
+});
+
+export const revokedSessions = pgTable("revoked_sessions", {
+  jti: text("jti").primaryKey(),
+  expiresAt: text("expires_at").notNull(),
 });
 
 // Notifications read one by one above users.notificationsSeenId.
