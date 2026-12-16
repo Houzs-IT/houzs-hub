@@ -20,12 +20,23 @@ X-Reporter-Id: <the reporter's user id in that system>
 
 A reporter only ever sees **their own tickets** and the **public** replies on them. Internal IT comments are never sent.
 
+## Rate limit
+
+Each system has its own limit per minute, counted across every call behind `X-Reporter-Id` (tickets and meetings):
+
+| Calls | Limit per system per minute |
+|---|---|
+| Writes (`POST`, `PATCH`, ...) | 60 |
+| Reads (`GET`) | 1200, since every reporter's unread badge polls through here |
+
+Over the limit the hub answers `429` with a `Retry-After` header (seconds). Wait and send again; with an `idempotency_key` a resend can never make a second ticket. If the hub cannot check the limit it answers `503`. The limits are `SYS_RATE_LIMITS` in `backend/src/services/sys-rate-limit.ts`. `/health`, `/ai-usage` and `/usage-costs` are not counted.
+
 ## Tickets
 
 | Method | Path | What it does |
 |---|---|---|
 | POST | `/tickets` | Raises a ticket. See the fields below. |
-| GET | `/tickets` | The reporter's own tickets, most recently updated first, each with an `unread` flag, plus `total`. Optional: `status` (comma list), `page`, `page_size` (up to 200). Without paging it returns the newest 200. |
+| GET | `/tickets` | The reporter's own tickets, most recently updated first, each with an `unread` flag and `source_kind`, plus `total`. Optional: `status` (comma list), `source_kind`, `since` (ISO time; created at or after), `page`, `page_size` (up to 200). Without paging it returns the newest 200. See [Listing a system's reports](#listing-a-systems-reports). |
 | GET | `/tickets/unread-count` | `{ unread }`, for a badge |
 | GET | `/tickets/:code` | One ticket and its public history. Marks it as seen. |
 | POST | `/tickets/:code/replies` | The reporter replies: `body`, `files`. Moves a ticket in Waiting Reporter or Done back to On Going. |
@@ -49,6 +60,47 @@ Send multipart form data (needed for files) or JSON.
 | `module` | | The part of the system, e.g. `Sales Order`. Up to 60 characters. Shown in Reports by module. |
 | `user_agent`, `app_version` | | |
 | `files` | | Up to 5 files, 10 MB each. Images, mp4, mov or pdf. |
+| `source_kind` | | What raised it, e.g. `mcp_error` for an AI connector wrong-answer report. Lower-case letters, digits and `_`, up to 40. |
+| `idempotency_key` | | Your own key for this report, 8 to 128 of `A-Z a-z 0-9 . _ : -`. Unique per system. |
+| `meta` | | A JSON object, 8 KB at most as compact JSON. In multipart form data send it as JSON text. Shown to IT on the ticket page, never to the reporter. |
+
+### Resending safely: `idempotency_key`
+
+A `POST /tickets` with an `idempotency_key` the system has already used creates nothing. The hub answers `200` with the first ticket instead of `201`:
+
+```json
+{ "code": "HR-0042", "status": "open", "created_at": "2026-12-16T03:00:00.000Z", "repeated": true }
+```
+
+Build the key from what makes the report unique, e.g. `sha256(call_id or question + person + day)`, so a retry after a timeout returns the same ticket.
+
+### AI connector wrong-answer reports: `meta`
+
+A system's AI connector files a ticket when staff say a number it gave is wrong. Send `type=bug`, `priority=medium`, `source_kind=mcp_error`, an `idempotency_key`, and these `meta` keys (all optional, any other key is shown under "Other"):
+
+| Key | What |
+|---|---|
+| `system` | The system code or name |
+| `question` | The question, already scrubbed of emails, phones, IC, bank and card numbers and tokens |
+| `call_id` | The AI connector call id from that system's `mcp_calls` |
+| `mcp_version` | The AI connector's version |
+| `metric_id`, `metric_definition` | The metric the answer used and its definition (text, or an object with `definition_text`) |
+| `mcp_value` | The number the AI gave |
+| `staff_value` | The number staff see |
+| `note` | Staff's own note |
+
+```json
+{ "title": "Wrong number: leave balance", "reporter_name": "Siti", "type": "bug", "priority": "medium",
+  "source_kind": "mcp_error", "idempotency_key": "3f9a...c2",
+  "meta": { "system": "HR", "question": "How many leave days do I have?", "call_id": "mcpl_x1",
+            "metric_id": "leave.balance", "mcp_value": 12, "staff_value": 14 } }
+```
+
+Never put passwords, keys, bank account, IC or passport numbers in `meta`.
+
+### Listing a system's reports
+
+`GET /tickets?source_kind=mcp_error&since=2026-12-01T00:00:00Z` lists the reporter's own tickets of that kind. Sent with `X-Reporter-Id: system`, it lists every reporter's tickets of that kind **in the calling system only**, each with its `meta`. A system never sees another system's tickets.
 
 ### Ticket statuses
 

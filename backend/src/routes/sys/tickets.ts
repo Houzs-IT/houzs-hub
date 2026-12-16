@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull, or, gt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, or, gt, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb, schema } from "../../db/client";
 import { TICKET_STATUSES, type Ticket } from "../../db/schema";
@@ -18,6 +18,10 @@ import {
 } from "../../services/tickets";
 import type { SysApp } from "../../types";
 import { audit, auditMany } from "../../services/audit";
+import { createTicketOnce, findTicketByIdempotencyKey, readSince, readTicketExtras } from "../../services/ticket-meta";
+
+// X-Reporter-Id "system" is the system itself: with source_kind it lists every reporter's tickets of that kind in the calling system.
+const SYSTEM_REPORTER_ID = "system";
 
 // Every call is scoped to the calling system + X-Reporter-Id; a reporter sees only their own tickets and public events.
 const sys = new Hono<SysApp>();
@@ -75,16 +79,23 @@ sys.post("/tickets", async (c) => {
   const db = getDb(c.env);
   const { fields, files } = await readInput(c);
   const systemCode = c.get("systemCode");
-  const ticket = await createTicket(c.env, db, {
-    systemCode,
-    reporterExternalId: c.get("reporterId"),
-    createdBy: { authorKind: "reporter", authorName: str(fields.reporter_name, 120) ?? "", userId: null },
-    fields,
-    files,
+  const extras = readTicketExtras(fields);
+  const { ticket, isRepeat } = await createTicketOnce(extras.idempotencyKey, {
+    findExisting: () => findTicketByIdempotencyKey(db, systemCode, extras.idempotencyKey ?? ""),
+    create: () =>
+      createTicket(c.env, db, {
+        systemCode,
+        reporterExternalId: c.get("reporterId"),
+        createdBy: { authorKind: "reporter", authorName: str(fields.reporter_name, 120) ?? "", userId: null },
+        fields,
+        files,
+        extras,
+      }),
   });
+  if (isRepeat) return c.json({ code: ticket.code, status: ticket.status, created_at: ticket.createdAt, repeated: true }, 200);
   await audit(
     c,
-    { entity: "ticket", entityId: ticket.code, action: "create", after: { code: ticket.code, systemCode, type: ticket.type, priority: ticket.priority, status: ticket.status, title: ticket.title, description: ticket.description, module: ticket.module, reporterName: ticket.reporterName, reporterDepartment: ticket.reporterDepartment, pageUrl: ticket.pageUrl }, note: files.length ? `${files.length} file(s)` : null },
+    { entity: "ticket", entityId: ticket.code, action: "create", after: { code: ticket.code, systemCode, type: ticket.type, priority: ticket.priority, status: ticket.status, title: ticket.title, description: ticket.description, module: ticket.module, reporterName: ticket.reporterName, reporterDepartment: ticket.reporterDepartment, pageUrl: ticket.pageUrl, sourceKind: ticket.sourceKind }, note: files.length ? `${files.length} file(s)` : null },
     db,
     ticket.reporterName,
   );
@@ -101,11 +112,16 @@ sys.get("/tickets", async (c) => {
   const db = getDb(c.env);
   const status = c.req.query("status");
   const statuses = status ? status.split(",").filter((s) => (TICKET_STATUSES as readonly string[]).includes(s)) : [];
+  const sourceKind = str(c.req.query("source_kind"), 40);
+  const since = readSince(c.req.query("since"));
+  const isSystemWide = c.get("reporterId") === SYSTEM_REPORTER_ID && sourceKind !== null;
 
   const where = and(
     eq(ticketsTable.systemCode, c.get("systemCode")),
-    eq(ticketsTable.reporterExternalId, c.get("reporterId")),
+    isSystemWide ? undefined : eq(ticketsTable.reporterExternalId, c.get("reporterId")),
     statuses.length ? inArray(ticketsTable.status, statuses as Ticket["status"][]) : undefined,
+    sourceKind ? eq(ticketsTable.sourceKind, sourceKind) : undefined,
+    since ? gte(ticketsTable.createdAt, since) : undefined,
   );
   // Optional paging. Without page / page_size it still returns the newest 200, as systems already expect.
   const page = Math.max(1, Number(c.req.query("page")) || 1);
@@ -123,6 +139,9 @@ sys.get("/tickets", async (c) => {
         updated_at: ticketsTable.updatedAt,
         assignee_name: schema.users.name,
         unread: unreadExpr,
+        source_kind: ticketsTable.sourceKind,
+        // The system's own structured report, for its loop runner; a person's list never carries it.
+        meta: isSystemWide ? ticketsTable.meta : sql<null>`NULL`,
       })
       .from(ticketsTable)
       .leftJoin(schema.users, eq(schema.users.id, ticketsTable.assigneeId))
@@ -133,7 +152,15 @@ sys.get("/tickets", async (c) => {
     db.select({ ticketCount: count() }).from(ticketsTable).where(where),
   ]);
 
-  return c.json({ tickets: rows.map((r) => ({ ...r, unread: r.unread === 1 })), total: total?.ticketCount ?? 0, page, page_size: pageSize });
+  return c.json({
+    tickets: rows.map((r) => {
+      const { meta, ...listedTicket } = r;
+      return isSystemWide ? { ...listedTicket, meta, unread: r.unread === 1 } : { ...listedTicket, unread: r.unread === 1 };
+    }),
+    total: total?.ticketCount ?? 0,
+    page,
+    page_size: pageSize,
+  });
 });
 
 sys.get("/tickets/unread-count", async (c) => {
