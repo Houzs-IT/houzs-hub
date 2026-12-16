@@ -14,6 +14,9 @@ export const TOOL_NEEDS: Record<string, string[][] | null> = {
   fetch: [["it"]],
   get_document: [["it"]],
   get_file: [["it"]],
+  get_invoice_pdf: [["billing_view"], ["billing_edit"]],
+  // The route lets only the people in the meeting open its files.
+  get_meeting_file: null,
   tickets_overdue: [["it"]],
   ticket_digest: [["it"]],
   health_summary: [["health_view"], ["health_edit"]],

@@ -723,7 +723,7 @@ const listFor = (perms, sw = OFF) => Object.keys({ ...TOOL_NEEDS, ...WRAPPER_ENT
 test("P1: tools follow the hub permissions; write tools only while switched on", () => {
   const staff = listFor([]);
   const HELP = ["explain_error", "explain_screen", "glossary", "how_to", "module_overview", "onboarding", "show_me", "where_is"];
-  assert.deepEqual(staff.sort(), ["daily_brief", "erp_get", ...HELP, "list_endpoints", "list_modules", "list_write_actions", "meetings_today", "whoami"].sort());
+  assert.deepEqual(staff.sort(), ["daily_brief", "erp_get", ...HELP, "list_endpoints", "list_modules", "list_write_actions", "meetings_today", "get_meeting_file", "whoami"].sort());
   const it = listFor(["it"]);
   for (const toolName of ["ticket_summary", "tickets_today", "search", "fetch", "export_excel", "data_gaps"]) assert.ok(it.includes(toolName), toolName);
   assert.ok(!it.includes("health_summary"));
