@@ -82,3 +82,9 @@ test("a guest slot booking locks the hosts before it picks a free one", () => {
   const pick = book.indexOf("guestSlots(tx, link");
   assert.ok(roomLock >= 0 && hostLock > roomLock && pick > hostLock, "rooms, then hosts, are locked before the free host is picked");
 });
+
+test("an opened meeting file keeps its type only for png, jpeg and pdf; HTML and SVG download", () => {
+  const types = readSource("../../frontend/src/pages/meetings/viewable-type.ts");
+  for (const type of ["image/png", "image/jpeg", "application/pdf"]) assert.match(types, new RegExp(`"${type.replace("/", "\\/")}"`));
+  for (const type of ["text/html", "image/svg+xml", "application/octet-stream"]) assert.doesNotMatch(types, new RegExp(`"${type.replace("/", "\\/")}"`));
+});
