@@ -28,12 +28,19 @@ try {
   } else {
     for (const fileName of pending) {
       console.log(`> ${fileName}`);
-      await sql.begin(async (tx) => {
-        await tx.unsafe(readFileSync(join(DIR, fileName), "utf8"));
-        await tx`INSERT INTO _migrations (name) VALUES (${fileName})`;
-      });
+      try {
+        await sql.begin(async (tx) => {
+          await tx.unsafe(readFileSync(join(DIR, fileName), "utf8"));
+          await tx`INSERT INTO _migrations (name) VALUES (${fileName})`;
+        });
+      } catch (error) {
+        // The message only: the deploy log is public, and a database error object can echo row values.
+        console.error(`${fileName} failed and was rolled back: ${error instanceof Error ? error.message : String(error)}`);
+        process.exitCode = 1;
+        break;
+      }
     }
-    console.log(`Applied ${pending.length} migration(s) (${target}).`);
+    if (!process.exitCode) console.log(`Applied ${pending.length} migration(s) (${target}).`);
   }
 } finally {
   await sql.end();

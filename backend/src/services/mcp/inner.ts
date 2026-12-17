@@ -54,3 +54,27 @@ export function lendDb(req: Request, db: unknown): void {
 export function borrowDb<T>(req: Request): T | null {
   return (lent.get(req) as T | undefined) ?? null;
 }
+
+// The in-process call an Approve in the hub makes as the person: the route's own audit row then says the change came
+// through the AI connector (approved in the hub), not the portal. Only this object can carry the mark; no header can.
+const approvedCalls = new WeakSet<Request>();
+
+export function markApprovedAction(req: Request): void {
+  approvedCalls.add(req);
+}
+
+export function isApprovedAction(req: Request): boolean {
+  return approvedCalls.has(req);
+}
+
+// get_file's own read of /api/v1/dev/attachments/:id: the one blocked prefix a connector token may land on.
+// Only this object can carry the mark; a path the AI sends never can.
+const fileReads = new WeakSet<Request>();
+
+export function markFileRead(req: Request): void {
+  fileReads.add(req);
+}
+
+export function isFileRead(req: Request): boolean {
+  return fileReads.has(req);
+}

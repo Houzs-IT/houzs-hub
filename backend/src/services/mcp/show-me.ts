@@ -4,6 +4,7 @@ import { HELP_SHOTS, HELP_SHOTS_CAPTURED_AT, type Box, type Shot } from "./howto
 import { HOWTO_GUIDES, screenForPath, whereIs } from "./howto/index.ts";
 import { SCREENS } from "./howto/screens.ts";
 import { canOpenPage, gatePasses, hubLink, NO_PERMISSION_NOTE, type HowtoUser } from "./howto/types.ts";
+import { fileUri, safeFileName, toBase64, type ImageItem, type ResourceItem } from "./file-parts.ts";
 
 export { HELP_SHOTS_CAPTURED_AT };
 export const TEST_DATA_NOTE = "This screenshot uses made-up test data, so names and numbers differ from yours, but the layout and the buttons are the same.";
@@ -34,8 +35,8 @@ export function resolveShot(args: { path?: string; guide_id?: string; step?: num
     const want = args.step && args.step > 0 ? guide.steps[args.step - 1] : steps[0];
     if (!want?.page || !(label || want.highlight)) return { error: `That step of "${guide.id}" has no button to show. Use its link instead.` };
     for (const pageKey of candidatePages(want.page)) {
-      const hit = boxOn(pageKey, label || want.highlight!);
-      if (hit) return hit;
+      const matchedBox = boxOn(pageKey, label || want.highlight!);
+      if (matchedBox) return matchedBox;
     }
     return { error: `"${label || want.highlight}" is not on the captured screenshot of ${want.page} (it may be below the fold or need a record open). Use the step's link instead: it outlines the button on the real page.` };
   }
@@ -45,55 +46,53 @@ export function resolveShot(args: { path?: string; guide_id?: string; step?: num
     const pages = [...new Set([raw, ...(screen ? candidatePages(screen.path) : []), ...candidatePages(raw)])];
     for (const pageKey of pages) {
       if (!Object.prototype.hasOwnProperty.call(HELP_SHOTS, pageKey)) continue;
-      const hit = label ? boxOn(pageKey, label) : ((firstLabel) => (firstLabel ? boxOn(pageKey, firstLabel) : null))(Object.keys(HELP_SHOTS[pageKey].boxes)[0]);
-      if (hit) return hit;
+      const matchedBox = label ? boxOn(pageKey, label) : ((firstLabel) => (firstLabel ? boxOn(pageKey, firstLabel) : null))(Object.keys(HELP_SHOTS[pageKey].boxes)[0]);
+      if (matchedBox) return matchedBox;
     }
     return { error: `No screenshot of ${label ? `"${label}" on ` : ""}${raw.split("?")[0]} yet. Use the page link instead.` };
   }
   if (!label) return { error: "Give a guide_id (+ step), a path (+ label) or a label." };
   for (const match of whereIs(label)) {
     for (const pageKey of candidatePages(match.screen.path)) {
-      const hit = boxOn(pageKey, match.action?.label ?? label);
-      if (hit) return hit;
+      const matchedBox = boxOn(pageKey, match.action?.label ?? label);
+      if (matchedBox) return matchedBox;
     }
   }
   for (const pageKey of Object.keys(HELP_SHOTS)) {
-    const hit = boxOn(pageKey, label);
-    if (hit) return hit;
+    const matchedBox = boxOn(pageKey, label);
+    if (matchedBox) return matchedBox;
   }
   return { error: `"${label}" is not on any captured screenshot. Use where_is for the page and its link.` };
 }
 
-export function mayUse(hit: ShotHit, user: HowtoUser): boolean {
-  if (!canOpenPage(hit.page, user)) return false;
-  const screen = SCREENS.find((s) => s.path === screenForPath(hit.page)?.path);
-  const action = screen?.actions.find((a) => norm(a.label) === norm(hit.label));
+export function mayUse(matchedBox: ShotHit, user: HowtoUser): boolean {
+  if (!canOpenPage(matchedBox.page, user)) return false;
+  const screen = SCREENS.find((s) => s.path === screenForPath(matchedBox.page)?.path);
+  const action = screen?.actions.find((a) => norm(a.label) === norm(matchedBox.label));
   return !action?.need || gatePasses(action.need, user);
 }
 
-export const redBoxOf = (hit: ShotHit) => ({ x: hit.box[0], y: hit.box[1], width: hit.box[2], height: hit.box[3], screenshotWidth: hit.shot.w, screenshotHeight: hit.shot.h });
+export const redBoxOf = (matchedBox: ShotHit) => ({ x: matchedBox.box[0], y: matchedBox.box[1], width: matchedBox.box[2], height: matchedBox.box[3], screenshotWidth: matchedBox.shot.w, screenshotHeight: matchedBox.shot.h });
 
 const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 // No SVG and no script: the box is positioned in percent so it scales with the picture.
-export function annotatedHtml(hit: ShotHit, webpBase64: string, caption: string): string {
-  const [boxX, boxY, boxWidth, boxHeight] = hit.box;
+export function annotatedHtml(matchedBox: ShotHit, webpBase64: string, caption: string): string {
+  const [boxX, boxY, boxWidth, boxHeight] = matchedBox.box;
   const pad = 6;
   const pct = (value: number, total: number) => `${((value / total) * 100).toFixed(3)}%`;
-  const left = pct(Math.max(0, boxX - pad), hit.shot.w);
-  const top = pct(Math.max(0, boxY - pad), hit.shot.h);
-  const width = pct(Math.min(hit.shot.w, boxWidth + pad * 2), hit.shot.w);
-  const height = pct(Math.min(hit.shot.h, boxHeight + pad * 2), hit.shot.h);
+  const left = pct(Math.max(0, boxX - pad), matchedBox.shot.w);
+  const top = pct(Math.max(0, boxY - pad), matchedBox.shot.h);
+  const width = pct(Math.min(matchedBox.shot.w, boxWidth + pad * 2), matchedBox.shot.w);
+  const height = pct(Math.min(matchedBox.shot.h, boxHeight + pad * 2), matchedBox.shot.h);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(caption)}</title>
 <style>body{margin:0;background:#111;color:#fff;font:16px system-ui,Segoe UI,sans-serif;display:flex;flex-direction:column;align-items:center}
-.wrap{position:relative;max-width:100%;width:${hit.shot.w}px}.wrap img{display:block;width:100%;height:auto}
+.wrap{position:relative;max-width:100%;width:${matchedBox.shot.w}px}.wrap img{display:block;width:100%;height:auto}
 .box{position:absolute;left:${left};top:${top};width:${width};height:${height};border:4px solid #e11d48;border-radius:8px;box-sizing:border-box;box-shadow:0 0 0 9999px rgba(0,0,0,.25)}
-.cap{width:${hit.shot.w}px;max-width:100%;box-sizing:border-box;padding:12px 16px;background:#1f2937}.note{opacity:.75;font-size:13px;margin-top:4px}</style></head>
+.cap{width:${matchedBox.shot.w}px;max-width:100%;box-sizing:border-box;padding:12px 16px;background:#1f2937}.note{opacity:.75;font-size:13px;margin-top:4px}</style></head>
 <body><div class="wrap"><img alt="${esc(caption)}" src="data:image/webp;base64,${webpBase64}"><div class="box"></div></div>
 <div class="cap">${esc(caption)}<div class="note">${esc(TEST_DATA_NOTE)}</div></div></body></html>`;
 }
-
-export const ANNOTATED_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 // The screenshot's demo ticket (?selected=) means nothing on the real hub.
 export function livePage(page: string): string {
@@ -104,34 +103,37 @@ export function livePage(page: string): string {
   return rest ? `${path}?${rest}` : path;
 }
 
-export function showMeText(hit: ShotHit, origin: string, annotatedLink: string | null) {
+export const annotatedFileName = (matchedBox: ShotHit): string => safeFileName(`${matchedBox.label}-annotated.html`);
+
+export function showMeText(matchedBox: ShotHit, origin: string, hasAnnotated: boolean) {
   return {
-    caption: `Press "${hit.label}" (inside the red box)`,
-    press: hit.label,
-    page: hit.page,
-    redBox: redBoxOf(hit),
-    redBoxNote: `The button is inside the red box at x ${hit.box[0]}, y ${hit.box[1]} (${hit.box[2]} × ${hit.box[3]} px) on the ${hit.shot.w} × ${hit.shot.h} screenshot. The annotated picture (box and caption drawn on) is at annotatedImage.`,
-    ...(annotatedLink ? { annotatedImage: annotatedLink, expires: "15 minutes" } : {}),
-    openThePage: hubLink(origin, livePage(hit.page), hit.label) ?? hit.page,
+    caption: `Press "${matchedBox.label}" (inside the red box)`,
+    press: matchedBox.label,
+    page: matchedBox.page,
+    redBox: redBoxOf(matchedBox),
+    redBoxNote: `The button is inside the red box at x ${matchedBox.box[0]}, y ${matchedBox.box[1]} (${matchedBox.box[2]} × ${matchedBox.box[3]} px) on the ${matchedBox.shot.w} × ${matchedBox.shot.h} screenshot.`,
+    ...(hasAnnotated ? { annotatedFile: annotatedFileName(matchedBox), annotatedNote: "The annotated picture (box and caption drawn on) is attached as an HTML file." } : {}),
+    openThePage: hubLink(origin, livePage(matchedBox.page), matchedBox.label) ?? matchedBox.page,
     note: TEST_DATA_NOTE,
     capturedAt: HELP_SHOTS_CAPTURED_AT,
   };
 }
 
-export function showMeContent(text: ReturnType<typeof showMeText>, webpBase64: string): [{ type: "text"; text: string }, { type: "image"; data: string; mimeType: "image/webp" }] {
-  return [
-    { type: "text", text: JSON.stringify(text) },
-    { type: "image", data: webpBase64, mimeType: "image/webp" },
-  ];
+export function showMeContent(matchedBox: ShotHit, text: ReturnType<typeof showMeText>, webpBase64: string, annotated: string | null): [{ type: "text"; text: string }, ImageItem, ...ResourceItem[]] {
+  const image: ImageItem = { type: "image", data: webpBase64, mimeType: "image/webp" };
+  const annotatedItem: ResourceItem[] = annotated
+    ? [{ type: "resource", resource: { uri: fileUri("screenshot", matchedBox.page, annotatedFileName(matchedBox)), mimeType: "text/html", blob: toBase64(new TextEncoder().encode(annotated)) } }]
+    : [];
+  return [{ type: "text", text: JSON.stringify(text) }, image, ...annotatedItem];
 }
 
-export const noPermissionText = (hit: ShotHit) => ({ page: hit.page, press: hit.label, canUse: false, note: NO_PERMISSION_NOTE });
+export const noPermissionText = (matchedBox: ShotHit) => ({ page: matchedBox.page, press: matchedBox.label, canUse: false, note: NO_PERMISSION_NOTE });
 
 export const SHOW_ME_TOOL = {
   name: "show_me",
   title: "Show me where to click (screenshot)",
   description:
-    "A screenshot of the hub page (plain WebP) with the red-box coordinates of the button to press, a 15-minute link to the annotated picture (red box and caption drawn on) and the live-page link that outlines the button. Pass guide_id (+ step) from how_to, or path (+ label) from where_is / explain_screen, or just label. The screenshot uses made-up test data; the layout is the same.",
+    "A screenshot of the hub page (plain WebP image in the reply) with the red-box coordinates of the button to press, the annotated picture (red box and caption drawn on) attached as an HTML file, and the live-page link that outlines the button. No download links. Pass guide_id (+ step) from how_to, or path (+ label) from where_is / explain_screen, or just label. The screenshot uses made-up test data; the layout is the same.",
   inputSchema: {
     type: "object",
     properties: {

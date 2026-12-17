@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { getDb } from "../../../db/client";
 import { loadUser } from "../../../middleware/dev-auth";
 import { mcpDbOf } from "../../../services/mcp/db";
-import { consumeCode, createAuthRequest, getClient, hasMcpAccess, issueTokens, pkceS256, refreshTokens, registerClient, validRedirectUri } from "../../../services/mcp/store";
+import { consumeCode, createAuthRequest, getClient, hasMcpAccess, issueTokens, pkceS256, refreshTokens, registerClient, registerSlots, takeSlots, validRedirectUri } from "../../../services/mcp/store";
 import { originOf, isMcpAdmin, plain, type HonoEnv } from "./shared";
 
 export function protectedResourceMetadata(origin: string) {
@@ -32,6 +32,15 @@ mcpWellKnown.get("/oauth-authorization-server/*", (c) => c.json(authorizationSer
 export const oauthRoutes = new Hono<HonoEnv>();
 
 oauthRoutes.post("/oauth/register", async (c) => {
+  const store = mcpDbOf(getDb(c.env));
+  let fullSlot: number;
+  try {
+    fullSlot = await takeSlots(store, registerSlots(c.req.header("cf-connecting-ip") ?? "unknown"));
+  } catch (error) {
+    console.error("[mcp] register limiter failed:", error);
+    return c.json({ error: "temporarily_unavailable", error_description: "Try again in a minute." }, 503);
+  }
+  if (fullSlot >= 0) return c.json({ error: "slow_down", error_description: "Too many app registrations. Try again later." }, 429, { "Retry-After": "3600" });
   let body: { client_name?: unknown; redirect_uris?: unknown };
   try {
     body = await c.req.json();
@@ -40,9 +49,9 @@ oauthRoutes.post("/oauth/register", async (c) => {
   }
   const uris = Array.isArray(body.redirect_uris) ? body.redirect_uris.map(String) : [];
   if (uris.length === 0 || uris.length > 5 || uris.some((redirectUri) => redirectUri.length > 500 || !validRedirectUri(redirectUri))) {
-    return c.json({ error: "invalid_redirect_uri", error_description: "1-5 https redirect URIs required" }, 400);
+    return c.json({ error: "invalid_redirect_uri", error_description: "1-5 redirect URIs required: https on claude.ai, claude.com or chatgpt.com, or http://localhost or http://127.0.0.1 (any port)" }, 400);
   }
-  const oauthClient = await registerClient(mcpDbOf(getDb(c.env)), typeof body.client_name === "string" ? body.client_name : "AI app", uris);
+  const oauthClient = await registerClient(store, typeof body.client_name === "string" ? body.client_name : "AI app", uris);
   return c.json(
     {
       client_id: oauthClient.clientId,
@@ -66,6 +75,8 @@ oauthRoutes.get("/oauth/authorize", async (c) => {
   const oauthClient = await getClient(store, clientId);
   if (!oauthClient) return plain("This AI app is not registered. Remove the connector and add it again.");
   if (!oauthClient.redirectUris.includes(redirectUri)) return plain("Invalid request: the return address does not match this app.");
+  // Clients registered before the host rule still hold other addresses: they must register again.
+  if (!validRedirectUri(redirectUri)) return plain("This AI app's return address is not one the hub connects to (Claude, ChatGPT, or an app on your own computer). Remove the connector and add it again.");
   if (readQuery("response_type") !== "code") return plain("Only response_type=code is supported.");
   if (!readQuery("code_challenge") || readQuery("code_challenge_method") !== "S256") return plain("This app must use PKCE (S256).");
   const id = await createAuthRequest(store, { clientId, redirectUri, state: readQuery("state"), codeChallenge: readQuery("code_challenge") });

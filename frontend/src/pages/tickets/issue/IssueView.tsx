@@ -1,4 +1,4 @@
-import { CalendarClock, ChevronLeft, ExternalLink, FileText, Mail, Maximize2, MessageSquare, Phone, Tag, Trash2, UserPlus, Users, X, type LucideIcon } from "lucide-react";
+import { Bot, CalendarClock, ChevronLeft, ExternalLink, FileText, Mail, Maximize2, MessageSquare, Phone, Tag, Trash2, UserPlus, Users, X, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, json, type TicketEvent, type TicketFull } from "../../../api/client";
@@ -11,6 +11,7 @@ import { Attachments } from "./Attachments";
 import { ActivityItem } from "./Activity";
 import { Composer } from "./Comments";
 import { AssigneeField, ChoiceGroup, ModuleField, StatusButton } from "./Fields";
+import { McpErrorReport } from "./McpErrorReport";
 
 type Detail = { ticket: TicketFull; events: TicketEvent[]; modules?: string[] };
 
@@ -386,6 +387,9 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
             { label: "Last updated", at: ticket.updatedAt, dot: "bg-primary" },
           ]}
         />
+        <Link to={`/audit?entity=ticket&id=${encodeURIComponent(ticket.code)}`} className="tap mt-3 inline-flex min-h-10 items-center text-meta font-semibold text-primary-ink underline underline-offset-2">
+          Audit trail: who changed what
+        </Link>
       </Section>
   );
 
@@ -398,6 +402,12 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
             <Attachments items={created.attachments} />
           </div>
         )}
+      </Section>
+  );
+
+  const mcpReport = ticket.meta && (
+      <Section title={ticket.sourceKind === "mcp_error" ? "MCP error report" : "System report"} icon={Bot} tone="blue">
+        <McpErrorReport meta={ticket.meta} />
       </Section>
   );
 
@@ -477,6 +487,7 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
           {errorBanner}
           {overview}
           {description}
+          {mcpReport}
           {properties}
           {timeline}
           {activity(
@@ -515,6 +526,7 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
       <div className="flex flex-col gap-8 xl:flex-row xl:items-start">
         <main className="min-w-0 flex-1 space-y-6 xl:max-w-4xl">
           {description}
+          {mcpReport}
           {activity(
             <div ref={composerRef} className="scroll-mt-4">
               {composer}

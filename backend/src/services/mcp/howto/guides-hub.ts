@@ -456,7 +456,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     checkBefore: ["You are signed in to the hub with your own account (not a shared one)."],
     result: ["The AI reads the hub as you: the same tickets, pages and permissions you have."],
     warnings: [
-      "Changes (log a ticket, comment, assign / status) happen only if the admin switched AI actions on, and only after you confirm each one.",
+      "Changes (a ticket, comment, assign / status, a meeting, anything else your own login may change) happen only if the admin switched that module on, and only after you confirm each one. High-risk ones (deletes, cancels, money, users and roles) are never done from the chat: they wait on the AI Connector page for your own Approve, for 24 hours.",
       "Every lookup is logged for the admin (\"Recent lookups\").",
     ],
     undo: "\"Disconnect\" cuts the app immediately.",
@@ -535,7 +535,8 @@ export const HUB_GUIDES: HowtoGuide[] = [
       { do: "Under \"Waiting for your approval\", click \"Approve\" or \"Reject\" for each request.", page: "/ai-connector", highlight: "Waiting for your approval" },
       { do: "To turn it on without a request: pick a person in \"Choose a staff member…\" and click \"Turn on\"." },
       { do: "\"Connected people\": \"Disconnect\" cuts one app at once. \"Allowed to connect\": \"Remove\" takes access away and cuts their connections." },
-      { do: "\"AI actions\": \"Allow AI actions\" is the main switch; then switch on each action (log a ticket, comment, assign / status). Each change still needs the person's yes.", page: "/ai-connector", highlight: "Allow AI actions" },
+      { do: "The \"Allow AI actions\" card at the top is the main switch; under \"AI write actions\" switch on each module (tickets, meetings, billing...) and, only if wanted, the High risk row. Each row says what it changes and which permission it needs. \"Turn all on\" switches on all of them at once (it lists them first); \"Turn all off\" switches every one off. Each change still needs the person's yes and their own permission.", page: "/ai-connector", highlight: "Allow AI actions" },
+      { do: "\"Change history\" lists every switch change, newest first: who, when, which switch, before and after.", page: "/ai-connector", highlight: "Change history" },
       { do: "\"Leak check\": choose an approved staff account and run it to see every endpoint their AI can open and any money / people fields in the replies." },
       { do: "\"Recent lookups\" lists the last 100 things an AI read or did; \"Questions with no guide yet\" lists help questions the AI could not answer.", page: "/ai-connector", highlight: "Recent lookups" },
     ],
@@ -544,12 +545,12 @@ export const HUB_GUIDES: HowtoGuide[] = [
     warnings: [
       // routes/mcp/admin-dashboard.ts: "Admins see everything - pick a staff account." (leak check)
       "The leak check refuses admin accounts (admins see everything): pick a staff account.",
-      "AI can never delete anything, and cannot change billing, accounts, users or roles.",
+      "High-risk actions (deletes, cancels, money, users and roles) need the High-risk switch as well as their module, and are never done from the chat: after the person confirms, the action waits on their AI Connector page until they click Approve (24 hours, then it lapses). Passwords, sign-in, the sign-in email, new user accounts and file uploads never go through the AI.",
     ],
     undo: "\"Remove\" access, or switch an action off again.",
     approvals: [],
     deadlines: [],
-    commonMistakes: [{ mistake: "Turning on an action but not the main switch.", fix: "\"Allow AI actions\" must be on too." }],
+    commonMistakes: [{ mistake: "Turning on a module but not the main switch.", fix: "\"Allow AI actions\" must be on too." }],
     workedExample: "Ravi requested access: \"Approve\". Then \"Leak check\" → pick Ravi → run → only ticket and meeting endpoints, no money fields.",
     related: ["connect-ai-connector", "group-report"],
     nextStep: null,
@@ -749,8 +750,8 @@ export const HUB_GUIDES: HowtoGuide[] = [
     fields: [
       // routes/portal/dev/index.ts PATCH /me: "Display name must be 1 to 60 characters"
       { label: "Display name", required: true, format: "1 to 60 characters", validation: "Shown on tickets, comments and the assignee list.", example: "Ravi Kumar" },
-      // routes/portal/dev/index.ts: "Enter a valid email address or leave it empty"; "You have no username, so your email cannot be removed"
-      { label: "Email (optional)", required: false, format: "Email", validation: "Valid or empty; unique. You can also sign in with it.", example: "ravi@example.com" },
+      // routes/portal/dev/index.ts EMAIL_ADMIN_ONLY: the email names you in Meetings, so only an admin changes it
+      { label: "Email", required: false, format: "Shown only", validation: "Only an IT admin can change it (Users page, row menu, \"Change email\"). You can also sign in with it.", example: "ravi@example.com" },
       { label: "Current password", required: true, format: "Your password", validation: "Must be right (\"Your current password is wrong\").", example: "" },
       // services/crypto.ts MIN_PASSWORD = 10
       { label: "New password", required: true, format: "At least 10 characters", validation: "", example: "" },
@@ -758,7 +759,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     ],
     steps: [
       { do: "Click your name at the top right and choose \"My account\".", page: "/account", highlight: "My account" },
-      { do: "Under \"Profile\", change \"Display name\" or \"Email (optional)\" and save." },
+      { do: "Under \"Profile\", change \"Display name\" and save. To change your \"Email\", ask an IT admin." },
       { do: "Under \"Change password\", fill \"Current password\", \"New password\" and \"Confirm new password\", then click \"Change password\".", page: "/account", highlight: "Change password" },
       { do: "Pick a \"Notification sound\" and volume for new-ticket alerts.", page: "/account", highlight: "Notification sound" },
     ],
@@ -768,7 +769,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     undo: "Change it again.",
     approvals: [],
     deadlines: [],
-    commonMistakes: [{ mistake: "Removing your email when you have no username.", fix: "Keep the email: it is your only sign-in name." }],
+    commonMistakes: [{ mistake: "Trying to change your own email.", fix: "Ask an IT admin: \"Users\" → the row menu → \"Change email\"." }],
     workedExample: "Ravi's first sign-in: choose a password (10+ characters) → \"Save and continue\" → \"My account\" → Display name \"Ravi Kumar\".",
     related: ["morning-brief-settings"],
     nextStep: null,

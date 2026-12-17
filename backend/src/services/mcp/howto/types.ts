@@ -62,6 +62,8 @@ export const PAGE_GATES: Record<string, HowtoGate> = {
   // BillingPage.tsx: the Account ownership tab needs accounts_*, every other tab billing_*.
   "/billing": { kind: "perm", any: ["billing_view", "billing_edit", "accounts_view", "accounts_edit"] },
   "/group-report": { kind: "perm", any: ["roles"] },
+  // Open page; GET /api/v1/dev/audit checks each record's own permission.
+  "/audit": { kind: "open" },
   "/meetings": { kind: "open" },
   "/ai-connector": { kind: "open" },
   "/account": { kind: "open" },

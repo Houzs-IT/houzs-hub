@@ -160,14 +160,13 @@ export function TimeGrid(props: CalProps & {
                   </div>
                 )}
                 {day === today && isNowOnGrid && (
-                  <div className="pointer-events-none absolute -left-px right-0 z-[3] h-0.5 bg-[#ea4335]" style={{ top: timeToGridTop(now) }} />
+                  <div className="pointer-events-none absolute -left-px right-0 z-[3] h-0.5 bg-[#ea4335]" style={{ top: timeToGridTop(now) }}>
+                    {dayIndex === days.indexOf(today) && <span aria-hidden="true" className="absolute left-0 top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ea4335]" />}
+                  </div>
                 )}
               </div>
             );
           })}
-          {days.includes(today) && isNowOnGrid && (
-            <span aria-hidden="true" className="pointer-events-none absolute left-[60px] z-[3] h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ea4335]" style={{ top: timeToGridTop(now) + 1 }} />
-          )}
         </div>
       </div>
       <p className="m-0 hidden border-t border-border bg-surface-2 px-4 py-3 text-body text-ink-muted md:block">Click the grid to quick book an hour, or drag to block out time. Drag a meeting to move it, or its bottom edge to resize.</p>
@@ -183,59 +182,6 @@ export function buildRoomColumns(rooms: Room[], meetings: Meeting[], days: numbe
       .map((room) => ({ id: room.id, name: room.name, color: room.color, openHours: { days: room.open_days, fromHour: room.open_from, toHour: room.open_to } })),
     ...(hasOnlineMeetings ? [{ id: null, name: "Online", color: "rgb(var(--ink-muted))" }] : []),
   ];
-}
-
-export function RoomWeek(props: CalProps & { days: number[]; onCreate: (day: number, roomId: number | null) => void }) {
-  const { days, meetings, now } = props;
-  const today = startOfDay(now);
-  const roomRows = buildRoomColumns(props.rooms, meetings, days);
-  const template = `minmax(7rem, 11rem) repeat(${days.length}, minmax(5.5rem, 1fr))`;
-  const bookingsIn = (roomId: number | null, day: number) => meetings.filter((meeting) => (meeting.roomId ?? null) === roomId && startOfDay(ms(meeting.start)) === day).sort((x, y) => ms(x.start) - ms(y.start));
-  if (roomRows.length === 0) return <p className="px-4 py-10 text-center text-ink-muted">No rooms yet. Someone with Manage meeting rooms adds them under Rooms.</p>;
-  return (
-    <div className="min-h-0 flex-1 overflow-auto pb-24 lg:pb-0">
-      <div className="grid" style={{ gridTemplateColumns: template }}>
-        <div className="sticky left-0 top-0 z-20 border-b border-border bg-surface" />
-        {days.map((day) => (
-          <div key={day} className="sticky top-0 z-10 flex flex-col items-center gap-0.5 border-b border-border bg-surface py-2">
-            <span className={cn("text-meta", day === today ? "text-primary" : "text-ink-muted")}>{DAY_NAMES[new Date(day).getDay()]}</span>
-            <span className={cn("flex h-9 w-9 items-center justify-center rounded-full text-heading tabular-nums", day === today ? "bg-primary font-semibold text-primary-on" : day < today ? "text-ink-muted" : "text-ink")}>{new Date(day).getDate()}</span>
-          </div>
-        ))}
-        {roomRows.map((room) => (
-          <div key={room.id ?? "online"} className="contents">
-            <div className="sticky left-0 z-10 flex min-h-16 items-start gap-2 border-b border-border bg-surface px-3 py-3">
-              <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: room.color }} />
-              <span className="min-w-0 text-body font-medium text-ink">{room.name}</span>
-            </div>
-            {days.map((day) => {
-              const isPast = day < today;
-              return (
-                <div key={day} className={cn("group/cell flex min-h-16 min-w-0 flex-col gap-0.5 border-b border-l border-border/60 p-1", isPast ? "bg-surface-dim/70" : "cursor-pointer hover:bg-primary-soft/40")}
-                  onClick={(event) => { if (event.target === event.currentTarget && !isPast) props.onCreate(day, room.id); }}>
-                  {bookingsIn(room.id, day).map((meeting) => (
-                    <button key={meeting.id} type="button" title={`${fmtRange(ms(meeting.start), ms(meeting.end))} ${meeting.title}`} onClick={(event) => props.onOpen(meeting, event.clientX, event.clientY)}
-                      className={cn("min-h-11 rounded px-1.5 py-0.5 text-left text-label leading-4 text-white lg:min-h-0", meeting.status === "ended" && "opacity-55", meeting.status === "live" && "ring-2 ring-synced ring-offset-1")}
-                      style={{ background: props.colorOf(meeting) }}>
-                      <b className="block font-semibold tabular-nums">{fmtRange(ms(meeting.start), ms(meeting.end), true)}</b>
-                      <span className="block break-words">{meeting.status === "live" ? "Live · " : ""}{meeting.title || "(No title)"}</span>
-                    </button>
-                  ))}
-                  {!isPast && (
-                    <button type="button" aria-label={`Book ${room.name} on ${fmtDay(day)}`} onClick={() => props.onCreate(day, room.id)}
-                      className="mt-auto inline-flex min-h-11 min-w-11 items-center justify-center self-end rounded-md text-primary opacity-0 transition-opacity hover:bg-primary-soft focus-visible:opacity-100 group-hover/cell:opacity-100 lg:min-h-7 lg:min-w-7 [@media(hover:none)]:opacity-100">
-                      <Plus size={18} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-      <p className="m-0 hidden border-t border-border bg-surface-2 px-4 py-3 text-body text-ink-muted md:block">Click an empty box to quick book that room on that day. Use Day to move or resize a meeting.</p>
-    </div>
-  );
 }
 
 const durationLabel = (durationMs: number) => fmtMinutes(Math.max(1, Math.round(durationMs / MIN)), "compact");
