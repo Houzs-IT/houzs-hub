@@ -5,6 +5,7 @@ import { getDb, type DB } from "../../../db/client";
 import { DAY, HOUR, NOT_CANCELLED, atLocal, busyBetween, loadRooms, localDay, localIso, rows, type MeetingRow } from "../../../services/meetings";
 import { cancelMeeting } from "../../../services/meetings/cancel-meeting";
 import { bookGuest, guestSlots, linkHas } from "../../../services/meetings/guest-booking";
+import { GUEST_IP_HEADER, takeGuestBookingSlot } from "../../../services/rate-limit";
 import { MEETING_COLS, bookingCode, isIsoDate, msToIso, type LinkRow, LINK_COLS } from "./meetings-shared";
 
 const router = new Hono<SysApp>();
@@ -95,6 +96,9 @@ router.post("/public/links/:code/book", async (c) => {
   const db = getDb(c.env);
   const link = await openLink(db, c.req.param("code"));
   if (!link) return c.json({ error: "This booking link is not active." }, 404);
+  if (!(await takeGuestBookingSlot(db, c.req.header(GUEST_IP_HEADER)?.trim() || null, c.req.param("code")))) {
+    return c.json({ error: "Too many bookings from here right now. Try again later." }, 429, { "Retry-After": "3600" });
+  }
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const booked = await bookGuest(c.env, db, link, body);
   if (booked.status === "rejected") return c.json({ error: booked.error }, booked.httpStatus);

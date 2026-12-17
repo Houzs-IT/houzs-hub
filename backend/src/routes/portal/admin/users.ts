@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { schema } from "../../../db/client";
 import { EMAIL_RE, USERNAME_RE, hashPassword, randomPassword } from "../../../services/crypto";
@@ -8,10 +8,12 @@ import type { DevApp } from "../../../types";
 import { audit } from "../../../services/audit";
 import {
   LOCKOUT,
+  OUTRANKED,
   UNKNOWN_ROLE,
   USER_COLS,
   isUniqueViolation,
   lockout,
+  outranksCaller,
   parseRoles,
   rolesOf,
   userOut,
@@ -110,6 +112,7 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
   if (id === me.id && (touchesAccess || set.active !== undefined)) {
     return c.json({ error: "You cannot change your own roles, permissions or switch yourself off" }, 400);
   }
+  if (set.active === 0 && (await outranksCaller(db, id, me.perms))) return c.json({ error: OUTRANKED }, 403);
   const change = roles ? { id, ...set, roles } : { id, ...set };
   if ((touchesAccess || set.active !== undefined) && (await lockout(db, { user: change }))) {
     return c.json({ error: LOCKOUT }, 400);
@@ -141,19 +144,20 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
   return c.json({ user: userOut(user) });
 });
 
-// ponytail: sessions are stateless cookies, so a reset does not sign the user
-// out of browsers they are already in. Switching them off (active = 0) does.
+// The new password is handed out once; the user's existing sessions end (session_version goes up).
 users.post("/users/:id/reset-password", need("users"), async (c) => {
+  const db = c.get("db");
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "User not found" }, 404);
+  if (await outranksCaller(db, id, c.get("user").perms)) return c.json({ error: OUTRANKED }, 403);
   const password = randomPassword();
-  const [user] = await c.get("db")
+  const [user] = await db
     .update(usersTable)
-    .set({ passwordHash: await hashPassword(password), mustChangePassword: 1, failedLogins: 0, lockedUntil: null })
+    .set({ passwordHash: await hashPassword(password), mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessionVersion: sql`${usersTable.sessionVersion} + 1` })
     .where(eq(usersTable.id, id))
     .returning({ id: usersTable.id });
   if (!user) return c.json({ error: "User not found" }, 404);
-  await audit(c, { entity: "user", entityId: id, action: "password_reset", after: { password: "handed out", mustChangePassword: 1, failedLogins: 0, lockedUntil: null } });
+  await audit(c, { entity: "user", entityId: id, action: "password_reset", after: { password: "handed out", mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessions: "signed out" } });
   return c.json({ password });
 });
 
@@ -163,6 +167,7 @@ users.delete("/users/:id", need("users"), async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "User not found" }, 404);
   if (id === c.get("user").id) return c.json({ error: "You cannot delete your own account" }, 400);
+  if (await outranksCaller(db, id, c.get("user").perms)) return c.json({ error: OUTRANKED }, 403);
   if (await lockout(db, { user: { id, active: 0 } })) return c.json({ error: LOCKOUT }, 400);
 
   const [before] = await db.select({ ...USER_COLS, roles: rolesOf(usersTable.id) }).from(usersTable).where(eq(usersTable.id, id));
