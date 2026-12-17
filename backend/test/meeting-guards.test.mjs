@@ -32,6 +32,15 @@ test("both guest paths check the daily limit inside their transaction, before th
   }
 });
 
+test("a link that tells nobody does not ping its maker on booking, reminder or guest cancel", () => {
+  const guestBooking = readSource("../src/services/meetings/guest-booking.ts");
+  assert.match(bodyOf(guestBooking, "async function insertRoomBooking("), /if \(isAnyoneTold\) await notify\(/);
+  assert.match(bodyOf(guestBooking, "async function bookGuestRoom("), /hosts: isAnyoneTold \? hosts : \[\]/, "no host notice email");
+  assert.match(bodyOf(readSource("../src/services/meetings/meeting-mail.ts"), "export async function sendDueReminders("), /cardinality\(l\.host_keys\) = 0/, "no reminder");
+  const cancel = bodyOf(readSource("../src/services/meetings/cancel-meeting.ts"), "export async function cancelMeeting(");
+  assert.equal(cancel.match(/isLinkTellingSomeone\(/g)?.length, 2, "no cancel notice or email");
+});
+
 test("create and edit refuse an online meeting with no join link", () => {
   const bookings = readSource("../src/routes/sys/meetings/bookings.ts");
   const guard = bodyOf(bookings, "function missingJoinLinkError(");
@@ -52,4 +61,24 @@ test("a guest link shows and accepts only the companies of the ERP that made it"
   const known = bodyOf(readSource("../src/services/meetings/guest-booking.ts"), "async function isKnownStaffCompany(");
   assert.match(known, /FROM meeting_people WHERE active AND system_code = \$\{systemCode\}/, "a staff link checks the company against the same ERP");
   assert.match(readSource("../src/services/meetings/guest-booking.ts"), /isKnownStaffCompany\(db, link\.created_in, guest\.company\)/);
+});
+
+test("a guest room booking locks and checks the hosts, so it cannot double book them", () => {
+  const insert = bodyOf(readSource("../src/services/meetings/guest-booking.ts"), "async function insertRoomBooking(");
+  const roomLock = insert.indexOf("lockRoom(tx, roomId)");
+  const hostLock = insert.indexOf("lockPeople(tx, hosts)");
+  const check = insert.indexOf("conflictsIn(busy, rooms, { id: null, start, end, roomId, people: hosts }, now)");
+  const busyHost = insert.indexOf("conflict.people.length");
+  const save = insert.indexOf("INSERT INTO meetings");
+  assert.ok(roomLock >= 0 && hostLock > roomLock, "hosts are locked after the room, as save-meeting does");
+  assert.ok(check > hostLock, "the conflict check sees the hosts' meetings, after the locks");
+  assert.ok(busyHost > check && save > busyHost, "a busy host is refused before the insert");
+});
+
+test("a guest slot booking locks the hosts before it picks a free one", () => {
+  const book = bodyOf(readSource("../src/services/meetings/guest-booking.ts"), "async function bookGuestSlot(");
+  const roomLock = book.indexOf("lockRoom(tx, lockedRoomId)");
+  const hostLock = book.indexOf("lockPeople(tx, link.host_keys)");
+  const pick = book.indexOf("guestSlots(tx, link");
+  assert.ok(roomLock >= 0 && hostLock > roomLock && pick > hostLock, "rooms, then hosts, are locked before the free host is picked");
 });

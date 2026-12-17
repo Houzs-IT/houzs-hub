@@ -1,107 +1,74 @@
-// Write actions: propose, then confirm_action makes ONE in-process call to the hub's own route AS the person, so its need("it") and timeline decide.
-// The fence (ACTION_ALLOWLIST, arm / take) lives here so this file has no runtime imports; devAuth lets an hbmcp_ token make a non-GET ONLY once, when takeConfirmedAction() says yes.
+// Write actions: propose_change reads the record as the person and stores a proposal; confirm_action makes ONE in-process call
+// to the hub's own route AS the person, so the route's need(...) and record checks run again. The catalog (write-catalog.ts) says
+// which routes exist and how risky they are. The fence (arm / take) lives here, next to the code it guards.
 import type { McpDb } from "./db";
+import { slotPicksSql, slotStepsSql, slotValues, type Slot } from "./store.ts";
+import type { AuditActor } from "../audit/audit-core.ts";
 
-import { asRecord, asText, type UnknownRecord } from "./coerce.ts";
+import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
 import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
+import {
+  catalogEntry,
+  checkChanges,
+  fillPath,
+  fillReadPath,
+  HIGH_SWITCH,
+  holdsNeeds,
+  mayAct,
+  MODULE_LABELS,
+  moduleSwitchKey,
+  NO_WRITE_SWITCHES,
+  paramNames,
+  switchRefusal,
+  isDeleteEntry,
+  keepChildren,
+  CHILD_LISTS,
+  neverDeleteRefusal,
+  NEVER_DELETE_REASON,
+  WRITE_CATALOG,
+  WRITE_MODULES,
+  writableEntryFor,
+  type CatalogEntry,
+  type Tier,
+  type WriteSwitches,
+} from "./write-catalog.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
-export const ACTIONS_PER_DAY = 30;
+// A high-risk proposal waits this long for the person's Approve in the hub, then lapses and never runs.
+export const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
+// Every value is shown whole; one this long (or binary) is refused instead of being cut.
+export const MAX_SHOWN_VALUE = 4000;
+export const APPROVALS_PAGE = "/ai-connector#approvals";
 export const MAIN_SWITCH = "actions_enabled";
-export const ACTIONS_OFF_MESSAGE = "AI actions are switched off by your admin.";
+export const SWITCH_KEYS: readonly string[] = [MAIN_SWITCH, HIGH_SWITCH, ...WRITE_MODULES.map(moduleSwitchKey)];
 
-export const WRITE_ACTIONS = ["ticket", "ticket_comment", "ticket_update"] as const;
-export type WriteAction = (typeof WRITE_ACTIONS)[number];
-export const WRITE_ACTION_LABELS: Record<WriteAction, string> = {
-  ticket: "Create IT tickets",
-  ticket_comment: "Comment on tickets",
-  ticket_update: "Assign tickets and change their status (including close)",
-};
-export const switchKey = (action: WriteAction): string => `action_${action}`;
-export const actionOffMessage = (action: WriteAction): string => `"${WRITE_ACTION_LABELS[action]}" is switched off by your admin.`;
+// The one daily rule for confirmed writes, per person per Malaysia day; high-risk ones also count toward the total.
+export const WRITE_LIMITS = { normal: 30, high: 10 } as const;
 
-export const ACTION_TOOL: Record<WriteAction, string> = {
-  ticket: "propose_ticket",
-  ticket_comment: "propose_ticket_comment",
-  ticket_update: "propose_ticket_update",
-};
-export const TOOL_ACTION: Record<string, WriteAction> = Object.fromEntries(WRITE_ACTIONS.map((action) => [ACTION_TOOL[action], action]));
+function dailyLimitRefusal(tier: Tier, confirmed: { total: number; high: number }): string | null {
+  if (confirmed.total >= WRITE_LIMITS.normal) return `You have reached today's limit of ${WRITE_LIMITS.normal} AI actions. Do it in the hub instead, or try again tomorrow.`;
+  if (tier === "high" && confirmed.high >= WRITE_LIMITS.high) return `You have reached today's limit of ${WRITE_LIMITS.high} high-risk AI actions. Do it in the hub instead, or try again tomorrow.`;
+  return null;
+}
 
-// The hub permission each action's route checks (dev.ts: dev.use("/tickets/*", need("it"))).
-export const ACTION_PERMISSION: Record<WriteAction, string> = { ticket: "it", ticket_comment: "it", ticket_update: "it" };
+// The day's write slots for one confirm, taken in the same statement that claims the proposal (claimSql): one of the
+// 30, then for high risk one of its own 10. claimSql checks every slot has room before it takes any, so a refusal
+// at either cap uses up neither.
+export function writeSlots(userId: number, tier: Tier, nowMs: number): { key: string; limit: number; ttlMs: number }[] {
+  const day = new Date(nowMs + MALAYSIA_UTC_OFFSET_MS).toISOString().slice(0, 10);
+  const total = { key: `write:u${userId}:day:${day}`, limit: WRITE_LIMITS.normal, ttlMs: 2 * 86_400_000 };
+  return tier === "high" ? [total, { key: `write-high:u${userId}:day:${day}`, limit: WRITE_LIMITS.high, ttlMs: 2 * 86_400_000 }] : [total];
+}
 
-// Mirrors db/schema.ts (kept here so this file has no runtime imports; a test checks they match).
-export const TICKET_STATUSES = ["open", "in_progress", "on_hold", "testing", "waiting_reporter", "resolved", "closed", "rejected"] as const;
-export const TICKET_PRIORITIES = ["high", "medium", "low"] as const;
-export const TICKET_TYPES = ["bug", "development"] as const;
-const STATUS_LABEL: Record<string, string> = {
-  open: "Open",
-  in_progress: "In progress",
-  on_hold: "On hold",
-  testing: "Testing",
-  waiting_reporter: "Waiting on reporter",
-  resolved: "Resolved",
-  closed: "Closed",
-  rejected: "Rejected",
-};
-
-export const MAX_TITLE = 200;
-export const MAX_TEXT = 10_000;
-export const MAX_REPORTER = 120;
+function writeSlotRefusal(tier: Tier, fullIndex: number): string | null {
+  if (fullIndex < 0) return null;
+  return tier === "high" && fullIndex === 1 ? dailyLimitRefusal("high", { total: 0, high: WRITE_LIMITS.high }) : dailyLimitRefusal("normal", { total: WRITE_LIMITS.normal, high: 0 });
+}
 
 export const MCP_ACTION_HEADER = "x-hub-mcp-action";
-const CODE = "[A-Za-z0-9]{1,12}-[A-Za-z0-9-]{1,20}";
-const CODE_RE = new RegExp(`^${CODE}$`);
-
-// The ONLY non-GET requests an hbmcp_ token can ever make. `:code` = one ticket code.
-export const ACTION_ALLOWLIST: readonly { kind: WriteAction; method: "POST" | "PATCH"; path: string }[] = [
-  { kind: "ticket", method: "POST", path: "/api/v1/dev/tickets" },
-  { kind: "ticket_comment", method: "POST", path: "/api/v1/dev/tickets/:code/comments" },
-  { kind: "ticket_update", method: "PATCH", path: "/api/v1/dev/tickets/:code" },
-];
-const ALLOW_RE = ACTION_ALLOWLIST.map((entry) => ({ ...entry, re: new RegExp(`^${entry.path.replace(":code", CODE)}$`) }));
-
-export function allowlistedAction(kind: string, code = ""): { method: "POST" | "PATCH"; path: string } | null {
-  const entry = ACTION_ALLOWLIST.find((candidate) => candidate.kind === kind);
-  if (!entry) return null;
-  if (!entry.path.includes(":code")) return { method: entry.method, path: entry.path };
-  if (!CODE_RE.test(code)) return null;
-  return { method: entry.method, path: entry.path.replace(":code", code) };
-}
 
 export function isAllowlisted(method: string, path: string): boolean {
-  return ALLOW_RE.some((entry) => entry.method === method.toUpperCase() && entry.re.test(path));
-}
-
-export const BODY_KEYS: Record<WriteAction, readonly string[]> = {
-  ticket: ["system_code", "title", "description", "type", "priority", "reporter_name"],
-  ticket_comment: ["body", "visibility"],
-  ticket_update: ["assignee_id", "status"],
-};
-
-const isStr = (value: unknown, max: number, required = false): boolean => (value === undefined && !required) || (typeof value === "string" && value.length <= max && (!required || value.trim().length > 0));
-const isOneOf = (value: unknown, allowed: readonly string[]): boolean => typeof value === "string" && allowed.includes(value);
-
-export function actionBodyAllowed(kind: string, body: unknown): boolean {
-  if (!(WRITE_ACTIONS as readonly string[]).includes(kind)) return false;
-  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
-  const bodyRecord = body as UnknownRecord;
-  const keys = BODY_KEYS[kind as WriteAction];
-  if (Object.keys(bodyRecord).length === 0 || !Object.keys(bodyRecord).every((key) => keys.includes(key))) return false;
-  if (kind === "ticket") {
-    return (
-      isStr(bodyRecord.system_code, 20, true) &&
-      isStr(bodyRecord.title, MAX_TITLE, true) &&
-      isStr(bodyRecord.description, MAX_TEXT) &&
-      isStr(bodyRecord.reporter_name, MAX_REPORTER, true) &&
-      (bodyRecord.type === undefined || isOneOf(bodyRecord.type, TICKET_TYPES)) &&
-      (bodyRecord.priority === undefined || isOneOf(bodyRecord.priority, TICKET_PRIORITIES))
-    );
-  }
-  if (kind === "ticket_comment") return isStr(bodyRecord.body, MAX_TEXT, true) && isOneOf(bodyRecord.visibility, ["public", "internal"]);
-  if (bodyRecord.status !== undefined && !isOneOf(bodyRecord.status, TICKET_STATUSES)) return false;
-  if (bodyRecord.assignee_id !== undefined && bodyRecord.assignee_id !== null && !(Number.isInteger(bodyRecord.assignee_id) && (bodyRecord.assignee_id as number) > 0)) return false;
-  return true;
+  return writableEntryFor(method, path) !== null;
 }
 
 const ARM_TTL_MS = 30_000;
@@ -114,79 +81,179 @@ export function armConfirmedAction(actionId: string, tokenId: string, method: st
 }
 
 export function takeConfirmedAction(actionId: string | undefined | null, tokenId: string, method: string, path: string, now = Date.now()): boolean {
-  if (!actionId) return false;
+  if (!actionId || path.includes("%")) return false;
   const armedEntry = armed.get(actionId);
   if (!armedEntry) return false;
   armed.delete(actionId);
   return armedEntry.exp > now && armedEntry.tokenId === tokenId && armedEntry.method === method.toUpperCase() && armedEntry.path === path && isAllowlisted(method, path);
 }
 
-export type PendingRow = { kind: WriteAction; payload: UnknownRecord; summary: string };
+type PendingRow = { kind: string; tier: Tier; payload: UnknownRecord; summary: string; firstConfirmedAt: string | null };
+
+// Who may claim a proposal: the connector (normal tier, same token, never one waiting for approval) or the person in
+// the hub's own screen (high tier, only once it waits for approval).
+type ClaimMode = { by: "connector"; tokenId: string } | { by: "app" };
+export type ClaimResult = { ok: true; row: PendingRow } | { ok: false; reason: "gone" } | { ok: false; reason: "limit"; fullSlot: number };
+
+// A high-risk proposal as the approval screen shows it.
+export type ApprovalRow = {
+  id: string;
+  kind: string;
+  summary: string;
+  payload: UnknownRecord;
+  proposedAt: string | null;
+  waitingSince: string | null;
+  expiresAt: string | null;
+  usedAt: string | null;
+  cancelledAt: string | null;
+  resultStatus: number | null;
+  resultNote: string;
+  clientName: string;
+  redirectUris: string;
+};
 
 export interface ActionStore {
-  switches(): Promise<{ main: boolean } & Record<WriteAction, boolean>>;
-  confirmedSince(userId: number, sinceIso: string): Promise<number>;
-  create(action: { id: string; tokenId: string; userId: number; kind: WriteAction; payload: UnknownRecord; summary: string; expiresAt: string }): Promise<void>;
-  peekKind(id: string, tokenId: string, userId: number, nowIso: string): Promise<WriteAction | null>;
-  claim(id: string, tokenId: string, userId: number, nowIso: string): Promise<PendingRow | null>;
+  switches(): Promise<WriteSwitches>;
+  create(action: { id: string; tokenId: string; userId: number; kind: string; tier: Tier; payload: UnknownRecord; summary: string; expiresAt: string }): Promise<void>;
+  peek(id: string, tokenId: string, userId: number, nowIso: string): Promise<PendingRow | null>;
+  // A high-risk proposal the connector confirmed: now it waits (until untilIso) for the person's click in the hub.
+  markAwaiting(id: string, tokenId: string, userId: number, nowIso: string, untilIso: string): Promise<boolean>;
+  peekAwaiting(id: string, userId: number, nowIso: string): Promise<PendingRow | null>;
+  // ONE statement: the proposal is claimed and the day's slots taken together, or neither (writeSlots order).
+  claim(id: string, userId: number, mode: ClaimMode, nowIso: string, slots: Slot[]): Promise<ClaimResult>;
+  awaiting(userId: number, sinceIso: string): Promise<ApprovalRow[]>;
+  reject(id: string, userId: number, nowIso: string): Promise<PendingRow | null>;
   finish(id: string, status: number, note: string): Promise<void>;
   cancel(id: string, tokenId: string, userId: number, nowIso: string): Promise<boolean>;
 }
 
-const isAction = (value: unknown): value is WriteAction => typeof value === "string" && (WRITE_ACTIONS as readonly string[]).includes(value);
+const CLAIM_COLUMNS = ["kind", "tier", "payload_json", "summary", "first_confirmed_at"];
+
+// The claim and the daily slots in one statement: the proposal row is locked first (FOR UPDATE), each slot is taken only
+// if the step before it succeeded, and the row is marked used only if the last slot was taken. Two confirms at once:
+// the second waits on the lock, then finds the row used and takes no slot.
+export function claimSql(mode: ClaimMode, slotCount: number): string {
+  const claimerFilter = mode.by === "connector" ? "token_id = ? AND tier = 'normal' AND first_confirmed_at IS NULL" : "tier = 'high' AND first_confirmed_at IS NOT NULL";
+  const last = slotCount ? `s${slotCount - 1}` : "target";
+  // over_cap reads every counter before any is taken: one full counter stops them all (all or nothing). The
+  // per-counter WHERE n < limit still holds the cap when two claims race for the last slot.
+  const capCheck = slotCount
+    ? [
+        `over_cap AS (SELECT caps.i FROM (VALUES ${Array.from({ length: slotCount }, (_unused, index) => `(${index}, ?::text, ?::int)`).join(", ")}) AS caps(i, key, lim)
+      JOIN mcp_counters ON mcp_counters.key = caps.key AND mcp_counters.n >= caps.lim)`,
+        "room AS (SELECT id FROM target WHERE NOT EXISTS (SELECT 1 FROM over_cap))",
+      ]
+    : [];
+  return `WITH target AS (
+      SELECT id FROM mcp_pending_actions WHERE id = ? AND user_id = ? AND ${claimerFilter} AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ? FOR UPDATE),
+    ${[...capCheck, ...slotStepsSql(slotCount, slotCount ? "room" : "target"), `claimed AS (UPDATE mcp_pending_actions SET used_at = ? WHERE id IN (SELECT id FROM target) AND EXISTS (SELECT 1 FROM ${last}) RETURNING ${CLAIM_COLUMNS.join(", ")})`].join(",\n    ")}
+    SELECT (SELECT COUNT(*) FROM target) AS found${slotCount ? `, (SELECT MIN(i) FROM over_cap) AS over_cap, ${slotPicksSql(slotCount)}` : ""}, ${CLAIM_COLUMNS.map((column) => `(SELECT ${column} FROM claimed) AS ${column}`).join(", ")}`;
+}
+
+const parsePayload = (raw: unknown): UnknownRecord => {
+  try {
+    return asRecord(JSON.parse(String(raw ?? "{}")));
+  } catch {
+    return {};
+  }
+};
+const readTier = (value: unknown): Tier => (value === "high" ? "high" : "normal");
+const isoOrNull = (value: unknown): string | null => (value === null || value === undefined ? null : value instanceof Date ? value.toISOString() : String(value));
+const readPendingRow = (row: UnknownRecord): PendingRow => ({ kind: asText(row.kind), tier: readTier(row.tier), payload: parsePayload(row.payload_json), summary: asText(row.summary), firstConfirmedAt: isoOrNull(row.first_confirmed_at) });
+
+const LIVE = "used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?";
 
 // A missing table reads as "switched off".
 export function mcpActionStore(db: McpDb): ActionStore {
   return {
     async switches() {
-      const off = { main: false, ticket: false, ticket_comment: false, ticket_update: false };
       try {
         const settingRows = await db.prepare("SELECT key, enabled FROM mcp_settings").all<UnknownRecord>();
         const on = new Set(settingRows.results.filter((setting) => Number(setting.enabled) === 1).map((setting) => String(setting.key)));
-        return { main: on.has(MAIN_SWITCH), ticket: on.has(switchKey("ticket")), ticket_comment: on.has(switchKey("ticket_comment")), ticket_update: on.has(switchKey("ticket_update")) };
+        return { main: on.has(MAIN_SWITCH), high: on.has(HIGH_SWITCH), modules: Object.fromEntries(WRITE_MODULES.map((module) => [module, on.has(moduleSwitchKey(module))])) };
       } catch (error) {
         console.warn("[mcp] switches unreadable (treated as off):", error instanceof Error ? error.message : String(error));
-        return off;
+        return NO_WRITE_SWITCHES;
       }
-    },
-    async confirmedSince(userId, sinceIso) {
-      const countRow = await db.prepare("SELECT COUNT(*) AS n FROM mcp_pending_actions WHERE user_id = ? AND used_at >= ?").bind(userId, sinceIso).first<UnknownRecord>();
-      return Number(countRow?.n ?? 0);
     },
     async create(action) {
       await db
         .prepare(
-          `INSERT INTO mcp_pending_actions (id, token_id, user_id, kind, payload_json, summary, created_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO mcp_pending_actions (id, token_id, user_id, kind, tier, payload_json, summary, created_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(action.id, action.tokenId, action.userId, action.kind, JSON.stringify(action.payload), action.summary.slice(0, 2000), new Date().toISOString(), action.expiresAt)
+        .bind(action.id, action.tokenId, action.userId, action.kind, action.tier, JSON.stringify(action.payload), action.summary, new Date().toISOString(), action.expiresAt)
         .run();
     },
-    async peekKind(id, tokenId, userId, nowIso) {
+    async peek(id, tokenId, userId, nowIso) {
       const pendingRow = await db
-        .prepare("SELECT kind FROM mcp_pending_actions WHERE id = ? AND token_id = ? AND user_id = ? AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?")
+        .prepare(`SELECT kind, tier, payload_json, summary, first_confirmed_at FROM mcp_pending_actions WHERE id = ? AND token_id = ? AND user_id = ? AND ${LIVE}`)
         .bind(id, tokenId, userId, nowIso)
         .first<UnknownRecord>();
-      return pendingRow && isAction(pendingRow.kind) ? pendingRow.kind : null;
+      return pendingRow ? readPendingRow(pendingRow) : null;
     },
-    async claim(id, tokenId, userId, nowIso) {
-      // Single use: the UPDATE … RETURNING claims the row or returns nothing.
-      const claimedRow = await db
-        .prepare(
-          `UPDATE mcp_pending_actions SET used_at = ?
-            WHERE id = ? AND token_id = ? AND user_id = ? AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?
-            RETURNING kind, payload_json, summary`,
-        )
-        .bind(nowIso, id, tokenId, userId, nowIso)
+    async markAwaiting(id, tokenId, userId, nowIso, untilIso) {
+      const updateResult = await db
+        .prepare(`UPDATE mcp_pending_actions SET first_confirmed_at = ?, expires_at = ? WHERE id = ? AND token_id = ? AND user_id = ? AND tier = 'high' AND first_confirmed_at IS NULL AND ${LIVE}`)
+        .bind(nowIso, untilIso, id, tokenId, userId, nowIso)
+        .run();
+      return updateResult.count > 0;
+    },
+    async peekAwaiting(id, userId, nowIso) {
+      const pendingRow = await db
+        .prepare(`SELECT kind, tier, payload_json, summary, first_confirmed_at FROM mcp_pending_actions WHERE id = ? AND user_id = ? AND tier = 'high' AND first_confirmed_at IS NOT NULL AND ${LIVE}`)
+        .bind(id, userId, nowIso)
         .first<UnknownRecord>();
-      if (!claimedRow || !isAction(claimedRow.kind)) return null;
-      let payload: UnknownRecord = {};
-      try {
-        payload = JSON.parse(String(claimedRow.payload_json ?? "{}")) as UnknownRecord;
-      } catch {
-        payload = {};
-      }
-      return { kind: claimedRow.kind, payload, summary: String(claimedRow.summary ?? "") };
+      return pendingRow ? readPendingRow(pendingRow) : null;
+    },
+    async claim(id, userId, mode, nowIso, slots) {
+      const caps = slots.flatMap((slot) => [slot.key, slot.limit]);
+      const values = [id, userId, ...(mode.by === "connector" ? [mode.tokenId] : []), nowIso, ...caps, ...slotValues(slots, Date.parse(nowIso)), nowIso];
+      const claimRow = await db.prepare(claimSql(mode, slots.length)).bind(...values).first<UnknownRecord>();
+      if (!claimRow || Number(claimRow.found) === 0) return { ok: false, reason: "gone" };
+      const overCap = claimRow.over_cap === null || claimRow.over_cap === undefined ? -1 : Number(claimRow.over_cap);
+      const fullSlot = overCap >= 0 ? overCap : slots.findIndex((_slot, index) => claimRow[`s${index}`] === null || claimRow[`s${index}`] === undefined);
+      if (fullSlot >= 0) return { ok: false, reason: "limit", fullSlot };
+      return claimRow.kind === null || claimRow.kind === undefined ? { ok: false, reason: "gone" } : { ok: true, row: readPendingRow(claimRow) };
+    },
+    async awaiting(userId, sinceIso) {
+      const approvalRows = await db
+        .prepare(
+          `SELECT p.id, p.kind, p.summary, p.payload_json, p.created_at, p.first_confirmed_at, p.expires_at, p.used_at, p.cancelled_at, p.result_status, p.result_note, cl.client_name, cl.redirect_uris
+             FROM mcp_pending_actions p
+             LEFT JOIN mcp_tokens t ON t.id = p.token_id
+             LEFT JOIN mcp_oauth_clients cl ON cl.client_id = t.client_id
+            WHERE p.user_id = ? AND p.tier = 'high' AND p.first_confirmed_at IS NOT NULL AND p.first_confirmed_at > ?
+            ORDER BY p.first_confirmed_at DESC LIMIT 50`,
+        )
+        .bind(userId, sinceIso)
+        .all<UnknownRecord>();
+      return approvalRows.results.map((row) => ({
+        id: asText(row.id),
+        kind: asText(row.kind),
+        summary: asText(row.summary),
+        payload: parsePayload(row.payload_json),
+        proposedAt: isoOrNull(row.created_at),
+        waitingSince: isoOrNull(row.first_confirmed_at),
+        expiresAt: isoOrNull(row.expires_at),
+        usedAt: isoOrNull(row.used_at),
+        cancelledAt: isoOrNull(row.cancelled_at),
+        resultStatus: row.result_status === null || row.result_status === undefined ? null : Number(row.result_status),
+        resultNote: asText(row.result_note),
+        clientName: asText(row.client_name),
+        redirectUris: asText(row.redirect_uris) || "[]",
+      }));
+    },
+    async reject(id, userId, nowIso) {
+      const rejectedRow = await db
+        .prepare(
+          `UPDATE mcp_pending_actions SET cancelled_at = ?, result_note = 'rejected in the hub', payload_json = '{}'
+            WHERE id = ? AND user_id = ? AND tier = 'high' AND first_confirmed_at IS NOT NULL AND ${LIVE}
+            RETURNING ${CLAIM_COLUMNS.join(", ")}`,
+        )
+        .bind(nowIso, id, userId, nowIso)
+        .first<UnknownRecord>();
+      return rejectedRow ? readPendingRow(rejectedRow) : null;
     },
     async finish(id, status, note) {
       // Keep the outcome; drop the payload (comment / description text) once it ran.
@@ -206,356 +273,553 @@ export function mcpActionStore(db: McpDb): ActionStore {
   };
 }
 
-export async function setActionSwitch(db: McpDb, key: string, enabled: boolean, by: number): Promise<void> {
-  await db
-    .prepare(
-      `INSERT INTO mcp_settings (key, enabled, updated_by, updated_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT (key) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
+export type SwitchChange = { key: string; before: boolean; after: boolean };
+export type SwitchRequest = { keys: readonly string[]; enabled: boolean; expected: readonly string[] | null; actor: AuditActor; note: string | null; ip: string | null };
+export type SwitchResult = { matches: boolean; wouldChange: string[]; changes: SwitchChange[] };
+
+// Missing rows read as off, so seeding them off changes nothing; it gives the next statement a row to lock, so two
+// admins at once cannot both see "off" and both write an off to on row.
+export const SEED_SWITCHES_SQL = "INSERT INTO mcp_settings (key, enabled) SELECT jsonb_array_elements_text(?::text::jsonb), 0 ON CONFLICT (key) DO NOTHING";
+
+// ONE statement: the switches and their audit rows commit together or not at all. Rows are locked first; only the
+// switches that differ are written, and only if they are exactly the ones the admin was shown (expected), else none.
+export const SET_SWITCHES_SQL = `WITH wanted AS (SELECT DISTINCT jsonb_array_elements_text(?::text::jsonb) AS key),
+    locked AS (SELECT key, enabled FROM mcp_settings WHERE key IN (SELECT key FROM wanted) FOR UPDATE),
+    prior AS (SELECT wanted.key, COALESCE(locked.enabled, 0) AS enabled FROM wanted LEFT JOIN locked ON locked.key = wanted.key),
+    diff AS (SELECT key, enabled FROM prior WHERE enabled <> ?::int),
+    expected AS (SELECT jsonb_array_elements_text(?::text::jsonb) AS key),
+    gate AS (SELECT (NOT ?::boolean) OR (NOT EXISTS (SELECT key FROM diff EXCEPT SELECT key FROM expected) AND NOT EXISTS (SELECT key FROM expected EXCEPT SELECT key FROM diff)) AS ok),
+    changed AS (
+      INSERT INTO mcp_settings (key, enabled, updated_by, updated_at)
+      SELECT key, ?::int, ?::int, ?::timestamptz FROM diff WHERE (SELECT ok FROM gate)
+      ON CONFLICT (key) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
+      RETURNING key),
+    audited AS (
+      INSERT INTO audit_log (entity, entity_id, action, actor_kind, actor_user_id, actor_name, actor_system, actor_on_behalf_of, via, before, after, note, ip)
+      SELECT 'ai_action_switch', diff.key, ?::text, ?::text, ?::int, ?::text, ?::text, ?::text::jsonb, ?::text, jsonb_build_object('enabled', diff.enabled = 1), jsonb_build_object('enabled', ?::int = 1), ?::text, ?::text
+        FROM diff JOIN changed ON changed.key = diff.key
+      RETURNING entity_id)
+    SELECT (SELECT ok FROM gate) AS ok,
+      (SELECT COALESCE(json_agg(key ORDER BY key), '[]') FROM diff)::text AS would_change,
+      (SELECT COALESCE(json_agg(json_build_object('key', diff.key, 'before', diff.enabled) ORDER BY diff.key), '[]') FROM diff JOIN audited ON audited.entity_id = diff.key)::text AS changed`;
+
+const parseJsonList = <T,>(raw: unknown): T[] => {
+  const parsed: unknown = JSON.parse(String(raw ?? "[]"));
+  return Array.isArray(parsed) ? (parsed as T[]) : [];
+};
+
+export async function setActionSwitches(db: McpDb, request: SwitchRequest, nowIso = new Date().toISOString()): Promise<SwitchResult> {
+  const unknownKey = request.keys.find((key) => !SWITCH_KEYS.includes(key));
+  if (unknownKey !== undefined) throw new Error(`Unknown AI action switch: ${unknownKey}`);
+  if (!request.keys.length) return { matches: true, wouldChange: [], changes: [] };
+  const target = request.enabled ? 1 : 0;
+  const { actor } = request;
+  await db.prepare(SEED_SWITCHES_SQL).bind(JSON.stringify(request.keys)).run();
+  const outcome = await db
+    .prepare(SET_SWITCHES_SQL)
+    .bind(
+      JSON.stringify(request.keys),
+      target,
+      JSON.stringify(request.expected ?? []),
+      request.expected !== null,
+      target,
+      actor.userId,
+      nowIso,
+      request.enabled ? "switch_on" : "switch_off",
+      actor.kind,
+      actor.userId,
+      (actor.name || "Unknown").slice(0, 200),
+      actor.system,
+      actor.onBehalfOf ? JSON.stringify(actor.onBehalfOf) : null,
+      actor.via,
+      target,
+      request.note,
+      request.ip ? request.ip.slice(0, 64) : null,
     )
-    .bind(key, enabled ? 1 : 0, by, new Date().toISOString())
-    .run();
+    .first<UnknownRecord>();
+  const changes = parseJsonList<{ key: string; before: number }>(outcome?.changed).map((row) => ({ key: String(row.key), before: Number(row.before) === 1, after: request.enabled }));
+  return { matches: outcome?.ok === true, wouldChange: parseJsonList<string>(outcome?.would_change).map(String), changes };
 }
 
-export const SWITCH_KEYS: readonly string[] = [MAIN_SWITCH, ...WRITE_ACTIONS.map(switchKey)];
-
-const one = (value: unknown, max: number): string => asText(value).replace(/\s+/g, " ").trim().slice(0, max);
-const clip = (text: string, maxLength: number) => (text.length > maxLength ? text.slice(0, maxLength - 1) + "…" : text);
+export const clip = (text: string, maxLength: number) => (text.length > maxLength ? text.slice(0, maxLength - 1) + "…" : text);
 
 export function myDayStartIso(nowMs: number): string {
   const malaysiaTime = new Date(nowMs + MALAYSIA_UTC_OFFSET_MS);
   return new Date(Date.UTC(malaysiaTime.getUTCFullYear(), malaysiaTime.getUTCMonth(), malaysiaTime.getUTCDate()) - MALAYSIA_UTC_OFFSET_MS).toISOString();
 }
 
-export function newActionId(): string {
+function newActionId(): string {
   const randomBytes = new Uint8Array(12);
   crypto.getRandomValues(randomBytes);
   return "mcpa_" + Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-export const ACTION_ID = /^mcpa_[a-f0-9]{24}$/;
+const ACTION_ID = /^mcpa_[a-f0-9]{24}$/;
 
-export const ticketLink = (origin: string, code: string) => `${origin}/tickets/${encodeURIComponent(code)}`;
+// The person, never the token: the same staff actor the route's own audit row names, marked as the AI connector.
+export const aiConnectorActor = (userId: number, name: string): AuditActor => ({ kind: "staff", userId, name, system: null, onBehalfOf: null, via: "ai_connector" });
 
 export type Reply = { status: number; body: unknown };
+type ActionAudit = { entity: string; entityId: string; action: string; before: unknown; after: unknown; note: string };
 export type ActionDeps = {
   store: ActionStore;
   tokenId: string;
   userId: number;
   userName: string;
+  perms: readonly string[];
   origin: string;
   read: (path: string, query?: Record<string, unknown>) => Promise<Reply>;
   write: (actionId: string, req: { method: string; path: string; body: UnknownRecord }) => Promise<Reply>;
+  audit: (entry: ActionAudit) => Promise<void>;
   now?: () => number;
 };
 
-export type Outcome = { ok: boolean; text: string; status: number; target: string; body?: UnknownRecord };
+export type Outcome = { ok: boolean; text: string; status: number; target: string; details?: UnknownRecord };
 
-const errText = (body: unknown, status: number): string => {
+const readErrorText = (body: unknown, status: number): string => {
   const message = asRecord(body).error;
   return typeof message === "string" && message ? message : `HTTP ${status}`;
 };
 
-function readRefusal(reply: Reply, what: string): string {
+export function readRefusal(reply: Reply, what: string): string {
   if (reply.status === 401 || reply.status === 403) return `Not available to your role: you do not have permission for ${what} in the hub.`;
-  if (reply.status === 404) return `No ${what} found. Check the code with search.`;
-  return `The hub answered: ${errText(reply.body, reply.status)}`;
+  if (reply.status === 404) return `No ${what} found. Check the code or id with search.`;
+  return `The hub answered: ${readErrorText(reply.body, reply.status)}`;
 }
 
-type Proposal = { ok: true; code: string; body: UnknownRecord; summary: string; target: string; warnings: string[]; seen?: UnknownRecord } | { ok: false; text: string; status: number; target: string };
+// Columns that change on every touch (a view, the Board order) and say nothing about the record itself.
+const NOISE = new Set(["updatedAt", "updated_at", "updatedBy", "updated_by", "lastSeenAt", "viewingPage", "reporterSeenAt", "lastPublicActivityAt", "lastPublicActor", "boardRank", "attachments", "emails"]);
 
-async function buildTicket(deps: ActionDeps, args: UnknownRecord): Promise<Proposal> {
-  const system = one(args.system ?? args.system_code, 20).toUpperCase();
-  const title = one(args.title, MAX_TITLE + 1);
-  const description = asText(args.description).trim();
-  const priority = one(args.priority, 20).toLowerCase() || "medium";
-  const type = one(args.type, 20).toLowerCase() || "bug";
-  const reporter = one(args.reporterName ?? args.reporter_name, MAX_REPORTER + 1) || deps.userName;
-  const target = `ticket:${system || "?"}`;
-  const bad = (text: string): Proposal => ({ ok: false, text, status: 400, target });
-  if (!/^[A-Z0-9]{1,20}$/.test(system)) return bad("Give the system code (e.g. HC, HK) the ticket is for.");
-  if (!title) return bad("Give the ticket a title.");
-  if (title.length > MAX_TITLE) return bad(`The title is longer than ${MAX_TITLE} characters.`);
-  if (description.length > MAX_TEXT) return bad(`The description is longer than ${MAX_TEXT} characters.`);
-  if (reporter.length > MAX_REPORTER) return bad(`The reporter name is longer than ${MAX_REPORTER} characters.`);
-  if (!(TICKET_PRIORITIES as readonly string[]).includes(priority)) return bad("Priority is high, medium or low.");
-  if (!(TICKET_TYPES as readonly string[]).includes(type)) return bad("Type is bug or development.");
-  const systemsReply = await deps.read("/api/v1/dev/systems");
-  if (systemsReply.status !== 200) return { ok: false, text: readRefusal(systemsReply, "systems"), status: systemsReply.status, target };
-  const systemList = Array.isArray(asRecord(systemsReply.body).systems) ? (asRecord(systemsReply.body).systems as unknown[]).map(asRecord) : [];
-  const hit = systemList.find((x) => asText(x.code).toUpperCase() === system);
-  if (!hit || Number(hit.active) !== 1) {
-    const active = systemList.filter((x) => Number(x.active) === 1).map((x) => `${asText(x.code)} (${asText(x.name)})`);
-    return bad(`No active system ${system}. Active systems: ${active.join(", ") || "none"}.`);
+const display = (fieldValue: unknown): string => {
+  if (fieldValue === undefined) return "(none)";
+  if (fieldValue === null || fieldValue === "") return "(empty)";
+  return typeof fieldValue === "string" ? fieldValue : JSON.stringify(fieldValue);
+};
+
+const BINARY = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/;
+
+// Why a value cannot be shown whole, or null. Nothing in a summary or on the approval screen is ever cut short.
+function unshowable(key: string, fieldValue: unknown): string | null {
+  if (fieldValue === undefined || fieldValue === null) return null;
+  const shown = typeof fieldValue === "string" ? fieldValue : JSON.stringify(fieldValue);
+  if (BINARY.test(shown)) return `${key} holds binary data, which cannot be shown for confirmation. Make this change in the hub instead.`;
+  if (shown.length > MAX_SHOWN_VALUE) return `${key} is ${shown.length} characters, more than the ${MAX_SHOWN_VALUE} that can be shown whole for confirmation. Make this change in the hub instead.`;
+  return null;
+}
+const isSameValue = (left: unknown, right: unknown) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+
+type Target = { params: Record<string, string>; label: string };
+
+function parseTarget(entry: CatalogEntry, raw: unknown): Target | { error: string } {
+  const names = paramNames(entry.path);
+  if (names.length === 0) return { params: {}, label: entry.kind === "create" ? "new" : entry.module };
+  const params: Record<string, string> = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const name of names) params[name] = asText((raw as UnknownRecord)[name]).trim();
+  } else {
+    const parts = asText(raw).trim().split("/");
+    names.forEach((name, index) => (params[name] = (parts[index] ?? "").trim()));
   }
-  const body: UnknownRecord = { system_code: asText(hit.code), title, description, type, priority, reporter_name: reporter };
-  const summary = [
-    `Create an IT ticket in ${asText(hit.name)} (${asText(hit.code)}), logged by ${deps.userName}:`,
-    `Title: ${title}`,
-    `Priority: ${priority}. Type: ${type}. Reporter: ${reporter}.`,
-    description ? `Description: ${clip(description, 600)}` : "Description: (none)",
-  ].join("\n");
-  return { ok: true, code: "", body, summary, target, warnings: [] };
+  const missing = names.filter((name) => !params[name]);
+  if (missing.length) return { error: `${entry.id} needs a target: ${names.join(" + ")} (give "target" as ${names.length === 1 ? `"${names[0]}"` : `{${names.map((name) => `"${name}": ...`).join(", ")}}`}).` };
+  return { params, label: names.map((name) => params[name]).join("/") };
 }
 
-async function readTicket(deps: ActionDeps, code: string): Promise<{ ok: true; t: UnknownRecord } | { ok: false; text: string; status: number }> {
-  const reply = await deps.read(`/api/v1/dev/tickets/${encodeURIComponent(code)}`);
-  if (reply.status !== 200) return { ok: false, text: readRefusal(reply, `ticket ${code}`), status: reply.status };
-  return { ok: true, t: asRecord(asRecord(reply.body).ticket) };
+const entityLabel = (entry: CatalogEntry): string => entry.entity.replace(/_/g, " ");
+const nowMsOf = (deps: ActionDeps): number => deps.now?.() ?? Date.now();
+const storableTier = (entry: CatalogEntry): "high" | "normal" => (entry.tier === "high" ? "high" : "normal");
+
+type BeforeRead = { ok: true; record: UnknownRecord | null } | { ok: false; text: string; status: number };
+
+async function readRecord(deps: ActionDeps, entry: CatalogEntry, target: Target): Promise<BeforeRead> {
+  if (!entry.read) return { ok: true, record: null };
+  const readPath = fillReadPath(entry.read, target.params);
+  const what = `${entityLabel(entry)} ${target.label}`;
+  if (!readPath) return { ok: false, text: `That target is not a valid ${paramNames(entry.path).join(" / ")} for ${entry.id}.`, status: 400 };
+  const reply = await deps.read(readPath);
+  if (reply.status !== 200) return { ok: false, text: readRefusal(reply, what), status: reply.status };
+  const held = asRecord(reply.body)[entry.read.key];
+  if (!entry.read.listBy) return { ok: true, record: asRecord(held) };
+  const { field, param } = entry.read.listBy;
+  const found = asRecordList(held).find((row) => asText(row[field]) === target.params[param]);
+  return found ? { ok: true, record: found } : { ok: false, text: `No ${what} found that you can see in the hub.`, status: 404 };
 }
 
-async function buildComment(deps: ActionDeps, args: UnknownRecord): Promise<Proposal> {
-  const code = one(args.code ?? args.id, 40).toUpperCase();
-  const target = `ticket_comment:${code}`;
-  const text = asText(args.body ?? args.comment).trim();
-  const visibility = one(args.visibility, 20).toLowerCase() || "internal";
-  const bad = (message: string): Proposal => ({ ok: false, text: message, status: 400, target });
-  if (!CODE_RE.test(code)) return bad("Give a ticket code, e.g. HC-0042.");
-  if (!text) return bad("Give the comment text.");
-  if (text.length > MAX_TEXT) return bad(`The comment is longer than ${MAX_TEXT} characters.`);
-  if (visibility !== "public" && visibility !== "internal") return bad("Visibility is internal (IT only, the default) or public (the reporter sees it).");
-  const ticketRead = await readTicket(deps, code);
-  if (!ticketRead.ok) return { ok: false, text: ticketRead.text, status: ticketRead.status, target };
-  const warnings: string[] = [];
-  if (visibility === "public") warnings.push("Public: the reporter will see this comment in their system.");
-  if (["closed", "rejected"].includes(asText(ticketRead.t.status))) warnings.push(`This ticket is ${STATUS_LABEL[asText(ticketRead.t.status)] ?? asText(ticketRead.t.status)}.`);
-  const summary = [
-    `Add a ${visibility === "public" ? "PUBLIC (the reporter sees it)" : "internal (IT only)"} comment to ${code} "${clip(asText(ticketRead.t.title), 120)}", as ${deps.userName}:`,
-    clip(text, 1500),
-  ].join("\n");
-  return { ok: true, code, body: { body: text, visibility: visibility }, summary, target, warnings };
+const readBodyFieldName = (entry: CatalogEntry, key: string): string => entry.body?.[key]?.field ?? key;
+
+// What the stale check compares: the fields being changed plus the entry's watch list; a delete with no watch list compares the record.
+function seenFields(entry: CatalogEntry, record: UnknownRecord, body: UnknownRecord): UnknownRecord {
+  const fields = new Set<string>([...Object.keys(body).map((key) => readBodyFieldName(entry, key)), ...(entry.read?.watch ?? [])]);
+  if (fields.size === 0 || (entry.kind === "delete" && !entry.read?.watch)) for (const key of Object.keys(record)) if (!NOISE.has(key)) fields.add(key);
+  return Object.fromEntries([...fields].filter((key) => key in record).map((key) => [key, record[key]]));
 }
 
-const STATUS_ALIASES: Record<string, string> = { close: "closed", done: "resolved", resolve: "resolved", reopen: "open", "in progress": "in_progress", "on hold": "on_hold", waiting: "waiting_reporter", reject: "rejected" };
+const RECORD_NAME_FIELDS = ["code", "title", "name", "nickname", "vendor", "username", "invoiceNo", "body"];
+const recordName = (record: UnknownRecord | null): string => {
+  if (!record) return "";
+  const key = RECORD_NAME_FIELDS.find((name) => typeof record[name] === "string" && record[name]);
+  // A long name is left out rather than cut; the values below are always whole.
+  return key && asText(record[key]).length <= 200 ? ` "${asText(record[key])}"` : "";
+};
 
-export function resolveAssignee(raw: unknown, users: UnknownRecord[], meId: number): { id: number | null; name: string } | { error: string } {
-  const assigneeText = one(raw, 120);
-  const lowered = assigneeText.toLowerCase();
-  if (lowered === "me") {
-    const me = users.find((user) => Number(user.id) === meId);
-    return { id: meId, name: me ? asText(me.name) : "me" };
-  }
-  if (lowered === "none" || lowered === "nobody" || lowered === "unassign" || lowered === "unassigned") return { id: null, name: "nobody" };
-  if (/^\d{1,9}$/.test(assigneeText)) {
-    const user = users.find((x) => Number(x.id) === Number(assigneeText));
-    return user ? { id: Number(user.id), name: asText(user.name) } : { error: `No active hub user with id ${assigneeText}.` };
-  }
-  const exact = users.filter((user) => asText(user.name).toLowerCase() === lowered);
-  const matches = exact.length ? exact : users.filter((user) => asText(user.name).toLowerCase().includes(lowered));
-  if (matches.length === 1) return { id: Number(matches[0].id), name: asText(matches[0].name) };
-  if (matches.length === 0) return { error: `No active hub user matches "${assigneeText}".` };
-  return { error: `"${assigneeText}" matches ${matches.length} people: ${matches.slice(0, 8).map((user) => `${asText(user.name)} (id ${asText(user.id)})`).join(", ")}. Give the id.` };
-}
-
-async function buildUpdate(deps: ActionDeps, args: UnknownRecord): Promise<Proposal> {
-  const code = one(args.code ?? args.id, 40).toUpperCase();
-  const target = `ticket_update:${code}`;
-  const bad = (message: string): Proposal => ({ ok: false, text: message, status: 400, target });
-  if (!CODE_RE.test(code)) return bad("Give a ticket code, e.g. HC-0042.");
-  const rawStatus = one(args.status, 30).toLowerCase();
-  const status = rawStatus ? (STATUS_ALIASES[rawStatus] ?? rawStatus.replace(/\s+/g, "_")) : "";
-  const hasAssignee = args.assignee !== undefined && args.assignee !== null && asText(args.assignee).trim() !== "";
-  if (!status && !hasAssignee) return bad("Give a new status and / or an assignee (me, none, a name or a user id).");
-  if (status && !(TICKET_STATUSES as readonly string[]).includes(status)) return bad(`Status is one of: ${TICKET_STATUSES.join(", ")}.`);
-  const ticketRead = await readTicket(deps, code);
-  if (!ticketRead.ok) return { ok: false, text: ticketRead.text, status: ticketRead.status, target };
-  const current = { status: asText(ticketRead.t.status), assigneeId: ticketRead.t.assigneeId === null || ticketRead.t.assigneeId === undefined ? null : Number(ticketRead.t.assigneeId) };
-  const body: UnknownRecord = {};
-  const lines: string[] = [];
-  let users: UnknownRecord[] = [];
-  if (hasAssignee || current.assigneeId !== null) {
-    const usersReply = await deps.read("/api/v1/dev/users");
-    if (usersReply.status !== 200) return { ok: false, text: readRefusal(usersReply, "the user list"), status: usersReply.status, target };
-    users = Array.isArray(asRecord(usersReply.body).users) ? (asRecord(usersReply.body).users as unknown[]).map(asRecord) : [];
-  }
-  const nameOf = (id: number | null) => (id === null ? "nobody" : asText(users.find((x) => Number(x.id) === id)?.name) || `user ${id}`);
-  if (hasAssignee) {
-    const resolved = resolveAssignee(args.assignee, users, deps.userId);
-    if ("error" in resolved) return bad(resolved.error);
-    if (resolved.id !== current.assigneeId) {
-      body.assignee_id = resolved.id;
-      lines.push(`Assignee: ${nameOf(current.assigneeId)} → ${resolved.name}`);
-    }
-  }
-  if (status && status !== current.status) {
-    body.status = status;
-    lines.push(`Status: ${STATUS_LABEL[current.status] ?? current.status} → ${STATUS_LABEL[status]}`);
-  }
-  if (!lines.length) return bad(`Nothing to change: ${code} already has that status and assignee.`);
-  const warnings: string[] = [];
-  if (body.status) warnings.push("Status changes are public: the reporter sees them.");
-  const summary = [`Update ${code} "${clip(asText(ticketRead.t.title), 120)}", as ${deps.userName}:`, ...lines].join("\n");
-  return { ok: true, code, body, summary, target, warnings, seen: current };
+// The child rows on file for an entry in CHILD_LISTS (invoice lines are a separate list in the billing read).
+async function childrenOnFile(deps: ActionDeps, entry: CatalogEntry, params: Record<string, string>, record: UnknownRecord | null): Promise<unknown[] | null> {
+  const spec = CHILD_LISTS[entry.id];
+  if (!spec) return null;
+  if (entry.id !== "billing_invoice_update") return Array.isArray(record?.[spec.field]) ? (record?.[spec.field] as unknown[]) : [];
+  const reply = await deps.read("/api/v1/dev/billing");
+  if (reply.status !== 200) return null;
+  return asRecordList(asRecord(reply.body).invoiceLines).filter((line) => asText(line.invoiceId) === params.id);
 }
 
 export type ProposeOutcome =
-  | { ok: true; confirmationId: string; summary: string; warnings: string[]; target: string; expiresInMinutes: number }
+  | { ok: true; confirmationId: string; action: string; tier: Tier; target: string; summary: string; before: UnknownRecord | null; after: UnknownRecord | "deleted"; warnings: string[]; expiresInMinutes: number; approval: "chat" | "in_app" }
   | { ok: false; text: string; status: number; target: string };
 
-export async function proposeAction(deps: ActionDeps, kind: WriteAction, args: UnknownRecord): Promise<ProposeOutcome> {
-  const proposeTarget = `${kind}:propose`;
-  const switches = await deps.store.switches();
-  if (!switches.main) return { ok: false, text: ACTIONS_OFF_MESSAGE, status: 403, target: proposeTarget };
-  if (!switches[kind]) return { ok: false, text: actionOffMessage(kind), status: 403, target: proposeTarget };
-  const proposal = kind === "ticket" ? await buildTicket(deps, args) : kind === "ticket_comment" ? await buildComment(deps, args) : await buildUpdate(deps, args);
-  if (!proposal.ok) return proposal;
-  if (!allowlistedAction(kind, proposal.code) || !actionBodyAllowed(kind, proposal.body)) return { ok: false, text: "Not possible through the AI connector (blocked by its write fence).", status: 400, target: proposal.target };
-  const id = newActionId();
-  const now = deps.now?.() ?? Date.now();
+type ProposeExtras = { lines?: string[]; warnings?: string[] };
+
+// Generic, catalog-driven; writes NO business data (only the proposal row, which lapses after ACTION_TTL_MS).
+export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarget: unknown, changes: unknown, extras: ProposeExtras = {}): Promise<ProposeOutcome> {
+  const id = asText(actionId).trim();
+  const refuse = (text: string, status: number, target = `${id.slice(0, 60)}:propose`): ProposeOutcome => ({ ok: false, text, status, target });
+  const entry = catalogEntry(id);
+  if (!entry) return refuse(`Unknown action "${clip(id, 60)}". Call list_write_actions for the ones you can use.`, 400);
+  const switchOff = switchRefusal(entry, await deps.store.switches());
+  if (switchOff) return refuse(switchOff, 403);
+  if (!holdsNeeds(deps.perms, entry.needs)) return refuse(`Not available to your role: ${entry.id} needs the ${(entry.needs ?? []).map((group) => group.join(" + ")).join(" or ")} permission in the hub.`, 403);
+  const target = parseTarget(entry, rawTarget);
+  if ("error" in target) return refuse(target.error, 400);
+  const targetName = `${entry.id}:${target.label}`;
+  const checked = checkChanges(entry, changes);
+  if (!checked.ok) return refuse(checked.message, 400, targetName);
+  const path = fillPath(entry, target.params);
+  if (!path) return refuse(`That target is not a valid ${paramNames(entry.path).join(" / ")} for ${entry.id}.`, 400, targetName);
+  const neverDelete = neverDeleteRefusal(entry.method, path, checked.body);
+  if (neverDelete) return refuse(neverDelete, 403, targetName);
+
+  const beforeRead = await readRecord(deps, entry, target);
+  if (!beforeRead.ok) return refuse(beforeRead.text, beforeRead.status, targetName);
+  const record = beforeRead.record;
+  const kept = keepChildren(entry.id, checked.body, await childrenOnFile(deps, entry, target.params, record));
+  if (!kept.ok) return refuse(kept.refusal, 403, targetName);
+  const body = kept.body;
+  const lines: string[] = [];
+  let before: UnknownRecord | null = null;
+  let after: UnknownRecord | "deleted";
+  if (entry.kind === "delete") {
+    // What is deleted is the whole record; a field too long to show is named with its length (it is not a value being set).
+    before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, previousValue]) => [key, unshowable(key, previousValue) ? `(${display(previousValue).length} characters, deleted with the record)` : previousValue])) : null;
+    after = "deleted";
+    lines.push(`Delete ${entityLabel(entry)} ${target.label}${recordName(record)}: it will be gone for good.`);
+  } else if (entry.kind === "create") {
+    after = body;
+    for (const [key, fieldValue] of Object.entries(body)) lines.push(`${key}: (none) → ${display(fieldValue)}`);
+  } else {
+    before = {};
+    after = {};
+    for (const [key, fieldValue] of Object.entries(body)) {
+      const previousValue = record ? record[readBodyFieldName(entry, key)] : undefined;
+      if (record && isSameValue(previousValue, fieldValue)) continue;
+      before[key] = previousValue ?? null;
+      after[key] = fieldValue;
+      lines.push(`${key}: ${record ? display(previousValue) : "(not readable before)"} → ${display(fieldValue)}`);
+    }
+    if (entry.kind === "update" && Object.keys(body).length && !lines.length) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
+    if (entry.kind === "action") lines.unshift(`${(entry.verb ?? entry.id).replace(/^./, (first) => first.toUpperCase())} ${entityLabel(entry)} ${target.label}${recordName(record)}.`);
+  }
+  const shownValues: [string, unknown][] = [...Object.entries(body), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
+  for (const [key, fieldValue] of shownValues) {
+    const tooBig = unshowable(key, fieldValue);
+    if (tooBig) return refuse(`Not proposed: ${tooBig}`, 400, targetName);
+  }
+  const warnings = [...(extras.warnings ?? [])];
+  if (entry.openWorld) warnings.push("This sends something outside the hub (email or another service).");
+  if (entry.tier === "high") {
+    warnings.push(`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${APPROVAL_TTL_MS / 3_600_000} hours.`);
+  }
+  const summary = [
+    `${entry.summary} As ${deps.userName}.`,
+    `Action: ${entry.id} (${entry.tier} risk). Target: ${entityLabel(entry)} ${target.label}${recordName(record)}.`,
+    ...(extras.lines ?? []),
+    ...lines,
+  ].join("\n");
+
+  const confirmationId = newActionId();
+  const now = nowMsOf(deps);
   await deps.store.create({
-    id,
+    id: confirmationId,
     tokenId: deps.tokenId,
     userId: deps.userId,
-    kind,
-    payload: { code: proposal.code, body: proposal.body, ...(proposal.seen ? { seen: proposal.seen } : {}) },
-    summary: proposal.summary,
+    kind: entry.id,
+    tier: storableTier(entry),
+    // before / after ride along whole, for the approval screen.
+    payload: { path, params: target.params, label: target.label, body, before, after, ...(record && entry.kind !== "create" ? { seen: seenFields(entry, record, body) } : {}) },
+    summary,
     expiresAt: new Date(now + ACTION_TTL_MS).toISOString(),
   });
-  return { ok: true, confirmationId: id, summary: proposal.summary, warnings: proposal.warnings, target: proposal.target, expiresInMinutes: ACTION_TTL_MS / 60_000 };
+  return { ok: true, confirmationId, action: entry.id, tier: entry.tier, target: targetName, summary, before, after, warnings, expiresInMinutes: ACTION_TTL_MS / 60_000, approval: entry.tier === "high" ? "in_app" : "chat" };
 }
 
-export function describeWriteOutcome(kind: WriteAction, code: string, reply: Reply, origin: string): { ok: boolean; text: string } {
-  if (reply.status >= 200 && reply.status < 300) {
-    if (kind === "ticket") {
-      const createdCode = asText(asRecord(reply.body).code);
-      return { ok: true, text: `Done: ticket ${createdCode} created. ${createdCode ? ticketLink(origin, createdCode) : ""}`.trim() };
-    }
-    return { ok: true, text: `Done: ${kind === "ticket_comment" ? "comment added to" : "updated"} ${code}. ${ticketLink(origin, code)}` };
+const SECRET_FIELD = /password|secret|token|api_?key/i;
+
+// Every level, arrays included: a password nested in { user: { password } } or [{ token }] is hidden too.
+export function redactDeep(node: unknown, depth = 0): unknown {
+  if (depth > 40) return null;
+  if (Array.isArray(node)) return node.map((element) => redactDeep(element, depth + 1));
+  if (node && typeof node === "object") {
+    return Object.fromEntries(Object.entries(node as UnknownRecord).map(([key, child]) => [key, SECRET_FIELD.test(key) ? "(not shown: see the hub)" : redactDeep(child, depth + 1)]));
   }
-  if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the hub refused: ${errText(reply.body, reply.status)}` };
-  if (reply.status === 404) return { ok: false, text: `Not done - ticket ${code} was not found.` };
-  return { ok: false, text: `Not done - the hub answered: ${errText(reply.body, reply.status)}` };
+  return node;
+}
+
+export const redactedReply = (body: unknown): UnknownRecord => asRecord(redactDeep(asRecord(body)));
+
+function describeWrite(entry: CatalogEntry, label: string, reply: Reply): { ok: boolean; text: string } {
+  if (reply.status >= 200 && reply.status < 300) {
+    const created = asRecord(reply.body);
+    const createdName = asText(created.code ?? created.id ?? asRecord(created[entry.entity]).id);
+    return { ok: true, text: `Done: ${entry.id} on ${entityLabel(entry)} ${entry.kind === "create" && createdName ? createdName : label}.` };
+  }
+  if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the hub refused: ${readErrorText(reply.body, reply.status)}` };
+  if (reply.status === 404) return { ok: false, text: `Not done - ${entityLabel(entry)} ${label} was not found.` };
+  return { ok: false, text: `Not done - the hub answered: ${readErrorText(reply.body, reply.status)}` };
 }
 
 export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
   const confirmationId = asText(raw).trim();
   let target = `confirm:${confirmationId.slice(0, 40)}`;
   const fail = (text: string, status: number): Outcome => ({ ok: false, text, status, target });
-  if (!ACTION_ID.test(confirmationId)) return fail("Give the confirmationId from the propose_… tool.", 400);
-  const now = deps.now?.() ?? Date.now();
+  if (!ACTION_ID.test(confirmationId)) return fail("Give the confirmationId from propose_change or a propose_… tool.", 400);
+  const now = nowMsOf(deps);
   const nowIso = new Date(now).toISOString();
-  const switches = await deps.store.switches();
-  if (!switches.main) return fail(ACTIONS_OFF_MESSAGE, 403);
-  if ((await deps.store.confirmedSince(deps.userId, myDayStartIso(now))) >= ACTIONS_PER_DAY) {
-    return fail(`You have reached today's limit of ${ACTIONS_PER_DAY} AI actions. Do it in the hub instead, or try again tomorrow.`, 429);
+  const gone = "That confirmation is unknown, already used, cancelled, expired (10 minutes) or not yours. Propose it again.";
+  const pending = await deps.store.peek(confirmationId, deps.tokenId, deps.userId, nowIso);
+  if (!pending) {
+    const switches = await deps.store.switches();
+    return fail(switches.main ? gone : 'AI actions are switched off. An admin must turn on "Allow AI actions" on the AI Connector page.', switches.main ? 404 : 403);
   }
-  const peekedKind = await deps.store.peekKind(confirmationId, deps.tokenId, deps.userId, nowIso);
-  if (peekedKind && !switches[peekedKind]) return fail(actionOffMessage(peekedKind), 403);
-  const pendingAction = await deps.store.claim(confirmationId, deps.tokenId, deps.userId, nowIso);
-  if (!pendingAction) return fail("That confirmation is unknown, already used, cancelled, expired (10 minutes) or not yours. Propose it again.", 404);
-  if (!switches[pendingAction.kind]) {
-    await deps.store.finish(confirmationId, 403, "switched off");
-    return fail(actionOffMessage(pendingAction.kind), 403);
+  const entry = catalogEntry(pending.kind);
+  if (!entry || entry.tier === "excluded") {
+    await deps.store.finish(confirmationId, 400, "not in the write catalog");
+    return fail("Not done - that action is not in the AI connector's write catalog.", 400);
   }
-  const code = asText(pendingAction.payload.code);
-  const body = asRecord(pendingAction.payload.body);
-  target = `${pendingAction.kind}:${code || asText(body.system_code)}`;
-  const route = allowlistedAction(pendingAction.kind, code);
-  if (!route || !actionBodyAllowed(pendingAction.kind, body)) {
+  // A proposal made before the rule, or a row changed in the database, is refused again here.
+  const neverDelete = isDeleteEntry(entry) ? `Not done: ${NEVER_DELETE_REASON}.` : neverDeleteRefusal(entry.method, asText(pending.payload.path), pending.payload.body);
+  if (neverDelete) {
+    await deps.store.finish(confirmationId, 403, "never delete");
+    return fail(neverDelete, 403);
+  }
+  const label = asText(pending.payload.label);
+  target = `${entry.id}:${label}`;
+  const switchOff = switchRefusal(entry, await deps.store.switches());
+  if (switchOff) return fail(switchOff, 403);
+  if (!holdsNeeds(deps.perms, entry.needs)) return fail(`Not available to your role: ${entry.id} needs a permission you no longer have.`, 403);
+
+  // High risk is never carried out from the chat: it waits for the person's own click in the hub. No code or phrase
+  // comes back here, so the AI app cannot approve it on its own.
+  if (entry.tier === "high") {
+    const until = new Date(now + APPROVAL_TTL_MS).toISOString();
+    if (!pending.firstConfirmedAt) {
+      // Lost to a cancel, an expiry or a second confirm in the same instant: say so, never "go and approve it".
+      if (!(await deps.store.markAwaiting(confirmationId, deps.tokenId, deps.userId, nowIso, until))) return fail(gone, 404);
+      await deps.audit({
+        entity: entry.entity,
+        entityId: label,
+        action: "ai_proposed",
+        before: null,
+        after: { actionId: entry.id, confirmationId, waitingUntil: until },
+        note: `AI connector proposed ${entry.id} (high risk); waiting for approval in the hub`,
+      });
+    }
+    return {
+      ok: true,
+      status: 202,
+      target,
+      text: `Not done yet, and nothing was changed: ${entry.id} is high risk, so it is never carried out from the chat. ${deps.userName} must open the hub (${deps.origin}${APPROVALS_PAGE}: AI Connector > Waiting for your approval) and click Approve within ${APPROVAL_TTL_MS / 3_600_000} hours. Reject, or letting it lapse, changes nothing.`,
+      details: { awaitingApproval: true, where: `${deps.origin}${APPROVALS_PAGE}` },
+    };
+  }
+
+  // The daily limit is checked only inside the claim (claimSql): one atomic step, no separate count first.
+  const claimed = await claimWithLimit(deps, confirmationId, entry, { by: "connector", tokenId: deps.tokenId }, now);
+  if (!claimed.ok) return fail(claimed.reason === "gone" ? gone : claimed.text, claimed.status);
+  return runClaimed(deps, confirmationId, entry, claimed.row, now, `AI connector: ${entry.id}, confirmation ${confirmationId}`);
+}
+
+async function claimWithLimit(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, mode: ClaimMode, now: number): Promise<{ ok: true; row: PendingRow } | { ok: false; reason: "gone" | "limit" | "down"; text: string; status: number }> {
+  let claim: ClaimResult;
+  try {
+    claim = await deps.store.claim(confirmationId, deps.userId, mode, new Date(now).toISOString(), writeSlots(deps.userId, storableTier(entry), now));
+  } catch (error) {
+    console.error("[mcp] claim / write limiter failed:", error);
+    return { ok: false, reason: "down", text: "Not done - the AI connector could not check today's action limit just now. Try again in a minute.", status: 503 };
+  }
+  if (claim.ok) return claim;
+  if (claim.reason === "gone") return { ok: false, reason: "gone", text: "", status: 404 };
+  return { ok: false, reason: "limit", text: writeSlotRefusal(storableTier(entry), claim.fullSlot) ?? "Daily limit reached.", status: 429 };
+}
+
+// The one call, for a proposal already claimed (by the connector, or by the person's Approve in the hub).
+async function runClaimed(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, claimed: PendingRow, now: number, note: string): Promise<Outcome> {
+  const label = asText(claimed.payload.label);
+  const target = `${entry.id}:${label}`;
+  const fail = (text: string, status: number): Outcome => ({ ok: false, text, status, target });
+  const params = Object.fromEntries(Object.entries(asRecord(claimed.payload.params)).map(([key, paramValue]) => [key, asText(paramValue)]));
+  const body = asRecord(claimed.payload.body);
+  const path = fillPath(entry, params);
+  if (!path || path !== asText(claimed.payload.path) || !checkChanges(entry, body).ok) {
     await deps.store.finish(confirmationId, 400, "blocked by the write fence");
-    return { ok: false, text: "Not done - the request was blocked by the AI connector's write fence.", status: 400, target };
+    return fail("Not done - the request was blocked by the AI connector's write fence.", 400);
   }
-  if (pendingAction.kind === "ticket_update" && pendingAction.payload.seen) {
-    const seen = asRecord(pendingAction.payload.seen);
-    const ticketRead = await readTicket(deps, code);
-    if (!ticketRead.ok) {
-      await deps.store.finish(confirmationId, ticketRead.status, "re-read refused");
-      return { ok: false, text: `Not done - ${ticketRead.text}`, status: ticketRead.status, target };
+
+  const targetOf: Target = { params, label };
+  let before: UnknownRecord | null = null;
+  if (entry.read && entry.kind !== "create") {
+    const fresh = await readRecord(deps, entry, targetOf);
+    if (!fresh.ok) {
+      await deps.store.finish(confirmationId, fresh.status, "re-read refused");
+      return fail(`Not done - ${fresh.text}`, fresh.status);
     }
-    const nowAssignee = ticketRead.t.assigneeId === null || ticketRead.t.assigneeId === undefined ? null : Number(ticketRead.t.assigneeId);
-    if (asText(ticketRead.t.status) !== asText(seen.status) || nowAssignee !== (seen.assigneeId === null ? null : Number(seen.assigneeId))) {
-      await deps.store.finish(confirmationId, 409, "changed since proposal");
-      return { ok: false, text: `Not done - ${code} was changed by someone since the summary was shown. Look at it again and propose the change again.`, status: 409, target };
+    const keptNow = keepChildren(entry.id, body, await childrenOnFile(deps, entry, params, fresh.record));
+    if (!keptNow.ok || !isSameValue(keptNow.body, body)) {
+      await deps.store.finish(confirmationId, 403, "never delete");
+      return fail(keptNow.ok ? `Not done: ${NEVER_DELETE_REASON} (rows were added since the proposal; propose it again).` : keptNow.refusal, 403);
+    }
+    const seen = asRecord(claimed.payload.seen);
+    before = fresh.record ? seenFields(entry, fresh.record, body) : null;
+    const changed = Object.keys(seen).filter((key) => !isSameValue(seen[key], fresh.record?.[key]));
+    if (changed.length) {
+      await deps.store.finish(confirmationId, 409, `changed since proposal: ${changed.join(", ")}`);
+      return fail(`Not done - ${entityLabel(entry)} ${label} was changed by someone since the summary was shown (${changed.join(", ")}). Look at it again and propose the change again.`, 409);
     }
   }
+
   let writeReply: Reply;
   try {
-    writeReply = await deps.write(confirmationId, { method: route.method, path: route.path, body });
+    writeReply = await deps.write(confirmationId, { method: entry.method, path, body });
   } catch (error) {
     writeReply = { status: 502, body: { error: error instanceof Error ? error.message : String(error) } };
   }
-  const written = describeWriteOutcome(pendingAction.kind, code, writeReply, deps.origin);
-  await deps.store.finish(confirmationId, writeReply.status, written.ok ? "done" : clip(written.text, 200));
-  if (pendingAction.kind === "ticket" && written.ok) target = `ticket:${asText(asRecord(writeReply.body).code) || asText(body.system_code)}`;
-  return { ok: written.ok, text: written.text, status: writeReply.status, target };
+  const written = describeWrite(entry, label, writeReply);
+  if (!written.ok) {
+    await deps.store.finish(confirmationId, writeReply.status, written.text);
+    return { ok: false, text: written.text, status: writeReply.status, target };
+  }
+
+  let after: UnknownRecord | "deleted" = "deleted";
+  if (entry.kind === "create") after = redactedReply(writeReply.body);
+  else if (entry.kind !== "delete" && entry.read) {
+    const reread = await readRecord(deps, entry, targetOf);
+    after = reread.ok && reread.record ? seenFields(entry, reread.record, body) : redactedReply(writeReply.body);
+  } else if (entry.kind !== "delete") after = { ...body, reply: redactedReply(writeReply.body) };
+  // A create's audit row names the record the route made, not "new"; without an id in the reply, the status says what the route answered.
+  // A create under a target (a comment on a ticket) keeps naming the target, and the new id rides along in after.
+  const createdId = entry.kind === "create" ? createdIdOf(writeReply.body) : null;
+  const ownRecord = paramNames(entry.path).length === 0;
+  const trail = { confirmationId, actionId: entry.id, ...(entry.kind === "create" ? { responseStatus: writeReply.status, ...(createdId ? { createdId } : {}) } : {}) };
+  await deps.audit({
+    entity: entry.entity,
+    entityId: ownRecord && createdId ? createdId : label,
+    action: entry.id,
+    before,
+    after: after === "deleted" ? { deleted: true, ...trail } : { ...after, ...trail },
+    note,
+  });
+  await deps.store.finish(confirmationId, writeReply.status, "done");
+  return { ok: true, text: written.text, status: writeReply.status, target, details: { action: entry.id, tier: entry.tier, before, after, routeReply: redactedReply(writeReply.body) } };
+}
+
+// The person's Approve in the hub's own screen (their normal session, never the connector token): only the person who
+// proposed it, only while it waits, once. The write goes through the route as them, with the same stale check.
+export async function approveAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
+  const confirmationId = asText(raw).trim();
+  const fail = (text: string, status: number): Outcome => ({ ok: false, text, status, target: `approve:${confirmationId.slice(0, 40)}` });
+  if (!ACTION_ID.test(confirmationId)) return fail("Unknown AI action.", 400);
+  const now = nowMsOf(deps);
+  const pending = await deps.store.peekAwaiting(confirmationId, deps.userId, new Date(now).toISOString());
+  const gone = "This AI action is not waiting for your approval: it was already approved or rejected, it lapsed, or someone else proposed it.";
+  if (!pending) return fail(gone, 404);
+  const entry = catalogEntry(pending.kind);
+  if (!entry || entry.tier !== "high") return fail("This action is not one that can be approved here.", 400);
+  const neverDelete = isDeleteEntry(entry) ? `Not done: ${NEVER_DELETE_REASON}.` : neverDeleteRefusal(entry.method, asText(pending.payload.path), pending.payload.body);
+  if (neverDelete) return fail(neverDelete, 403);
+  const switchOff = switchRefusal(entry, await deps.store.switches());
+  if (switchOff) return fail(switchOff, 403);
+  if (!holdsNeeds(deps.perms, entry.needs)) return fail(`You no longer have the permission ${entry.id} needs.`, 403);
+  const claimed = await claimWithLimit(deps, confirmationId, entry, { by: "app" }, now);
+  if (!claimed.ok) return fail(claimed.reason === "gone" ? gone : claimed.text, claimed.status);
+  const label = asText(claimed.row.payload.label);
+  await deps.audit({ entity: entry.entity, entityId: label, action: "ai_approved", before: null, after: { actionId: entry.id, confirmationId }, note: `Approved in the hub by ${deps.userName}` });
+  return runClaimed(deps, confirmationId, entry, claimed.row, now, `AI connector proposal ${confirmationId} (${entry.id}), approved in the hub by ${deps.userName}`);
+}
+
+export async function rejectAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
+  const confirmationId = asText(raw).trim();
+  const target = `reject:${confirmationId.slice(0, 40)}`;
+  if (!ACTION_ID.test(confirmationId)) return { ok: false, text: "Unknown AI action.", status: 400, target };
+  const rejected = await deps.store.reject(confirmationId, deps.userId, new Date(nowMsOf(deps)).toISOString());
+  if (!rejected) return { ok: false, text: "This AI action is not waiting for your approval.", status: 404, target };
+  const entry = catalogEntry(rejected.kind);
+  await deps.audit({ entity: entry?.entity ?? "ai_action", entityId: confirmationId, action: "ai_rejected", before: null, after: { actionId: rejected.kind, confirmationId }, note: `Rejected in the hub by ${deps.userName}; nothing was changed` });
+  return { ok: true, text: "Rejected. Nothing was changed.", status: 200, target };
+}
+
+const ID_KEYS = ["code", "id", "key"] as const;
+
+// Create routes answer in a few shapes: { code }, { id }, { ids: [..] } (a repeating meeting) or the record under a name ({ ticket: { code } }).
+export function createdIdOf(replyBody: unknown): string | null {
+  const reply = asRecord(replyBody);
+  for (const key of ID_KEYS) {
+    const value = reply[key];
+    if ((typeof value === "string" && value) || typeof value === "number") return String(value);
+  }
+  if (Array.isArray(reply.ids) && reply.ids.length) return reply.ids.map((replyId) => asText(replyId)).join(",");
+  for (const nested of Object.values(reply)) {
+    if (!nested || typeof nested !== "object" || Array.isArray(nested)) continue;
+    const found = createdIdOf(Object.fromEntries(ID_KEYS.map((key) => [key, asRecord(nested)[key]])));
+    if (found) return found;
+  }
+  return null;
 }
 
 export async function cancelAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
   const confirmationId = asText(raw).trim();
   const target = `cancel:${confirmationId.slice(0, 40)}`;
-  if (!ACTION_ID.test(confirmationId)) return { ok: false, text: "Give the confirmationId from the propose_… tool.", status: 400, target };
-  const done = await deps.store.cancel(confirmationId, deps.tokenId, deps.userId, new Date(deps.now?.() ?? Date.now()).toISOString());
+  if (!ACTION_ID.test(confirmationId)) return { ok: false, text: "Give the confirmationId from propose_change or a propose_… tool.", status: 400, target };
+  const done = await deps.store.cancel(confirmationId, deps.tokenId, deps.userId, new Date(nowMsOf(deps)).toISOString());
   return done
     ? { ok: true, text: "Cancelled. Nothing was changed.", status: 200, target }
     : { ok: false, text: "Nothing to cancel: that confirmation is unknown, already used or cancelled, or not yours.", status: 404, target };
 }
 
-const W = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const ASK =
-  "Nothing is changed yet: it returns a summary and a confirmationId. Show this summary to the person word for word and ask them to confirm. Only call confirm_action after they explicitly say yes; otherwise call cancel_action.";
+export const canActAtAll = (perms: readonly string[], switches: WriteSwitches): boolean => WRITE_CATALOG.some((entry) => mayAct(entry, perms, switches));
 
-export const ACTION_TOOLS = [
-  {
-    name: "propose_ticket",
-    title: "Prepare a new IT ticket",
-    description: `Prepare a new IT ticket, logged by the signed-in person (like the hub's New ticket button). ${ASK}`,
-    inputSchema: {
-      type: "object",
-      properties: {
-        system: { type: "string", description: "System code the ticket is for, e.g. HC, HK" },
-        title: { type: "string", description: `Short title, up to ${MAX_TITLE} characters` },
-        description: { type: "string", description: "What happened / what is needed" },
-        priority: { type: "string", enum: [...TICKET_PRIORITIES], description: "Default medium" },
-        type: { type: "string", enum: [...TICKET_TYPES], description: "Default bug" },
-        reporterName: { type: "string", description: "Who reported it. Default: the signed-in person" },
-      },
-      required: ["system", "title"],
-      additionalProperties: false,
-    },
-    annotations: W,
-  },
-  {
-    name: "propose_ticket_comment",
-    title: "Prepare a ticket comment",
-    description: `Prepare a comment on a ticket as the signed-in person. Internal (IT only) by default; public means the reporter sees it. ${ASK}`,
-    inputSchema: {
-      type: "object",
-      properties: {
-        code: { type: "string", description: "Ticket code, e.g. HC-0042" },
-        body: { type: "string", description: "The comment text" },
-        visibility: { type: "string", enum: ["internal", "public"], description: "Default internal" },
-      },
-      required: ["code", "body"],
-      additionalProperties: false,
-    },
-    annotations: W,
-  },
-  {
-    name: "propose_ticket_update",
-    title: "Prepare an assignment or status change",
-    description: `Prepare assigning a ticket and / or changing its status (including closing it), as the ticket page's Assignee picker and Status button do. Refused at confirm if the ticket changed in between. ${ASK}`,
-    inputSchema: {
-      type: "object",
-      properties: {
-        code: { type: "string", description: "Ticket code, e.g. HC-0042" },
-        status: { type: "string", enum: [...TICKET_STATUSES], description: "New status (closed = close it)" },
-        assignee: { type: "string", description: "me, none (unassign), a person's name or a hub user id" },
-      },
-      required: ["code"],
-      additionalProperties: false,
-    },
-    annotations: W,
-  },
-  {
-    name: "confirm_action",
-    title: "Confirm a prepared action",
-    description: "Carry out an action prepared by a propose_… tool, ONLY after the person saw its summary and explicitly said yes. Single use, valid 10 minutes.",
-    inputSchema: { type: "object", properties: { confirmationId: { type: "string" } }, required: ["confirmationId"], additionalProperties: false },
-    annotations: W,
-  },
-  {
-    name: "cancel_action",
-    title: "Cancel a prepared action",
-    description: "Drop an action prepared by a propose_… tool (the person said no or wants changes). Nothing is changed.",
-    inputSchema: { type: "object", properties: { confirmationId: { type: "string" } }, required: ["confirmationId"], additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  },
-];
+const describeNeeds = (entry: CatalogEntry) => (entry.needs ? entry.needs.map((group) => group.join(" + ")).join(" or ") : "any signed-in person");
+
+// What this person can do now: their permissions and the switches; the modules that are off say which switch to ask for.
+export function listWriteActions(perms: readonly string[], switches: WriteSwitches, module: unknown, wrapperFor: Record<string, string>): UnknownRecord {
+  const wanted = asText(module).trim();
+  if (wanted && !WRITE_MODULES.includes(wanted)) return { error: `Unknown module "${clip(wanted, 40)}". Modules: ${WRITE_MODULES.join(", ")}.` };
+  const modules = wanted ? [wanted] : [...WRITE_MODULES];
+  const actions = WRITE_CATALOG.filter((entry) => modules.includes(entry.module) && mayAct(entry, perms, switches)).map((entry) => ({
+    action_id: entry.id,
+    module: entry.module,
+    tier: entry.tier,
+    what: entry.summary,
+    method: entry.method,
+    target: paramNames(entry.path),
+    fields: Object.fromEntries(Object.entries(entry.body ?? {}).map(([key, spec]) => [key, `${spec.type}${spec.options ? ` (${spec.options.join(" | ")})` : ""}${spec.required ? ", required" : ""}${spec.nullable ? ", may be null" : ""}`])),
+    ...(wrapperFor[entry.id] ? { tool: wrapperFor[entry.id] } : {}),
+  }));
+  const switchedOff = modules
+    .map((name) => ({ module: name, label: MODULE_LABELS[name] ?? name, entries: WRITE_CATALOG.filter((entry) => entry.module === name && entry.tier !== "excluded" && holdsNeeds(perms, entry.needs)) }))
+    .filter((group) => group.entries.length && group.entries.every((entry) => !mayAct(entry, perms, switches)))
+    .map((group) => ({ module: group.module, label: group.label, ask: group.entries.map((entry) => switchRefusal(entry, switches)).find(Boolean) }));
+  const notPermitted = WRITE_CATALOG.filter((entry) => modules.includes(entry.module) && entry.tier !== "excluded" && !holdsNeeds(perms, entry.needs)).map((entry) => ({ action_id: entry.id, needs: describeNeeds(entry) }));
+  return {
+    actions,
+    switchedOff,
+    notPermitted: notPermitted.slice(0, 60),
+    how: "Use a propose_… tool when one fits, otherwise propose_change {action_id, target, changes}. Nothing changes until the person says yes and you call confirm_action. A high-risk action is never carried out from the chat: after confirm_action it waits for the person's Approve in the hub.",
+    limits: { perDay: WRITE_LIMITS.normal, highRiskPerDay: WRITE_LIMITS.high, confirmMinutes: ACTION_TTL_MS / 60_000 },
+  };
+}

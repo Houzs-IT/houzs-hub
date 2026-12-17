@@ -82,6 +82,9 @@ export const userRoles = pgTable(
   (table) => [primaryKey({ columns: [table.userId, table.roleKey] })],
 );
 
+// A calling system's structured report, e.g. an AI connector's wrong-answer details; 8 KB at most.
+export type TicketMeta = Record<string, unknown>;
+
 export const tickets = pgTable("tickets", {
   id: id(),
   code: text("code").notNull(),
@@ -112,6 +115,9 @@ export const tickets = pgTable("tickets", {
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
   boardRank: integer("board_rank"),
+  meta: jsonb("meta").$type<TicketMeta>(),
+  sourceKind: text("source_kind"),
+  idempotencyKey: text("idempotency_key"),
 });
 
 export const ticketEvents = pgTable("ticket_events", {

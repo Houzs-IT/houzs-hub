@@ -5,6 +5,7 @@ import { BILLING_SYSTEM_CODES, CHARGE_BILLED, CHARGE_STATUSES, CURRENCIES } from
 import { need } from "../../middleware/dev-auth";
 import { nowIso } from "../../services/tickets";
 import type { DevApp } from "../../types";
+import { audit, auditMany } from "../../services/audit";
 import { DATE_RE, chargeOut, lineOut, stamp, text, type Body, type Read, type Split } from "./billing-shared";
 
 const charges = new Hono<DevApp>();
@@ -115,6 +116,7 @@ charges.post("/lines", need("billing_edit"), async (c) => {
     .insert(statementLinesTable)
     .values({ ...(parsedLine as object), txnDate: parsedLine.txnDate as string, amountMyr: parsedLine.amountMyr as string, createdAt: nowIso(), ...stamp(c) })
     .returning();
+  await audit(c, { entity: "statement_line", entityId: row!.id, action: "create", after: lineOut(row!) });
   return c.json({ line: lineOut(row!) }, 201);
 });
 
@@ -130,6 +132,7 @@ charges.post("/lines/bulk", need("billing_edit"), async (c) => {
     rows.push({ ...(parsedLine as object), txnDate: parsedLine.txnDate as string, amountMyr: parsedLine.amountMyr as string, createdAt: nowIso(), ...stamp(c) });
   }
   const inserted = await c.get("db").insert(statementLinesTable).values(rows).returning();
+  await auditMany(c, inserted.map((line) => ({ entity: "statement_line", entityId: line.id, action: "create", after: lineOut(line), note: "Pasted in with others" })));
   return c.json({ lines: inserted.map(lineOut) }, 201);
 });
 
@@ -138,16 +141,19 @@ charges.patch("/lines/:id", need("billing_edit"), async (c) => {
   if (!Number.isInteger(id)) return c.json({ error: "Line not found" }, 404);
   const parsedLine = readLine((await c.req.json().catch(() => ({}))) as Body, false);
   if (typeof parsedLine === "string") return c.json({ error: parsedLine }, 400);
+  const [before] = await c.get("db").select().from(statementLinesTable).where(eq(statementLinesTable.id, id));
   const [row] = await c.get("db").update(statementLinesTable).set({ ...parsedLine, ...stamp(c) }).where(eq(statementLinesTable.id, id)).returning();
   if (!row) return c.json({ error: "Line not found" }, 404);
+  await audit(c, { entity: "statement_line", entityId: id, action: "update", before, after: row });
   return c.json({ line: lineOut(row) });
 });
 
 charges.delete("/lines/:id", need("billing_edit"), async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "Line not found" }, 404);
-  const deleted = await c.get("db").delete(statementLinesTable).where(eq(statementLinesTable.id, id)).returning({ id: statementLinesTable.id });
+  const deleted = await c.get("db").delete(statementLinesTable).where(eq(statementLinesTable.id, id)).returning();
   if (deleted.length === 0) return c.json({ error: "Line not found" }, 404);
+  await audit(c, { entity: "statement_line", entityId: id, action: "delete", before: lineOut(deleted[0]) });
   return c.json({ ok: true });
 });
 
@@ -158,6 +164,11 @@ async function withSplits(tx: Tx, row: typeof chargesTable.$inferSelect, splits:
     if (splits.length) await tx.insert(chargeSplitsTable).values(splits.map((s) => ({ chargeId: row.id, systemCode: s.systemCode, percent: s.percent.toFixed(2) })));
   }
   return chargeOut(row, await tx.select().from(chargeSplitsTable).where(eq(chargeSplitsTable.chargeId, row.id)));
+}
+
+async function loadCharge(db: DB, id: number) {
+  const [row] = await db.select().from(chargesTable).where(eq(chargesTable.id, id));
+  return row ? chargeOut(row, await db.select().from(chargeSplitsTable).where(eq(chargeSplitsTable.chargeId, id))) : null;
 }
 
 charges.post("/charges", need("billing_edit"), async (c) => {
@@ -172,6 +183,7 @@ charges.post("/charges", need("billing_edit"), async (c) => {
       .returning();
     return withSplits(tx, row!, splits);
   });
+  await audit(c, { entity: "charge", entityId: charge.id, action: "create", after: charge });
   return c.json({ charge }, 201);
 });
 
@@ -181,19 +193,23 @@ charges.patch("/charges/:id", need("billing_edit"), async (c) => {
   const parsedCharge = readCharge((await c.req.json().catch(() => ({}))) as Body, false);
   if (typeof parsedCharge === "string") return c.json({ error: parsedCharge }, 400);
   const { splits, ...fields } = parsedCharge as Record<string, unknown> & { splits?: Split[] };
+  const before = await loadCharge(c.get("db"), id);
   const charge = await c.get("db").transaction(async (tx) => {
     const [row] = await tx.update(chargesTable).set({ ...fields, ...stamp(c) }).where(eq(chargesTable.id, id)).returning();
     return row ? withSplits(tx, row, splits) : null;
   });
   if (!charge) return c.json({ error: "Charge not found" }, 404);
+  await audit(c, { entity: "charge", entityId: id, action: "update", before, after: charge });
   return c.json({ charge });
 });
 
 charges.delete("/charges/:id", need("billing_edit"), async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "Charge not found" }, 404);
+  const before = await loadCharge(c.get("db"), id);
   const deleted = await c.get("db").delete(chargesTable).where(eq(chargesTable.id, id)).returning({ id: chargesTable.id });
   if (deleted.length === 0) return c.json({ error: "Charge not found" }, 404);
+  await audit(c, { entity: "charge", entityId: id, action: "delete", before });
   return c.json({ ok: true });
 });
 

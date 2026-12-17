@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { mcpDbOf } from "../../services/mcp/db";
 import { forgetVerified } from "../../services/mcp/inner";
 import {
+  appIdentity,
   appLabel,
   createCode,
   getAuthRequest,
@@ -11,9 +12,12 @@ import {
   randomToken,
   revokeToken,
   takeAuthRequest,
+  LOCAL_APP_LABEL,
 } from "../../services/mcp/store";
 import { isMcpAdmin } from "./connector";
-import dashboardRoute from "./admin-dashboard";
+import dashboardRoute, { INTERNAL_CLIENT_SQL_LIST } from "./admin-dashboard";
+import switchHistoryRoute from "./admin-switch-history";
+import approvalsRoute from "./approvals";
 import { connectorUrl, iso, readText, type HonoEnv } from "./admin-shared";
 
 const app = new Hono<HonoEnv>();
@@ -23,6 +27,8 @@ app.use("*", async (c, next) => {
   await next();
 });
 
+app.route("/approvals", approvalsRoute);
+
 app.get("/me", async (c) => {
   const user = c.get("user");
   const db = mcpDbOf(c.get("db"));
@@ -31,9 +37,9 @@ app.get("/me", async (c) => {
   const pending = await db.prepare("SELECT id, created_at FROM mcp_access_requests WHERE user_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<Record<string, unknown>>();
   const apps = await db
     .prepare(
-      `SELECT t.id, t.created_at, t.last_used_at, cl.client_name
+      `SELECT t.id, t.created_at, t.last_used_at, cl.client_name, cl.redirect_uris
          FROM mcp_tokens t LEFT JOIN mcp_oauth_clients cl ON cl.client_id = t.client_id
-        WHERE t.user_id = ? AND t.revoked_at IS NULL AND t.refresh_expires_at > ? AND t.client_id NOT IN ('mcpc_leak_check', 'mcpc_morning_brief')
+        WHERE t.user_id = ? AND t.revoked_at IS NULL AND t.refresh_expires_at > ? AND t.client_id NOT IN (${INTERNAL_CLIENT_SQL_LIST})
         ORDER BY t.created_at DESC`,
     )
     .bind(user.id, new Date().toISOString())
@@ -43,7 +49,7 @@ app.get("/me", async (c) => {
     isAdmin: admin,
     pendingRequest: pending ? { id: readText(pending, "id"), createdAt: iso(pending.created_at) } : null,
     connectorUrl: connectorUrl(c),
-    apps: apps.results.map((row) => ({ tokenId: readText(row, "id"), app: appLabel(readText(row, "client_name")), connectedAt: iso(row.created_at), lastUsedAt: iso(row.last_used_at) })),
+    apps: apps.results.map((row) => ({ tokenId: readText(row, "id"), app: appLabel(readText(row, "client_name"), readText(row, "redirect_uris")), connectedAt: iso(row.created_at), lastUsedAt: iso(row.last_used_at) })),
   });
 });
 
@@ -81,9 +87,13 @@ app.get("/consent/:id", async (c) => {
   if (!req) return c.json({ error: "This connect request has expired. Start again from the AI app." }, 404);
   const oauthClient = await getClient(mcpDbOf(c.get("db")), req.clientId);
   const user = c.get("user");
+  const identity = appIdentity(oauthClient?.redirectUris ?? [], oauthClient?.clientName ?? "");
   return c.json({
-    app: appLabel(oauthClient?.clientName ?? ""),
-    clientName: oauthClient?.clientName ?? "AI app",
+    app: identity.label,
+    verified: identity.verified,
+    local: identity.label === LOCAL_APP_LABEL,
+    // Shown only beside the warning for an unverified app, as what it says about itself.
+    clientName: identity.claimedName,
     redirectHost: (() => {
       try {
         return new URL(req.redirectUri).host;
@@ -117,6 +127,7 @@ app.post("/consent/:id", async (c) => {
 });
 
 app.route("/", dashboardRoute);
+app.route("/", switchHistoryRoute);
 
 export { analyseBody, type LeakRow } from "./admin-dashboard";
 

@@ -32,7 +32,7 @@ function Button({ variant = "primary", icon, className, children, ...rest }: Rea
   );
 }
 
-type Consent = { app: string; clientName: string; redirectHost: string; user: { name: string; email: string }; allowed: boolean };
+type Consent = { app: string; verified: boolean; local?: boolean; clientName: string; redirectHost: string; user: { name: string; email: string }; allowed: boolean };
 
 const errText = (error: unknown): string => {
   const message = error instanceof Error ? error.message : String(error);
@@ -129,11 +129,20 @@ export default function AiConnectPage() {
             <p className="mb-4 text-sm text-ink-subtle">
               Signed in as <b className="text-ink">{consent.user.name}</b>
             </p>
+            {!consent.verified && (
+              <div role="alert" className="mb-4 rounded-lg border border-err/40 bg-err-bg p-3 text-sm text-err">
+                {consent.local ? (
+                  <>The hub cannot check this app: it runs on your own computer (for example Claude Code){consent.clientName ? <> and calls itself &quot;{consent.clientName}&quot;</> : null}, and any program there could ask the same. Only allow it if you just started connecting it yourself; otherwise press Cancel.</>
+                ) : (
+                  <>The hub does not know this app. It is not Claude or ChatGPT{consent.clientName ? <>, though it calls itself &quot;{consent.clientName}&quot;</> : null}. Only allow it if IT told you to; otherwise press Cancel.</>
+                )}
+              </div>
+            )}
             <ul className="mb-6 space-y-3 text-sm text-ink-subtle">
               <li className="flex gap-2.5">
                 <Check size={18} className="mt-0.5 shrink-0 text-synced" aria-hidden="true" />
                 <span>
-                  <b className="text-ink">Looks things up; changes only with your yes.</b> If your admin has turned on AI actions, it can prepare a new ticket, a comment, or an assignment / status change, and does it only after you confirm. It can never delete anything.
+                  <b className="text-ink">Looks things up; changes only with your yes.</b> If your admin has turned on AI actions, it can prepare a change you could make yourself in the hub (a ticket, a comment, a status, a meeting) and does it only after you confirm. Deletes, cancels and other high-risk changes are never done from the chat: they wait on the hub's AI Connector page until you click Approve there, and only if your admin allowed them.
                 </span>
               </li>
               <li className="flex gap-2.5">

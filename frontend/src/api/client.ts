@@ -234,6 +234,9 @@ export type TicketEvent = {
   attachments: Attachment[];
 };
 
+// A calling system's structured report, e.g. an AI connector wrong-answer report. Seen by IT only.
+export type TicketMeta = Record<string, unknown>;
+
 export type TicketFull = {
   id: number;
   code: string;
@@ -255,6 +258,8 @@ export type TicketFull = {
   module: string | null;
   userAgent: string | null;
   appVersion: string | null;
+  meta: TicketMeta | null;
+  sourceKind: string | null;
   assigneeId: number | null;
   pickedUpAt: string | null;
   resolvedAt: string | null;

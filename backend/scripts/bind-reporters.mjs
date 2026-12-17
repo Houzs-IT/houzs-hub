@@ -22,7 +22,7 @@ try {
     SELECT reporter_external_id AS key, count(*)::int AS ticket_count FROM tickets
     WHERE system_code = ${system} AND reporter_external_id LIKE 'sheet:%' GROUP BY 1 ORDER BY 2 DESC`;
   const mapped = new Map(reporterMap.map((entry) => [entry.key, entry]));
-  console.log(`Target ${target}, system ${system}:`);
+  console.log(`${target}, system ${system}:`);
   for (const row of rows) {
     const entry = mapped.get(row.key);
     console.log(`  ${row.key.padEnd(22)} ${String(row.ticket_count).padStart(3)} tickets  ${entry ? `-> ${entry.id}${entry.display ? ` (${entry.display})` : ""}` : "NOT MAPPED, left as is"}`);

@@ -1,5 +1,6 @@
 import { asRecord, asRecordList, num, type UnknownRecord } from "./coerce.ts";
 import { MALAYSIA_UTC_OFFSET_MS as MY_MS } from "../malaysia-time.ts";
+import { ALL_PAGES_MAX_ROWS } from "./all-pages.ts";
 
 const asText = (value: unknown): string => (value === undefined || value === null ? "" : value instanceof Date ? value.toISOString() : String(value));
 const cmp = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
@@ -252,7 +253,7 @@ export function buildDailyBrief(
   };
 }
 
-export const EXPORT_ROW_CAP = 5000;
+export const EXPORT_ROW_CAP = ALL_PAGES_MAX_ROWS;
 
 export type ExportColumn = { key: string; header: string; kind?: "text" | "number" | "money" | "date" };
 
@@ -278,6 +279,13 @@ export function pickColumns(allColumns: ExportColumn[], fields: unknown): Export
   return picked.length ? picked : allColumns;
 }
 
+// Requested fields that match no column, so the answer can say so instead of quietly leaving them out.
+export function unknownFields(allColumns: ExportColumn[], fields: unknown): string[] {
+  if (!Array.isArray(fields)) return [];
+  const known = new Set(allColumns.flatMap((column) => [column.key.toLowerCase(), column.header.toLowerCase()]));
+  return (fields as unknown[]).map((field) => asText(field).trim()).filter((field) => field && !known.has(field.toLowerCase()));
+}
+
 // Malaysia days, inclusive; empty bounds = open.
 export function inCreatedRange(row: UnknownRecord, from: string, to: string): boolean {
   const day = myDay(row.created_at);
@@ -290,10 +298,28 @@ export function exportFileName(listName: string, day: string): string {
   return `hub-${listName.replace(/[^a-z0-9-]/gi, "")}-${day}.xlsx`;
 }
 
-export const RATE_LIMITS = { perMinute: 30, perDay: 600 };
+export const RATE_LIMITS = { perMinute: 60, perDay: 3000 };
+
+// The person's slots for one tool call: this minute first, then today, so a call refused for the minute leaves the day alone.
+export function callSlots(userId: number, nowMs: number = Date.now(), limits = RATE_LIMITS): { key: string; limit: number; ttlMs: number }[] {
+  return [
+    { key: `call:u${userId}:min:${Math.floor(nowMs / 60_000)}`, limit: limits.perMinute, ttlMs: 2 * 60_000 },
+    { key: `call:u${userId}:day:${new Date(nowMs + MY_MS).toISOString().slice(0, 10)}`, limit: limits.perDay, ttlMs: 2 * 86_400_000 },
+  ];
+}
+
+// takeSlots' answer for callSlots: -1 = go ahead, 0 = this minute is full, 1 = today is full.
+export function slotRefusal(fullIndex: number, limits = RATE_LIMITS): string | null {
+  if (fullIndex === 0) return rateLimitMessage({ minute: limits.perMinute, day: 0 }, limits);
+  if (fullIndex === 1) return rateLimitMessage({ minute: 0, day: limits.perDay }, limits);
+  return null;
+}
+
+// The limiter could not be read: refuse rather than run unlimited.
+export const LIMITER_DOWN = "The AI connector could not check its usage limits just now, so nothing was run. Try again in a minute.";
 
 export function rateLimitMessage(counts: { minute: number; day: number }, limits = RATE_LIMITS): string | null {
-  if (counts.day >= limits.perDay) return `Daily limit reached: ${limits.perDay} AI Connector lookups in 24 hours. Try again later.`;
+  if (counts.day >= limits.perDay) return `Daily limit reached: ${limits.perDay} AI Connector lookups today (Malaysia time). Try again tomorrow.`;
   if (counts.minute >= limits.perMinute) return `Too many requests - wait a minute (limit ${limits.perMinute} lookups a minute).`;
   return null;
 }

@@ -1,3 +1,4 @@
+export const YMD = /^\d{4}-\d{2}-\d{2}$/;
 export type UnknownRecord = Record<string, unknown>;
 
 export const num = (value: unknown): number => {
