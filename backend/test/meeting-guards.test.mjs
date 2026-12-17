@@ -55,6 +55,14 @@ test("create and edit refuse an online meeting with no join link", () => {
   }
 });
 
+test("a guest link shows and accepts only the companies of the ERP that made it", () => {
+  const page = bodyOf(readSource("../src/routes/sys/meetings/public.ts"), 'router.get("/public/links/:code", ');
+  assert.match(page, /FROM meeting_people WHERE active AND system_code = \$\{link\.created_in\}/, "the company list is the link's own ERP only");
+  const known = bodyOf(readSource("../src/services/meetings/guest-booking.ts"), "async function isKnownStaffCompany(");
+  assert.match(known, /FROM meeting_people WHERE active AND system_code = \$\{systemCode\}/, "a staff link checks the company against the same ERP");
+  assert.match(readSource("../src/services/meetings/guest-booking.ts"), /isKnownStaffCompany\(db, link\.created_in, guest\.company\)/);
+});
+
 test("a guest room booking locks and checks the hosts, so it cannot double book them", () => {
   const insert = bodyOf(readSource("../src/services/meetings/guest-booking.ts"), "async function insertRoomBooking(");
   const roomLock = insert.indexOf("lockRoom(tx, roomId)");
