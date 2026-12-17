@@ -103,8 +103,8 @@ function checkRoomRequest(link: LinkRow, guest: GuestDetails, body: Record<strin
   return problems.length ? { error: problems[0] } : { end, roomId };
 }
 
-async function isKnownStaffCompany(db: DB, company: string): Promise<boolean> {
-  const [known] = await rows<{ n: number }>(db, sql`SELECT count(*)::int AS n FROM meeting_people WHERE active AND company = ${company}`);
+async function isKnownStaffCompany(db: DB, systemCode: string, company: string): Promise<boolean> {
+  const [known] = await rows<{ n: number }>(db, sql`SELECT count(*)::int AS n FROM meeting_people WHERE active AND system_code = ${systemCode} AND company = ${company}`);
   return Boolean(known?.n);
 }
 
@@ -114,7 +114,7 @@ async function bookGuestRoom(env: Env, db: DB, input: RoomBookingInput): Promise
   const { link, guest, body, start, now } = input;
   const request = checkRoomRequest(link, guest, body, start, now);
   if ("error" in request) return reject(request.error, 400);
-  if (link.audience === "staff" && !(await isKnownStaffCompany(db, guest.company))) return reject("This link is for our staff. Choose your company from the list.", 400);
+  if (link.audience === "staff" && !(await isKnownStaffCompany(db, link.created_in, guest.company))) return reject("This link is for our staff. Choose your company from the list.", 400);
   const title = String(body.title ?? "").trim().slice(0, 200);
   const token = newGuestToken();
   // Told: Nobody. The person who made the link owns the booking (can change or cancel it) but is not pinged.
