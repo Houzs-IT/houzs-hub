@@ -18,7 +18,7 @@ export type TicketPriority = (typeof TICKET_PRIORITIES)[number];
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 export type Visibility = "public" | "internal";
 export type AuthorKind = "reporter" | "developer" | "system";
-export type EventKind = "created" | "comment" | "status" | "assign" | "priority" | "type";
+export type EventKind = "created" | "comment" | "status" | "assign" | "priority" | "type" | "edit";
 
 const id = () => integer("id").primaryKey().generatedByDefaultAsIdentity();
 

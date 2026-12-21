@@ -101,6 +101,7 @@ function StatusButton({ status, disabled, onChange }: { status: Status; disabled
 
 function historyText(e: TicketEvent): ReactNode {
   if (e.kind === "created") return <>created the ticket</>;
+  if (e.kind === "edit") return <>edited the request</>;
   if (e.kind === "assign") return e.toValue ? <>assigned the ticket to <b className="font-semibold">{e.toValue}</b></> : <>unassigned {e.fromValue}</>;
   if (e.kind === "status")
     return (

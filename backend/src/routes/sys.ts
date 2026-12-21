@@ -254,6 +254,33 @@ sys.get("/tickets/:code", async (c) => {
   });
 });
 
+// The reporter fixes the title or details of a request IT has not picked up yet. Once IT has it, what IT is working
+// from stays as it was, so the answer is 409.
+sys.patch("/tickets/:code", async (c) => {
+  const db = getDb(c.env);
+  const ticket = await ownTicket(c, db, c.req.param("code"));
+  if (!ticket) return c.json({ error: "Not found" }, 404);
+  if (ticket.status !== "open" || ticket.assigneeId) {
+    return c.json({ error: "IT has this request now. Reply on it instead." }, 409);
+  }
+  const { fields } = await readInput(c);
+  const title = str(fields.title, 200);
+  if (!title) throw new InputError("title is required");
+  const now = nowIso();
+  await db
+    .update(t)
+    .set({ title, description: str(fields.description, 10000) ?? "", updatedAt: now })
+    .where(eq(t.id, ticket.id));
+  await addEvent(db, ticket.id, {
+    kind: "edit",
+    visibility: "public",
+    authorKind: "reporter",
+    authorName: ticket.reporterName,
+    at: now,
+  });
+  return c.json({ ok: true, code: ticket.code, updated_at: now });
+});
+
 sys.post("/tickets/:code/replies", async (c) => {
   const db = getDb(c.env);
   const ticket = await ownTicket(c, db, c.req.param("code"));
