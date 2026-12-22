@@ -8,6 +8,7 @@ import {
   addEvent,
   announceNewTicket,
   createTicket,
+  editRefusal,
   nowIso,
   readInput,
   saveAttachments,
@@ -238,9 +239,8 @@ sys.patch("/tickets/:code", async (c) => {
   const db = getDb(c.env);
   const ticket = await ownTicket(c, db, c.req.param("code"));
   if (!ticket) return c.json({ error: "Not found" }, 404);
-  if (ticket.status !== "open" || ticket.assigneeId) {
-    return c.json({ error: "IT has this request now. Reply on it instead." }, 409);
-  }
+  const refusal = editRefusal(ticket);
+  if (refusal) return c.json({ error: refusal }, 409);
   const { fields } = await readInput(c);
   const title = str(fields.title, 200);
   if (!title) throw new InputError("title is required");
