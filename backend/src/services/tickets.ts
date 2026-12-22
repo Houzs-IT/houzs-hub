@@ -15,6 +15,11 @@ const mimeOf = (file: File) => (isZip(file) ? "application/zip" : file.type || "
 
 export const nowIso = () => new Date().toISOString();
 
+// The reporter may edit only while IT has not picked the request up: still open, no assignee. Returns the refusal text, or null to allow.
+export function editRefusal(ticket: { status: string; assigneeId: number | null }): string | null {
+  return ticket.status !== "open" || ticket.assigneeId ? "IT has this request now. Reply on it instead." : null;
+}
+
 export class InputError extends Error {}
 export class TooLargeError extends Error {}
 

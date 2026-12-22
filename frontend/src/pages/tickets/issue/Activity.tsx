@@ -15,6 +15,7 @@ function assignText(ticketEvent: TicketEvent): ReactNode {
 
 function historyText(ticketEvent: TicketEvent): ReactNode {
   if (ticketEvent.kind === "created") return <>created the ticket</>;
+  if (ticketEvent.kind === "edit") return <>edited the request</>;
   if (ticketEvent.kind === "assign") return assignText(ticketEvent);
   if (ticketEvent.kind === "status")
     return (

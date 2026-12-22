@@ -221,7 +221,7 @@ export type Attachment = { id: number; event_id: number; filename: string; mime:
 
 export type TicketEvent = {
   id: number;
-  kind: "created" | "comment" | "status" | "assign" | "priority" | "type" | "module";
+  kind: "created" | "comment" | "status" | "assign" | "priority" | "type" | "module" | "edit";
   visibility: "public" | "internal";
   authorKind: "reporter" | "developer" | "system";
   authorName: string;

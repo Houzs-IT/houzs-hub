@@ -259,6 +259,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("sys_tickets_create", "POST", "/api/v1/sys/tickets", "sys", "An ERP user reports a ticket.", SYSTEM_API),
   excluded("sys_tickets_reply", "POST", "/api/v1/sys/tickets/:code/replies", "sys", "An ERP user replies on their ticket.", SYSTEM_API),
   excluded("sys_tickets_confirm", "POST", "/api/v1/sys/tickets/:code/confirm", "sys", "An ERP user confirms their ticket is fixed.", SYSTEM_API),
+  excluded("sys_tickets_edit", "PATCH", "/api/v1/sys/tickets/:code", "sys", "An ERP user edits their own open ticket.", SYSTEM_API),
 
   excluded("auth_login", "POST", "/api/v1/auth/login", "auth", "Sign in.", "Sign-in endpoint."),
   excluded("auth_logout", "POST", "/api/v1/auth/logout", "auth", "Sign out.", "Sign-in endpoint."),
