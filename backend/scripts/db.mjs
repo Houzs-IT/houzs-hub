@@ -1,4 +1,3 @@
-// Shared by the scripts in this folder: one Postgres connection from DATABASE_URL.
 // The value comes from the environment or from backend/.env (gitignored).
 import { existsSync } from "node:fs";
 import postgres from "postgres";
@@ -12,6 +11,11 @@ export function connect() {
   }
   const { hostname, port, pathname } = new URL(url);
   const local = hostname === "localhost" || hostname === "127.0.0.1";
-  const sql = postgres(url, { max: 1, ssl: local ? false : "require", onnotice: () => {} });
-  return { sql, target: `${hostname}:${port || 5432}${pathname}` };
+  // Only a migration's own tagged notices ("[030] ...") are printed; they carry counts, never personal data.
+  const printTagged = (notice) => {
+    if (/^\[\d{3}\] /.test(notice.message)) console.log(notice.message);
+  };
+  const sql = postgres(url, { max: 1, ssl: local ? false : "require", onnotice: printTagged });
+  // The deploy log is public: a remote database is never named in it.
+  return { sql, target: local ? `target: local ${hostname}:${port || 5432}${pathname}` : "target: production" };
 }

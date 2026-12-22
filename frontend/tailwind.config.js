@@ -1,5 +1,5 @@
 /** @type {import('tailwindcss').Config} */
-// Houzs Century "Theme C · Ink & Petrol" — same palette, type and component rhythm
+// Houzs Century "Theme C · Ink & Petrol": same palette, type and component rhythm
 // as Houzs-Century-ERP frontend/tailwind.config.js, so the hub reads as part of the
 // family. Values live as RGB channels in src/index.css (:root = light, .dark = dark).
 const v = (name) => `rgb(var(--${name}) / <alpha-value>)`;
@@ -21,11 +21,17 @@ export default {
         sunken: v("surface-2"),
         hover: v("surface-2"),
         neutral: { DEFAULT: v("surface-2"), hover: v("surface-dim") },
-        ink: { DEFAULT: v("ink"), subtle: v("ink-secondary"), subtlest: v("ink-muted"), disabled: v("ink-disabled") },
+        ink: { DEFAULT: v("ink"), subtle: v("ink-secondary"), subtlest: v("ink-muted"), disabled: v("ink-disabled"), secondary: v("ink-secondary"), muted: v("ink-muted") },
+        // Names the Meetings page uses (it is shared with Houzs ERP), mapped onto this palette.
+        border: v("border"),
+        bg: v("canvas"),
+        err: { DEFAULT: v("loz-red-ink"), bg: v("loz-red") },
+        warning: { bg: v("loz-yellow"), text: v("loz-yellow-ink") },
+        synced: { DEFAULT: v("loz-green-ink"), bg: v("loz-green") },
         line: { DEFAULT: v("border"), subtle: v("border-subtle"), strong: v("border-strong") },
-        // Petrol — the functional accent: buttons, active, links, selected rows.
+        // Petrol is the functional accent: buttons, active, links, selected rows.
         primary: { DEFAULT: v("primary"), hover: v("primary-hover"), soft: v("primary-soft"), "soft-hover": v("primary-soft-hover"), on: v("primary-on"), ink: v("primary-ink") },
-        // Brass — brand signature only (logo, ticket codes, eyebrows). Never a CTA.
+        // Brass: brand signature only (logo, ticket codes, eyebrows). Never a CTA.
         accent: { DEFAULT: v("accent"), soft: v("accent-soft"), bright: v("accent-bright"), ink: v("accent-ink") },
         sidebar: {
           DEFAULT: v("sidebar"),
@@ -53,6 +59,20 @@ export default {
       fontFamily: {
         sans: ['"IBM Plex Sans"', '"Noto Sans SC"', "system-ui", "-apple-system", "BlinkMacSystemFont", '"Segoe UI"', "Roboto", '"Helvetica Neue"', "Arial", "sans-serif"],
         docno: ['"IBM Plex Mono"', "ui-monospace", "SFMono-Regular", '"Cascadia Mono"', '"Segoe UI Mono"', "Consolas", "monospace"],
+      },
+      fontSize: {
+        micro: "10px",
+        label: "11px",
+        meta: "12px",
+        body: "13px",
+        "body-lg": "14px",
+        title: "15px",
+        "title-lg": "16px",
+        heading: "18px",
+        "heading-lg": "20px",
+        "display-sm": "22px",
+        display: "24px",
+        "display-lg": "28px",
       },
       letterSpacing: {
         brand: "0.18em",

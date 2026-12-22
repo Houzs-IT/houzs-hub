@@ -1,4 +1,4 @@
-import { RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Maximize, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 
@@ -12,6 +12,8 @@ const FIT: View = { scale: 1, x: 0, y: 0 };
 
 export default function ImageLightbox({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   const [view, setView] = useState<View>(FIT);
+  // Counts up without wrapping so every turn animates clockwise.
+  const [quarterTurns, setQuarterTurns] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -20,13 +22,12 @@ export default function ImageLightbox({ src, alt, onClose }: { src: string; alt:
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  // Zooms by `factor`, keeping the point at (pointX, pointY) from the screen centre still.
   function zoomBy(factor: number, pointX = 0, pointY = 0) {
-    setView((v) => {
-      const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.scale * factor));
+    setView((previousView) => {
+      const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, previousView.scale * factor));
       if (scale === MIN_ZOOM) return FIT;
-      const ratio = scale / v.scale;
-      return { scale, x: pointX - (pointX - v.x) * ratio, y: pointY - (pointY - v.y) * ratio };
+      const ratio = scale / previousView.scale;
+      return { scale, x: pointX - (pointX - previousView.x) * ratio, y: pointY - (pointY - previousView.y) * ratio };
     });
   }
 
@@ -41,22 +42,23 @@ export default function ImageLightbox({ src, alt, onClose }: { src: string; alt:
     closeRef.current?.focus();
 
     // React's wheel listener is passive, so it cannot stop the page (or browser) zooming.
-    function onWheel(e: WheelEvent) {
-      e.preventDefault();
-      const delta = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
-      zoomBy(Math.exp(-delta * 0.002), ...fromCentre(e.clientX, e.clientY));
+    function onWheel(event: WheelEvent) {
+      event.preventDefault();
+      const delta = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+      zoomBy(Math.exp(-delta * 0.002), ...fromCentre(event.clientX, event.clientY));
     }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onCloseRef.current();
-      else if (e.key === "+" || e.key === "=") zoomBy(ZOOM_STEP);
-      else if (e.key === "-") zoomBy(1 / ZOOM_STEP);
-      else if (e.key === "0") setView(FIT);
-      else if (e.key === "Tab") {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") onCloseRef.current();
+      else if (event.key === "+" || event.key === "=") zoomBy(ZOOM_STEP);
+      else if (event.key === "-") zoomBy(1 / ZOOM_STEP);
+      else if (event.key === "0") setView(FIT);
+      else if (event.key === "r" || event.key === "R") setQuarterTurns((turns) => turns + 1);
+      else if (event.key === "Tab") {
         const buttons = [...overlay.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-        const edge = e.shiftKey ? buttons[0] : buttons[buttons.length - 1];
+        const edge = event.shiftKey ? buttons[0] : buttons[buttons.length - 1];
         if (document.activeElement === edge || !overlay.contains(document.activeElement)) {
-          e.preventDefault();
-          (e.shiftKey ? buttons[buttons.length - 1] : buttons[0]).focus();
+          event.preventDefault();
+          (event.shiftKey ? buttons[buttons.length - 1] : buttons[0]).focus();
         }
       }
     }
@@ -69,17 +71,17 @@ export default function ImageLightbox({ src, alt, onClose }: { src: string; alt:
     };
   }, []);
 
-  function startDrag(e: PointerEvent<HTMLImageElement>) {
+  function startDrag(event: PointerEvent<HTMLImageElement>) {
     if (view.scale === MIN_ZOOM) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragFrom.current = { x: e.clientX, y: e.clientY };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragFrom.current = { x: event.clientX, y: event.clientY };
     setIsDragging(true);
   }
-  function moveDrag(e: PointerEvent<HTMLImageElement>) {
+  function moveDrag(event: PointerEvent<HTMLImageElement>) {
     const from = dragFrom.current;
     if (!from) return;
-    dragFrom.current = { x: e.clientX, y: e.clientY };
-    setView((v) => ({ ...v, x: v.x + e.clientX - from.x, y: v.y + e.clientY - from.y }));
+    dragFrom.current = { x: event.clientX, y: event.clientY };
+    setView((previousView) => ({ ...previousView, x: previousView.x + event.clientX - from.x, y: previousView.y + event.clientY - from.y }));
   }
   function endDrag() {
     dragFrom.current = null;
@@ -87,6 +89,7 @@ export default function ImageLightbox({ src, alt, onClose }: { src: string; alt:
   }
 
   const isZoomed = view.scale > MIN_ZOOM;
+  const isSideways = quarterTurns % 2 === 1;
   const control =
     "grid h-10 w-10 place-items-center rounded-md text-white/85 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent";
 
@@ -96,41 +99,44 @@ export default function ImageLightbox({ src, alt, onClose }: { src: string; alt:
       role="dialog"
       aria-modal="true"
       aria-label={alt}
-      className="fixed inset-0 z-[60] grid place-items-center overflow-hidden bg-black/80 backdrop-blur-sm"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      className="fixed inset-0 z-[60] grid place-content-center place-items-center overflow-hidden bg-black/80 backdrop-blur-sm"
+      onClick={(event) => event.target === event.currentTarget && onClose()}
     >
       <img
         src={src}
         alt={alt}
         draggable={false}
-        onClick={(e) => !isZoomed && zoomBy(TAP_ZOOM, ...fromCentre(e.clientX, e.clientY))}
+        onClick={(event) => !isZoomed && zoomBy(TAP_ZOOM, ...fromCentre(event.clientX, event.clientY))}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
-        style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
-        className={`max-h-[85vh] max-w-[92vw] touch-none select-none object-contain ${
+        style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale}) rotate(${quarterTurns * 90}deg)` }}
+        className={`${isSideways ? "max-h-[92vw] max-w-[85dvh]" : "max-h-[85dvh] max-w-[92vw]"} touch-none select-none object-contain ${
           isZoomed ? (isDragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"
-        } ${isDragging ? "" : "transition-transform duration-150 ease-out motion-reduce:transition-none"}`}
+        } ${isDragging ? "" : "transition-[transform,max-width,max-height] duration-150 ease-out motion-reduce:transition-none"}`}
       />
 
       <div className="absolute right-4 top-4 flex items-center gap-1 rounded-[10px] bg-black/60 p-1">
         <button className={control} onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={!isZoomed} aria-label="Zoom out" title="Zoom out (-)">
           <ZoomOut className="h-5 w-5" />
         </button>
-        <span className="w-12 text-center font-docno text-[12px] tabular-nums text-white/85">{Math.round(view.scale * 100)}%</span>
+        <span className="w-12 text-center font-docno text-meta tabular-nums text-white/85">{Math.round(view.scale * 100)}%</span>
         <button className={control} onClick={() => zoomBy(ZOOM_STEP)} disabled={view.scale >= MAX_ZOOM} aria-label="Zoom in" title="Zoom in (+)">
           <ZoomIn className="h-5 w-5" />
         </button>
-        <button className={control} onClick={() => setView(FIT)} disabled={!isZoomed} aria-label="Reset zoom" title="Reset (0)">
-          <RotateCcw className="h-5 w-5" />
+        <button className={control} onClick={() => setView(FIT)} disabled={!isZoomed} aria-label="Fit to screen" title="Fit to screen (0)">
+          <Maximize className="h-5 w-5" />
+        </button>
+        <button className={control} onClick={() => setQuarterTurns((turns) => turns + 1)} aria-label="Rotate" title="Rotate (R)">
+          <RotateCw className="h-5 w-5" />
         </button>
         <button ref={closeRef} className={control} onClick={onClose} aria-label="Close" title="Close (Esc)">
           <X className="h-5 w-5" />
         </button>
       </div>
 
-      <div className="pointer-events-none absolute inset-x-4 bottom-4 truncate text-center text-[13px] text-white/80">{alt}</div>
+      <div className="pointer-events-none absolute inset-x-4 bottom-4 truncate text-center text-body text-white/80">{alt}</div>
     </div>,
     document.body,
   );

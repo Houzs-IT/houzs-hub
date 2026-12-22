@@ -4,9 +4,9 @@ import { useNavigate } from "react-router-dom";
 import { api, type TicketRow } from "../api/client";
 import { PRIORITY_LABEL } from "../lib/labels";
 import { playSound } from "../lib/sound";
-import { usePoll } from "../lib/usePoll";
+import { usePoll } from "../lib/use-poll";
 import { PriorityIcon, SystemTag } from "./Bits";
-import { useHub } from "./Layout";
+import { useHub } from "./hub-context";
 
 const TOAST_DURATION_MS = 8_000;
 const BACKUP_CHECK_MS = 60_000;
@@ -143,7 +143,7 @@ function Toast({ ticket, systemName, onClose, onView }: ToastProps) {
     >
       <div className="flex items-center gap-2">
         <Inbox className="h-4 w-4 text-primary" />
-        <span className="flex-1 text-[10.5px] font-bold uppercase tracking-brand text-primary">New ticket submitted</span>
+        <span className="flex-1 text-micro font-bold uppercase tracking-brand text-primary">New ticket submitted</span>
         <button className="tap -m-1 grid place-items-center p-1 text-ink-subtlest hover:text-ink" onClick={onClose} aria-label="Dismiss">
           <X className="h-4 w-4" />
         </button>

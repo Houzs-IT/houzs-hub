@@ -1,197 +1,283 @@
-# Houzs Hub
+# Houzs IT Hub
 
-Central IT ticketing for the group's systems: Hookka (`HK`), Houzs Century (`HC`),
-2990s (`2990`), Conts (`CONTS`) and Houzs Connect (`CONNECT`). Each ticket is coded
-`<SYSTEM>-<0000>`, for example `HK-0012`.
+The IT help desk for every company in the group, live at <https://support.houzscentury.com>.
 
-One Cloudflare Worker (`backend/`) serves the API and the developer portal, a React
-app built into `frontend/dist` and served as Workers static assets. Data lives in
-Supabase Postgres, reached through Cloudflare Hyperdrive. Attachments live in R2.
-Open portal tabs get live updates from a Durable Object.
+In one sentence: **staff report IT problems from inside the system they already use, and the IT team fixes them here.**
+
+The hub also does a few other jobs for IT:
+
+- Checks every 5 minutes that each system is up, and emails IT when one goes down.
+- Keeps the Finance records: which outside accounts we own, what each service costs, and which card pays.
+- Runs the meeting rooms and guest booking links that every ERP shares.
+- Lets IT staff ask Claude or ChatGPT questions about the hub (the "AI Connector").
+
+## Who uses it, and how
+
+There are two kinds of users, and they reach the hub in different ways.
+
+| Who | Where they work | How the hub knows who they are |
+|---|---|---|
+| **Reporters** (staff in any company) | The **IT Support** page inside their own system. They never open the hub. | Their system's backend calls the hub with that system's API key, plus the reporter's user id. |
+| **IT staff** | The hub's own website (the "portal"). | They sign in at `/login` with a username or email and password. |
 
 ```
-reporting system backend --Bearer key + X-Reporter-Id--> /api/v1/sys/*   (one API key per system)
-developer browser        --session cookie (/login)----> /api/v1/dev/*   + portal
+Staff member's system (e.g. Hookka ERP)  --API key + reporter id-->  /api/v1/sys/*   (the System API)
+IT staff member's browser                --sign-in cookie--------->  /api/v1/dev/*   (the portal)
 ```
 
-Reporters never open the hub. They raise and follow tickets from the IT Support page
-inside their own system, whose backend calls `/api/v1/sys`.
+### Systems connected to the hub
 
-## Local development
+Each system has a short code. Its tickets are numbered with that code.
+
+| Code | System | Example ticket |
+|---|---|---|
+| `HK` | Hookka ERP | `HK-0001` |
+| `HC` | Houzs ERP (Houzs Century) | `HC-0001` |
+| `2990` | 2990s POS system | `2990-0001` |
+| `CONTS` | Theconts ERP | `CONTS-0001` |
+| `CARRES` | Carres ERP | `CARRES-0001` |
+| `CPOS` | Carres POS system | `CPOS-0001` |
+| `CONNECT` | Houzs Connect | `CONNECT-0001` |
+| `HR` | Houzs HRIS | `HR-0001` |
+| `IT` | IT Support (general IT, not tied to one system) | `IT-0001` |
+
+New systems are added with a database migration (see `backend/src/db/migrations/012_carres_system.sql` for an example).
+
+## How it is built
+
+Everything runs as **one Cloudflare Worker**.
+
+| Part | Technology | Where in the repo |
+|---|---|---|
+| API | [Hono](https://hono.dev) on Cloudflare Workers | `backend/` |
+| Portal (website) | React + Vite + Tailwind, built to `frontend/dist` and served by the same Worker | `frontend/` |
+| Database | Supabase Postgres, reached through Cloudflare Hyperdrive | `backend/src/db/` |
+| File uploads | Cloudflare R2 | |
+| Live updates in open portal tabs | A Cloudflare Durable Object | |
+| Scheduled jobs | A Worker cron, every 5 minutes | `backend/src/index.ts` (`scheduled`) |
+
+What the 5-minute cron does:
+
+- **Every run:** health checks on every system.
+- **At :00 and :30:** sends AI Connector morning briefs and urgent alerts. On the 1st of the month, from 09:00 Malaysia time, it also builds and emails the group monthly report.
+- **At 10:00 Malaysia time:** closes Done tickets older than 7 days and reads Anthropic costs.
+
+### Folder map
+
+```
+backend/
+  src/routes/          API endpoints in four trees: sys/, portal/, billing/, mcp/ (new routes mount through the tree index.ts)
+  src/services/        business rules (tickets, permissions, health, reports, meetings, AI Connector)
+  src/middleware/      sign-in checks for the portal and for system API keys
+  src/db/migrations/   numbered SQL files that build the database
+  scripts/             command-line tools (migrate, issue API keys, set passwords, one-off imports)
+  test/                unit tests (node --test)
+frontend/src/
+  pages/               one folder per feature (tickets, billing, admin, account, ai-connector, meetings)
+  components/, lib/    shared UI pieces and helpers
+scripts/dev.mjs        starts backend and frontend together
+docs/                  longer reference docs (see "More docs" at the bottom)
+```
+
+## Running it on your computer
+
+> **Read this first: local dev can touch the live database.**
+> There is no staging site. If `DATABASE_URL` in `backend/.env` points at Supabase, then
+> local dev and every script read and write **real production data**. Never run deletes,
+> migrations or test submissions there by accident. `npm run dev` prints a warning when
+> this is the case.
+
+The safe way is a throwaway local Postgres. You need Node 22. `npm run db:local` runs
+PostgreSQL 17 from the `embedded-postgres` package (no install or Docker) on port 54329
+and keeps its data in `backend/.local-db/`. Leave it running in its own terminal. Delete
+`backend/.local-db/` to start over. Docker works too: `docker run -d --name hub-pg -e POSTGRES_PASSWORD=postgres -p 54329:5432 postgres:17`.
 
 ```bash
-docker run -d --name hub-pg -e POSTGRES_PASSWORD=postgres -p 54329:5432 postgres:17
+# 1. Start an empty local database (own terminal, keep it open)
+npm run db:local
+
+# 2. Install packages
 npm run install:all
+
+# 3. Local settings (both files are gitignored)
 printf 'SESSION_SECRET=any-long-random-string\n' > backend/.dev.vars
 printf 'DATABASE_URL=postgres://postgres:postgres@127.0.0.1:54329/postgres\n' > backend/.env
+
+# 4. Build the database tables
 npm run db:migrate
+
+# 5. Give one system an API key, and make yourself an admin (prints your password)
 npm --prefix backend run key:issue -- HK
-npm --prefix backend run user:set -- you@gmail.com yourname   # prints a password
-npm run build            # wrangler needs frontend/dist to exist
-npm run dev              # backend on :8787, frontend on http://localhost:5180
+npm --prefix backend run user:set -- you@example.com yourname --admin
+
+# 6. Build once (wrangler needs frontend/dist to exist), then start
+npm run build
+npm run dev
 ```
 
-Where each part reads its database from:
+Open <http://localhost:6767> and sign in. The API runs on port 8789.
 
-- `wrangler dev` uses `localConnectionString` in `backend/wrangler.toml` (the Docker
-  Postgres above), unless `DATABASE_URL` in `backend/.env` is Supabase. Then
-  `npm run dev` points it at that database through the transaction pooler.
-- The scripts (`db:migrate`, `key:issue`, `user:set`) use `DATABASE_URL` from
-  `backend/.env`.
+Which database each part uses:
 
-> **Check which database you are on.** If either of those points at Supabase, local
-> dev and every script read and write production data. There is no staging site.
-> Do not run deletes, migrations or test submissions against production by accident.
+- **`npm run dev`** uses `localConnectionString` in `backend/wrangler.toml` (the Docker database above). If `DATABASE_URL` in `backend/.env` is a Supabase address, `npm run dev` switches to that instead, through the transaction pooler on port 6543.
+- **Scripts** (`db:migrate`, `key:issue`, `user:set` and the imports) always use `DATABASE_URL` from `backend/.env`, and print which database they are on.
+- **Uploaded files** are always in an empty local bucket under `npm run dev`, so files uploaded in production show as broken images locally.
 
-Attachments are the exception: `wrangler dev` keeps R2 in a local, empty bucket, so
-files uploaded in production show as broken images locally.
+### Commands
+
+Run from the repo root unless noted.
+
+| Command | What it does |
+|---|---|
+| `npm run install:all` | Installs backend and frontend packages |
+| `npm run dev` | Starts backend and frontend together |
+| `npm run typecheck` | Type-checks backend and frontend |
+| `npm run check:rules` | Checks the rules in docs/code-rules.md (dashes, comments, `any`, file names, folders) |
+| `npm run build` | Builds the portal into `frontend/dist` |
+| `npm --prefix backend test` | Runs the backend unit tests (no database needed) |
+| `npm run db:migrate` | Applies new migrations to `DATABASE_URL` |
+| `npm run deploy` | Builds, type-checks and deploys the Worker by hand (normally CI does this) |
+| `npm --prefix backend run key:issue -- <CODE>` | Creates or replaces a system's API key and prints it once |
+| `npm --prefix backend run user:set -- <email> [username] [--admin]` | Creates an account, or resets a password, and prints the password once |
 
 ## Accounts and permissions
 
-Developers sign in at `/login` with their username or email and a password. There is
-no sign-up page; admins add people on the **Users** page. What each person can do
-comes from their role, set on the **Roles** page:
+IT staff sign in with a username or email and a password. **There is no sign-up page.** Admins add people on the **Users** page.
 
-| Permission | Gives access to |
+The very first admin has to be made from the command line:
+
+```bash
+npm --prefix backend run user:set -- you@example.com yourname --admin
+```
+
+Without `--admin`, the same command creates a Developer account, or resets the password of an existing account and keeps its roles.
+
+### Roles
+
+A person can have **several roles** and gets every permission from all of them. On the Users page you can also set a single permission to Inherit, Allow or Deny for one person. **Deny always wins.**
+
+Two roles are built in. They can be renamed but not deleted:
+
+- **Admin**: every permission except Get notifications.
+- **Developer**: IT tickets and Get notifications.
+
+Other roles are created on the **Roles** page.
+
+### Permissions
+
+| Permission | What it unlocks |
 |---|---|
-| IT tickets | List, Board, My queue, Notifications and every system's tickets |
-| Delete tickets | Removing a ticket with its comments and files for good |
+| IT tickets | List, Board, My queue, Reports, and every system's tickets |
+| Get notifications | The bell, the unread count, and new-ticket pop-ups and sounds (also needs IT tickets) |
+| Delete tickets | Deleting a ticket with its comments and files for good, and deleting anyone's comment |
 | Manage users | The Users page: add people, reset passwords, switch accounts off or on |
-| Manage roles | The Roles page, plus assigning roles and per-person overrides on Users |
+| Manage roles | The Roles page, plus giving roles and per-person overrides on Users |
 | See Integrations | The Integrations page: whether each system is connected |
 | See account ownership | The Account ownership page: every outside account and who controls it |
-| Edit account ownership | Adding, changing and removing accounts on the Account ownership page |
-| See system billing | The System billing pages under Finance: what each service costs and which card pays |
+| Edit account ownership | Adding, changing and removing accounts there |
+| See system billing | The System billing pages: what each service costs and which card pays |
 | Edit system billing | Adding, changing and removing charges, cards and statement lines |
-| See system health | The System health page: each system up or down, its speed and version, checked every 5 minutes, and the health report it sends |
-| Edit system health | Adding, changing and pausing the systems the hub checks, and Check now |
+| See system health | The System health page: each system up or down, its speed, version and health report |
+| Edit system health | Adding, changing and pausing the systems the hub checks, and "Check now" |
+| Manage meeting rooms | Adding and changing the shared meeting rooms, and seeing the meetings change log |
 
-The Finance pages (Account ownership and System billing) replace the API card register sheet (all its tabs:
-Ownership, Register, Overview, Cards, Statement lines, Monthly tally and Trend). Card
-statement lines are added on the page, one by one or pasted from a statement. They hold names, emails, roles, amounts and the last
-4 digits of a card only, never passwords, API keys or full card numbers. To load the
-sheet once, copy each tab (with its header row) into a `.tsv` file and run, from
-`backend/`, each command first as a dry run and then again with `--apply`:
+**To add a new permission:** add it to `backend/src/services/perms.ts`, then protect its routes with `need("<key>")`. It then shows up as a switch on the Roles page.
 
-```bash
-node scripts/import-accounts.mjs ownership.tsv
-node scripts/import-billing.mjs --register register.tsv --cards cards.tsv
-```
+### Account rules
 
-Two roles are built in and can be renamed but not deleted: **Admin** has every
-permission and **Developer** has IT tickets. New permissions are added in
-`backend/src/services/perms.ts`.
+- Nobody can change their own roles, overrides or on/off switch.
+- The hub refuses any change that would leave nobody able to manage roles.
+- A password given out by an admin (new account or reset) works for **one sign-in only**. The person then has to choose their own.
+- Five wrong passwords lock an account for 15 minutes. An admin password reset clears the lock.
+- Switching someone off signs them out straight away. A password reset does **not** sign them out of sessions they already have.
+- Everyone can change their own password, display name and email on **My account** (click your name in the sidebar).
 
-On the Users page, **Permissions** sets Inherit, Allow or Deny for one person;
-Deny always wins.
+## Database changes (migrations)
 
-Account rules:
+The database is built by the numbered `.sql` files in `backend/src/db/migrations`. Each file runs once, inside its own transaction, and is recorded by its file name.
 
-- Nobody can change their own role, overrides or on/off switch.
-- The hub refuses any change that would leave no active user able to manage roles.
-- A password handed out by an admin (a new account or a reset) works for one sign-in
-  only. The hub then asks the person to choose their own, so the admin never knows it.
-- Five wrong passwords lock an account for 15 minutes; an admin reset clears the lock.
-- Switching someone off signs them out at once. A password reset does not end
-  sessions they already have.
-- Everyone can change their own password, display name and email on **My account**
-  (click your name in the sidebar).
+Rules:
 
-The first admin is made once from the command line. It prints a random password once,
-for the database `DATABASE_URL` points at (the script prints which):
+- **Never edit a migration that has already run.** Add a new file with the next number.
+- A new table turns on row level security in the same file.
+- A new column you filter or sort on gets an index in the same file.
+- Write the undo step as a comment at the end of the file.
 
-```bash
-npm --prefix backend run user:set -- you@gmail.com yourname --admin
-```
-
-Without `--admin`, the same script creates or resets any account.
+`000_baseline.sql` is the whole database as of 2026-10-15. It replaced the first 19 migrations; a database that already ran those just marks it as done.
 
 ## Deploying
 
-### First deploy
+### Normal deploys (automatic)
 
-1. Create a Supabase project. Create a Hyperdrive config in Cloudflare with its
-   connection string, and put the config id in `backend/wrangler.toml`.
-2. `wrangler r2 bucket create houzs-it-hub`.
-3. Put the Supabase session pooler string in `backend/.env` as `DATABASE_URL`
-   (gitignored), then run `npm run db:migrate`.
-4. Add a custom domain for the Worker.
-5. `cd backend && npx wrangler secret put SESSION_SECRET` (a long random string).
-6. `npm run deploy`.
-7. `npm --prefix backend run key:issue -- HK` and store the printed key in Hookka as
-   `IT_HUB_API_KEY`. Repeat with each system's code.
-8. `npm --prefix backend run user:set -- <email> <username> --admin` for the first
-   admin. Everyone else is added from the Users page.
+`.github/workflows/deploy.yml` handles it:
 
-### After the first
+- **Every pull request:** type-check, unit tests, build.
+- **Every merge to `main`:** the same checks, then new migrations are applied, then the Worker is deployed.
 
-`.github/workflows/deploy.yml` type-checks and builds every pull request. A merge to
-`main` runs the same checks, applies pending migrations, then deploys the Worker.
+The workflow needs two GitHub repository secrets:
 
-It needs two repository secrets:
+- `CLOUDFLARE_API_TOKEN`: made from the "Edit Cloudflare Workers" template, on the Cloudflare account in `backend/wrangler.toml`.
+- `DATABASE_URL`: the Supabase **session pooler** connection string, used for migrations.
 
-- `CLOUDFLARE_API_TOKEN`: the "Edit Cloudflare Workers" template, on the account in
-  `backend/wrangler.toml`.
-- `DATABASE_URL`: the Supabase session pooler string, for migrations.
+### Worker secrets
 
-Secrets such as `SESSION_SECRET` stay in Cloudflare and are not touched by a deploy.
+These live in Cloudflare, not in the repo. A deploy never changes them. Set one with:
 
-Optional Worker secret `ANTHROPIC_ADMIN_KEY`: an Admin API key (`sk-ant-admin...`) of
-the company Anthropic organisation. With it, System billing reads the cost per
-workspace once a day (and on "Read now") to split Anthropic credit between systems.
-Without it nothing is read.
-
-Migrations are the numbered files in `backend/src/db/migrations`. Each runs once and
-is recorded by file name, so never edit one that has already been applied; add a new
-file instead. `000_baseline.sql` is the whole database as of 2026-10-15 (it replaced
-001 to 019); new changes start at 020.
-
-## System API (`/api/v1/sys`)
-
-Every call sends `Authorization: Bearer <key>` and `X-Reporter-Id: <the reporter's
-user id in that system>`. A reporter only ever sees their own tickets and public
-replies.
-
-| Method | Path | Sends or returns |
-|---|---|---|
-| POST | `/tickets` | Multipart or JSON. Required: `title`, `reporter_name`. Optional: `description`, `type` (`bug`, `development`), `priority` (`high`, `medium`, `low`; `urgent` is taken as `high`), `occurred_at` (defaults to the submission time), `reporter_email`, `reporter_phone`, `reporter_department`, `page_url`, `user_agent`, `app_version`, `files` (up to 5, 10 MB each; images, mp4, mov or pdf) |
-| GET | `/tickets` | Own tickets with an `unread` flag, most recently updated first. Optional `status` (comma list), `page`, `page_size` (up to 200). Without paging it returns the newest 200. Also returns `total`. |
-| GET | `/tickets/unread-count` | `{ unread }` for the badge |
-| GET | `/tickets/:code` | The ticket and its public events; marks it seen |
-| POST | `/tickets/:code/replies` | `body`, `files`. Moves Waiting Reporter or Done back to On Going. |
-| POST | `/tickets/:code/confirm` | Done to Closed |
-| GET | `/attachments/:id` | The file (own tickets, public events only) |
-
-Statuses: `open`, `in_progress` (On Going), `on_hold`, `testing`, `waiting_reporter`,
-`resolved` (Done), `closed`, `rejected`. Done tickets close themselves after 7 days.
-
-### Health report (`POST /api/v1/sys/health`)
-
-A system sends its own health report every 5 minutes with the same key, and **no**
-`X-Reporter-Id` (no person is involved). The System health page shows the newest one in
-that system's tab and warns when none has arrived for 15 minutes; 7 days are kept. The
-body is JSON, 64 KB at most, in the shape The Conts' `GET /api/system/health` already
-returns (`measureHealth` in Conts-ERP `functions/_lib/systemHealth.ts`, sent by its cron
-worker's `hubHealthReport`). Every field is optional except `ok`; anything else is dropped.
-
-```json
-{
-  "ok": true,
-  "time": "2026-10-21T04:00:00Z",
-  "db": { "ok": true, "latency_ms": 19 },
-  "r2": { "bound": true, "ok": true, "latency_ms": 40 },
-  "counts": { "users_active": 12, "audit_24h": 140, "last_event_at": "2026-10-21T03:58:00Z" },
-  "checks": [
-    { "key": "email", "label": "Email", "value": "Set", "status": "ok", "summary": "52 sent in 7 days", "detail": "optional longer note" }
-  ],
-  "problems": [
-    { "at": "2026-10-21T02:10:00Z", "what": "A guest message could not be sent", "where": "Unit 12-3", "error": "Refused (429)" }
-  ]
-}
+```bash
+cd backend && npx wrangler secret put <NAME>
 ```
 
-`published_at` (optional) is when the running version was published; the tab shows it.
-`ok` false means something needs attention. `status` is `ok`, `warning`, `critical` or
-`off`. `storage` may be sent instead of `r2`. Never put a password, key or personal data
-beyond what the system's own health page shows. The answer is `201 { ok: true }`, or 401
-for a wrong key.
+| Secret | Required? | What it is for |
+|---|---|---|
+| `SESSION_SECRET` | **Yes** | Signs sign-in cookies. Any long random string. |
+| `RESEND_API_KEY` | Optional | Sends all email: health alerts (to `HEALTH_ALERT_TO` in `wrangler.toml`), AI Connector morning briefs and urgent alerts, and the group monthly report. Without it, no email is sent. |
+| `ANTHROPIC_ADMIN_KEY` | Optional | An Anthropic Admin API key (`sk-ant-admin...`) for the company organisation. Lets System billing read Anthropic costs per workspace. |
+| `GROUP_REPORT_KEY` | Optional | Encrypts the sign-in tokens the hub holds for other systems (group monthly report). Any random string of 16+ characters, e.g. `openssl rand -base64 32`. **Changing it later means connecting every system again.** Without it, the Group report page says "not configured". |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Optional | A Google service account JSON key with domain-wide delegation, used to create Google Meet links for meetings. Meetings are created as `GOOGLE_MEET_OWNER` (set in `wrangler.toml`). Without it, people paste Meet links by hand. |
+| `GH_DISPATCH_TOKEN_HOUZS_CENTURY` | Optional | Fine-grained GitHub token (owner Houzs-Century, repo Houzs-ERP, Actions: read and write). The cron uses it to start that ERP's Mail Sync workflow. |
+| `GH_DISPATCH_TOKEN_HOUZS_IT` | Optional | Same, for owner Houzs-IT, repos hookka-erp-testing and Carres-Portal-v2. |
+
+### Setting up from scratch (one time only)
+
+1. Create a Supabase project. In Cloudflare, create a Hyperdrive config with its connection string (query caching **off**) and put the Hyperdrive id in `backend/wrangler.toml`.
+2. Create the file bucket: `npx wrangler r2 bucket create houzs-it-hub`.
+3. Put the Supabase session pooler string in `backend/.env` as `DATABASE_URL`, then run `npm run db:migrate`.
+4. Point the custom domain in `backend/wrangler.toml` at the Worker.
+5. Set the `SESSION_SECRET` Worker secret.
+6. Run `npm run deploy`.
+7. For each system, run `npm --prefix backend run key:issue -- <CODE>` and save the printed key in that system as `IT_HUB_API_KEY`.
+8. Make the first admin with `user:set ... --admin`. Add everyone else on the Users page.
+
+## Finance pages
+
+**Account ownership** and **System billing** replaced the old "API card register" spreadsheet. They store names, emails, roles, amounts and the **last 4 digits** of a card only. **Never store passwords, API keys or full card numbers there.**
+
+Card statement lines are added on the page, one by one or pasted in from a statement.
+
+Costs can also come in automatically:
+
+- **Anthropic:** with the `ANTHROPIC_ADMIN_KEY` secret set, the hub reads the cost per workspace once a day (and when you press "Read now"), to split Anthropic credit between systems.
+- **From the systems themselves:** see `ai-usage` and `usage-costs` in [docs/system-api.md](docs/system-api.md).
+
+## One-off import scripts
+
+These live in `backend/scripts` and run against `DATABASE_URL`. Each one is a **dry run** unless you add `--apply`. Run them from `backend/`. Usage notes are at the top of each file.
+
+| Script | What it does |
+|---|---|
+| `import-sheet.mjs` | Imports the old Google Form responses as tickets |
+| `bind-reporters.mjs` | Links those imported tickets to each reporter's real user id in their system |
+| `import-accounts.mjs` | Loads the old register's ownership tab: `node scripts/import-accounts.mjs ownership.tsv` |
+| `import-billing.mjs` | Loads the old register's billing tabs: `node scripts/import-billing.mjs --register register.tsv --cards cards.tsv` |
+
+To make the `.tsv` files, copy each spreadsheet tab (with its header row) into a text file.
+
+## More docs
+
+| Doc | Read it when you need to |
+|---|---|
+| [docs/system-api.md](docs/system-api.md) | Connect a system to the hub: tickets, health reports, AI usage and cost uploads |
+| [docs/meeting-rooms.md](docs/meeting-rooms.md) | Work on meeting rooms, bookings, guest links or the staff directory |
+| [docs/ai-connector.md](docs/ai-connector.md) | Work on the AI Connector (Claude / ChatGPT access, briefs, alerts, group report, help guides) |
+| [docs/UNIFY.md](docs/UNIFY.md) | Understand the plan to merge what the group's systems each built separately |
+| [docs/code-rules.md](docs/code-rules.md) | Write or review any code: naming, comments, where files go, what CI checks |

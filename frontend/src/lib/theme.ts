@@ -3,8 +3,7 @@ import { useState } from "react";
 export type Theme = "light" | "dark";
 const KEY = "it-hub-theme";
 
-// Personal preference, so localStorage (not URL). index.html applies it before
-// first paint to avoid a light flash.
+// index.html applies it before first paint to avoid a light flash.
 function stored(): Theme {
   try {
     return localStorage.getItem(KEY) === "dark" ? "dark" : "light";

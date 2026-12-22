@@ -5,7 +5,7 @@ import { api, json, type Notification, type NotificationsResponse, type Status }
 import { fmtAgo } from "../lib/format";
 import { STATUS_LABEL } from "../lib/labels";
 import { useOutside } from "./FilterButton";
-import { useHub } from "./Layout";
+import { useHub } from "./hub-context";
 
 // Neutral and petrol only: the lozenge colours belong to ticket status (DESIGN.md).
 const KIND_STYLE = {
@@ -38,7 +38,6 @@ export function NotificationIcon({ notification }: { notification: Notification 
   );
 }
 
-// One notification with `id`, or all of them without it.
 export function markRead(id?: number) {
   return api("/notifications/read", json("POST", id ? { id } : {}));
 }
@@ -84,7 +83,7 @@ export function NotificationBell() {
       >
         <Bell className="h-[18px] w-[18px]" />
         {unread > 0 && (
-          <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-loz-red-ink px-1 text-[10px] font-bold leading-none text-surface">
+          <span className="absolute left-1/2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-loz-red-ink px-1 text-micro font-bold leading-none text-surface">
             {unread > 99 ? "99+" : unread}
           </span>
         )}
@@ -93,7 +92,7 @@ export function NotificationBell() {
       {isOpen && (
         <div className="absolute right-0 top-full z-50 mt-1 w-[min(340px,calc(100vw-32px))] rounded-[10px] border border-transparent bg-overlay text-ink shadow-overlay">
           <div className="flex min-h-10 items-center justify-between border-b border-line px-4 py-1">
-            <span className="text-[13px] font-bold">Notifications</span>
+            <span className="text-body font-bold">Notifications</span>
             {unread > 0 && (
               <button type="button" onClick={() => markAndRefresh()} className="btn-subtle px-2 text-xs font-semibold text-primary">
                 Mark all as read
@@ -115,7 +114,7 @@ export function NotificationBell() {
                       <span className="text-ink-subtle">{fmtAgo(notification.created_at)}</span>
                       {!notification.is_read && <span className="h-2 w-2 rounded-full bg-primary" aria-label="Unread" />}
                     </div>
-                    <div className="truncate text-[13px] text-ink">{notification.ticket_title}</div>
+                    <div className="truncate text-body text-ink">{notification.ticket_title}</div>
                     <div className="truncate text-xs text-ink-subtle">{describeNotification(notification)}</div>
                   </div>
                 </Link>
@@ -125,7 +124,7 @@ export function NotificationBell() {
             {latest && latest.notifications.length === 0 && <div className="px-4 py-8 text-center text-sm text-ink-subtle">Nothing yet</div>}
             {!latest && <div className="px-4 py-8 text-center text-sm text-ink-subtle">Loading...</div>}
           </div>
-          <Link to="/notifications" onClick={close} className="block border-t border-line px-4 py-2.5 text-center text-[13px] font-semibold text-primary hover:bg-hover">
+          <Link to="/notifications" onClick={close} className="block border-t border-line px-4 py-2.5 text-center text-body font-semibold text-primary hover:bg-hover">
             View all activity history
           </Link>
         </div>

@@ -2,25 +2,40 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
-import BoardPage from "./pages/BoardPage";
-import IssuePage from "./pages/IssuePage";
-import AccountPage from "./pages/AccountPage";
-import ListPage from "./pages/ListPage";
-import LoginPage from "./pages/LoginPage";
-import NotificationsPage from "./pages/NotificationsPage";
-import BillingPage from "./pages/BillingPage";
-import HealthPage from "./pages/HealthPage";
-import IntegrationsPage from "./pages/IntegrationsPage";
-import ReportsPage from "./pages/ReportsPage";
-import RolesPage from "./pages/RolesPage";
-import UsersPage from "./pages/UsersPage";
+import BoardPage from "./pages/tickets/BoardPage";
+import IssuePage from "./pages/tickets/IssuePage";
+import AccountPage from "./pages/account/AccountPage";
+import ListPage from "./pages/tickets/ListPage";
+import LoginPage from "./pages/account/LoginPage";
+import { MeetingBook } from "./pages/meetings/MeetingBook";
+import MeetingsPage from "./pages/meetings/MeetingsPage";
+import NotificationsPage from "./pages/tickets/NotificationsPage";
+import BillingPage from "./pages/billing/BillingPage";
+import HealthPage from "./pages/admin/HealthPage";
+import IntegrationsPage from "./pages/admin/IntegrationsPage";
+import AiConnectorPage from "./pages/ai-connector/AiConnectorPage";
+import AiConnectPage from "./pages/ai-connector/AiConnectPage";
+import GroupReportPage from "./pages/ai-connector/GroupReportPage";
+import ReportsPage from "./pages/tickets/reports";
+import RolesPage from "./pages/admin/RolesPage";
+import UsersPage from "./pages/admin/UsersPage";
+import AuditTrailPage from "./pages/admin/AuditTrailPage";
+import { LazyMotion, MotionConfig } from "motion/react";
 import "./index.css";
+
+const loadMotionFeatures = () => import("./lib/motion-features").then((module) => module.default);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
+    <LazyMotion features={loadMotionFeatures} strict>
+    <MotionConfig reducedMotion="user">
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        {/* The AI Connector's "Allow?" screen, outside the portal layout. */}
+        <Route path="/ai-connect" element={<AiConnectPage />} />
+        {/* A guest of a booking link made here: no sign-in. */}
+        <Route path="/book/:code" element={<MeetingBook />} />
         <Route element={<Layout />}>
           <Route path="/" element={<Navigate to="/tickets" replace />} />
           <Route path="/tickets" element={<ListPage />} />
@@ -32,13 +47,19 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/users" element={<UsersPage />} />
           <Route path="/integrations" element={<IntegrationsPage />} />
           <Route path="/health" element={<HealthPage />} />
+          <Route path="/ai-connector" element={<AiConnectorPage />} />
+          <Route path="/group-report" element={<GroupReportPage />} />
           <Route path="/accounts" element={<Navigate to="/billing?tab=accounts" replace />} />
           <Route path="/billing" element={<BillingPage />} />
           <Route path="/roles" element={<RolesPage />} />
+          <Route path="/audit" element={<AuditTrailPage />} />
           <Route path="/account" element={<AccountPage />} />
+          <Route path="/meetings" element={<MeetingsPage />} />
           <Route path="*" element={<Navigate to="/tickets" replace />} />
         </Route>
       </Routes>
     </BrowserRouter>
+    </MotionConfig>
+    </LazyMotion>
   </React.StrictMode>,
 );

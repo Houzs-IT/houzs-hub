@@ -1,29 +1,33 @@
 import { and, eq, lt } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb, schema } from "./db/client";
-import auth from "./routes/auth";
-import dev from "./routes/dev";
+import mcp, { setMcpApp } from "./routes/mcp";
+import portal from "./routes/portal";
 import sys from "./routes/sys";
-import sysAiUsage from "./routes/sysAiUsage";
-import sysHealth from "./routes/sysHealth";
+import { MCP_INNER_HEADER, mcpInnerSecret } from "./services/mcp/inner";
+import { sendDueReminders } from "./services/meetings/meeting-mail";
 import { notifyTicketsChanged } from "./live";
 import { runHealthChecks } from "./services/health";
+import { sendHealthAlerts } from "./services/health/alerts";
 import { nowIso } from "./services/tickets";
 import type { Env } from "./types";
-import { syncAnthropicCosts, UsageSetupError } from "./services/anthropicUsage";
+import { syncAnthropicCosts, UsageSetupError } from "./services/anthropic-usage";
+import { auditManyAs, auditRequests, CRON_ACTOR } from "./services/audit";
+import { kickMailSyncs, MAIL_SYNC_TARGETS } from "./services/mail-sync-kick";
 
 export { LiveRoom } from "./live";
 
 const app = new Hono<{ Bindings: Env }>();
 
 app.get("/api/health", (c) => c.json({ ok: true, service: "houzs-it-hub" }));
-app.route("/api/v1/auth", auth);
-// Before the ticket routes: health and AI usage reports are sent by a system, not on behalf of a person.
-app.route("/api/v1/sys/health", sysHealth);
-app.route("/api/v1/sys/ai-usage", sysAiUsage);
+app.use("/api/*", auditRequests);
 app.route("/api/v1/sys", sys);
-app.route("/api/v1/dev", dev);
+app.route("/api/v1", portal);
+app.route("/", mcp);
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
+
+// The AI Connector re-enters the assembled app in-process for its reads.
+setMcpApp(app as unknown as Parameters<typeof setMcpApp>[0]);
 
 const AUTO_CLOSE_DAYS = 7;
 
@@ -36,7 +40,7 @@ async function autoCloseResolved(env: Env) {
     .update(tickets)
     .set({ status: "closed", closedAt, lastPublicActivityAt: closedAt, lastPublicActor: "system", updatedAt: closedAt })
     .where(and(eq(tickets.status, "resolved"), lt(tickets.resolvedAt, cutoff)))
-    .returning({ id: tickets.id });
+    .returning({ id: tickets.id, code: tickets.code });
   if (!closedTickets.length) return;
 
   const events = closedTickets.map(({ id }) => ({
@@ -52,21 +56,47 @@ async function autoCloseResolved(env: Env) {
   }));
   // Chunked: one statement can carry ~65k parameters, and a run after a long outage could close thousands.
   for (let i = 0; i < events.length; i += 1000) await db.insert(schema.ticketEvents).values(events.slice(i, i + 1000));
+  await auditManyAs(db, CRON_ACTOR, closedTickets.map(({ code }) => ({ entity: "ticket", entityId: code, action: "status", before: { status: "resolved" }, after: { status: "closed" }, note: `Closed automatically after ${AUTO_CLOSE_DAYS} days in Resolved` })));
   await notifyTicketsChanged(env.LIVE);
 }
 
 export default {
   fetch: app.fetch,
-  // One cron, every 5 minutes, so the hub adds no trigger to its account's quota:
-  // health checks run each time; the ticket auto-close and the Anthropic cost read once a
-  // day at 02:00 UTC (10:00 GMT+8).
+  // One 5-minute cron avoids extra triggers on the account quota; auto-close and cost read run daily at 02:00 UTC.
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(runHealthChecks(getDb(env)));
-    const at = new Date(event.scheduledTime);
-    if (at.getUTCHours() === 2 && at.getUTCMinutes() < 5) {
+    const db = getDb(env);
+    ctx.waitUntil(
+      runHealthChecks(db)
+        .then(() => sendHealthAlerts(env, db))
+        .catch((error) => console.error("[health]", error)),
+    );
+    ctx.waitUntil(
+      sendDueReminders(env, getDb(env))
+        .catch((error) => console.error("[meeting-mail]", error)),
+    );
+    // Start each ERP's Mail Sync workflow; GitHub's own schedule for it runs hours late (services/mail-sync-kick.ts).
+    ctx.waitUntil(
+      kickMailSyncs({ GH_DISPATCH_TOKEN_HOUZS_CENTURY: env.GH_DISPATCH_TOKEN_HOUZS_CENTURY, GH_DISPATCH_TOKEN_HOUZS_IT: env.GH_DISPATCH_TOKEN_HOUZS_IT }, MAIL_SYNC_TARGETS, fetch)
+        .then((kickResults) => kickResults.filter((kick) => kick.status !== 204 && kick.status !== "no-token").forEach((kick) => console.error("[mail-sync-kick]", kick)))
+        .catch((error) => console.error("[mail-sync-kick]", error)),
+    );
+    const scheduledAt = new Date(event.scheduledTime);
+    // Twice an hour: morning briefs and urgent alerts, then the group report (acts only on the 1st from 09:00 Malaysia).
+    // In-process calls with this isolate's inner secret, so nobody outside can fire them.
+    if (scheduledAt.getUTCMinutes() % 30 < 5) {
+      const origin = (env.HUB_ORIGIN || "https://support.houzscentury.com").replace(/\/+$/, "");
+      const tick = (path: string) =>
+        Promise.resolve(app.fetch(new Request(`${origin}${path}`, { method: "POST", headers: { [MCP_INNER_HEADER]: mcpInnerSecret() } }), env, ctx))
+          .then(async (response) => {
+            if (!response.ok) console.error(`[tick ${path}]`, response.status, (await response.text()).slice(0, 200));
+          })
+          .catch((error) => console.error(`[tick ${path}]`, error));
+      ctx.waitUntil(tick("/api/v1/ai-brief/tick").then(() => tick("/api/v1/group-report/tick")));
+    }
+    if (scheduledAt.getUTCHours() === 2 && scheduledAt.getUTCMinutes() < 5) {
       ctx.waitUntil(autoCloseResolved(env));
       // No admin key yet is normal until it is set up; anything else is worth a log line.
-      ctx.waitUntil(syncAnthropicCosts(env, getDb(env)).catch((e) => e instanceof UsageSetupError || console.error("[anthropic-usage]", e)));
+      ctx.waitUntil(syncAnthropicCosts(env, getDb(env)).catch((error) => error instanceof UsageSetupError || console.error("[anthropic-usage]", error)));
     }
   },
 } satisfies ExportedHandler<Env>;

@@ -2,7 +2,6 @@ import { DurableObject } from "cloudflare:workers";
 import { createMiddleware } from "hono/factory";
 import type { Env } from "./types";
 
-// Every open hub tab holds a WebSocket here; a submitted ticket is broadcast to all of them.
 // ponytail: one global room; shard by system if open tabs ever reach the thousands.
 export class LiveRoom extends DurableObject {
   async fetch() {
@@ -30,12 +29,10 @@ export class LiveRoom extends DurableObject {
 
 export const getLiveRoom = (rooms: DurableObjectNamespace<LiveRoom>) => rooms.get(rooms.idFromName("hub"));
 
-// `code` names the one ticket that changed, so an open ticket panel skips reloads for others.
-// No code (the nightly auto-close) means many changed.
+// `code` names the one ticket that changed; no code (nightly auto-close) means many.
 export const notifyTicketsChanged = (rooms: DurableObjectNamespace<LiveRoom>, code?: string) =>
   getLiveRoom(rooms).broadcast(JSON.stringify({ type: "tickets.changed", code }));
 
-// After any successful ticket write, open hub tabs refresh their views.
 export const broadcastTicketChanges = createMiddleware<{ Bindings: Env }>(async (c, next) => {
   await next();
   if (c.req.method === "GET" || !c.res.ok) return;

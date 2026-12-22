@@ -58,6 +58,13 @@
   /* Reports chart: Bug / Development, checked for colour-blind separation per theme. */
   --chart-bug: #b23a3a;
   --chart-dev: #2a9d8f;
+  /* Reports: submitted / done bars, the still-open line, and open-ticket age bands. */
+  --chart-done: #8fb8a8;
+  --chart-backlog: #a16a2e;
+  --age-0: #9fd1c6;
+  --age-7: #e9c46a;
+  --age-14: #e08a4b;
+  --age-30: #b23a3a;
 }
 
 .dark {
@@ -112,6 +119,12 @@
   --sidebar-active: rgba(64, 170, 156, 0.2);
   --chart-bug: #e5695f;
   --chart-dev: #2fa596;
+  --chart-done: #5f8577;
+  --chart-backlog: #e0a458;
+  --age-0: #3f7f72;
+  --age-7: #c9a243;
+  --age-14: #d0773a;
+  --age-30: #e5695f;
 }
 
 html,
@@ -121,9 +134,17 @@ body,
 }
 
 body {
-  @apply bg-canvas font-sans text-[14px] text-ink antialiased;
+  @apply bg-canvas font-sans text-body-lg text-ink antialiased;
   font-feature-settings: normal;
   text-rendering: optimizeLegibility;
+}
+
+/* Below lg a sideways swipe opens and closes the menu (lib/use-swipe-menu.ts), not browser back. */
+@media (max-width: 1023px) {
+  html,
+  body {
+    overscroll-behavior-x: none;
+  }
 }
 
 .font-docno,
@@ -136,10 +157,74 @@ body {
   color: rgb(var(--accent-ink));
 }
 
+@keyframes board-lift {
+  from {
+    transform: none;
+    box-shadow: var(--shadow-stone);
+  }
+}
+
+/* No fill mode on purpose: a transform left on the drawer would trap its fixed menus and lightbox inside it. */
+@keyframes drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes drawer-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
 @layer components {
   /* Century Button: h-9, 13px semibold, petrol primary with border. */
   .btn {
-    @apply inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-4 text-[13px] font-semibold tracking-wide transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-4 text-body font-semibold tracking-wide transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
     @apply btn border border-primary bg-primary text-primary-on shadow-sm hover:border-primary-hover hover:bg-primary-hover;
@@ -151,21 +236,21 @@ body {
     @apply btn bg-transparent text-ink-subtle hover:bg-surface-dim hover:text-ink;
   }
   .input {
-    @apply h-9 rounded-md border border-line bg-surface px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-subtlest hover:border-line-strong focus:border-primary focus:ring-2 focus:ring-primary/20;
+    @apply h-9 rounded-md border border-line bg-surface px-2.5 text-body text-ink outline-none placeholder:text-ink-subtlest hover:border-line-strong focus:border-primary focus:ring-2 focus:ring-primary/20;
   }
   .inline-select {
-    @apply -mx-1.5 h-8 w-[calc(100%+12px)] cursor-pointer rounded-md border border-transparent bg-transparent px-1 text-[13px] text-ink outline-none hover:bg-surface-2 focus:border-primary focus:bg-surface;
+    @apply -mx-1.5 h-8 w-[calc(100%+12px)] cursor-pointer rounded-md border border-transparent bg-transparent px-1 text-body text-ink outline-none hover:bg-surface-2 focus:border-primary focus:bg-surface;
   }
   .section-title {
-    @apply text-[10px] font-bold uppercase tracking-brand text-ink-subtle;
+    @apply text-micro font-bold uppercase tracking-brand text-ink-subtle;
   }
   /* Hidden on phones, where the title alone says where you are and rows are scarce. */
   .eyebrow {
-    @apply text-[10px] font-bold uppercase tracking-brand text-accent max-sm:hidden;
+    @apply text-micro font-bold uppercase tracking-brand text-accent max-sm:hidden;
   }
   /* Century Badge: rounded-full, uppercase, bold, soft tone. */
   .pill {
-    @apply inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-[3px] text-[10px] font-bold uppercase leading-none tracking-wider;
+    @apply inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-[3px] text-micro font-bold uppercase leading-none tracking-wider;
   }
   .card {
     @apply rounded-[10px] border border-line bg-surface shadow-stone;
@@ -174,6 +259,16 @@ body {
 
 /* Touch screens only; desktop keeps the compact Century sizes. iOS zooms into any
    field under 16px, and fingers need 40px targets (`tap` marks small custom controls). */
+/* Native select arrows differ per browser; one drawn chevron keeps the form even. */
+.field-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23888780' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 0.625rem center;
+  background-repeat: no-repeat;
+  background-size: 14px;
+  padding-right: 2rem;
+}
+
 @media (pointer: coarse) {
   input,
   select,
@@ -187,9 +282,37 @@ body {
   .input,
   .inline-select,
   .tap {
-    min-height: 2.5rem;
+    min-height: 2.75rem;
   }
   .tap {
-    min-width: 2.5rem;
+    min-width: 2.75rem;
   }
+}
+
+/* ?highlight=<label> (components/HighlightFromUrl.tsx): the AI Connector's how-to links
+   outline the button to press for about 6 s. Read-only: nothing is clicked. */
+@keyframes help-highlight-pulse {
+  0%, 100% { outline-color: rgba(212, 160, 23, 1); box-shadow: 0 0 0 4px rgba(212, 160, 23, 0.35); }
+  50% { outline-color: rgba(212, 160, 23, 0.45); box-shadow: 0 0 0 10px rgba(212, 160, 23, 0); }
+}
+.help-highlight {
+  outline: 3px solid #d4a017 !important;
+  outline-offset: 3px;
+  border-radius: 6px;
+  animation: help-highlight-pulse 1.5s ease-in-out 4;
+}
+@media (prefers-reduced-motion: reduce) {
+  .help-highlight { animation: help-highlight-pulse 6s step-end 1; }
+}
+.help-highlight-tip {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #d4a017;
+  color: #1f1600;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }

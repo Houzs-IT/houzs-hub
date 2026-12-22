@@ -2,10 +2,9 @@ export type Status = "open" | "in_progress" | "on_hold" | "testing" | "waiting_r
 export type Priority = "high" | "medium" | "low";
 export type TicketType = "bug" | "development";
 
-// Permission keys come from the server (services/perms.ts); these are the ones
-// the portal checks to show or hide things.
 export type Perm =
   | "it"
+  | "notifications"
   | "delete_tickets"
   | "users"
   | "roles"
@@ -15,7 +14,8 @@ export type Perm =
   | "billing_view"
   | "billing_edit"
   | "health_view"
-  | "health_edit";
+  | "health_edit"
+  | "meeting_rooms";
 
 export type ChargeStatus = "confirmed" | "to_confirm" | "to_fill_in" | "not_active" | "cancelled";
 export type ChargeRow = {
@@ -84,6 +84,7 @@ export type InvoiceRow = {
   fileKey: string | null;
   fileName: string;
   notes: string;
+  createdAt: string;
   updatedAt: string;
   updatedBy: string | null;
 };
@@ -106,11 +107,10 @@ export type BillingData = {
   invoiceLines: InvoiceLineRow[];
   projectRefs: ProjectRef[];
   workspaces: VendorWorkspace[];
-  usage: { month: string; vendor: string; workspaceId: string; usd: number }[];
-  usageSyncedAt: string | null;
+  // `usd` is in `currency`: Meta's WhatsApp charges are ringgit.
+  usage: { month: string; vendor: string; workspaceId: string; usd: number; currency: string }[];
   moduleUsage: ModuleUsage[];
 };
-// A system's own AI cost estimate for one month, company (systemCode) and module; shares only.
 export type ModuleUsage = { month: string; vendor: string; sourceSystem: string; systemCode: string; module: string; usd: number; calls: number; receivedAt: string };
 export type VendorWorkspace = { vendor: string; workspaceId: string; name: string; systemCode: string; updatedAt: string; updatedBy: string | null };
 
@@ -169,7 +169,7 @@ export type User = {
   name: string;
   email: string | null;
   username?: string | null;
-  role?: string;
+  roles?: string[];
   roleName?: string;
   perms?: Perm[];
   mustChangePassword?: number;
@@ -221,7 +221,7 @@ export type Attachment = { id: number; event_id: number; filename: string; mime:
 
 export type TicketEvent = {
   id: number;
-  kind: "created" | "comment" | "status" | "assign" | "priority" | "type" | "edit";
+  kind: "created" | "comment" | "status" | "assign" | "priority" | "type" | "module" | "edit";
   visibility: "public" | "internal";
   authorKind: "reporter" | "developer" | "system";
   authorName: string;
@@ -233,6 +233,9 @@ export type TicketEvent = {
   editedAt: string | null;
   attachments: Attachment[];
 };
+
+// A calling system's structured report, e.g. an AI connector wrong-answer report. Seen by IT only.
+export type TicketMeta = Record<string, unknown>;
 
 export type TicketFull = {
   id: number;
@@ -252,8 +255,11 @@ export type TicketFull = {
   reporterPhone: string | null;
   reporterDepartment: string | null;
   pageUrl: string | null;
+  module: string | null;
   userAgent: string | null;
   appVersion: string | null;
+  meta: TicketMeta | null;
+  sourceKind: string | null;
   assigneeId: number | null;
   pickedUpAt: string | null;
   resolvedAt: string | null;
@@ -263,16 +269,58 @@ export type TicketFull = {
   updatedAt: string;
 };
 
-// Tickets submitted per month; months with no tickets have no rows.
-export type MonthlyStats = {
-  months: string[];
-  rows: { month: string; system: string; type: TicketType; n: number }[];
-};
-
-export type DailyStats = {
-  days: string[];
+// hours is null for Sheet-imported or not-yet-picked-up tickets; it_hours excludes and waiting_hours counts Waiting Reporter.
+export type ReportRange = "this" | "last" | 6 | 12;
+export type ReportAge = "d0" | "d7" | "d14" | "d30";
+type Period = "now" | "prev";
+type KeyCount = { k: string; sys: string; type: TicketType; n: number };
+export type Report = {
+  range: ReportRange;
+  daily: boolean;
+  keys: string[];
   today: string;
-  rows: { day: string; system: string; type: TicketType; n: number }[];
+  start: string;
+  end: string;
+  prev_start: string;
+  active: { sys: string; type: TicketType; status: Status; priority: Priority; unassigned: boolean; age: ReportAge; n: number; oldest: string }[];
+  open_tickets: {
+    code: string;
+    title: string;
+    sys: string;
+    type: TicketType;
+    status: Status;
+    priority: Priority;
+    created_at: string;
+    module: string | null;
+    legacy: boolean;
+    assignee_id: number | null;
+    assignee: string | null;
+    waiting_hours: number;
+    stage_since: string;
+  }[];
+  // k is the day (this / last month) or month it was done, Malaysia time.
+  done: {
+    code: string;
+    title: string;
+    k: string;
+    sys: string;
+    type: TicketType;
+    priority: Priority;
+    module: string | null;
+    period: Period;
+    assignee: string | null;
+    hours: number | null;
+    it_hours: number | null;
+  }[];
+  response: { sys: string; type: TicketType; priority: Priority; period: Period; assignee: string | null; hours: number | null }[];
+  opened: { sys: string; type: TicketType; period: Period; n: number }[];
+  flow_opened: KeyCount[];
+  flow_done: KeyCount[];
+  backlog: KeyCount[];
+  reopened: { sys: string; type: TicketType; period: Period; assignee: string | null; n: number }[];
+  reporters: { name: string; sys: string; department: string | null; opened: number; bugs: number; open_now: number }[];
+  follow_ups: { name: string; sys: string; n: number }[];
+  modules: { sys: string; module: string | null; opened: number; bugs: number; open_now: number }[];
 };
 
 const BASE = "/api/v1/dev";
@@ -284,17 +332,16 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(BASE + path, { credentials: "same-origin", ...init });
-  // Every page and poll goes through here, so this is the one place an expired
-  // session sends the user back to the login page.
-  const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-  if (res.status === 401) {
-    const reason = data.code === "account_disabled" ? "&disabled=1" : "";
+  const response = await fetch(BASE + path, { credentials: "same-origin", ...init });
+  // Every call goes through here, so an expired session redirects to login in one place.
+  const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
+  if (response.status === 401) {
+    const reason = body.code === "account_disabled" ? "&disabled=1" : "";
     location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}${reason}`);
     return new Promise<T>(() => {});
   }
-  if (!res.ok) throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`);
-  return data as T;
+  if (!response.ok) throw new ApiError(response.status, body.error ?? `Request failed (${response.status})`);
+  return body as T;
 }
 
 export const json = (method: string, body: unknown): RequestInit => ({

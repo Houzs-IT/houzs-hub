@@ -18,7 +18,7 @@ export type TicketPriority = (typeof TICKET_PRIORITIES)[number];
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 export type Visibility = "public" | "internal";
 export type AuthorKind = "reporter" | "developer" | "system";
-export type EventKind = "created" | "comment" | "status" | "assign" | "priority" | "type" | "edit";
+export type EventKind = "created" | "comment" | "status" | "assign" | "priority" | "type" | "module" | "edit";
 
 const id = () => integer("id").primaryKey().generatedByDefaultAsIdentity();
 
@@ -49,8 +49,6 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash"),
   failedLogins: integer("failed_logins").notNull().default(0),
   lockedUntil: text("locked_until"),
-  // A roles.key. See services/perms.ts for how permissions are worked out.
-  role: text("role").notNull().default("developer"),
   mustChangePassword: integer("must_change_password").notNull().default(0),
   viewingPage: text("viewing_page"),
   permAllow: text("perm_allow").notNull().default(""),
@@ -75,6 +73,18 @@ export const roles = pgTable("roles", {
   createdAt: text("created_at"),
 });
 
+export const userRoles = pgTable(
+  "user_roles",
+  {
+    userId: integer("user_id").notNull(),
+    roleKey: text("role_key").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.roleKey] })],
+);
+
+// A calling system's structured report, e.g. an AI connector's wrong-answer details; 8 KB at most.
+export type TicketMeta = Record<string, unknown>;
+
 export const tickets = pgTable("tickets", {
   id: id(),
   code: text("code").notNull(),
@@ -92,6 +102,7 @@ export const tickets = pgTable("tickets", {
   reporterPhone: text("reporter_phone"),
   reporterDepartment: text("reporter_department"),
   pageUrl: text("page_url"),
+  module: text("module"),
   userAgent: text("user_agent"),
   appVersion: text("app_version"),
   assigneeId: integer("assignee_id"),
@@ -104,6 +115,9 @@ export const tickets = pgTable("tickets", {
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
   boardRank: integer("board_rank"),
+  meta: jsonb("meta").$type<TicketMeta>(),
+  sourceKind: text("source_kind"),
+  idempotencyKey: text("idempotency_key"),
 });
 
 export const ticketEvents = pgTable("ticket_events", {
@@ -172,7 +186,7 @@ export const CHARGE_STATUSES = ["confirmed", "to_confirm", "to_fill_in", "not_ac
 export type ChargeStatus = (typeof CHARGE_STATUSES)[number];
 export const CHARGE_BILLED = ["", "monthly", "yearly", "credit", "usage"] as const;
 export const CURRENCIES = ["USD", "MYR"] as const;
-// The systems a bill can belong to. Same list as the CHECKs in 008_billing_systems.sql.
+// The systems a bill can belong to. Same list as the CHECK constraints in the database.
 export const BILLING_SYSTEMS = [
   ["CONTS", "Conts ERP"],
   ["HC", "Houzs ERP"],
@@ -180,10 +194,10 @@ export const BILLING_SYSTEMS = [
   ["CONNECT", "Houzs Connect"],
   ["2990", "2990s"],
   ["HUB", "IT Hub"],
+  ["CARRES", "Carres"],
 ] as const;
 export const BILLING_SYSTEM_CODES: readonly string[] = BILLING_SYSTEMS.map(([code]) => code);
 
-// One bill line per row, like a row of the sheet's Register tab.
 export const charges = pgTable("charges", {
   id: id(),
   registerId: text("register_id").notNull().default(""),
@@ -225,7 +239,6 @@ export const chargeSplits = pgTable(
   (table) => [primaryKey({ columns: [table.chargeId, table.systemCode] })],
 );
 
-// Card statement lines in ringgit, tied to a charge by its sheet ID.
 export const statementLines = pgTable("statement_lines", {
   id: id(),
   txnDate: text("txn_date").notNull(),
@@ -242,7 +255,6 @@ export const statementLines = pgTable("statement_lines", {
 
 export const INVOICE_LINE_KINDS = ["charge", "tax", "discount", "rounding"] as const;
 
-// Vendor invoices: one charge (the account billed), paid by at most one statement line.
 export const invoices = pgTable("invoices", {
   id: id(),
   vendor: text("vendor").notNull(),
@@ -272,7 +284,6 @@ export const invoiceLines = pgTable("invoice_lines", {
   kind: text("kind").$type<(typeof INVOICE_LINE_KINDS)[number]>().notNull().default("charge"),
 });
 
-// Project IDs printed on invoices, and what each one is.
 export const projectRefs = pgTable("project_refs", {
   ref: text("ref").primaryKey(),
   vendor: text("vendor").notNull(),
@@ -297,7 +308,7 @@ export const vendorWorkspaces = pgTable(
   (table) => [primaryKey({ columns: [table.vendor, table.workspaceId] })],
 );
 
-// Cost per workspace per day, from the vendor's own report.
+// `usd` is in `currency` (Meta's WhatsApp is ringgit); a month's cost is kept on its first day.
 export const usageCosts = pgTable(
   "usage_costs",
   {
@@ -305,12 +316,12 @@ export const usageCosts = pgTable(
     vendor: text("vendor").notNull(),
     workspaceId: text("workspace_id").notNull(),
     usd: numeric("usd", { precision: 14, scale: 6 }).notNull(),
+    currency: text("currency").notNull().default("USD"),
   },
   (table) => [primaryKey({ columns: [table.day, table.vendor, table.workspaceId] })],
 );
 
-// A system's own estimate of its AI cost per day, per company and module; used as shares
-// of the real workspace cost above, never as money.
+// Used as shares of the real workspace cost, never as money.
 export const moduleUsage = pgTable(
   "module_usage",
   {
@@ -326,7 +337,6 @@ export const moduleUsage = pgTable(
   (table) => [primaryKey({ columns: [table.day, table.vendor, table.sourceSystem, table.systemCode, table.module] })],
 );
 
-// System health: what the hub checks, and the results (7 days kept).
 export const healthTargets = pgTable("health_targets", {
   id: id(),
   name: text("name").notNull(),
@@ -351,13 +361,20 @@ export const healthChecks = pgTable("health_checks", {
   error: text("error"),
 });
 
-// A system's own health report, sent with its hub key (see routes/sysHealth.ts).
 export const healthReports = pgTable("health_reports", {
   id: id(),
   systemCode: text("system_code").notNull(),
   receivedAt: text("received_at").notNull(),
   ok: integer("ok").notNull(),
   report: jsonb("report").$type<HealthReport>().notNull(),
+});
+
+export const healthAlerts = pgTable("health_alerts", {
+  key: text("key").primaryKey(),
+  system: text("system").notNull(),
+  what: text("what").notNull(),
+  since: text("since").notNull(),
+  emailedAt: text("emailed_at"),
 });
 
 export type HealthStatus = "ok" | "warning" | "critical" | "off";
@@ -375,5 +392,4 @@ export type HealthReport = {
 
 export type Ticket = typeof tickets.$inferSelect;
 export type TicketEvent = typeof ticketEvents.$inferSelect;
-export type TicketAttachment = typeof ticketAttachments.$inferSelect;
 export type User = typeof users.$inferSelect;
