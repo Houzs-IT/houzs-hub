@@ -247,10 +247,10 @@ sys.patch("/tickets/:code", async (c) => {
   const now = nowIso();
   // The status check above ran on an earlier read: IT may have taken the ticket since, so the write repeats it.
   const saved = await db
-    .update(t)
+    .update(ticketsTable)
     .set({ title, description: str(fields.description, 10000) ?? "", updatedAt: now })
-    .where(and(eq(t.id, ticket.id), eq(t.status, "open"), isNull(t.assigneeId)))
-    .returning({ id: t.id });
+    .where(and(eq(ticketsTable.id, ticket.id), eq(ticketsTable.status, "open"), isNull(ticketsTable.assigneeId)))
+    .returning({ id: ticketsTable.id });
   if (saved.length === 0) return c.json({ error: "IT has this request now. Reply on it instead." }, 409);
   await addEvent(db, ticket.id, {
     kind: "edit",
