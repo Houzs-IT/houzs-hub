@@ -102,7 +102,7 @@ export default function ProjectShell({
               </div>
             )}
           </div>
-          {view !== "Board" ? <div className="h-3.5" /> : <div className="page-in relative z-20 py-3 [animation-delay:35ms]"><Toolbar /></div>}
+          {view !== "Board" ? <div className="h-3.5" /> : <div className="page-in relative z-20 py-3 [animation-delay:35ms]"><Toolbar showStatus={false} /></div>}
         </div>
         <div className="page-in min-h-0 flex-1 [animation-delay:70ms] scroll-pt-10 overflow-auto px-4 pb-8 md:px-8">{view !== "Board" ? <div className="mx-auto max-w-[1240px]">{children}</div> : children}</div>
       </div>

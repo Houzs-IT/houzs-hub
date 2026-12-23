@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Status, type TicketRow } from "../../api/client";
 import { Avatar } from "../../components/Bits";
@@ -8,20 +8,11 @@ import { ACTIVE, STATUSES, STATUS_LABEL } from "../../lib/labels";
 import { useFilters } from "../../lib/use-filters";
 import { usePoll } from "../../lib/use-poll";
 import ProjectShell from "./ProjectShell";
-import { NextTaskCard, OldestCard, StatusTabs, TaskRow } from "./TaskParts";
+import { NextTaskCard, OldestCard, TaskRow } from "./TaskParts";
 import Toolbar from "./Toolbar";
 
 const PAGE_SIZE = 50;
 const OLDEST_SHOWN = 3;
-
-const SORTS = [
-  { key: "queue", label: "Status", firstDir: "asc" },
-  { key: "priority", label: "Priority", firstDir: "asc" },
-  { key: "assignee", label: "Assignee", firstDir: "asc" },
-  { key: "created", label: "Created", firstDir: "desc" },
-  { key: "updated", label: "Updated", firstDir: "desc" },
-  { key: "key", label: "Key", firstDir: "asc" },
-] as const;
 
 interface TicketPage {
   tickets: TicketRow[];
@@ -67,11 +58,9 @@ export default function ListPage(): JSX.Element {
   const [listData, setListData] = useState<ListData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const sort = SORTS.find((option) => option.key === filters.get("sort")) ?? SORTS[0];
-  const dir = filters.get("dir") ?? "desc";
-  const isGrouped = sort.key === "queue";
-  const pickedStatus = filters.get("status") ?? "active";
-  const pageQuery = filters.apiQuery({ page_size: String(PAGE_SIZE), counts: "1", status: pickedStatus, sort: sort.key }).toString();
+  const sort = filters.get("sort") ?? "queue";
+  const isGrouped = sort === "queue";
+  const pageQuery = filters.apiQuery({ page_size: String(PAGE_SIZE), counts: "1", status: filters.get("status") ?? "active", sort }).toString();
   const oldestQuery = filters.apiQuery({ page: "1", page_size: String(OLDEST_SHOWN), status: "active", sort: "created", dir: "asc" }).toString();
   const unassignedQuery = filters.get("assignee") ? null : filters.apiQuery({ page: "1", page_size: "1", status: "open", assignee: "none", sort: "queue" }).toString();
 
@@ -104,16 +93,6 @@ export default function ListPage(): JSX.Element {
 
   const countOf = (statuses: Status[]): number => statuses.reduce((sum, status) => sum + (listData?.page.status_counts?.[status] ?? 0), 0);
   const activeCount = countOf(ACTIVE);
-  const tabs = [
-    { key: "active", label: "Active", count: activeCount },
-    ...STATUSES.map((status) => ({ key: status, label: STATUS_LABEL[status], count: countOf([status]) })),
-    { key: "all", label: "All", count: countOf(STATUSES) },
-  ];
-  if (!tabs.some((tab) => tab.key === pickedStatus)) {
-    const linkedStatuses = STATUSES.filter((status) => pickedStatus.split(",").includes(status));
-    tabs.unshift({ key: pickedStatus, label: linkedStatuses.map((status) => STATUS_LABEL[status]).join(" + "), count: countOf(linkedStatuses) });
-  }
-
   const tickets = listData?.page.tickets ?? [];
   const total = listData?.page.total ?? 0;
   const pageNumber = Number(filters.get("page") ?? 1);
@@ -151,39 +130,8 @@ export default function ListPage(): JSX.Element {
       {listData && (
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_260px]">
           <section className="card">
-            <div className="mx-4 border-b border-line">
-              <StatusTabs tabs={tabs} picked={pickedStatus} onPick={(tab) => filters.set({ status: tab === "active" || tab === pickedStatus ? null : tab })} />
-            </div>
             <div className="relative z-20 border-b border-line px-4 py-3">
-              <Toolbar>
-                <div className="flex items-center gap-2 max-sm:w-full">
-                  <select
-                    aria-label="Sort by"
-                    className="input h-9 max-sm:flex-1"
-                    value={sort.key}
-                    onChange={(event) => {
-                      const next = SORTS.find((option) => option.key === event.target.value) ?? SORTS[0];
-                      filters.set(next.key === "queue" ? { sort: null, dir: null } : { sort: next.key, dir: next.firstDir });
-                    }}
-                  >
-                    {SORTS.map((option) => (
-                      <option key={option.key} value={option.key}>
-                        Sort: {option.label}
-                      </option>
-                    ))}
-                  </select>
-                  {!isGrouped && (
-                    <button
-                      type="button"
-                      className="btn-default h-9 px-2.5"
-                      onClick={() => filters.set({ dir: dir === "desc" ? "asc" : "desc" })}
-                      aria-label={dir === "desc" ? "Sorted descending, switch to ascending" : "Sorted ascending, switch to descending"}
-                    >
-                      {dir === "desc" ? <ArrowDown className="h-4 w-4" /> : <ArrowUp className="h-4 w-4" />}
-                    </button>
-                  )}
-                </div>
-              </Toolbar>
+              <Toolbar showStatus />
             </div>
             <div className="overflow-hidden rounded-b-[10px]">
               {isGrouped

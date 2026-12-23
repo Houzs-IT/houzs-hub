@@ -27,18 +27,21 @@ export default function FilterButton({
   options,
   selected,
   onChange,
+  isDefault = false,
   searchable = false,
 }: {
   label: string;
   options: Option[];
   selected: string[];
   onChange: (next: string[]) => void;
+  // A preset selection the user did not choose (Status: Active) looks like an untouched filter.
+  isDefault?: boolean;
   searchable?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [term, setTerm] = useState("");
   const ref = useOutside<HTMLDivElement>(open, () => setOpen(false));
-  const isActive = selected.length > 0;
+  const isActive = selected.length > 0 && !isDefault;
 
   useEffect(() => {
     if (!open) setTerm("");
