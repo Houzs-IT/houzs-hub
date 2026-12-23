@@ -14,24 +14,32 @@ export default function ProjectShell({
   summary,
   ticketCodes,
   children,
+  showStatus = true,
+  showAssignee = true,
 }: {
-  view: "List" | "Board" | "My tasks";
+  view: "List" | "Board" | "My queue";
   summary?: string;
   ticketCodes: string[];
   children: ReactNode;
+  showStatus?: boolean;
+  showAssignee?: boolean;
 }) {
   const filters = useFilters();
   const { systems } = useHub();
-  // Opened from a system in the sidebar: the system names the page.
+  const isBoard = view === "Board";
+  // Opened from a system in the sidebar: the system names the page and the view moves to the eyebrow.
   const systemCodes = filters.list("system");
-  const system = view !== "My tasks" && systemCodes.length === 1 ? systems.find((candidate) => candidate.code === systemCodes[0]) : undefined;
+  const system = view !== "My queue" && systemCodes.length === 1 ? systems.find((candidate) => candidate.code === systemCodes[0]) : undefined;
   const { search } = useLocation();
   const selected = filters.get("selected");
   const keep = new URLSearchParams(search);
   keep.delete("selected");
   keep.delete("page");
-  const keptFilters = keep.toString() ? `?${keep}` : "";
-  const qs = view === "My tasks" ? "?assignee=me" : keptFilters;
+  const qs = keep.toString() ? `?${keep}` : "";
+  // My queue's "assigned to me" lives in code, not the URL, so carry it over to the Board.
+  const boardKeep = new URLSearchParams(keep);
+  if (view === "My queue") boardKeep.set("assignee", "me");
+  const boardQs = boardKeep.toString() ? `?${boardKeep}` : "";
 
   const drawerRef = useRef<HTMLElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -84,35 +92,46 @@ export default function ProjectShell({
     }`;
 
   return (
-    <div data-staged className="ticket-tones relative flex h-full overflow-hidden">
+    <div className={`relative flex h-full overflow-hidden ${isBoard ? "ticket-tones" : ""}`}>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className={`px-4 pt-4 sm:pt-5 md:px-8 ${view !== "Board" ? "mx-auto w-full max-w-[1304px]" : ""}`}>
-          <div className="page-in flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h1 className="text-display-sm font-extrabold leading-[1.45] tracking-tight text-ink">{system?.name ?? view}</h1>
-              <p className="min-h-[19px] text-body text-ink-subtle">{summary}</p>
-            </div>
+        {/* Phones shrink the title so the List/Board switch shares its row. */}
+        <div className={`px-4 pt-4 md:px-8 ${isBoard ? "sm:pt-5" : "sm:pt-6"}`}>
+          <div className={`flex justify-between gap-3 ${isBoard ? "items-start" : "flex-wrap items-end"}`}>
+            {isBoard ? (
+              <div className="min-w-0">
+                <h1 className="text-display-sm font-extrabold leading-[1.45] tracking-tight text-ink">{system?.name ?? view}</h1>
+                <p className="min-h-[19px] text-body text-ink-subtle">{summary}</p>
+              </div>
+            ) : (
+              <div>
+                <div className="eyebrow">Houzs Hub · Tickets{system && ` · ${view}`}</div>
+                <h1 className="text-heading-lg font-extrabold tracking-tight text-ink sm:mt-1 sm:text-display">{system?.name ?? view}</h1>
+              </div>
+            )}
             <div className="inline-flex shrink-0 rounded-[9px] border border-line bg-surface p-1 shadow-stone">
               <NavLink to={`/tickets${qs}`} end className={tab}>
                 <List className="h-3.5 w-3.5" /> List
               </NavLink>
-              <NavLink to={`/board${qs}`} className={tab}>
+              <NavLink to={`/board${boardQs}`} className={tab}>
                 <KanbanSquare className="h-3.5 w-3.5" /> Board
               </NavLink>
             </div>
           </div>
-          {view !== "Board" ? <div className="h-3.5" /> : <div className="page-in relative z-20 py-3 [animation-delay:35ms]"><Toolbar showStatus={false} /></div>}
+          <div className={`relative z-20 py-3 ${isBoard ? "" : "sm:py-4"}`}>
+            <Toolbar showStatus={showStatus} showAssignee={showAssignee} />
+          </div>
         </div>
-        <div className="page-in min-h-0 flex-1 [animation-delay:70ms] scroll-pt-10 overflow-auto px-4 pb-8 md:px-8">{view !== "Board" ? <div className="mx-auto max-w-[1240px]">{children}</div> : children}</div>
+        <div className="min-h-0 flex-1 scroll-pt-10 overflow-auto px-4 pb-8 md:px-8">{children}</div>
       </div>
 
+      {/* No backdrop: the list or board stays clickable. */}
       {shownCode && (
         <aside
           ref={drawerRef}
           tabIndex={-1}
           aria-hidden={isClosing}
           aria-label="Ticket details"
-          className={`absolute inset-y-0 right-0 z-20 flex w-full flex-col border-line bg-surface shadow-overlay outline-none sm:fixed sm:z-40 sm:w-[500px] sm:border-l ${
+          className={`ticket-tones absolute inset-y-0 right-0 z-20 flex w-full flex-col border-line bg-surface shadow-overlay outline-none sm:fixed sm:z-40 sm:w-[500px] sm:border-l ${
             isClosing ? "pointer-events-none animate-[drawer-out_130ms_ease-in_forwards]" : "animate-[drawer-in_260ms_cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none"
           }`}
         >

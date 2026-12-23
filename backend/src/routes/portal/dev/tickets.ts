@@ -93,8 +93,6 @@ const PRIORITY_RANK = sql`CASE ${ticketsTable.priority} WHEN 'high' THEN 0 WHEN 
 const STATUS_RANK = sql`CASE ${ticketsTable.status} WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'on_hold' THEN 2
   WHEN 'testing' THEN 3 WHEN 'waiting_reporter' THEN 4 WHEN 'resolved' THEN 5 WHEN 'closed' THEN 6 ELSE 7 END`;
 
-const REPLIED_FIRST = sql`CASE WHEN ${ticketsTable.lastPublicActor} = 'reporter' AND ${ticketsTable.status} <> 'open' THEN 0 ELSE 1 END`;
-
 function orderFor(sort: string | undefined, dir: string | undefined, searchText = "") {
   const direction = dir === "asc" ? asc : desc;
   switch (sort) {
@@ -104,8 +102,6 @@ function orderFor(sort: string | undefined, dir: string | undefined, searchText 
       return [direction(PRIORITY_RANK), desc(ticketsTable.updatedAt)];
     case "status":
       return [direction(STATUS_RANK), desc(ticketsTable.updatedAt)];
-    case "queue":
-      return [asc(STATUS_RANK), asc(REPLIED_FIRST), asc(PRIORITY_RANK), asc(ticketsTable.createdAt), asc(ticketsTable.id)];
     // ponytail: no (system_code, id) index; fine while filters keep the set small.
     case "key":
       return [direction(ticketsTable.systemCode), direction(ticketsTable.id)];
@@ -133,7 +129,7 @@ tickets.get("/tickets", async (c) => {
   const searchText = query.q?.trim() ?? "";
   const hasSnippets = query.snippets === "1" && searchText !== "";
 
-  const [rows, [total], statusRows] = await Promise.all([
+  const [rows, [total]] = await Promise.all([
     db
       .select({
         code: ticketsTable.code,
@@ -159,13 +155,10 @@ tickets.get("/tickets", async (c) => {
       .limit(pageSize)
       .offset((page - 1) * pageSize),
     db.select({ n: count() }).from(ticketsTable).where(where),
-    query.counts === "1"
-      ? db.select({ status: ticketsTable.status, n: count() }).from(ticketsTable).where(filterWhere(query, c.get("user"), false)).groupBy(ticketsTable.status)
-      : null,
   ]);
 
   const listed = hasSnippets ? rows.map(({ matched_text: text, ...ticket }) => ({ ...ticket, snippet: cutSnippet(text ?? null, searchText) })) : rows;
-  return c.json({ tickets: listed, total: total?.n ?? 0, page, page_size: pageSize, ...(statusRows ? { status_counts: Object.fromEntries(statusRows.map((row) => [row.status, row.n])) } : {}) });
+  return c.json({ tickets: listed, total: total?.n ?? 0, page, page_size: pageSize });
 });
 
 tickets.get("/tickets/stats", async (c) => {

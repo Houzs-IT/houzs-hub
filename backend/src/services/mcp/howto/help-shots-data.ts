@@ -10,9 +10,9 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "List": [
     1079,
-    78,
+    94,
     75,
-    29
+    28
    ],
    "New ticket": [
     12,
@@ -21,16 +21,10 @@ export const HELP_SHOTS: Record<string, Shot> = {
     36
    ],
    "Search tickets": [
-    289,
-    151,
-    263,
+    272,
+    143,
+    224,
     36
-   ],
-   "Pick up": [
-    1003,
-    256,
-    43,
-    18
    ]
   }
  },
@@ -41,7 +35,7 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Board": [
     1154,
-    78,
+    73,
     89,
     29
    ],
@@ -58,22 +52,16 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "w": 1280,
   "h": 800,
   "boxes": {
-   "My tasks": [
+   "My queue": [
     272,
-    73,
-    165,
-    32
+    91,
+    149,
+    36
    ],
-   "Search tasks": [
-    289,
-    183,
-    646,
-    45
-   ],
-   "Open ticket": [
-    985,
-    249,
-    107,
+   "Search tickets": [
+    272,
+    143,
+    224,
     36
    ]
   }
@@ -91,7 +79,7 @@ export const HELP_SHOTS: Record<string, Shot> = {
    ],
    "Mark all as read": [
     1005,
-    96,
+    91,
     139,
     36
    ]
@@ -110,43 +98,43 @@ export const HELP_SHOTS: Record<string, Shot> = {
    ],
    "This month": [
     402,
-    177,
+    172,
     100,
     25
    ],
    "Now": [
     272,
-    228,
+    223,
     53,
     28
    ],
    "Trend": [
     329,
-    228,
+    223,
     60,
     28
    ],
    "IT team": [
     393,
-    228,
+    223,
     70,
     28
    ],
    "Systems": [
     467,
-    228,
+    223,
     76,
     28
    ],
    "Speed": [
     547,
-    228,
+    223,
     62,
     28
    ],
    "Reporters": [
     613,
-    228,
+    223,
     85,
     28
    ]
@@ -159,55 +147,55 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Meetings": [
     264,
-    69,
+    64,
     992,
     33
    ],
    "Book a meeting room": [
     254,
-    242,
+    237,
     219,
     36
    ],
    "Today": [
     298,
-    179,
+    174,
     68,
     36
    ],
    "Calendar": [
     264,
-    130,
+    125,
     82,
     37
    ],
    "My meetings": [
     350,
-    130,
+    125,
     105,
     37
    ],
    "Rooms": [
     254,
-    542,
+    537,
     219,
     17
    ],
    "Guest links": [
     557,
-    130,
+    125,
     95,
     37
    ],
    "Email and WhatsApp": [
     656,
-    130,
+    125,
     155,
     37
    ],
    "Change log": [
     815,
-    130,
+    125,
     94,
     37
    ]
@@ -220,25 +208,25 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "System health": [
     272,
-    96,
+    91,
     672,
     36
    ],
    "Check now": [
     979,
-    139,
+    134,
     129,
     36
    ],
    "Add system": [
     1116,
-    139,
+    134,
     132,
     36
    ],
    "All systems": [
     272,
-    191,
+    186,
     95,
     38
    ]
@@ -251,61 +239,61 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "System billing": [
     272,
-    96,
+    91,
     976,
     36
    ],
    "Export to Excel": [
     1103,
-    287,
+    282,
     145,
     32
    ],
    "Overview": [
     272,
-    191,
+    186,
     85,
     38
    ],
    "Register": [
     361,
-    191,
+    186,
     76,
     38
    ],
    "Cards": [
     441,
-    191,
+    186,
     60,
     38
    ],
    "Statements": [
     505,
-    191,
+    186,
     97,
     38
    ],
    "Invoices": [
     606,
-    191,
+    186,
     77,
     38
    ],
    "Monthly": [
     687,
-    191,
+    186,
     77,
     38
    ],
    "Trend": [
     768,
-    191,
+    186,
     61,
     38
    ],
    "Account ownership": [
     833,
-    191,
+    186,
     146,
     38
    ]
@@ -318,25 +306,25 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Users": [
     272,
-    96,
+    91,
     137,
     36
    ],
    "Add user": [
     1133,
-    96,
+    91,
     115,
     36
    ],
    "Permissions": [
     1054,
-    294,
+    289,
     141,
     32
    ],
    "More actions": [
     1199,
-    294,
+    289,
     32,
     32
    ]
@@ -349,13 +337,13 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Audit trail": [
     272,
-    96,
+    91,
     976,
     36
    ],
    "Show": [
     789,
-    213,
+    208,
     71,
     40
    ]
@@ -368,13 +356,13 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Roles": [
     272,
-    96,
+    91,
     672,
     36
    ],
    "Add role": [
     504,
-    187,
+    182,
     112,
     36
    ]
@@ -387,7 +375,7 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Integrations": [
     272,
-    96,
+    91,
     976,
     36
    ]
@@ -400,19 +388,19 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Group report": [
     324,
-    73,
+    68,
     791,
     28
    ],
    "Build report now": [
     493,
-    444,
+    439,
     147,
     36
    ],
    "Reconnect": [
     1103,
-    227,
+    222,
     124,
     36
    ]
@@ -425,31 +413,31 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "AI Connector": [
     305,
-    73,
+    68,
     943,
     28
    ],
    "Allow AI actions": [
     293,
-    218,
+    213,
     934,
     24
    ],
    "Turn all on": [
     349,
-    315,
+    310,
     106,
     36
    ],
    "Turn all off": [
     463,
-    315,
+    310,
     107,
     36
    ],
    "AI write actions": [
     293,
-    396,
+    391,
     655,
     24
    ]
@@ -462,19 +450,19 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "My account": [
     272,
-    96,
+    91,
     976,
     36
    ],
    "Change password": [
     685,
-    465,
+    460,
     334,
     36
    ],
    "Notification sound": [
     293,
-    574,
+    569,
     334,
     15
    ]
@@ -486,10 +474,10 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "h": 800,
   "boxes": {
    "Pick up": [
-    1003,
-    256,
-    43,
-    18
+    1163,
+    84,
+    101,
+    36
    ],
    "Also change status": [
     1230,
@@ -528,9 +516,9 @@ export const HELP_SHOTS: Record<string, Shot> = {
     36
    ],
    "Assignee": [
-    1008,
-    151,
-    108,
+    952,
+    143,
+    107,
     36
    ],
    "All": [
@@ -560,13 +548,13 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Create link": [
     1128,
-    208,
+    203,
     111,
     36
    ],
    "Guest links": [
     557,
-    130,
+    125,
     95,
     37
    ]
@@ -579,7 +567,7 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Add room": [
     1151,
-    183,
+    178,
     105,
     36
    ]
@@ -592,13 +580,13 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Overview": [
     272,
-    191,
+    186,
     85,
     38
    ],
    "Export to Excel": [
     1103,
-    287,
+    282,
     145,
     32
    ]
@@ -611,13 +599,13 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Register": [
     361,
-    191,
+    186,
     76,
     38
    ],
    "Add charge": [
     1117,
-    289,
+    284,
     131,
     36
    ]
@@ -630,7 +618,7 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Add card": [
     1133,
-    245,
+    240,
     115,
     36
    ]
@@ -643,13 +631,13 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Statements": [
     505,
-    191,
+    186,
     97,
     38
    ],
    "Add statement": [
     976,
-    245,
+    240,
     153,
     36
    ]
@@ -662,7 +650,7 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Add invoices": [
     1108,
-    245,
+    240,
     140,
     36
    ]
@@ -675,13 +663,13 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Account ownership": [
     833,
-    191,
+    186,
     146,
     38
    ],
    "Add account": [
     1110,
-    248,
+    243,
     138,
     36
    ]

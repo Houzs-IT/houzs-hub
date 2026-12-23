@@ -73,7 +73,7 @@ test("resolveShot: by guide step, by path + label, by label; unknown gives an er
   const g = resolveShot({ guide_id: "report-it-problem", step: 1 });
   assert.equal(g.label, "New ticket");
   assert.equal(resolveShot({ path: `${O}/billing?tab=register`, label: "Add charge" }).label, "Add charge");
-  assert.equal(resolveShot({ label: "Pick up" }).page, "/tickets");
+  assert.equal(resolveShot({ label: "Pick up" }).page, "/tickets?selected=DA-0042");
   assert.ok("error" in resolveShot({ guide_id: "no-such-guide" }));
   assert.ok("error" in resolveShot({ label: "zzzz no such button" }));
 });
@@ -92,7 +92,7 @@ test("RBAC: no picture of a page or button the person may not use", () => {
 });
 
 test("answer: the plain WebP image (never SVG), red-box coordinates, the annotated page attached, the live-page link", () => {
-  const hit = resolveShot({ path: "/tickets?selected=DA-0042", label: "Pick up" });
+  const hit = resolveShot({ label: "Pick up" });
   const text = showMeText(hit, O, true);
   const content = showMeContent(hit, text, "UklGRg==", "<p>annotated</p>");
   assert.equal(content[0].type, "text");

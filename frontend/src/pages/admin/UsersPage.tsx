@@ -9,7 +9,6 @@ import Overrides from "./users/Overrides";
 import RolePicker from "./users/RolePicker";
 import RowMenu from "./users/RowMenu";
 import type { UserRow } from "./users/user-types";
-import { afterDialogFades } from "../../lib/motion-presets";
 
 const CONFIRM = {
   reset: {
@@ -226,7 +225,7 @@ export default function UsersPage() {
 
       <dialog
         ref={confirmDialog}
-        onClose={() => afterDialogFades(() => setConfirming(null))}
+        onClose={() => setConfirming(null)}
         className="card w-[400px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40"
       >
         {confirming && (

@@ -21,11 +21,10 @@ export const SCREENS: Screen[] = [
     title: "List",
     sidebar: "IT → Workspace → List",
     keywords: ["ticket list", "all tickets", "list"],
-    purpose: "Everyone's tickets, grouped by status, in the same layout as My tasks. By default only active tickets (Open, On Going, On Hold, Testing, Waiting Reporter). Clicking a row opens the ticket in a panel over the list.",
+    purpose: "Every ticket in a table. By default only active tickets (Open, On Going, On Hold, Testing, Waiting Reporter). Clicking a row opens the ticket in a panel over the list.",
     parts: [
-      { name: "Toolbar", what: "Search tickets, filter buttons for System, Type, Status, Priority, Assignee, Reporter; Clear filters when any is on." },
-      { name: "Tickets", what: "Title, code, system, reporter, last update, priority, status, who has it (or Pick up) and age. A \"Replied\" mark means the reporter wrote last." },
-      { name: "Suggestions", what: "The most urgent ticket nobody has yet, and the oldest active tickets." },
+      { name: "Toolbar", what: "Search tickets plus filter buttons for System, Type, Status, Priority, Assignee, Reporter; Clear filters when any is on." },
+      { name: "Table", what: "Summary, Status, Priority, Assignee, Reporter, Created, Updated; click a heading to sort. A \"Reporter replied\" mark means the reporter wrote last." },
       { name: "Ticket panel", what: "Opens on the right: Pick up, previous and next ticket, Open full page, More (Delete), then Status, Assignee, Priority, Type, Reporter, Description, Dates and Activity. The message box stays at the bottom." },
     ],
     actions: [
@@ -79,21 +78,13 @@ export const SCREENS: Screen[] = [
   },
   {
     path: "/queue",
-    title: "My tasks",
-    sidebar: "IT → Workspace → My tasks",
-    keywords: ["my tasks", "my queue", "my tickets", "assigned to me"],
-    purpose: "Tickets assigned to you, grouped by status in the same order as the Board. The sidebar count is how many active ones you have.",
-    parts: [
-      { name: "Tabs", what: "All active tickets, or one status; Done shows your latest finished ones." },
-      { name: "Tickets", what: "Title, code, system, reporter, priority, status and age. A \"Replied\" mark means the reporter wrote last." },
-      { name: "Start here", what: "The ticket to take first: highest priority, reporters who replied before others." },
-      { name: "Oldest active", what: "Your tickets that have waited longest." },
-    ],
-    actions: [
-      { label: "Search tasks", what: "Narrow your tickets by title, code, reporter or system." },
-      { label: "Open ticket", what: "Open the suggested ticket over the list." },
-    ],
-    tabs: ["All"],
+    title: "My queue",
+    sidebar: "IT → Workspace → My queue",
+    keywords: ["my queue", "my tickets", "assigned to me"],
+    purpose: "The List limited to active tickets assigned to you. The sidebar count is how many you have.",
+    parts: [{ name: "Table", what: "Same as the List, without the Assignee filter." }],
+    actions: [{ label: "Search tickets", what: "Search your tickets." }],
+    tabs: [],
   },
   {
     path: "/notifications",

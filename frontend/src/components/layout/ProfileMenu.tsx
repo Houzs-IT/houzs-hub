@@ -1,12 +1,9 @@
 import { LogOut, Moon, Sun, UserCog } from "lucide-react";
-import { AnimatePresence } from "motion/react";
-import * as m from "motion/react-m";
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import type { User } from "../../api/client";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../Bits";
-import { MENU_MOTION } from "../../lib/motion-presets";
 import { useOutside } from "../FilterButton";
 
 export default function ProfileMenu({ me, onSignOut }: { me: User; onSignOut: () => void }) {
@@ -34,9 +31,8 @@ export default function ProfileMenu({ me, onSignOut }: { me: User; onSignOut: ()
         </span>
       </button>
 
-      <AnimatePresence>
       {isOpen && (
-        <m.div {...MENU_MOTION} /* ds-allow-hardcode */ role="menu" className="absolute right-0 top-full origin-top-right z-50 mt-1 w-[min(240px,calc(100vw-32px))] rounded-[10px] border border-transparent bg-overlay py-1.5 text-ink shadow-overlay">
+        <div /* ds-allow-hardcode */ role="menu" className="absolute right-0 top-full z-50 mt-1 w-[min(240px,calc(100vw-32px))] rounded-[10px] border border-transparent bg-overlay py-1.5 text-ink shadow-overlay">
           <div className="border-b border-line px-4 pb-2 pt-1">
             <div className="truncate text-body font-semibold">{me.name}</div>
             <div className="truncate text-label text-ink-subtle">{me.email ?? me.username}</div>
@@ -51,9 +47,8 @@ export default function ProfileMenu({ me, onSignOut }: { me: User; onSignOut: ()
           <button onClick={onSignOut} className={itemClass} role="menuitem">
             <LogOut className="h-4 w-4 text-ink-subtle" /> Sign out
           </button>
-        </m.div>
+        </div>
       )}
-      </AnimatePresence>
     </div>
   );
 }

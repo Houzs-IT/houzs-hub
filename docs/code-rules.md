@@ -62,7 +62,7 @@ frontend/src/
 - Collections are plural (`attachments`), and numbers with a unit carry it (`sizeBytes`, `delayMs`).
 - In React, a handler is `handle<Event>` inside the component and `on<Event>` as a prop.
 - Some tests read source files as text and match lines. Before renaming, grep `backend/test` for `readFileSync` and leave pinned lines alone.
-- Use the words the UI uses: List, Board, My tasks, Reporter, Assignee.
+- Use the words the UI uses: List, Board, My queue, Reporter, Assignee.
 - Do not rename existing code just to follow these rules; apply them to code you write or change.
 - Never rename exported names or API property keys as a side effect: other systems and the frontend depend on them.
 

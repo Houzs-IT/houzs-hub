@@ -1,7 +1,7 @@
 export const PAGE_NAMES: Record<string, string> = {
   "/tickets": "List",
   "/board": "Board",
-  "/queue": "My tasks",
+  "/queue": "My queue",
   "/notifications": "Notifications",
   "/reports": "Reports",
   "/users": "Users",

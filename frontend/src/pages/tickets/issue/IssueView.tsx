@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Link, useNavigate } from "react-router-dom";
 import { api, json, type TicketEvent, type TicketFull } from "../../../api/client";
 import { ACTIVE, isReporterWaiting } from "../../../lib/labels";
-import { MENU_MOTION, afterDialogFades } from "../../../lib/motion-presets";
+import { MENU_MOTION } from "../../../lib/motion-presets";
 import { usePoll } from "../../../lib/use-poll";
 import { TypeIcon } from "../../../components/Bits";
 import { useOutside } from "../../../components/FilterButton";
@@ -141,7 +141,7 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
             </button>
           </div>
         )}
-        <div className="late flex flex-wrap items-center gap-3 p-8 text-sm text-ink-subtle" role={error ? "alert" : undefined}>
+        <div className="flex flex-wrap items-center gap-3 p-8 text-sm text-ink-subtle" role={error ? "alert" : undefined}>
           {error ?? "Loading..."}
           {error && (
             <button className="btn-default" onClick={load}>
@@ -219,7 +219,7 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
   );
 
   const assignDialog = (
-    <dialog ref={confirmAssign} onClose={() => afterDialogFades(() => setPendingAssigneeId(null))} className="card w-[400px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40">
+    <dialog ref={confirmAssign} onClose={() => setPendingAssigneeId(null)} className="card w-[400px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40">
       <div className="border-b border-line px-5 py-3 text-title font-bold">{assignAction}</div>
       <div className="px-5 py-4 text-sm leading-6 text-ink-subtle">
         <p>
@@ -329,7 +329,7 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
 
   if (variant === "panel") {
     return (
-      <div className="appear flex h-full min-h-0 flex-col">
+      <div className="flex h-full min-h-0 flex-col">
         <header className="shrink-0 border-b border-line px-4 pb-3.5 pt-2.5">
           <div className="flex items-center gap-2">
             {codeChip}
