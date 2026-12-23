@@ -94,8 +94,8 @@ export default function Layout() {
   const [firstLogin, setFirstLogin] = useState<string | null>(null);
   const [presence, setPresence] = useState<{ id: number; page: string | null; idleSeconds: number }[]>([]);
   const { pathname, search } = useLocation();
-  // My tasks sits in a centred column, and the header lines up with it until a ticket docks beside the list.
-  const isTasksPage = pathname === "/queue" && !new URLSearchParams(search).get("selected");
+  // My tasks sits in a centred column, and the header lines up with it.
+  const isTasksPage = pathname === "/queue";
   const isOutdated = useNewVersion();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   useEffect(() => setIsMenuOpen(false), [pathname, search]);
@@ -220,8 +220,8 @@ export default function Layout() {
   const viewedSystemCode = new URLSearchParams(search).get("system");
   const defaultSystemCode = activeSystems.find((system) => system.code === viewedSystemCode)?.code ?? activeSystems[0]?.code;
 
-  function openTicketBeside(code: string): void {
-    // On the List, Board or My tasks the ticket opens beside the current view; elsewhere the List opens.
+  function openTicketPanel(code: string): void {
+    // On the List, Board or My tasks the ticket opens over the current view; elsewhere the List opens.
     const isTicketView = ["/tickets", "/board", "/queue"].includes(pathname);
     const query = new URLSearchParams(isTicketView ? search : "");
     query.set("selected", code);
@@ -418,7 +418,7 @@ export default function Layout() {
       {isSearchOpen && (
         <SearchPalette
           canCreateTicket={can("it") && defaultSystemCode !== undefined}
-          onOpenTicket={openTicketBeside}
+          onOpenTicket={openTicketPanel}
           onNewTicket={setNewTicketTitle}
           onClose={() => setIsSearchOpen(false)}
         />
@@ -430,7 +430,7 @@ export default function Layout() {
           defaultTitle={newTicketTitle}
           onCreated={(code) => {
             setNewTicketTitle(null);
-            openTicketBeside(code);
+            openTicketPanel(code);
           }}
           onClose={() => setNewTicketTitle(null)}
         />

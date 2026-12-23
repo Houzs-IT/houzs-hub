@@ -21,7 +21,7 @@ export const SCREENS: Screen[] = [
     title: "List",
     sidebar: "IT → Workspace → List",
     keywords: ["ticket list", "all tickets", "list"],
-    purpose: "Every ticket in a table. By default only active tickets (Open, On Going, On Hold, Testing, Waiting Reporter). Clicking a row opens the ticket in a panel beside the list.",
+    purpose: "Every ticket in a table. By default only active tickets (Open, On Going, On Hold, Testing, Waiting Reporter). Clicking a row opens the ticket in a panel over the list.",
     parts: [
       { name: "Toolbar", what: "Search tickets plus filter buttons for System, Type, Status, Priority, Assignee, Reporter; Clear filters when any is on." },
       { name: "Table", what: "Summary, Status, Priority, Assignee, Reporter, Created, Updated; click a heading to sort. A \"Reporter replied\" mark means the reporter wrote last." },
@@ -87,7 +87,10 @@ export const SCREENS: Screen[] = [
       { name: "Start here", what: "The ticket to take first: highest priority, reporters who replied before others." },
       { name: "Oldest active", what: "Your tickets that have waited longest." },
     ],
-    actions: [{ label: "Open ticket", what: "Open the suggested ticket beside the list." }],
+    actions: [
+      { label: "Search tasks", what: "Narrow your tickets by title, code, reporter or system." },
+      { label: "Open ticket", what: "Open the suggested ticket over the list." },
+    ],
     tabs: ["All"],
   },
   {

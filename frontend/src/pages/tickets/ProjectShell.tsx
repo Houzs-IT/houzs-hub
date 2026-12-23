@@ -126,18 +126,24 @@ export default function ProjectShell({
         <div className="min-h-0 flex-1 scroll-pt-10 overflow-auto px-4 pb-8 md:px-8">{view === "My tasks" ? <div className="mx-auto max-w-[1240px]">{children}</div> : children}</div>
       </div>
 
-      {/* No backdrop: the list or board stays clickable. From lg up the panel docks beside it. */}
+      {/* The panel slides over the page, so nothing behind it moves. On phones it fills the space under the header. */}
+      {shownCode && (
+        <div
+          aria-hidden
+          onClick={closePanel}
+          className={`fixed inset-0 z-40 bg-black/50 transition-opacity duration-150 max-sm:hidden motion-reduce:transition-none ${
+            isClosing ? "pointer-events-none opacity-0" : "animate-[backdrop-in_150ms_ease-out] motion-reduce:animate-none"
+          }`}
+        />
+      )}
       {shownCode && (
         <aside
           ref={drawerRef}
           tabIndex={-1}
           aria-hidden={isClosing}
           aria-label="Ticket details"
-          className={`absolute inset-y-0 right-0 z-20 flex w-full flex-col border-line bg-surface shadow-overlay outline-none sm:w-[480px] sm:border-l lg:w-[460px] ${
-            // While it slides away it floats over the board, so the board takes its space back at once.
-            isClosing
-              ? "pointer-events-none animate-[drawer-out_180ms_ease-in_forwards]"
-              : "animate-[drawer-in_220ms_ease-out] motion-reduce:animate-none lg:static lg:shrink-0 lg:shadow-none"
+          className={`absolute inset-y-0 right-0 z-20 flex w-full flex-col border-line bg-surface shadow-overlay outline-none sm:fixed sm:z-40 sm:w-[500px] sm:border-l ${
+            isClosing ? "pointer-events-none animate-[drawer-out_180ms_ease-in_forwards]" : "animate-[drawer-in_220ms_ease-out] motion-reduce:animate-none"
           }`}
         >
           <IssueView key={shownCode} code={shownCode} variant="panel" onClose={closePanel} onStep={ticketCodes.length > 1 ? step : undefined} />

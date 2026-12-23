@@ -89,8 +89,7 @@ export default function ListPage() {
           {error}
         </div>
       )}
-      {/* With a ticket open beside it, the table would be a sideways-scrolling strip, so the cards show instead. */}
-      <div className={`space-y-2 ${selected ? "" : "xl:hidden"}`}>
+      <div className="space-y-2 xl:hidden">
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-xs text-ink-subtle">
             Sort by
@@ -146,7 +145,7 @@ export default function ListPage() {
         {!listData && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
       </div>
 
-      <div className={`card min-w-[920px] min-[1440px]:min-w-[1080px] ${selected ? "hidden" : "hidden xl:block"}`}>
+      <div className="card hidden min-w-[920px] min-[1440px]:min-w-[1080px] xl:block">
       <table className="w-full table-fixed border-collapse text-body">
         <thead className="sticky top-0 z-10">
           <tr>

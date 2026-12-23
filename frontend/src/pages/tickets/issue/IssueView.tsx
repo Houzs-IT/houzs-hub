@@ -341,7 +341,7 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
           <h1 className="mb-1.5 mt-2 break-words text-heading font-bold leading-[1.35] text-ink">{ticket.title}</h1>
           {marks}
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-5 pt-2">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-5 pt-2 [scrollbar-color:rgb(var(--line))_transparent] [scrollbar-width:thin]">
           {errorBanner}
           {properties}
           <SheetSection title="Description">{description}</SheetSection>

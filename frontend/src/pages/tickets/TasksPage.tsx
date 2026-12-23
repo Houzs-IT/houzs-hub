@@ -1,3 +1,4 @@
+import { Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type Status, type TicketRow } from "../../api/client";
@@ -30,19 +31,16 @@ interface TaskRowProps {
   ticket: TicketRow;
   systemName: string;
   isSelected: boolean;
-  isSheetOpen: boolean;
   onOpen: () => void;
 }
 
-function TaskRow({ ticket, systemName, isSelected, isSheetOpen, onOpen }: TaskRowProps): JSX.Element {
-  const wideOnly = isSheetOpen ? "hidden sm:max-lg:inline-flex" : "hidden sm:inline-flex";
-  const wideColumns = isSheetOpen ? "sm:max-lg:grid-cols-[20px_minmax(0,1fr)_76px_132px_104px]" : "sm:grid-cols-[20px_minmax(0,1fr)_76px_132px_104px]";
+function TaskRow({ ticket, systemName, isSelected, onOpen }: TaskRowProps): JSX.Element {
   return (
     <button
       type="button"
       onClick={onOpen}
       aria-current={isSelected || undefined}
-      className={`grid w-full grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-x-2.5 border-b border-line-subtle px-4 py-2.5 text-left last:border-0 focus-visible:-outline-offset-2 ${wideColumns} ${
+      className={`grid w-full grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-x-2.5 border-b border-line-subtle px-4 py-2.5 text-left last:border-0 focus-visible:-outline-offset-2 sm:grid-cols-[20px_minmax(0,1fr)_76px_132px_104px] ${
         isSelected ? "bg-primary-soft" : "hover:bg-surface-2"
       }`}
     >
@@ -52,14 +50,14 @@ function TaskRow({ ticket, systemName, isSelected, isSheetOpen, onOpen }: TaskRo
         <span className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-meta text-ink-subtlest">
           <span className="whitespace-nowrap font-docno font-semibold text-accent">{ticket.code}</span>
           <span>{systemName}</span>
-          <span className={isSheetOpen ? "sm:max-lg:hidden" : "sm:hidden"}>{STATUS_LABEL[ticket.status]}</span>
+          <span className="sm:hidden">{STATUS_LABEL[ticket.status]}</span>
           {isReporterWaiting(ticket) && <RepliedMark />}
         </span>
       </span>
-      <span className={wideOnly}>
+      <span className="hidden sm:inline-flex">
         <PriorityMark priority={ticket.priority} />
       </span>
-      <span className={wideOnly}>
+      <span className="hidden sm:inline-flex">
         <StatusPill status={ticket.status} />
       </span>
       <span className="justify-self-end">
@@ -71,17 +69,21 @@ function TaskRow({ ticket, systemName, isSelected, isSheetOpen, onOpen }: TaskRo
 
 function StatusTabs({ counts, picked, onPick }: { counts: [Status | "all", number][]; picked: Status | "all"; onPick: (tab: Status | "all") => void }): JSX.Element {
   return (
-    <div role="group" aria-label="Show tickets by status" className="flex gap-1 overflow-x-auto border-b border-line px-2.5 [scrollbar-width:none]">
+    <div role="group" aria-label="Show tickets by status" className="flex min-w-0 gap-4 overflow-x-auto [scrollbar-width:none] 2xl:shrink-0">
       {counts.map(([tab, count]) => (
         <button
           key={tab}
           type="button"
           aria-pressed={picked === tab}
           onClick={() => onPick(picked === tab ? "all" : tab)}
-          className={`tap shrink-0 border-b-2 px-2 pb-2.5 pt-3 text-body font-semibold focus-visible:-outline-offset-2 ${picked === tab ? "border-primary text-ink" : "border-transparent text-ink-subtle hover:text-ink"}`}
+          className={`tap flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-3 text-body font-semibold focus-visible:-outline-offset-2 ${picked === tab ? "border-primary text-ink" : "border-transparent text-ink-subtle hover:text-ink"}`}
         >
           {tab === "all" ? "All" : STATUS_LABEL[tab]}
-          <span className="ml-1 text-meta text-ink-subtlest">{count}</span>
+          <span
+            className={`min-w-[22px] rounded-full px-1.5 text-center text-meta font-semibold tabular-nums leading-[18px] ${picked === tab ? "bg-primary text-primary-on" : "bg-surface-2 text-ink-subtle"}`}
+          >
+            {count}
+          </span>
         </button>
       ))}
     </div>
@@ -108,6 +110,7 @@ export default function TasksPage(): JSX.Element {
   const filters = useFilters();
   const [tasks, setTasks] = useState<Tasks | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [searchText, setSearchText] = useState("");
 
   const load = useCallback(() => {
     Promise.all([
@@ -128,9 +131,11 @@ export default function TasksPage(): JSX.Element {
   const countOf = (status: Status): number => (status === "resolved" ? done.total : active.tickets.filter((ticket) => ticket.status === status).length);
   const counts: [Status | "all", number][] = [["all", active.total], ...BOARD_COLUMNS.map((status): [Status, number] => [status, countOf(status)])];
   const picked = BOARD_COLUMNS.find((status) => status === filters.get("tab")) ?? "all";
-  const groups = groupTasks(picked === "all" ? active.tickets : [...active.tickets, ...done.tickets].filter((ticket) => ticket.status === picked));
 
   const systemName = (code: string): string => systems.find((system) => system.code === code)?.name ?? code;
+  const query = searchText.trim().toLowerCase();
+  const isMatch = (ticket: TicketRow): boolean => [ticket.title, ticket.code, ticket.reporter_name, systemName(ticket.system_code)].some((text) => text.toLowerCase().includes(query));
+  const groups = groupTasks((picked === "all" ? active.tickets : [...active.tickets, ...done.tickets].filter((ticket) => ticket.status === picked)).filter(isMatch));
   const systemCount = new Set(active.tickets.map((ticket) => ticket.system_code)).size;
   const summary = tasks ? `${active.total} active ${active.total === 1 ? "ticket" : "tickets"}${systemCount ? ` in ${systemCount} ${systemCount === 1 ? "system" : "systems"}` : ""}` : undefined;
 
@@ -149,13 +154,26 @@ export default function TasksPage(): JSX.Element {
       )}
       {!tasks && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
       {tasks && (
-        <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${selected ? "" : "xl:grid-cols-[minmax(0,1fr)_280px] 2xl:grid-cols-[minmax(0,1fr)_340px]"}`}>
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px] 2xl:grid-cols-[minmax(0,1fr)_340px]">
           <section className="card overflow-hidden">
-            <StatusTabs counts={counts} picked={picked} onPick={(tab) => filters.set({ tab: tab === "all" ? null : tab })} />
+            <div className="mx-4 flex flex-col border-b border-line 2xl:flex-row 2xl:items-center 2xl:justify-between 2xl:gap-4">
+              <StatusTabs counts={counts} picked={picked} onPick={(tab) => filters.set({ tab: tab === "all" ? null : tab })} />
+              <label className="relative max-2xl:mb-3 max-2xl:border-t max-2xl:border-line max-2xl:pt-3 2xl:min-w-0 2xl:max-w-60 2xl:flex-1">
+                <Search aria-hidden className="pointer-events-none absolute bottom-0 left-3 my-auto h-4 w-4 text-ink-subtlest max-2xl:top-3 2xl:top-0" />
+                <input
+                  type="search"
+                  aria-label="Search tasks"
+                  placeholder="Search tasks"
+                  className="input h-8 w-full rounded-full pl-9"
+                  value={searchText}
+                  onChange={(event) => setSearchText(event.target.value)}
+                />
+              </label>
+            </div>
             {groups.map((group) => (
               <div key={group.status}>
                 <h2 className="px-4 pb-1 pt-3 text-meta font-bold text-ink-subtle">
-                  {STATUS_LABEL[group.status]} · {countOf(group.status)}
+                  {STATUS_LABEL[group.status]} · {query ? group.tickets.length : countOf(group.status)}
                 </h2>
                 {group.tickets.map((ticket) => (
                   <TaskRow
@@ -163,13 +181,12 @@ export default function TasksPage(): JSX.Element {
                     ticket={ticket}
                     systemName={systemName(ticket.system_code)}
                     isSelected={selected === ticket.code}
-                    isSheetOpen={selected !== null}
                     onOpen={() => openTicket(ticket.code)}
                   />
                 ))}
               </div>
             ))}
-            {groups.length === 0 && <p className="px-4 py-16 text-center text-sm text-ink-subtle">{picked === "all" ? "Nothing is assigned to you right now." : `You have no ${STATUS_LABEL[picked]} tickets.`}</p>}
+            {groups.length === 0 && <p className="px-4 py-16 text-center text-sm text-ink-subtle">{query ? `No tasks match “${searchText.trim()}”.` : picked === "all" ? "Nothing is assigned to you right now." : `You have no ${STATUS_LABEL[picked]} tickets.`}</p>}
             {isCut && (
               <p className="border-t border-line-subtle px-4 py-3 text-meta text-ink-subtle">
                 Showing {shownPage.tickets.length} of {shownPage.total}.{" "}
@@ -180,7 +197,7 @@ export default function TasksPage(): JSX.Element {
             )}
           </section>
           {active.tickets.length > 0 && (
-            <aside aria-label="Suggestions" className={`grid gap-4 ${selected ? "lg:hidden" : ""}`}>
+            <aside aria-label="Suggestions" className="grid gap-4">
               {nextTask && <NextTaskCard ticket={nextTask} onOpen={() => openTicket(nextTask.code)} />}
               <section className="card px-4 pb-1.5 pt-3.5">
                 <h2 className="mb-1.5 text-body-lg font-bold text-ink">Oldest active</h2>

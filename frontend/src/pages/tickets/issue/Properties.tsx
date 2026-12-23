@@ -103,7 +103,7 @@ export function TicketProperties({ ticket, people, disabled, isPaired, canAssign
           Assign to me
         </button>
       )}
-      <div className={isPaired ? "sm:grid sm:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] sm:gap-x-3" : ""}>
+      <div className={isPaired ? "sm:grid sm:grid-cols-2 sm:gap-x-3" : ""}>
         <PropertyRow label="Priority">
           <FieldMenu
             label="Priority"
