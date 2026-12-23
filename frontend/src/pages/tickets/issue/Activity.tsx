@@ -1,9 +1,10 @@
-import { ArrowRight, Lock } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { type Status, type TicketEvent } from "../../../api/client";
 import { fmtAgo, fmtDateTime } from "../../../lib/format";
 import { PRIORITY_LABEL, TYPE_LABEL } from "../../../lib/labels";
-import { Avatar, Lozenge } from "../../../components/Bits";
+import { Avatar } from "../../../components/Bits";
+import { StatusPill } from "../../../components/TicketMarks";
 import { Attachments } from "./Attachments";
 import { CommentActions, CommentEditor } from "./Comments";
 
@@ -21,9 +22,9 @@ function historyText(ticketEvent: TicketEvent): ReactNode {
     return (
       <span className="inline-flex flex-wrap items-center gap-1.5">
         changed the Status
-        {ticketEvent.fromValue && <Lozenge status={ticketEvent.fromValue as Status} />}
+        {ticketEvent.fromValue && <StatusPill status={ticketEvent.fromValue as Status} />}
         <ArrowRight className="h-3.5 w-3.5 text-ink-subtlest" />
-        {ticketEvent.toValue && <Lozenge status={ticketEvent.toValue as Status} />}
+        {ticketEvent.toValue && <StatusPill status={ticketEvent.toValue as Status} />}
       </span>
     );
   if (ticketEvent.kind === "module")
@@ -49,30 +50,20 @@ export function ActivityItem({ code, e: ticketEvent, onChanged }: { code: string
   const [isEditing, setIsEditing] = useState(false);
   const name = ticketEvent.authorKind === "system" ? "System" : ticketEvent.authorName;
   const when = (
-    <span className="text-xs text-ink-subtlest" title={fmtDateTime(ticketEvent.createdAt)}>
+    <span className="text-meta text-ink-subtlest" title={fmtDateTime(ticketEvent.createdAt)}>
       {fmtAgo(ticketEvent.createdAt)}
     </span>
   );
   if (ticketEvent.kind === "comment") {
     const internal = ticketEvent.visibility === "internal";
+    const kindLabel = ticketEvent.authorKind === "reporter" ? "Reporter" : internal ? "Internal note" : ticketEvent.authorKind === "developer" ? "Reply to reporter" : null;
     return (
-      <div className="flex gap-3">
-        <Avatar name={name} size={32} />
+      <div className="flex gap-2.5">
+        <Avatar name={name} size={24} />
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold">{name}</span>
-            {ticketEvent.authorKind === "reporter" && <span className="text-xs text-ink-subtlest">Reporter</span>}
-            {internal ? (
-              <span className="pill bg-loz-yellow text-loz-yellow-ink">
-                <Lock className="h-3 w-3" /> Internal note
-              </span>
-            ) : (
-              ticketEvent.authorKind === "developer" && (
-                <span className="pill bg-primary-soft text-primary-ink">
-                  Reply to reporter
-                </span>
-              )
-            )}
+          <div className="flex min-h-6 flex-wrap items-center gap-x-1.5">
+            <span className="text-body font-bold">{name}</span>
+            {kindLabel && <span className="text-meta text-ink-subtlest">{kindLabel} ·</span>}
             {when}
             {ticketEvent.editedAt && (
               <span className="text-xs text-ink-subtlest" title={`Edited ${fmtDateTime(ticketEvent.editedAt)}`}>
@@ -84,8 +75,8 @@ export function ActivityItem({ code, e: ticketEvent, onChanged }: { code: string
           {isEditing ? (
             <CommentEditor code={code} e={ticketEvent} onClose={() => setIsEditing(false)} onDone={onChanged} />
           ) : (
-            <div className={`mt-1 rounded ${internal ? "border-l-4 border-note-line bg-note px-3 py-2" : ""}`}>
-              {ticketEvent.body && <div className="whitespace-pre-wrap break-words text-sm leading-6">{ticketEvent.body}</div>}
+            <div className={internal ? "mt-[3px] rounded-md bg-note px-2.5 py-1.5" : ""}>
+              {ticketEvent.body && <div className="whitespace-pre-wrap break-words text-body leading-[1.5]">{ticketEvent.body}</div>}
               <Attachments items={ticketEvent.attachments} />
             </div>
           )}
@@ -94,11 +85,10 @@ export function ActivityItem({ code, e: ticketEvent, onChanged }: { code: string
     );
   }
   return (
-    <div className="flex gap-3">
-      <Avatar name={name} size={32} />
-      <div className="min-w-0 flex-1 pt-1 text-sm text-ink">
-        <span className="font-semibold">{name}</span> <span className="text-ink-subtle">{historyText(ticketEvent)}</span>
-        <div>{when}</div>
+    <div className="flex gap-2.5">
+      <Avatar name={name} size={24} />
+      <div className="min-w-0 flex-1 pt-0.5 text-body text-ink">
+        <span className="font-bold">{name}</span> {historyText(ticketEvent)} <span className="text-meta text-ink-subtlest">·</span> {when}
         {ticketEvent.body && <div className="mt-0.5 break-words text-xs text-ink-subtle">{ticketEvent.body}</div>}
       </div>
     </div>

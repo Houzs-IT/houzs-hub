@@ -193,6 +193,7 @@ export type TicketRow = {
   last_public_actor: "reporter" | "developer" | "system";
   created_at: string;
   updated_at: string;
+  snippet?: string | null;
 };
 
 export type Notification = {

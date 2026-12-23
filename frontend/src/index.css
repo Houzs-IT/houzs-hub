@@ -167,13 +167,33 @@ body {
 /* No fill mode on purpose: a transform left on the drawer would trap its fixed menus and lightbox inside it. */
 @keyframes drawer-in {
   from {
-    transform: translateX(100%);
+    opacity: 0;
+    transform: translateX(40px);
   }
 }
 
 @keyframes drawer-out {
   to {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes dock-in {
+  from {
     transform: translateX(100%);
+  }
+}
+
+@keyframes dock-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
   }
 }
 
@@ -255,6 +275,20 @@ body {
   .card {
     @apply rounded-[10px] border border-line bg-surface shadow-stone;
   }
+}
+
+/* Small muted text on the ticket panel, page, Board and search, darkened to stay readable at 12px on tinted surfaces. */
+.ticket-tones {
+  --ink-muted: 103 108 95;
+  --accent: 141 90 36;
+  --loz-grey-ink: 96 101 90;
+  --loz-green-ink: 36 115 74;
+}
+.dark .ticket-tones {
+  --ink-muted: 152 162 150;
+  --accent: 216 168 90;
+  --loz-grey-ink: 176 184 172;
+  --loz-green-ink: 111 207 151;
 }
 
 /* Touch screens only; desktop keeps the compact Century sizes. iOS zooms into any

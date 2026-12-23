@@ -1,4 +1,4 @@
-const PAGE_NAMES: Record<string, string> = {
+export const PAGE_NAMES: Record<string, string> = {
   "/tickets": "List",
   "/board": "Board",
   "/queue": "My queue",
@@ -6,6 +6,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/reports": "Reports",
   "/users": "Users",
   "/account": "My account",
+  "/meetings": "Meetings",
   "/integrations": "Integrations",
   "/health": "System health",
   "/billing": "System billing",

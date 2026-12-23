@@ -89,14 +89,14 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     page: "/tickets",
     sidebar: "IT → Workspace → List",
     fields: [
-      { label: "Search tickets", required: false, format: "Words or a ticket code", validation: "Matches the code, title and reporter.", example: "HC-0042 or printer" },
+      { label: "Search tickets", required: false, format: "Words or a ticket code", validation: "Matches the code, title, reporter, description and comments.", example: "HC-0042 or printer" },
       { label: "System", required: false, format: "Tick one or more systems", validation: "", example: "Hookka (HK)" },
       { label: "Status", required: false, format: "Tick statuses", validation: "By default only active tickets show (\"Status: Active\" = Open, On Going, On Hold, Testing, Waiting Reporter).", example: "Done" },
       { label: "Assignee", required: false, format: "Unassigned, Me, or a person", validation: "", example: "Unassigned" },
     ],
     steps: [
       { do: "In the sidebar, under IT → Workspace, click \"List\".", page: "/tickets", highlight: "List" },
-      { do: "Type a code or words in \"Search tickets\".", page: "/tickets", highlight: "Search tickets" },
+      { do: "Type a code or words in \"Search tickets\". From any page, \"Search anything\" at the top (Ctrl K) also finds pages, systems, people and meetings.", page: "/tickets", highlight: "Search tickets" },
       { do: "Narrow with the filter buttons: \"System\", \"Type\", \"Status: Active\", \"Priority\", \"Assignee\", \"Reporter\". On a phone, open them with \"Filters\".", check: "Closed, Done and Rejected tickets are hidden until you tick them under Status." },
       { do: "Sort with \"Sort by\" and the arrow next to it; on a wide screen the list is a table and you click a column heading (Status, Priority, Assignee, Created, Updated) instead, again to reverse." },
       { do: "Click a row to open the ticket beside the list; \"Open full page\" opens it on its own page." },
@@ -117,10 +117,10 @@ export const TICKET_GUIDES: HowtoGuide[] = [
   {
     id: "triage-ticket",
     kind: "task",
-    title: "Triage a new ticket: pick it up, set priority, type and module",
+    title: "Triage a new ticket: pick it up, set priority and type",
     module: "IT tickets",
-    keywords: ["triage", "pick up", "take ticket", "new tickets", "set priority", "set module", "categorise", "first response", "接单", "分诊", "设置优先级", "ambil tiket"],
-    purpose: "Take ownership of a new ticket and set its priority, type and module so the SLA and the reports are right.",
+    keywords: ["triage", "pick up", "take ticket", "new tickets", "set priority", "categorise", "first response", "接单", "分诊", "设置优先级", "ambil tiket"],
+    purpose: "Take ownership of a new ticket and set its priority and type so the SLA and the reports are right.",
     prerequisites: ["IT tickets permission.", "The ticket is not Closed or Rejected (those cannot be picked up)."],
     who: "IT staff; usually whoever is on the desk.",
     permission: "IT tickets",
@@ -129,17 +129,14 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     fields: [
       { label: "Priority", required: true, format: "High, Medium or Low", validation: "Changing it is an internal change: the reporter does not see it.", example: "Medium" },
       { label: "Type", required: true, format: "Bug or Development", validation: "Internal change.", example: "Development" },
-      // routes/portal/dev/ parseChanges: module trimmed to 60 characters, empty = not set
-      { label: "Module", required: false, format: "Free text, up to 60 characters; modules already used in that system are suggested", validation: "Internal change. Leave empty for \"Not set\".", example: "Delivery orders" },
     ],
     steps: [
       { do: "Open \"Board\" and look at the Open column (new, not picked up yet). Or on \"List\", tick Open under \"Status: Active\".", page: "/board", highlight: "Board" },
       { do: "Click the ticket card to open it beside the board." },
       // routes/portal/dev/tickets.ts POST /tickets/:code/pickup: assigns you; Open moves to On Going; 409 "Already picked up by someone else"
       { do: "Click \"Pick up\".", check: "The button only shows on an active ticket nobody is assigned to.", then: "You become the assignee and an Open ticket moves to \"On Going\". The reporter sees who is on it." },
-      { do: "Under Overview, set \"Priority\" and \"Type\" if the reporter chose wrong.", then: "Saved at once; shows in History as an internal change." },
-      { do: "Under Properties, type or pick the \"Module\" (placeholder \"Not set\").", then: "Saved when you pick a suggestion or leave the field." },
-      { do: "Optional: click \"Reply\" and send a first answer with \"Reply to reporter\" so they know it is being looked at." },
+      { do: "In the ticket details, set \"Priority\" and \"Type\" if the reporter chose wrong.", then: "Saved at once; shows in History as an internal change." },
+      { do: "Optional: send a first answer with \"Reply to reporter\" at the bottom of the panel so they know it is being looked at." },
     ],
     checkBefore: ["Nobody else is already on it (the Assignee shows \"Unassigned\")."],
     result: [
@@ -151,14 +148,13 @@ export const TICKET_GUIDES: HowtoGuide[] = [
       "If two people press \"Pick up\" at once, the second gets \"Already picked up by someone else\".",
       "Priority and type changes are internal; status and assignee changes are shown to the reporter.",
     ],
-    undo: "Assign it to someone else or set the Assignee back to \"Unassigned\" (see the assign guide). Change the status back from the status button.",
+    undo: "Assign it to someone else or set the Assignee back to \"Unassigned\" (see the assign guide). Change the status back in \"Status\".",
     approvals: [],
     deadlines: ["Pick up new tickets quickly: the SLA clock started when the ticket was submitted, not when you pick it up."],
     commonMistakes: [
-      { mistake: "Picking up without setting the module.", fix: "Set \"Module\" too; the By module report and AI digests use it." },
       { mistake: "Leaving a reporter-chosen High on a cosmetic issue.", fix: "Lower the priority; the reporter does not see priority changes." },
     ],
-    workedExample: "HK-0310 \"Add a column to the stock report\" arrives as Bug / High. Board → click the card → \"Pick up\" (moves to On Going, you are assignee) → Type Development, Priority Low → Module \"Stock report\" → Reply to reporter: \"Logged as a change request, aiming for next week.\"",
+    workedExample: "HK-0310 \"Add a column to the stock report\" arrives as Bug / High. Board → click the card → \"Pick up\" (moves to On Going, you are assignee) → Type Development, Priority Low → Reply to reporter: \"Logged as a change request, aiming for next week.\"",
     related: ["assign-ticket", "change-ticket-status", "follow-up-ticket"],
     nextStep: "change-ticket-status",
     contact: CONTACT,
@@ -181,7 +177,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     ],
     steps: [
       { do: "Open the ticket from \"List\" or \"Board\".", page: "/tickets", highlight: "List" },
-      { do: "Under Overview, click the \"Assignee\" field and pick a person, or \"Unassigned\"." },
+      { do: "Click the \"Assignee\" field and pick a person, or \"Unassigned\". \"Assign to me\" takes it yourself." },
       // pages/tickets/IssueView.tsx requestAssign: confirm only when taking a ticket off someone else
       { do: "If the ticket belongs to someone else, a window asks to confirm: click \"Reassign\", \"Take ticket\" or \"Unassign\".", check: "The window names who has it now." },
     ],
@@ -189,7 +185,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     result: [
       "The new assignee is saved and shown in the ticket history; the reporter sees who is on it.",
       // routes/portal/dev/ applyChanges: pickedUpAt set on the first assignment
-      "The first assignment also stamps \"Picked up\" in the Timeline.",
+      "The first assignment also stamps \"Picked up\" under Dates.",
     ],
     warnings: ["Assigning does not change the status; an Open ticket stays Open until someone moves it (\"Pick up\" does both)."],
     undo: "Pick the previous person again in \"Assignee\".",
@@ -219,9 +215,9 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     ],
     steps: [
       { do: "Open the ticket (from \"Board\" or \"List\").", page: "/board", highlight: "Board" },
-      { do: "Click the status button at the top (it shows the current status, e.g. \"On Going\") and pick the new one.", then: "Saved at once and written to the history; the reporter sees the new status." },
+      { do: "Click the status next to \"Status\" (it shows the current one, e.g. \"On Going\") and pick the new one.", then: "Saved at once and written to the history; the reporter sees the new status." },
       { do: "Or, on the Board, drag the card to another column (\"Drop here\").", page: "/board", then: "The card's status becomes that column's. Dragging within a column only re-orders it." },
-      { do: "To answer the reporter and change status in one go: click \"Reply\", write the answer, set \"Then move to\" (e.g. Waiting Reporter) and click \"Send to reporter\"." },
+      { do: "To answer the reporter and change status in one go: write the answer under \"Reply to reporter\", click the status button next to \"Send\" (\"Also change status\"), pick a status (e.g. Waiting Reporter), then click \"Send\"." },
     ],
     checkBefore: [
       "Waiting Reporter only when you really need an answer from them: the SLA clock pauses while a ticket is in it.",
@@ -246,7 +242,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
       { mistake: "Parking tickets in On Hold to stop the SLA.", fix: "Only Waiting Reporter pauses the SLA; On Hold keeps counting." },
       { mistake: "Closing straight away instead of Done.", fix: "Use Done so the reporter can confirm; close only when no more work is needed." },
     ],
-    workedExample: "Fix for HK-0310 is deployed to staging: open it → status button → \"Testing\". After the reporter checks it live: \"Reply\" → \"Fixed, please confirm\" → Then move to \"Done\" → \"Send to reporter\".",
+    workedExample: "Fix for HK-0310 is deployed to staging: open it → \"Status\" → \"Testing\". After the reporter checks it live: \"Reply to reporter\" → \"Fixed, please confirm\" → status button next to \"Send\" → \"Done\" → \"Send\".",
     related: ["close-ticket", "follow-up-ticket", "use-sla-view"],
     nextStep: "close-ticket",
     contact: CONTACT,
@@ -267,21 +263,21 @@ export const TICKET_GUIDES: HowtoGuide[] = [
       // routes/portal/dev/tickets.ts POST /tickets/:code/comments: body up to 10000 characters; "body or files required"
       { label: "Reply to reporter", required: true, format: "Text, up to 10,000 characters", validation: "Text or at least one file.", example: "Can you send a photo of the error screen?" },
       { label: "Internal note", required: true, format: "Text, up to 10,000 characters", validation: "Text or at least one file. Only hub users see it.", example: "Same as HC-0099, printer driver" },
-      { label: "Then move to", required: false, format: "A status, or keep the current one", validation: "Applied after the comment is saved.", example: "Waiting Reporter" },
+      { label: "Also change status", required: false, format: "A status, or keep the current one", validation: "Applied after the comment is saved.", example: "Waiting Reporter" },
       // services/tickets.ts validateFiles: at most 5 files, 10 MB each
       { label: "Attach files", required: false, format: "Files or pasted screenshots", validation: "Up to 5 files, 10 MB each.", example: "fix-steps.pdf" },
     ],
     steps: [
       { do: "Open the ticket from \"List\" (a \"Reporter replied\" mark shows when the reporter wrote last).", page: "/tickets", highlight: "List" },
-      { do: "Click \"Reply\" at the top; it jumps to the reply box." },
-      { do: "Choose \"Reply to reporter\" (they see it in their system) or \"Add internal note\" (only IT sees it; yellow box)." },
+      { do: "Go to the message box: at the bottom of the panel, or click \"Reply\" on the ticket's full page." },
+      { do: "Choose \"Reply to reporter\" (they see it in their system) or \"Internal note\" (only IT sees it; yellow box)." },
       { do: "Type the message. Paste screenshots or click \"Attach files\" to add files." },
-      { do: "Optional: set \"Then move to\" to change the status in the same action (e.g. Waiting Reporter when you asked a question)." },
-      { do: "Click \"Send to reporter\" or \"Add note\".", then: "The comment appears at the top of Activity. A public reply marks IT as the last to speak." },
+      { do: "Optional: click the status button next to \"Send\" (\"Also change status\") to change the status in the same action (e.g. Waiting Reporter when you asked a question)." },
+      { do: "Click \"Send\" or \"Add note\". With a status picked, the button says so.", then: "The comment appears at the top of Activity. A public reply marks IT as the last to speak." },
       { do: "To read only the conversation, switch Activity to \"Comments\"; \"History\" shows the changes; \"All\" shows both." },
     ],
     checkBefore: [
-      "Public or internal: the box placeholder says \"The reporter will see this in their system\" for a public reply.",
+      "Public or internal: the box placeholder says \"The reporter will see this\" for a public reply.",
       "No passwords or customer personal data in a public reply.",
     ],
     result: [
@@ -297,10 +293,10 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     approvals: [],
     deadlines: ["A ticket in Waiting Reporter does not use SLA time; when the reporter replies it goes back to On Going automatically."],
     commonMistakes: [
-      { mistake: "Writing an internal diagnosis as a public reply.", fix: "Check the tab: \"Add internal note\" before typing." },
-      { mistake: "Asking a question but leaving the status On Going.", fix: "Set \"Then move to\" Waiting Reporter so the SLA pauses." },
+      { mistake: "Writing an internal diagnosis as a public reply.", fix: "Check the tab: \"Internal note\" before typing." },
+      { mistake: "Asking a question but leaving the status On Going.", fix: "Pick Waiting Reporter under \"Also change status\" so the SLA pauses." },
     ],
-    workedExample: "HC-0127: \"Reply\" → \"Reply to reporter\" → \"Please restart the printer and try again, then tell me what you see\" → Then move to \"Waiting Reporter\" → \"Send to reporter\". When Aisyah answers, the ticket returns to On Going with \"Reporter replied\".",
+    workedExample: "HC-0127: \"Reply to reporter\" → \"Please restart the printer and try again, then tell me what you see\" → status button next to \"Send\" → \"Waiting Reporter\" → \"Send\". When Aisyah answers, the ticket returns to On Going with \"Reporter replied\".",
     related: ["change-ticket-status", "triage-ticket"],
     nextStep: null,
     contact: CONTACT,
@@ -320,10 +316,10 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     fields: [],
     steps: [
       { do: "Open the ticket from \"List\".", page: "/tickets", highlight: "List" },
-      { do: "Click the status button and pick \"Done\" (fixed), \"Closed\" (no more work needed) or \"Rejected\" (will not be done).", then: "Saved and shown to the reporter." },
-      { do: "Explain why with \"Reply to reporter\" (or \"Add internal note\" for a duplicate)." },
+      { do: "Click the status next to \"Status\" and pick \"Done\" (fixed), \"Closed\" (no more work needed) or \"Rejected\" (will not be done).", then: "Saved and shown to the reporter." },
+      { do: "Explain why with \"Reply to reporter\" (or \"Internal note\" for a duplicate)." },
       // routes/portal/dev/tickets.ts DELETE /tickets/:code: need("delete_tickets"); comments and files go too
-      { do: "Only to remove a ticket for good: click \"Delete\" at the top, then \"Delete\" in the \"Delete ticket\" window.", check: "The window says it deletes all comments and files and cannot be undone.", role: "Holder of Delete tickets" },
+      { do: "Only to remove a ticket for good: click \"More\" (three dots) at the top, then \"Delete\", then \"Delete\" in the \"Delete ticket\" window.", check: "The window says it deletes all comments and files and cannot be undone.", role: "Holder of Delete tickets" },
     ],
     checkBefore: ["Prefer Rejected over Delete: it keeps the history and the reports honest."],
     result: [
@@ -335,7 +331,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     approvals: [],
     deadlines: [],
     commonMistakes: [{ mistake: "Deleting duplicates.", fix: "Reject with an internal note naming the original ticket code." }],
-    workedExample: "HK-0333 is the same as HK-0310: open it → status \"Rejected\" → \"Add internal note\" \"Duplicate of HK-0310\" → \"Add note\".",
+    workedExample: "HK-0333 is the same as HK-0310: open it → status \"Rejected\" → \"Internal note\" \"Duplicate of HK-0310\" → \"Add note\".",
     related: ["change-ticket-status"],
     nextStep: null,
     contact: CONTACT,
@@ -429,18 +425,18 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     steps: [
       { role: "Reporter", do: "Reports the problem from their own system's IT Support page (or tells IT, who logs it with \"New ticket\").", then: "The ticket arrives in the hub as \"Open\" with the system's code; ticket notifications fire." },
       { role: "IT staff", do: "Opens \"Board\", clicks the card in the Open column and clicks \"Pick up\".", page: "/board", highlight: "Board", then: "Assigned to them and moved to \"On Going\"; the reporter sees who has it." },
-      { role: "IT staff", do: "Sets \"Priority\", \"Type\" and \"Module\" under Overview and Properties." },
-      { role: "IT staff", do: "Needs more information: \"Reply\" → \"Reply to reporter\" → asks → Then move to \"Waiting Reporter\" → \"Send to reporter\".", then: "The SLA clock pauses." },
+      { role: "IT staff", do: "Sets \"Priority\" and \"Type\"." },
+      { role: "IT staff", do: "Needs more information: \"Reply to reporter\" → asks → status button next to \"Send\" (\"Also change status\") → \"Waiting Reporter\" → sends.", then: "The SLA clock pauses." },
       { role: "Reporter", do: "Answers from their IT Support page.", then: "The hub moves the ticket back to \"On Going\" and the List shows \"Reporter replied\"." },
-      { role: "IT staff", do: "Fixes it; moves it to \"Testing\" while it is being checked (status button or drag on the Board)." },
-      { role: "IT staff", do: "When the fix is live: \"Reply\" → explains → Then move to \"Done\" → \"Send to reporter\".", then: "Resolved time stamped; counts toward time to done and Met SLA." },
+      { role: "IT staff", do: "Fixes it; moves it to \"Testing\" while it is being checked (\"Status\" or drag on the Board)." },
+      { role: "IT staff", do: "When the fix is live: \"Reply to reporter\" → explains → status button next to \"Send\" → \"Done\" → sends.", then: "Resolved time stamped; counts toward time to done and Met SLA." },
       { role: "Reporter", do: "Confirms the fix from their IT Support page.", then: "The ticket becomes \"Closed\". (Only a Done ticket can be confirmed.)" },
       { role: "IT manager", do: "Checks \"Reports\" → \"Right now\" and \"IT team\" for Past SLA and workload.", page: "/reports", highlight: "Reports" },
     ],
     checkBefore: ["Every reply that needs the reporter is public; diagnosis notes are internal."],
     result: ["A Closed ticket with its whole history: who picked it up, every status, every reply and note."],
     warnings: ["A ticket logged from the hub is a walk-in: the reporter cannot follow it in their system, so steps marked Reporter happen by phone or chat."],
-    undo: "Any status can be set again from the status button.",
+    undo: "Any status can be set again in \"Status\".",
     approvals: ["None: IT closes with Done, the reporter confirms."],
     deadlines: ["SLA from submitted to Done: High 24 h, Medium 3 days, Low 7 days, excluding Waiting Reporter."],
     commonMistakes: [

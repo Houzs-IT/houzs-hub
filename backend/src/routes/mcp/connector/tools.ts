@@ -128,7 +128,7 @@ export const TOOLS = [
         system: { type: "string" },
         type: { type: "string" },
         assignee: { type: "string", description: "me, none or user ids" },
-        q: { type: "string", description: "Words from the code, title or reporter" },
+        q: { type: "string", description: "Words from the code, title, reporter, description or comments" },
         from: { type: "string", description: "Created on or after YYYY-MM-DD" },
         to: { type: "string", description: "Created on or before YYYY-MM-DD" },
         fields: { type: "array", items: { type: "string" }, description: "Columns to keep, e.g. [\"code\",\"title\",\"status\"]" },

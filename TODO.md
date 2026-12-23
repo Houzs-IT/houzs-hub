@@ -161,9 +161,8 @@ staging (`hookka-erp-staging-sg`), feature PR goes to staging first.
     then), first response to whoever it was first assigned to, reopened to the holder at the reopen.
     Falls back to the current assignee when a ticket has no assign event.
   - Module: `tickets.module` (014_ticket_module.sql, which also allows the new `module` event kind).
-    Systems may send `module` with POST /sys/tickets (README); IT sets or corrects it on the ticket page
-    (free text, the system's existing modules suggested; an internal timeline event). Reports → By
-    module. Nothing is filled until a system sends it or IT sets it.
+    Systems may send `module` with POST /sys/tickets (README); IT can no longer set it on the ticket
+    page. Reports → By module. Nothing is filled until a system sends it.
 - [x] Each system's IT Support form sends `module` (2026-11-03): a "Which part of the system" picker built from
       that app's own menu, pre-picked from the page the reporter came from, "Not sure" sends nothing.
       Houzs ERP (Houzs Century + 2990s) Houzs-Century/Houzs-ERP#5144 — sidebar top entry + group, e.g.

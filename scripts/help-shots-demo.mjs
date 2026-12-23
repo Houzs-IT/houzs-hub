@@ -74,7 +74,6 @@ function ticketDetail(code) {
       { id: 1, kind: "created", visibility: "public", authorKind: "reporter", authorName: ticket.reporter_name, userId: null, body: null, fromValue: null, toValue: null, createdAt: ticket.created_at, editedAt: null, attachments: [] },
       { id: 2, kind: "comment", visibility: "public", authorKind: "reporter", authorName: ticket.reporter_name, userId: null, body: "Demo comment from the reporter.", fromValue: null, toValue: null, createdAt: ticket.updated_at, editedAt: null, attachments: [] },
     ],
-    modules: ["Demo module"],
   };
 }
 
