@@ -22,7 +22,7 @@ export default function ProjectShell({
 }) {
   const filters = useFilters();
   const { systems } = useHub();
-  // Opened from a system in the sidebar: the system names the page and the view moves to the eyebrow.
+  // Opened from a system in the sidebar: the system names the page.
   const systemCodes = filters.list("system");
   const system = view !== "My tasks" && systemCodes.length === 1 ? systems.find((candidate) => candidate.code === systemCodes[0]) : undefined;
   const { search } = useLocation();
@@ -30,7 +30,8 @@ export default function ProjectShell({
   const keep = new URLSearchParams(search);
   keep.delete("selected");
   keep.delete("page");
-  const qs = keep.toString() ? `?${keep}` : "";
+  const keptFilters = keep.toString() ? `?${keep}` : "";
+  const qs = view === "My tasks" ? "?assignee=me" : keptFilters;
 
   const drawerRef = useRef<HTMLElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -91,16 +92,14 @@ export default function ProjectShell({
               <h1 className="text-display-sm font-extrabold leading-[1.45] tracking-tight text-ink">{system?.name ?? view}</h1>
               <p className="min-h-[19px] text-body text-ink-subtle">{summary}</p>
             </div>
-            {view === "List" && (
-              <div className="inline-flex shrink-0 rounded-[9px] border border-line bg-surface p-1 shadow-stone">
-                <NavLink to={`/tickets${qs}`} end className={tab}>
-                  <List className="h-3.5 w-3.5" /> List
-                </NavLink>
-                <NavLink to={`/board${qs}`} className={tab}>
-                  <KanbanSquare className="h-3.5 w-3.5" /> Board
-                </NavLink>
-              </div>
-            )}
+            <div className="inline-flex shrink-0 rounded-[9px] border border-line bg-surface p-1 shadow-stone">
+              <NavLink to={`/tickets${qs}`} end className={tab}>
+                <List className="h-3.5 w-3.5" /> List
+              </NavLink>
+              <NavLink to={`/board${qs}`} className={tab}>
+                <KanbanSquare className="h-3.5 w-3.5" /> Board
+              </NavLink>
+            </div>
           </div>
           {view !== "Board" ? <div className="h-3.5" /> : <div className="page-in relative z-20 py-3 [animation-delay:35ms]"><Toolbar showStatus={false} /></div>}
         </div>
