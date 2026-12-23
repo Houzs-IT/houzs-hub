@@ -3,6 +3,7 @@ import { Hono, type Context } from "hono";
 import { schema } from "../../db/client";
 import type { DevApp, Env, SysApp } from "../../types";
 import { meetingsCore } from "../sys/meetings";
+import { auditRequests, STAFF_VIA_HEADER } from "../../services/audit";
 
 // Person, company, department and room-manager flag come from the session; browser-sent headers are dropped.
 
@@ -16,6 +17,7 @@ core.use("*", async (c, next) => {
   c.set("reporterId", (c.req.header("X-Reporter-Id") ?? "").trim());
   await next();
 });
+core.use("*", auditRequests);
 core.route("/", meetingsCore);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any app's context: only its executionCtx is read
@@ -71,6 +73,7 @@ portalMeetings.all("*", async (c) => {
     "X-Person-Company": IT_COMPANY,
     "X-Person-Department": IT_DEPARTMENT,
     "X-Can-Manage-Rooms": user.perms.includes("meeting_rooms") ? "1" : "0",
+    ...(c.get("viaMcp") || c.get("aiApproved") ? { [STAFF_VIA_HEADER]: "ai_connector" } : {}),
   });
 });
 

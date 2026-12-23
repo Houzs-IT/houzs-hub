@@ -13,6 +13,7 @@ export const PAGE_NAMES: Record<string, string> = {
   "/roles": "Roles",
   "/ai-connector": "AI Connector",
   "/group-report": "Group report",
+  "/audit": "Audit trail",
 };
 
 export function pageLabel(page: string | null) {

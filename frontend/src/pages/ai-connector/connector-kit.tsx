@@ -10,7 +10,7 @@ export async function call<T>(path: string, init?: RequestInit): Promise<T> {
     location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
     return new Promise<T>(() => {});
   }
-  if (!response.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
+  if (!response.ok) throw Object.assign(new Error(payload.error ?? `Request failed (${response.status})`), { status: response.status });
   return payload as T;
 }
 export const hub = {
@@ -35,7 +35,7 @@ export type Person = { userId: number; name: string; position: string };
 export type Overview = {
   connectorUrl: string;
   stats: { connectedPeople: number; callsToday: number; refusedToday: number; waiting: number };
-  limits?: { perMinute: number; perDay: number; exportRows: number; exportLinkMinutes: number };
+  limits?: { perMinute: number; perDay: number; exportRows: number };
   requests: (Person & { id: string; reason: string; createdAt: string | null })[];
   connected: (Person & { tokenId: string; app: string; connectedAt: string | null; lastUsedAt: string | null })[];
   allowed: (Person & { approvedAt: string | null })[];
@@ -44,7 +44,9 @@ export type Overview = {
   staff: Person[];
   actions?: ActionsState;
 };
-export type ActionsState = { enabled: boolean; perDay: number; confirmMinutes: number; list: { key: string; label: string; enabled: boolean }[] };
+export type ActionSwitch = { key: string; label: string; name?: string; changes?: string; needs?: string; isHighRisk?: boolean; hint?: string; enabled: boolean };
+export type ActionsState = { enabled: boolean; perDay: number; perDayHigh?: number; confirmMinutes: number; list: ActionSwitch[] };
+export type SwitchChange = { id: string; at: string | null; by: string; key: string; name: string; before: boolean; after: boolean; note: string };
 export type LeakRow = { path: string; outcome: "opened" | "refused" | "error"; status: number; hidden: string[]; sensitive: string[] };
 
 export const CARD = "card";

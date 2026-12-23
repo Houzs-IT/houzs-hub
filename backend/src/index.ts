@@ -12,6 +12,7 @@ import { sendHealthAlerts } from "./services/health/alerts";
 import { nowIso } from "./services/tickets";
 import type { Env } from "./types";
 import { syncAnthropicCosts, UsageSetupError } from "./services/anthropic-usage";
+import { auditManyAs, auditRequests, CRON_ACTOR } from "./services/audit";
 import { kickMailSyncs, MAIL_SYNC_TARGETS } from "./services/mail-sync-kick";
 
 export { LiveRoom } from "./live";
@@ -19,6 +20,7 @@ export { LiveRoom } from "./live";
 const app = new Hono<{ Bindings: Env }>();
 
 app.get("/api/health", (c) => c.json({ ok: true, service: "houzs-it-hub" }));
+app.use("/api/*", auditRequests);
 app.route("/api/v1/sys", sys);
 app.route("/api/v1", portal);
 app.route("/", mcp);
@@ -38,7 +40,7 @@ async function autoCloseResolved(env: Env) {
     .update(tickets)
     .set({ status: "closed", closedAt, lastPublicActivityAt: closedAt, lastPublicActor: "system", updatedAt: closedAt })
     .where(and(eq(tickets.status, "resolved"), lt(tickets.resolvedAt, cutoff)))
-    .returning({ id: tickets.id });
+    .returning({ id: tickets.id, code: tickets.code });
   if (!closedTickets.length) return;
 
   const events = closedTickets.map(({ id }) => ({
@@ -54,6 +56,7 @@ async function autoCloseResolved(env: Env) {
   }));
   // Chunked: one statement can carry ~65k parameters, and a run after a long outage could close thousands.
   for (let i = 0; i < events.length; i += 1000) await db.insert(schema.ticketEvents).values(events.slice(i, i + 1000));
+  await auditManyAs(db, CRON_ACTOR, closedTickets.map(({ code }) => ({ entity: "ticket", entityId: code, action: "status", before: { status: "resolved" }, after: { status: "closed" }, note: `Closed automatically after ${AUTO_CLOSE_DAYS} days in Resolved` })));
   await notifyTicketsChanged(env.LIVE);
 }
 

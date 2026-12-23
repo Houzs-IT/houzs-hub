@@ -2,7 +2,7 @@ import { and, asc, eq, gt } from "drizzle-orm";
 import { Hono } from "hono";
 import { schema } from "../../../db/client";
 import { need } from "../../../middleware/dev-auth";
-import { EMAIL_RE, MIN_PASSWORD, hashPassword, verifyPassword } from "../../../services/crypto";
+import { MIN_PASSWORD, hashPassword, verifyPassword } from "../../../services/crypto";
 import { InputError, TooLargeError, streamAttachment } from "../../../services/tickets";
 import type { DevApp } from "../../../types";
 import { broadcastTicketChanges, getLiveRoom } from "../../../live";
@@ -12,6 +12,8 @@ import billing from "../../billing";
 import health from "../health";
 import notifications from "../notifications";
 import ticketsRouter from "./tickets";
+import auditRoute from "./audit";
+import { audit } from "../../../services/audit";
 
 const dev = new Hono<DevApp>();
 dev.use("/tickets", need("it"));
@@ -41,25 +43,26 @@ dev.get("/me", (c) => {
   return c.json({ user: { id, name, email, username, roles, roleName, perms, mustChangePassword } });
 });
 
-// An empty email clears it; old ticket comments keep the name they were written under.
+export const EMAIL_ADMIN_ONLY = "Only an IT admin can change your email. Ask one to update it on the Users page.";
+
+// Old ticket comments keep the name they were written under.
 dev.patch("/me", async (c) => {
   const me = c.get("user");
   const body = (await c.req.json().catch(() => ({}))) as { name?: unknown; email?: unknown };
-  const set: { name?: string; email?: string | null } = {};
+  const set: { name?: string } = {};
   if (body.name !== undefined) {
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name || name.length > 60) return c.json({ error: "Display name must be 1 to 60 characters" }, 400);
     set.name = name;
   }
+  // The email names you in Meetings across every company, so only an admin may change it (Users page).
   if (body.email !== undefined) {
     const email = (typeof body.email === "string" ? body.email.trim().toLowerCase() : "") || null;
-    if (email && !EMAIL_RE.test(email)) return c.json({ error: "Enter a valid email address or leave it empty" }, 400);
-    // Without a username the email is the only way to sign in.
-    if (!email && !me.username) return c.json({ error: "You have no username, so your email cannot be removed" }, 400);
-    set.email = email;
+    if (email !== (me.email ?? null)) return c.json({ error: EMAIL_ADMIN_ONLY }, 403);
   }
   if (Object.keys(set).length === 0) return c.json({ error: "Nothing to change" }, 400);
   try {
+    const [before] = await c.get("db").select({ name: schema.users.name, email: schema.users.email }).from(schema.users).where(eq(schema.users.id, me.id));
     const [user] = await c.get("db")
       .update(schema.users)
       .set(set)
@@ -70,6 +73,7 @@ dev.patch("/me", async (c) => {
         email: schema.users.email,
         username: schema.users.username,
       });
+    await audit(c, { entity: "user", entityId: me.id, action: "update", before, after: set });
     return c.json({ user: { ...user, roles: me.roles, roleName: me.roleName, perms: me.perms } });
   } catch (error) {
     if (isUniqueViolation(error)) return c.json({ error: "That email is already used by another account" }, 409);
@@ -94,6 +98,7 @@ dev.post("/me/password", async (c) => {
     .update(schema.users)
     .set({ passwordHash: await hashPassword(next), mustChangePassword: 0 })
     .where(eq(schema.users.id, me.id));
+  await audit(c, { entity: "user", entityId: me.id, action: "password_change", after: { password: "changed", mustChangePassword: 0 }, note: isFirstPassword ? "First password after a reset" : null });
   return c.json({ ok: true });
 });
 
@@ -140,6 +145,7 @@ dev.get("/systems", async (c) => {
   return c.json({ systems: rows });
 });
 
+dev.route("/", auditRoute);
 dev.route("/", ticketsRouter);
 
 dev.get("/attachments/:id", async (c) => {

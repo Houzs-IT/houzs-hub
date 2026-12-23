@@ -1,4 +1,4 @@
-import { Activity, BarChart3, Bell, Bot, CalendarDays, ChevronDown, CreditCard, FileBarChart, KanbanSquare, List, Menu, Plug, Plus, Search, ShieldCheck, UserCheck, Users, X } from "lucide-react";
+import { Activity, BarChart3, Bell, Bot, CalendarDays, ChevronDown, CreditCard, FileBarChart, History, KanbanSquare, List, Menu, Plug, Plus, Search, ShieldCheck, UserCheck, Users, X } from "lucide-react";
 import { useMeetingsUnread } from "../pages/meetings/kit";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -343,6 +343,7 @@ export default function Layout() {
                 {can("integrations") && <NavItem to="/integrations" icon={<Plug className="h-4 w-4" />} label="Integrations" />}
                 {can("health_view", "health_edit") && <NavItem to="/health" icon={<Activity className="h-4 w-4" />} label="System health" />}
                 {can("roles") && <NavItem to="/group-report" icon={<FileBarChart className="h-4 w-4" />} label="Group report" />}
+                <NavItem to="/audit" icon={<History className="h-4 w-4" />} label="Audit trail" />
               </>
             )}
             <NavItem to="/ai-connector" icon={<Bot className="h-4 w-4" />} label="AI Connector" />

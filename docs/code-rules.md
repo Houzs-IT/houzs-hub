@@ -55,8 +55,13 @@ frontend/src/
 
 - Full, plain words: `ticket`, `reporter`, `attachment`, not `t`, `r`, `a`. Single letters only for tiny scopes (`i` in a loop, `e` for an event, `c` for the Hono context).
 - Never `data`, `item`, `info`, `obj`, `val`, `temp`, `res`, `list` as a name (CI checks `const`/`let`/`var`). Name it after what it holds: `openTickets`, `invoiceTotal`.
+- This includes callback and arrow parameters: `tickets.map((ticket) => ...)`, not `.map((x) => ...)`; `(key, value)`, not `(k, v)`.
+- No cryptic short names either: `hit`, `doc`, `col`, `one`, `bad`, `same`, `was`, `out`, `sw` say nothing. Write `cachedOutcome`, `ticketBody`, `column`, `previousValue`, `switches`. Platform words stay: `ctx` for the Workers execution context, `tx` for a drizzle transaction.
 - Booleans read as yes/no: `isOpen`, `hasFiles`, `canDelete`.
-- Functions start with a verb: `loadTickets`, `deleteTicket`, `showToast`.
+- Functions start with a verb: `loadTickets`, `deleteTicket`, `showToast`. That goes for small file-local helpers too: `refuseBuild`, `isSameValue`, `readErrorText`, not `bad`, `same`, `errText`.
+- Collections are plural (`attachments`), and numbers with a unit carry it (`sizeBytes`, `delayMs`).
+- In React, a handler is `handle<Event>` inside the component and `on<Event>` as a prop.
+- Some tests read source files as text and match lines. Before renaming, grep `backend/test` for `readFileSync` and leave pinned lines alone.
 - Use the words the UI uses: List, Board, My tasks, Reporter, Assignee.
 - Do not rename existing code just to follow these rules; apply them to code you write or change.
 - Never rename exported names or API property keys as a side effect: other systems and the frontend depend on them.

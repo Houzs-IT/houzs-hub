@@ -1,3 +1,4 @@
+import { BRIEF_CLIENT_ID } from "../../services/mcp/proactive-store";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { loadUser } from "../../middleware/dev-auth";
@@ -11,13 +12,16 @@ import {
   revokeToken,
   revokeUserTokens,
 } from "../../services/mcp/store";
-import { EXPORT_TTL_MS, isMcpAdmin, mcpAppRoutes, readEndpoint } from "./connector";
+import { isMcpAdmin, mcpAppRoutes, readEndpoint } from "./connector";
 import { NO_GUIDE_NOTE } from "../../services/mcp/howto";
 import { EXPORT_ROW_CAP, RATE_LIMITS } from "../../services/mcp/daily-tools";
-import { ACTION_TTL_MS, ACTIONS_PER_DAY, mcpActionStore, setActionSwitch, SWITCH_KEYS, switchKey, WRITE_ACTION_LABELS, WRITE_ACTIONS } from "../../services/mcp/write-actions";
-import { connectorUrl, denyUnlessAdmin, iso, num, readText, type HonoEnv } from "./admin-shared";
+import { ACTION_TTL_MS, mcpActionStore, setActionSwitches, SWITCH_KEYS, WRITE_LIMITS } from "../../services/mcp/write-actions";
+import { actorOf, clientIp, markAudited } from "../../services/audit";
+import { HIGH_SWITCH, MODULE_CHANGES, MODULE_LABELS, moduleSwitchKey, WRITE_CATALOG, WRITE_MODULES } from "../../services/mcp/write-catalog";
+import { connectorUrl, denyUnlessAdmin, denyUnlessSwitchAdmin, HIGH_SWITCH_NAME, iso, moduleName, moduleNeedsText, num, readText, sameOriginWrites, type HonoEnv } from "./admin-shared";
 
 const dashboard = new Hono<HonoEnv>();
+dashboard.use("/admin/*", sameOriginWrites);
 
 dashboard.get("/admin/overview", async (c) => {
   const denied = denyUnlessAdmin(c);
@@ -35,11 +39,11 @@ dashboard.get("/admin/overview", async (c) => {
       .all<Record<string, unknown>>(),
     db
       .prepare(
-        `SELECT t.id, t.user_id, t.created_at, t.last_used_at, cl.client_name, u.name, (SELECT string_agg(r.name, ', ' ORDER BY r.name) FROM user_roles ur JOIN roles r ON r.key = ur.role_key WHERE ur.user_id = u.id) AS position_name
+        `SELECT t.id, t.user_id, t.created_at, t.last_used_at, cl.client_name, cl.redirect_uris, u.name, (SELECT string_agg(r.name, ', ' ORDER BY r.name) FROM user_roles ur JOIN roles r ON r.key = ur.role_key WHERE ur.user_id = u.id) AS position_name
            FROM mcp_tokens t JOIN users u ON u.id = t.user_id
            LEFT JOIN mcp_oauth_clients cl ON cl.client_id = t.client_id
            
-          WHERE t.revoked_at IS NULL AND t.refresh_expires_at > ? AND t.client_id NOT IN ('mcpc_leak_check', 'mcpc_morning_brief')
+          WHERE t.revoked_at IS NULL AND t.refresh_expires_at > ? AND t.client_id NOT IN (${INTERNAL_CLIENT_SQL_LIST})
           ORDER BY t.last_used_at DESC NULLS LAST, t.created_at DESC`,
       )
       .bind(nowIso)
@@ -53,7 +57,7 @@ dashboard.get("/admin/overview", async (c) => {
       .all<Record<string, unknown>>(),
     db
       .prepare(
-        `SELECT k.id, k.user_id, k.tool, k.target, k.status, k.ok, k.note, k.ms, k.created_at, u.name, cl.client_name
+        `SELECT k.id, k.user_id, k.tool, k.target, k.status, k.ok, k.note, k.ms, k.created_at, k.client_id, u.name, cl.client_name, cl.redirect_uris
            FROM mcp_calls k JOIN users u ON u.id = k.user_id LEFT JOIN mcp_oauth_clients cl ON cl.client_id = k.client_id
           ORDER BY k.created_at DESC LIMIT 100`,
       )
@@ -68,7 +72,7 @@ dashboard.get("/admin/overview", async (c) => {
       .prepare(
         `SELECT (SELECT COUNT(*) FROM mcp_calls WHERE created_at > ?) AS calls_24h,
                 (SELECT COUNT(*) FROM mcp_calls WHERE created_at > ? AND ok = 0) AS refused_24h,
-                (SELECT COUNT(DISTINCT user_id) FROM mcp_tokens WHERE revoked_at IS NULL AND refresh_expires_at > ? AND client_id NOT IN ('mcpc_leak_check', 'mcpc_morning_brief')) AS people`,
+                (SELECT COUNT(DISTINCT user_id) FROM mcp_tokens WHERE revoked_at IS NULL AND refresh_expires_at > ? AND client_id NOT IN (${INTERNAL_CLIENT_SQL_LIST})) AS people`,
       )
       .bind(dayAgo, dayAgo, nowIso)
       .first<Record<string, unknown>>(),
@@ -84,36 +88,82 @@ dashboard.get("/admin/overview", async (c) => {
   return c.json({
     connectorUrl: connectorUrl(c),
     stats: { connectedPeople: num(stats ?? {}, "people"), callsToday: num(stats ?? {}, "calls_24h"), refusedToday: num(stats ?? {}, "refused_24h"), waiting: requests.results.length },
-    limits: { ...RATE_LIMITS, exportRows: EXPORT_ROW_CAP, exportLinkMinutes: EXPORT_TTL_MS / 60_000 },
+    limits: { ...RATE_LIMITS, exportRows: EXPORT_ROW_CAP },
     requests: requests.results.map((row) => ({ id: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), reason: readText(row, "reason"), createdAt: iso(row.created_at) })),
-    connected: connected.results.map((row) => ({ tokenId: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), app: appLabel(readText(row, "client_name")), connectedAt: iso(row.created_at), lastUsedAt: iso(row.last_used_at) })),
+    connected: connected.results.map((row) => ({ tokenId: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), app: appLabel(readText(row, "client_name"), readText(row, "redirect_uris")), connectedAt: iso(row.created_at), lastUsedAt: iso(row.last_used_at) })),
     allowed: allowed.results.map((row) => ({ userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), approvedAt: iso(row.approved_at) })),
-    calls: calls.results.map((row) => ({ id: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), app: appLabel(readText(row, "client_name")), tool: readText(row, "tool"), target: readText(row, "target"), status: num(row, "status"), ok: num(row, "ok") === 1, note: readText(row, "note"), ms: num(row, "ms"), at: iso(row.created_at) })),
+    calls: calls.results.map((row) => ({ id: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), app: INTERNAL_CLIENTS.has(readText(row, "client_id")) ? readText(row, "client_name") : appLabel(readText(row, "client_name"), readText(row, "redirect_uris")), tool: readText(row, "tool"), target: readText(row, "target"), status: num(row, "status"), ok: num(row, "ok") === 1, note: readText(row, "note"), ms: num(row, "ms"), at: iso(row.created_at) })),
     noGuide: noGuide.results.map((row) => ({ tool: readText(row, "tool"), question: readText(row, "target"), times: num(row, "n"), lastAt: iso(row.last_at) })),
     staff: staff.results.map((row) => ({ userId: num(row, "id"), name: readText(row, "name"), position: positionNameOf(row) })),
     actions: await actionsState(db),
   });
 });
 
+const catalogCount = (module: string, tier: "normal" | "high") => WRITE_CATALOG.filter((entry) => entry.module === module && entry.tier === tier).length;
+
 async function actionsState(db: ReturnType<typeof mcpDbOf>) {
   const actionSwitches = await mcpActionStore(db).switches();
   return {
     enabled: actionSwitches.main,
-    perDay: ACTIONS_PER_DAY,
+    perDay: WRITE_LIMITS.normal,
+    perDayHigh: WRITE_LIMITS.high,
     confirmMinutes: ACTION_TTL_MS / 60_000,
-    list: WRITE_ACTIONS.map((a) => ({ key: switchKey(a), label: WRITE_ACTION_LABELS[a], enabled: actionSwitches[a] })),
+    list: [
+      ...WRITE_MODULES.map((module) => ({
+        key: moduleSwitchKey(module),
+        label: MODULE_LABELS[module] ?? module,
+        name: moduleName(module),
+        changes: MODULE_CHANGES[module] ?? "",
+        needs: moduleNeedsText(module),
+        isHighRisk: false,
+        hint: `${catalogCount(module, "normal")} normal and ${catalogCount(module, "high")} high-risk actions. Each still needs the person's own permission, like the same button in the hub.`,
+        enabled: actionSwitches.modules[module] === true,
+      })),
+      {
+        key: HIGH_SWITCH,
+        label: "High-risk actions (deletes, cancels, money, users and roles, sign-in settings)",
+        name: HIGH_SWITCH_NAME,
+        changes: "Deletes, cancels, money, users and roles, sign-in settings. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses).",
+        needs: "the same as the action's module, whose switch must be on too",
+        isHighRisk: true,
+        hint: "Needs its module switch too. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses).",
+        enabled: actionSwitches.high,
+      },
+    ],
   };
 }
 
+async function applySwitches(c: Context<HonoEnv>, keys: readonly string[], enabled: boolean, expected: readonly string[] | null, note: string | null): Promise<Response> {
+  const db = mcpDbOf(c.get("db"));
+  const outcome = await setActionSwitches(db, { keys, enabled, expected, actor: actorOf(c), note, ip: clientIp(c) });
+  markAudited(c);
+  if (!outcome.matches) {
+    return c.json({ error: "The switches changed since you opened this. Check the list again.", code: "switches_changed", wouldChange: outcome.wouldChange, actions: await actionsState(db) }, 409);
+  }
+  return c.json({ ok: true, changed: outcome.changes.map((change) => change.key), actions: await actionsState(db) });
+}
+
+const asKeyList = (value: unknown): string[] | null => (Array.isArray(value) && value.every((key) => typeof key === "string") ? (value as string[]) : null);
+
 dashboard.post("/admin/actions", async (c) => {
-  const denied = denyUnlessAdmin(c);
+  const denied = denyUnlessSwitchAdmin(c);
   if (denied) return denied;
   const body = (await c.req.json().catch(() => ({}))) as { key?: unknown; enabled?: unknown };
   const key = typeof body.key === "string" ? body.key : "";
   if (!SWITCH_KEYS.includes(key) || typeof body.enabled !== "boolean") return c.json({ error: `key must be one of ${SWITCH_KEYS.join(", ")} and enabled true or false` }, 400);
-  const db = mcpDbOf(c.get("db"));
-  await setActionSwitch(db, key, body.enabled, c.get("user").id);
-  return c.json({ ok: true, actions: await actionsState(db) });
+  return applySwitches(c, [key], body.enabled, null, null);
+});
+
+// Every switch on the page (main, each module, high-risk) in one statement, and only if the switches it would change
+// are exactly the ones the admin was shown (expected). The person's yes, their own permissions, Approve for high-risk
+// actions and the daily limits are untouched.
+dashboard.post("/admin/actions/all", async (c) => {
+  const denied = denyUnlessSwitchAdmin(c);
+  if (denied) return denied;
+  const body = (await c.req.json().catch(() => ({}))) as { enabled?: unknown; expected?: unknown };
+  const expected = asKeyList(body.expected);
+  if (typeof body.enabled !== "boolean" || !expected) return c.json({ error: "enabled must be true or false, and expected the list of switch keys you were shown" }, 400);
+  return applySwitches(c, SWITCH_KEYS, body.enabled, expected, body.enabled ? "Turn all on" : "Turn all off");
 });
 
 async function grant(c: Context<HonoEnv>, userId: number): Promise<void> {
@@ -180,6 +230,10 @@ dashboard.post("/admin/revoke", async (c) => {
 
 export type LeakRow = { path: string; outcome: "opened" | "refused" | "error"; status: number; hidden: string[]; sensitive: string[] };
 const LEAK_CLIENT_ID = "mcpc_leak_check";
+// The hub's own callers have no redirect address; their stored name is the hub's own.
+export const INTERNAL_CLIENT_IDS = [LEAK_CLIENT_ID, BRIEF_CLIENT_ID] as const;
+const INTERNAL_CLIENTS = new Set<string>(INTERNAL_CLIENT_IDS);
+export const INTERNAL_CLIENT_SQL_LIST = INTERNAL_CLIENT_IDS.map((clientId) => `'${clientId}'`).join(", ");
 const LEAK_PAGE = 20;
 const LEAK_PARALLEL = 4;
 
@@ -187,7 +241,7 @@ export function analyseBody(path: string, status: number, isError: boolean, body
   if (status === 401 || status === 403) return { path, outcome: "refused", status, hidden: [], sensitive: [] };
   if (isError) return { path, outcome: "error", status, hidden: [], sensitive: [] };
   const keys = [...jsonKeys(body)];
-  return { path, outcome: "opened", status, hidden: removed, sensitive: keys.filter((k) => SENSITIVE_KEY.test(k) && !SECRET_KEY.test(k)).sort() };
+  return { path, outcome: "opened", status, hidden: removed, sensitive: keys.filter((key) => SENSITIVE_KEY.test(key) && !SECRET_KEY.test(key)).sort() };
 }
 
 dashboard.post("/admin/leak-check", async (c) => {

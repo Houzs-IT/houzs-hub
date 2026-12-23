@@ -15,6 +15,7 @@ import { Attachments } from "./Attachments";
 import { ActivityItem } from "./Activity";
 import { Composer } from "./Composer";
 import { TicketDates, TicketProperties } from "./Properties";
+import { McpErrorReport } from "./McpErrorReport";
 
 type Detail = { ticket: TicketFull; events: TicketEvent[] };
 
@@ -272,6 +273,16 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
     </>
   );
 
+  const reportTitle = ticket.sourceKind === "mcp_error" ? "MCP error report" : "System report";
+  const dates = (
+    <>
+      <TicketDates ticket={ticket} />
+      <Link to={`/audit?entity=ticket&id=${encodeURIComponent(ticket.code)}`} className="tap mt-3 inline-flex items-center text-meta font-semibold text-primary hover:underline">
+        Audit trail: who changed what
+      </Link>
+    </>
+  );
+
   const composer = <Composer code={code} status={ticket.status} onDone={refresh} />;
 
   const activity = (
@@ -349,9 +360,12 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
           {errorBanner}
           {properties}
           <SheetSection title="Description">{description}</SheetSection>
-          <SheetSection title="Dates">
-            <TicketDates ticket={ticket} />
-          </SheetSection>
+          {ticket.meta && (
+            <SheetSection title={reportTitle}>
+              <McpErrorReport meta={ticket.meta} />
+            </SheetSection>
+          )}
+          <SheetSection title="Dates">{dates}</SheetSection>
           <section className="mt-4 border-t border-line-subtle pt-3">{activity}</section>
         </div>
         <div className="shrink-0 border-t border-line bg-surface px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5">{composer}</div>
@@ -389,6 +403,12 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
             <h2 className="mb-1.5 text-body font-bold text-ink">Description</h2>
             {description}
           </section>
+          {ticket.meta && (
+            <section className="card p-4">
+              <h2 className="mb-1.5 text-body font-bold text-ink">{reportTitle}</h2>
+              <McpErrorReport meta={ticket.meta} />
+            </section>
+          )}
           <section className="card p-4">
             <div ref={composerRef} className="mb-4 scroll-mt-4 border-b border-line-subtle pb-4">
               {composer}
@@ -400,7 +420,7 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
           <section className="card px-4 py-2">{properties}</section>
           <section className="card p-4">
             <h2 className="mb-2 text-body font-bold text-ink">Dates</h2>
-            <TicketDates ticket={ticket} />
+            {dates}
           </section>
         </aside>
       </div>

@@ -329,7 +329,8 @@ export async function sendDueReminders(env: Env, db: Exec, now = Date.now()): Pr
     db,
     sql`SELECT m.id, m.created_in, m.guest_emails, m.title, m.starts_at, m.ends_at, m.organizer, m.notes, m.video_type, m.video_url, m.reminders, m.room_id, r.name AS room_name, r.floor, r.location, r.address, r.seats
         FROM meetings m LEFT JOIN meeting_rooms r ON r.id = m.room_id
-        WHERE m.status = 'scheduled' AND m.starts_at > ${new Date(now).toISOString()}::timestamptz AND m.starts_at <= ${new Date(now + MEETING_LIMITS.reminderLookaheadMs).toISOString()}::timestamptz`,
+        WHERE m.status = 'scheduled' AND m.starts_at > ${new Date(now).toISOString()}::timestamptz AND m.starts_at <= ${new Date(now + MEETING_LIMITS.reminderLookaheadMs).toISOString()}::timestamptz
+          AND NOT EXISTS (SELECT 1 FROM meeting_links l WHERE l.id = m.link_id AND cardinality(l.host_keys) = 0)`,
   );
   let sentCount = 0;
   for (const row of dueRows) {

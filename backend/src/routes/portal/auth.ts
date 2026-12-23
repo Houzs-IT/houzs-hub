@@ -1,14 +1,23 @@
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb, schema } from "../../db/client";
-import { ACCOUNT_DISABLED, endSession, startSession } from "../../middleware/dev-auth";
-import { DUMMY_HASH, verifyPassword } from "../../services/crypto";
+import { ACCOUNT_DISABLED, endSession, sessionUserId, startSession } from "../../middleware/dev-auth";
+import { auditAs, clientIp, staffActor, type AuditActor } from "../../services/audit";
+import { DUMMY_HASH, EMAIL_RE, USERNAME_RE, verifyPassword } from "../../services/crypto";
 import type { Env } from "../../types";
 
 const MAX_FAILS = 5;
 const LOCK_MINUTES = 15;
 
 const auth = new Hono<{ Bindings: Env }>();
+
+// A login that is neither a username nor an email may be a password typed in the wrong box: never kept.
+const typedLogin = (login: string) => (USERNAME_RE.test(login) || EMAIL_RE.test(login) ? login.slice(0, 120) : "unreadable login");
+
+const signInActor = (user: { id: number; name: string } | undefined, login: string): AuditActor =>
+  user
+    ? staffActor(user.id, user.name, "portal")
+    : { kind: "anonymous", userId: null, name: typedLogin(login), system: null, onBehalfOf: null, via: "portal" };
 
 auth.post("/login", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { login?: unknown; password?: unknown };
@@ -25,13 +34,17 @@ auth.post("/login", async (c) => {
     .limit(1);
 
   const now = new Date();
+  const signIn = (action: string, note: string | null = null) =>
+    auditAs(db, signInActor(user, login), { entity: "user", entityId: user ? user.id : `login:${typedLogin(login)}`, action, note, ip: clientIp(c) });
   if (user?.lockedUntil && user.lockedUntil > now.toISOString()) {
+    await signIn("sign_in_failed", "Account locked");
     return c.json({ error: `Too many failed attempts. Try again after ${LOCK_MINUTES} minutes.` }, 429);
   }
 
   const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
   // Only a correct password reveals the account is switched off, so usernames cannot be probed.
   if (user?.passwordHash && ok && !user.active) {
+    await signIn("sign_in_failed", "Account switched off");
     return c.json({ error: ACCOUNT_DISABLED, code: "account_disabled" }, 403);
   }
   if (!user || !user.passwordHash || !user.active || !ok) {
@@ -42,6 +55,9 @@ auth.post("/login", async (c) => {
         .update(usersTable)
         .set({ failedLogins: locked ? 0 : fails, lockedUntil: locked })
         .where(eq(usersTable.id, user.id));
+      await signIn("sign_in_failed", locked ? `Wrong password, locked for ${LOCK_MINUTES} minutes` : "Wrong password");
+    } else {
+      await signIn("sign_in_failed", "Unknown username or email");
     }
     // Same message for unknown user and wrong password, so usernames cannot be probed.
     return c.json({ error: "Wrong username, email or password" }, 401);
@@ -49,10 +65,17 @@ auth.post("/login", async (c) => {
 
   await db.update(usersTable).set({ failedLogins: 0, lockedUntil: null, lastSeenAt: now.toISOString() }).where(eq(usersTable.id, user.id));
   await startSession(c, user.id);
+  await signIn("sign_in");
   return c.json({ ok: true });
 });
 
-auth.post("/logout", (c) => {
+auth.post("/logout", async (c) => {
+  const userId = await sessionUserId(c);
+  if (userId !== null) {
+    const db = getDb(c.env);
+    const [user] = await db.select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+    if (user) await auditAs(db, signInActor(user, ""), { entity: "user", entityId: user.id, action: "sign_out", ip: clientIp(c) });
+  }
   endSession(c);
   return c.json({ ok: true });
 });
