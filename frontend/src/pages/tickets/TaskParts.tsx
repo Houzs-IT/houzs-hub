@@ -1,7 +1,7 @@
 import * as m from "motion/react-m";
 import type { ReactNode } from "react";
 import type { TicketRow } from "../../api/client";
-import { TypeIcon } from "../../components/Bits";
+import { Avatar, TypeIcon } from "../../components/Bits";
 import { AgeChip, PriorityMark, RepliedMark, StatusPill } from "../../components/TicketMarks";
 import { fmtAgo } from "../../lib/format";
 import { PRIORITY_LABEL, STATUS_LABEL, isReporterWaiting } from "../../lib/labels";
@@ -38,7 +38,11 @@ export function TaskRow({ ticket, systemName, isSelected, onOpen, details, owner
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-meta text-ink-subtlest">
           <span className="whitespace-nowrap font-docno font-semibold text-accent">{ticket.code}</span>
           <span>{systemName}</span>
-          <span className="min-w-0 break-words">From {ticket.reporter_name}</span>
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            From
+            <Avatar name={ticket.reporter_name} size={18} />
+            <span className="min-w-0 break-words">{ticket.reporter_name}</span>
+          </span>
           {details}
           <span className="sm:hidden">{STATUS_LABEL[ticket.status]}</span>
           {isReporterWaiting(ticket) && <RepliedMark />}
