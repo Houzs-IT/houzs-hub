@@ -266,7 +266,7 @@ export default function BoardPage() {
           Showing {tickets.length} of {total} tickets. Use the filters to narrow it down.
         </div>
       )}
-      {!tickets && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
+      {!tickets && !error && <div className="late h-0 text-center text-sm text-ink-subtle"><span className="relative top-16 z-10">Loading...</span></div>}
       <div ref={boardRef} className={`flex min-h-[max(100%,420px)] gap-2.5 ${dragging ? "cursor-grabbing select-none" : ""}`}>
         {BOARD_COLUMNS.map((col) => {
           const cards = tickets?.filter((t) => t.status === col) ?? [];

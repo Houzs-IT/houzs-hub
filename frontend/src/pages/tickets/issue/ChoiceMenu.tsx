@@ -1,5 +1,7 @@
 import { Check } from "lucide-react";
+import * as m from "motion/react-m";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { MENU_MOTION } from "../../../lib/motion-presets";
 
 export interface MenuChoice<Value> {
   value: Value;
@@ -33,7 +35,8 @@ export function ChoiceMenu<Value extends string | number | null>({ label, headin
   return (
     <>
       <div className="fixed inset-0 z-20 bg-black/30 sm:hidden" onClick={onClose} />
-      <div
+      <m.div
+        {...MENU_MOTION}
         ref={menuRef}
         role="menu"
         aria-label={label}
@@ -54,11 +57,11 @@ export function ChoiceMenu<Value extends string | number | null>({ label, headin
             >
               {choice.mark}
               <span className="min-w-0 flex-1 truncate">{choice.label}</span>
-              {isPicked && <Check className="h-4 w-4 shrink-0 text-primary" />}
+              {isPicked && <Check className="tick h-4 w-4 shrink-0 text-primary" />}
             </button>
           );
         })}
-      </div>
+      </m.div>
     </>
   );
 }

@@ -2,6 +2,7 @@ import { CalendarDays, FileText, Plus, Search, Server } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type TicketRow } from "../api/client";
+import { afterDialogFades } from "../lib/motion-presets";
 import { api as meetingsApi } from "../pages/meetings/kit";
 import { Avatar, TypeIcon } from "./Bits";
 import { useHub } from "./hub-context";
@@ -147,7 +148,7 @@ export default function SearchPalette({ canCreateTicket, onOpenTicket, onNewTick
     <dialog
       ref={dialogRef}
       aria-label="Search"
-      onClose={onClose}
+      onClose={() => afterDialogFades(onClose)}
       onClick={(event) => event.target === event.currentTarget && dialogRef.current?.close()}
       className="ticket-tones mx-auto mb-auto mt-2 w-[620px] max-w-[calc(100vw-16px)] overflow-hidden rounded-xl bg-overlay p-0 text-ink shadow-overlay backdrop:bg-black/50 sm:mt-11 sm:max-w-[calc(100vw-32px)]"
     >

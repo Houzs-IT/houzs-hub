@@ -1,4 +1,5 @@
 import { Search } from "lucide-react";
+import * as m from "motion/react-m";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type Status, type TicketRow } from "../../api/client";
@@ -7,6 +8,7 @@ import { useHub } from "../../components/hub-context";
 import { AgeChip, PriorityMark, RepliedMark, StatusPill } from "../../components/TicketMarks";
 import { fmtAgo } from "../../lib/format";
 import { BOARD_COLUMNS, PRIORITY_LABEL, STATUS_LABEL, isReporterWaiting } from "../../lib/labels";
+import { TAB_LINE_TRANSITION } from "../../lib/motion-presets";
 import { useFilters } from "../../lib/use-filters";
 import { usePoll } from "../../lib/use-poll";
 import ProjectShell from "./ProjectShell";
@@ -40,7 +42,7 @@ function TaskRow({ ticket, systemName, isSelected, onOpen }: TaskRowProps): JSX.
       type="button"
       onClick={onOpen}
       aria-current={isSelected || undefined}
-      className={`grid w-full grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-x-2.5 border-b border-line-subtle px-4 py-2.5 text-left last:border-0 focus-visible:-outline-offset-2 sm:grid-cols-[20px_minmax(0,1fr)_76px_132px_104px] ${
+      className={`appear grid w-full grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-x-2.5 border-b border-line-subtle px-4 py-2.5 text-left last:border-0 focus-visible:-outline-offset-2 sm:grid-cols-[20px_minmax(0,1fr)_76px_132px_104px] ${
         isSelected ? "bg-primary-soft" : "hover:bg-surface-2"
       }`}
     >
@@ -76,14 +78,15 @@ function StatusTabs({ counts, picked, onPick }: { counts: [Status | "all", numbe
           type="button"
           aria-pressed={picked === tab}
           onClick={() => onPick(picked === tab ? "all" : tab)}
-          className={`tap flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-3 text-body font-semibold focus-visible:-outline-offset-2 ${picked === tab ? "border-primary text-ink" : "border-transparent text-ink-subtle hover:text-ink"}`}
+          className={`tap relative flex shrink-0 items-center gap-1.5 whitespace-nowrap py-3 text-body font-semibold focus-visible:-outline-offset-2 ${picked === tab ? "text-ink" : "text-ink-subtle hover:text-ink"}`}
         >
           {tab === "all" ? "All" : STATUS_LABEL[tab]}
           <span
-            className={`min-w-[22px] rounded-full px-1.5 text-center text-meta font-semibold tabular-nums leading-[18px] ${picked === tab ? "bg-primary text-primary-on" : "bg-surface-2 text-ink-subtle"}`}
+            className={`min-w-[22px] rounded-full px-1.5 text-center text-meta font-semibold tabular-nums leading-[18px] transition-colors duration-200 ${picked === tab ? "bg-primary text-primary-on" : "bg-surface-2 text-ink-subtle"}`}
           >
             {count}
           </span>
+          {picked === tab && <m.span aria-hidden layoutId="task-tab-line" layoutDependency={picked} transition={TAB_LINE_TRANSITION} className="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />}
         </button>
       ))}
     </div>
@@ -152,7 +155,7 @@ export default function TasksPage(): JSX.Element {
           {error}
         </div>
       )}
-      {!tasks && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
+      {!tasks && !error && <div className="late py-16 text-center text-sm text-ink-subtle">Loading...</div>}
       {tasks && (
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px] 2xl:grid-cols-[minmax(0,1fr)_340px]">
           <section className="card overflow-hidden">
@@ -197,7 +200,7 @@ export default function TasksPage(): JSX.Element {
             )}
           </section>
           {active.tickets.length > 0 && (
-            <aside aria-label="Suggestions" className="grid gap-4">
+            <aside aria-label="Suggestions" className="appear grid gap-4">
               {nextTask && <NextTaskCard ticket={nextTask} onOpen={() => openTicket(nextTask.code)} />}
               <section className="card px-4 pb-1.5 pt-3.5">
                 <h2 className="mb-1.5 text-body-lg font-bold text-ink">Oldest active</h2>

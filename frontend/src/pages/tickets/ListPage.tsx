@@ -114,7 +114,7 @@ export default function ListPage() {
             <button
               key={ticket.code}
               onClick={() => filters.set({ selected: ticket.code })}
-              className={`card block w-full p-3 text-left ${selected === ticket.code ? "border-primary ring-2 ring-primary/25" : ""}`}
+              className={`appear card block w-full p-3 text-left ${selected === ticket.code ? "border-primary ring-2 ring-primary/25" : ""}`}
             >
               <div className="flex items-center gap-2">
                 <TypeIcon type={ticket.type} />
@@ -178,7 +178,7 @@ export default function ListPage() {
                 tabIndex={0}
                 aria-label={`${ticketRow.code} ${ticketRow.title}`}
                 onKeyDown={(event) => event.key === "Enter" && event.target === event.currentTarget && filters.set({ selected: ticketRow.code })}
-                className={`group h-11 cursor-pointer border-b border-line-subtle outline-none last:border-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${selected === ticketRow.code ? "bg-primary-soft" : "hover:bg-surface-2"}`}
+                className={`appear group h-11 cursor-pointer border-b border-line-subtle outline-none last:border-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${selected === ticketRow.code ? "bg-primary-soft" : "hover:bg-surface-2"}`}
               >
                 <td className="pl-4 pr-3">
                   <div className="flex items-center gap-2">

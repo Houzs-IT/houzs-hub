@@ -1,8 +1,11 @@
 import { Users } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import type { User } from "../../api/client";
 import { Avatar } from "../Bits";
+import { MENU_MOTION } from "../../lib/motion-presets";
 import { useOutside } from "../FilterButton";
 import { pageLabel } from "./page-label";
 
@@ -34,8 +37,9 @@ export default function TeamActivity({ teammates, canManage }: { teammates: Team
         )}
       </button>
 
+      <AnimatePresence>
       {isOpen && (
-        <div className="absolute right-0 top-full z-50 mt-1 w-[min(340px,calc(100vw-32px))] overflow-hidden rounded-[10px] border border-transparent bg-overlay text-ink shadow-overlay max-sm:fixed max-sm:inset-x-4 max-sm:bottom-4 max-sm:top-auto max-sm:w-auto">
+        <m.div {...MENU_MOTION} className="absolute right-0 top-full origin-top-right z-50 mt-1 w-[min(340px,calc(100vw-32px))] overflow-hidden rounded-[10px] border border-transparent bg-overlay text-ink shadow-overlay max-sm:fixed max-sm:inset-x-4 max-sm:bottom-4 max-sm:top-auto max-sm:w-auto">
           <div className="flex items-center gap-2 bg-primary px-4 py-3 text-primary-on">
             <span className="flex-1 text-label font-bold uppercase tracking-brand">Team activity</span>
             <span className="flex items-center gap-1.5 rounded-full bg-loz-green-ink px-2 py-0.5 text-micro font-bold uppercase text-surface">
@@ -61,8 +65,9 @@ export default function TeamActivity({ teammates, canManage }: { teammates: Team
               </Link>
             </div>
           )}
-        </div>
+        </m.div>
       )}
+      </AnimatePresence>
     </div>
   );
 }

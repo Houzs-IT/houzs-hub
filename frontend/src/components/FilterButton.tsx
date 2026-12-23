@@ -1,5 +1,8 @@
 import { Check, ChevronDown } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { MENU_MOTION } from "../lib/motion-presets";
 
 export type Option = { value: string; label: string; icon?: ReactNode };
 
@@ -68,8 +71,9 @@ export default function FilterButton({
       </button>
       {/* Phones: the backdrop takes the dismissing tap, so it cannot also open whatever is underneath. */}
       {open && <div className="fixed inset-0 z-20 bg-black/30 sm:hidden" onClick={() => setOpen(false)} />}
+      <AnimatePresence>
       {open && (
-        <div role="menu" aria-label={label} className="absolute left-0 top-10 z-30 max-h-[60vh] min-w-[220px] overflow-y-auto overscroll-contain rounded-[10px] border border-transparent bg-overlay py-1.5 shadow-overlay max-sm:fixed max-sm:inset-x-4 max-sm:bottom-4 max-sm:top-auto">
+        <m.div {...MENU_MOTION} role="menu" aria-label={label} className="absolute left-0 top-10 z-30 max-h-[60vh] origin-top-left min-w-[220px] overflow-y-auto overscroll-contain rounded-[10px] border border-transparent bg-overlay py-1.5 shadow-overlay max-sm:fixed max-sm:inset-x-4 max-sm:bottom-4 max-sm:top-auto">
           {searchable && (
             <div className="px-2 pb-1.5">
               <input
@@ -98,7 +102,7 @@ export default function FilterButton({
                     checked ? "border-primary bg-primary" : "border-line-strong"
                   }`}
                 >
-                  {checked && <Check className="h-3 w-3 text-primary-on" strokeWidth={3.5} />}
+                  {checked && <Check className="tick h-3 w-3 text-primary-on" strokeWidth={3.5} />}
                 </span>
                 {option.icon}
                 <span className="truncate">{option.label}</span>
@@ -115,8 +119,9 @@ export default function FilterButton({
               Done
             </button>
           </div>
-        </div>
+        </m.div>
       )}
+      </AnimatePresence>
     </div>
   );
 }

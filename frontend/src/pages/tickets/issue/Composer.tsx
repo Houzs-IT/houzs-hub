@@ -1,4 +1,5 @@
 import { ChevronDown, Paperclip } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useCallback, useRef, useState } from "react";
 import { api, type Status } from "../../../api/client";
 import { mergePickedFiles, takePastedFiles } from "../../../lib/attachments";
@@ -57,6 +58,7 @@ function SendButton({ label, status, thenStatus, disabled, onThenStatus, onSend 
       >
         <ChevronDown className="h-4 w-4" />
       </button>
+      <AnimatePresence>
       {isOpen && (
         <ChoiceMenu
           label="Also change status"
@@ -72,6 +74,7 @@ function SendButton({ label, status, thenStatus, disabled, onThenStatus, onSend 
           }}
         />
       )}
+      </AnimatePresence>
     </div>
   );
 }

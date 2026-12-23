@@ -1,4 +1,5 @@
 import { ChevronsUpDown } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useOutside } from "../../../components/FilterButton";
 import { ChoiceMenu, type MenuChoice } from "./ChoiceMenu";
@@ -41,9 +42,11 @@ export function FieldMenu<Value extends string | number | null>({ label, value, 
         {children}
         <ChevronsUpDown aria-hidden className="ml-auto h-3.5 w-3.5 shrink-0 text-ink-subtlest" />
       </button>
+      <AnimatePresence>
       {isOpen && (
         <ChoiceMenu label={label} choices={choices} value={value} className={`top-full mt-1 ${align === "left" ? "left-0" : "right-0"}`} onPick={handlePick} onClose={close} />
       )}
+      </AnimatePresence>
     </div>
   );
 }

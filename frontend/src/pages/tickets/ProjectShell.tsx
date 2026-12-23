@@ -7,7 +7,7 @@ import IssueView from "./issue/IssueView";
 import { useHub } from "../../components/hub-context";
 import Toolbar from "./Toolbar";
 
-const DRAWER_OUT_MS = 180;
+const DRAWER_OUT_MS = 130;
 
 export default function ProjectShell({
   view,
@@ -44,26 +44,15 @@ export default function ProjectShell({
   const closePanelRef = useRef(closePanel);
   closePanelRef.current = closePanel;
 
-  // A closed panel stays mounted while it slides away, so the ticket does not vanish mid-animation.
-  const [closingCode, setClosingCode] = useState<string | null>(null);
-  const lastShown = useRef<string | null>(null);
+  // A closed panel stays mounted while it fades, so the ticket does not vanish mid-animation.
+  const [shownCode, setShownCode] = useState<string | null>(selected);
+  if (selected && selected !== shownCode) setShownCode(selected);
+  const isClosing = !selected && shownCode !== null;
   useEffect(() => {
-    if (selected) {
-      lastShown.current = selected;
-      setClosingCode(null);
-      return;
-    }
-    if (!lastShown.current || prefersReducedMotion()) {
-      lastShown.current = null;
-      return;
-    }
-    setClosingCode(lastShown.current);
-    lastShown.current = null;
-    const done = setTimeout(() => setClosingCode(null), DRAWER_OUT_MS);
+    if (!isClosing) return;
+    const done = setTimeout(() => setShownCode(null), prefersReducedMotion() ? 0 : DRAWER_OUT_MS);
     return () => clearTimeout(done);
-  }, [selected]);
-  const shownCode = selected ?? closingCode;
-  const isClosing = !selected && closingCode !== null;
+  }, [isClosing]);
 
   // Focus moves into the panel on open and back to the opener on close; switching tickets leaves it put.
   const isOpen = Boolean(selected);
@@ -96,12 +85,12 @@ export default function ProjectShell({
     }`;
 
   return (
-    <div className="ticket-tones relative flex h-full overflow-hidden">
+    <div data-staged className="ticket-tones relative flex h-full overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Phones shrink the title so the List/Board switch shares its row. */}
         <div className={`px-4 pt-4 sm:pt-5 md:px-8 ${view === "My tasks" ? "mx-auto w-full max-w-[1304px]" : ""}`}>
           {view === "List" ? (
-            <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="page-in flex flex-wrap items-end justify-between gap-3">
               <div>
                 <div className="eyebrow">Houzs Hub · Tickets{system && ` · ${view}`}</div>
                 <h1 className="text-heading-lg font-extrabold tracking-tight text-ink sm:mt-1 sm:text-display">{system?.name ?? view}</h1>
@@ -116,14 +105,14 @@ export default function ProjectShell({
               </div>
             </div>
           ) : (
-            <div>
+            <div className="page-in">
               <h1 className="text-display-sm font-extrabold leading-[1.45] tracking-tight text-ink">{system?.name ?? view}</h1>
               <p className="min-h-[19px] text-body text-ink-subtle">{summary}</p>
             </div>
           )}
-          {view === "My tasks" ? <div className="h-3.5" /> : <div className="py-3"><Toolbar showStatus={view === "List"} /></div>}
+          {view === "My tasks" ? <div className="h-3.5" /> : <div className="page-in relative z-20 py-3 [animation-delay:35ms]"><Toolbar showStatus={view === "List"} /></div>}
         </div>
-        <div className="min-h-0 flex-1 scroll-pt-10 overflow-auto px-4 pb-8 md:px-8">{view === "My tasks" ? <div className="mx-auto max-w-[1240px]">{children}</div> : children}</div>
+        <div className="page-in min-h-0 flex-1 [animation-delay:70ms] scroll-pt-10 overflow-auto px-4 pb-8 md:px-8">{view === "My tasks" ? <div className="mx-auto max-w-[1240px]">{children}</div> : children}</div>
       </div>
 
       {/* The panel slides over the page, so nothing behind it moves and other tickets stay clickable. On phones it fills the space under the header. */}
@@ -134,7 +123,7 @@ export default function ProjectShell({
           aria-hidden={isClosing}
           aria-label="Ticket details"
           className={`absolute inset-y-0 right-0 z-20 flex w-full flex-col border-line bg-surface shadow-overlay outline-none sm:fixed sm:z-40 sm:w-[500px] sm:border-l ${
-            isClosing ? "pointer-events-none animate-[drawer-out_180ms_ease-in_forwards]" : "animate-[drawer-in_220ms_ease-out] motion-reduce:animate-none"
+            isClosing ? "pointer-events-none animate-[drawer-out_130ms_ease-in_forwards]" : "animate-[drawer-in_260ms_cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none"
           }`}
         >
           <IssueView key={shownCode} code={shownCode} variant="panel" onClose={closePanel} onStep={ticketCodes.length > 1 ? step : undefined} />

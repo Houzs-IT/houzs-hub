@@ -1,9 +1,12 @@
 import { Bell, Check, CheckCircle2, Inbox, MessageSquare } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, json, type Notification, type NotificationsResponse, type Status } from "../api/client";
 import { fmtAgo } from "../lib/format";
 import { STATUS_LABEL } from "../lib/labels";
+import { MENU_MOTION } from "../lib/motion-presets";
 import { useOutside } from "./FilterButton";
 import { useHub } from "./hub-context";
 
@@ -89,8 +92,9 @@ export function NotificationBell() {
         )}
       </button>
 
+      <AnimatePresence>
       {isOpen && (
-        <div className="absolute right-0 top-full z-50 mt-1 w-[min(340px,calc(100vw-32px))] rounded-[10px] border border-transparent bg-overlay text-ink shadow-overlay">
+        <m.div {...MENU_MOTION} className="absolute right-0 top-full origin-top-right z-50 mt-1 w-[min(340px,calc(100vw-32px))] rounded-[10px] border border-transparent bg-overlay text-ink shadow-overlay">
           <div className="flex min-h-10 items-center justify-between border-b border-line px-4 py-1">
             <span className="text-body font-bold">Notifications</span>
             {unread > 0 && (
@@ -127,8 +131,9 @@ export function NotificationBell() {
           <Link to="/notifications" onClick={close} className="block border-t border-line px-4 py-2.5 text-center text-body font-semibold text-primary hover:bg-hover">
             View all activity history
           </Link>
-        </div>
+        </m.div>
       )}
+      </AnimatePresence>
     </div>
   );
 }

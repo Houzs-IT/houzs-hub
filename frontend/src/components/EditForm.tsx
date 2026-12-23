@@ -1,6 +1,7 @@
 import { Trash2 } from "lucide-react";
 import { useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { fmtAgo, fmtDateTime } from "../lib/format";
+import { afterDialogFades } from "../lib/motion-presets";
 
 
 export function Field(props: { label: string; value: string; onChange: (v: string) => void; required?: boolean; hint?: string; area?: boolean; type?: string }) {
@@ -73,12 +74,14 @@ export function EditDialog(props: {
   return (
     <dialog
       ref={props.dialogRef}
-      onClose={() => {
-        setErr(null);
-        setConfirming(false);
-        props.onClose();
-      }}
-      className="card w-[720px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40 animate-[dialog-in_200ms_cubic-bezier(0.2,0,0,1)] backdrop:animate-[backdrop-in_200ms_ease-out] motion-reduce:animate-none motion-reduce:backdrop:animate-none"
+      onClose={() =>
+        afterDialogFades(() => {
+          setErr(null);
+          setConfirming(false);
+          props.onClose();
+        })
+      }
+      className="card w-[720px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40"
     >
       <form onSubmit={submit}>
         <div className="border-b border-line px-5 py-3 text-title font-bold">{props.title}</div>
