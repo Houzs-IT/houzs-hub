@@ -94,6 +94,8 @@ export default function Layout() {
   const [firstLogin, setFirstLogin] = useState<string | null>(null);
   const [presence, setPresence] = useState<{ id: number; page: string | null; idleSeconds: number }[]>([]);
   const { pathname, search } = useLocation();
+  // My tasks sits in a centred column, and the header lines up with it until a ticket docks beside the list.
+  const isTasksPage = pathname === "/queue" && !new URLSearchParams(search).get("selected");
   const isOutdated = useNewVersion();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   useEffect(() => setIsMenuOpen(false), [pathname, search]);
@@ -359,44 +361,46 @@ export default function Layout() {
               </button>
             </div>
           )}
-          <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-surface px-2 md:px-6">
-            <button ref={openMenuButtonRef} className="btn-subtle h-10 px-2 lg:hidden" onClick={() => setIsMenuOpen(true)} aria-label="Open menu" aria-expanded={isMenuOpen}>
-              <Menu className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsSearchOpen(true)}
-              aria-label="Search anything"
-              aria-keyshortcuts="Control+K Meta+K"
-              className="tap flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-md border border-line bg-surface text-body text-ink-subtle hover:border-line-strong sm:h-9 sm:w-80 sm:min-w-0 sm:shrink sm:justify-start sm:pl-3 sm:pr-2"
-            >
-              <Search aria-hidden className="h-4 w-4 shrink-0" />
-              <span className="truncate max-sm:hidden">Search anything</span>
-              <kbd className="ml-auto whitespace-nowrap rounded border border-line bg-surface-2 px-1.5 font-sans text-meta font-semibold max-sm:hidden">{SEARCH_SHORTCUT}</kbd>
-            </button>
-            <div className="flex-1" />
-            <TeamActivity teammates={online} canManage={can("users", "roles")} />
-            {hasNotifications && (
-              <div className="hidden lg:block">
-                <NotificationBell />
-              </div>
-            )}
-            {/* Phones open the full page; the popover would not fit beside the menu. */}
-            {hasNotifications && (
-              <Link
-                to="/notifications"
-                className="relative grid h-10 w-10 place-items-center rounded-md text-ink-subtle lg:hidden"
-                aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
+          <header className="shrink-0 border-b border-line bg-surface">
+            <div className={`flex h-[52px] items-center gap-2 px-2 md:px-8 ${isTasksPage ? "mx-auto max-w-[1304px]" : ""}`}>
+              <button ref={openMenuButtonRef} className="btn-subtle h-10 px-2 lg:hidden" onClick={() => setIsMenuOpen(true)} aria-label="Open menu" aria-expanded={isMenuOpen}>
+                <Menu className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsSearchOpen(true)}
+                aria-label="Search anything"
+                aria-keyshortcuts="Control+K Meta+K"
+                className="tap flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-md border border-line bg-surface text-body text-ink-subtle hover:border-line-strong sm:h-9 sm:w-80 sm:min-w-0 sm:shrink sm:justify-start sm:pl-3 sm:pr-2"
               >
-                <Bell className="h-5 w-5" />
-                {unread > 0 && (
-                  <span className="absolute left-1/2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-loz-red-ink px-1 text-micro font-bold leading-none text-surface">
-                    {unread > 99 ? "99+" : unread}
-                  </span>
-                )}
-              </Link>
-            )}
-            <ProfileMenu me={base.me} onSignOut={signOut} />
+                <Search aria-hidden className="h-4 w-4 shrink-0" />
+                <span className="truncate max-sm:hidden">Search anything</span>
+                <kbd className="ml-auto whitespace-nowrap rounded border border-line bg-surface-2 px-1.5 font-sans text-meta font-semibold max-sm:hidden">{SEARCH_SHORTCUT}</kbd>
+              </button>
+              <div className="flex-1" />
+              <TeamActivity teammates={online} canManage={can("users", "roles")} />
+              {hasNotifications && (
+                <div className="hidden lg:block">
+                  <NotificationBell />
+                </div>
+              )}
+              {/* Phones open the full page; the popover would not fit beside the menu. */}
+              {hasNotifications && (
+                <Link
+                  to="/notifications"
+                  className="relative grid h-10 w-10 place-items-center rounded-md text-ink-subtle lg:hidden"
+                  aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
+                >
+                  <Bell className="h-5 w-5" />
+                  {unread > 0 && (
+                    <span className="absolute left-1/2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-loz-red-ink px-1 text-micro font-bold leading-none text-surface">
+                      {unread > 99 ? "99+" : unread}
+                    </span>
+                  )}
+                </Link>
+              )}
+              <ProfileMenu me={base.me} onSignOut={signOut} />
+            </div>
           </header>
           <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
             {!can("it") && IT_PATH.test(pathname) ? (

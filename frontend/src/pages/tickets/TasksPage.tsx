@@ -149,7 +149,7 @@ export default function TasksPage(): JSX.Element {
       )}
       {!tasks && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
       {tasks && (
-        <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-3 ${selected ? "" : "xl:grid-cols-[minmax(0,1fr)_280px]"}`}>
+        <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${selected ? "" : "xl:grid-cols-[minmax(0,1fr)_280px] 2xl:grid-cols-[minmax(0,1fr)_340px]"}`}>
           <section className="card overflow-hidden">
             <StatusTabs counts={counts} picked={picked} onPick={(tab) => filters.set({ tab: tab === "all" ? null : tab })} />
             {groups.map((group) => (
@@ -180,7 +180,7 @@ export default function TasksPage(): JSX.Element {
             )}
           </section>
           {active.tickets.length > 0 && (
-            <aside aria-label="Suggestions" className={`grid gap-3 ${selected ? "lg:hidden" : ""}`}>
+            <aside aria-label="Suggestions" className={`grid gap-4 ${selected ? "lg:hidden" : ""}`}>
               {nextTask && <NextTaskCard ticket={nextTask} onOpen={() => openTicket(nextTask.code)} />}
               <section className="card px-4 pb-1.5 pt-3.5">
                 <h2 className="mb-1.5 text-body-lg font-bold text-ink">Oldest active</h2>

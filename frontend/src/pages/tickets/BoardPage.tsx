@@ -285,25 +285,23 @@ export default function BoardPage() {
               className="shrink-0 rounded-[10px] border-2 border-dashed border-primary/40 bg-primary/5"
             />
           );
-          // Empty lanes fold to a strip and open again while a card is dragged, so every status stays an easy drop target.
-          const isFolded = tickets !== null && cards.length === 0 && !dragging;
           const hasVisibleCard = cards.some((t) => t.code !== dragging?.code);
           return (
             <div
               key={col}
               data-column={col}
-              className={`flex shrink-0 flex-col rounded-[10px] border ${isFolded ? "w-11" : "min-w-[244px] max-w-[340px] flex-1"} transition-[background-color,border-color,box-shadow] motion-reduce:transition-none ${
+              className={`flex shrink-0 flex-col rounded-[10px] border min-w-[244px] max-w-[340px] flex-1 transition-[background-color,border-color,box-shadow] motion-reduce:transition-none ${
                 isDropTarget ? "border-primary/50 bg-primary-soft shadow-[0_0_0_3px_rgb(var(--primary)/0.12)]" : STATUS_COLUMN_STYLE[col]
               }`}
             >
-              <div title={STATUS_HINT[col]} className={`flex items-center gap-2 ${isFolded ? "mx-auto py-3 [writing-mode:vertical-rl]" : "px-3 pb-1.5 pt-2.5"}`}>
+              <div title={STATUS_HINT[col]} className="flex items-center gap-2 px-3 pb-1.5 pt-2.5">
                 <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_STYLE[col]}`} />
                 <h2 className="truncate text-body font-bold text-ink">{STATUS_LABEL[col]}</h2>
-                <span className="rounded-md border border-line bg-surface px-1.5 text-meta font-semibold tabular-nums leading-[18px] text-ink [writing-mode:horizontal-tb]">
+                <span className="rounded-md border border-line bg-surface px-1.5 text-meta font-semibold tabular-nums leading-[18px] text-ink">
                   {cards.length}
                 </span>
               </div>
-              <div data-cards className={`relative flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 pt-1 ${isFolded ? "hidden" : "flex"}`}>
+              <div data-cards className="relative flex flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 pt-1">
                 {cards.map((ticket, i) => {
                   // The dragged card is flattened, not removed: a touch drag stops getting move events once its starting element leaves the page.
                   const isDragSource = dragging?.code === ticket.code;

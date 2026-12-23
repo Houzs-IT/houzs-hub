@@ -99,7 +99,7 @@ export default function ProjectShell({
     <div className="ticket-tones relative flex h-full overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Phones shrink the title so the List/Board switch shares its row. */}
-        <div className="px-4 pt-4 sm:pt-5 md:px-8">
+        <div className={`px-4 pt-4 sm:pt-5 md:px-8 ${view === "My tasks" ? "mx-auto w-full max-w-[1304px]" : ""}`}>
           {view === "List" ? (
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
@@ -123,7 +123,7 @@ export default function ProjectShell({
           )}
           {view === "My tasks" ? <div className="h-3.5" /> : <div className="py-3"><Toolbar showStatus={view === "List"} /></div>}
         </div>
-        <div className="min-h-0 flex-1 scroll-pt-10 overflow-auto px-4 pb-8 md:px-8">{children}</div>
+        <div className="min-h-0 flex-1 scroll-pt-10 overflow-auto px-4 pb-8 md:px-8">{view === "My tasks" ? <div className="mx-auto max-w-[1240px]">{children}</div> : children}</div>
       </div>
 
       {/* No backdrop: the list or board stays clickable. From lg up the panel docks beside it. */}
