@@ -277,7 +277,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
       { do: "To read only the conversation, switch Activity to \"Comments\"; \"History\" shows the changes; \"All\" shows both." },
     ],
     checkBefore: [
-      "Public or internal: the box placeholder says \"The reporter will see this in their system\" for a public reply.",
+      "Public or internal: the box placeholder says \"The reporter will see this\" for a public reply.",
       "No passwords or customer personal data in a public reply.",
     ],
     result: [

@@ -141,13 +141,13 @@ export function Composer({ code, status, onDone }: { code: string; status: Statu
       <textarea
         rows={1}
         aria-label={VISIBILITY_LABEL[visibility]}
-        placeholder={isInternal ? "Only developers can see internal notes" : "The reporter will see this in their system"}
+        placeholder={isInternal ? "Only developers can see internal notes" : "The reporter will see this"}
         value={body}
         onChange={(event) => write(event.target.value)}
         onPaste={(event) => addFiles(takePastedFiles(event))}
-        className={`block max-h-60 w-full resize-none rounded-md border px-3 py-2.5 text-body-lg text-ink outline-none [field-sizing:content] placeholder:text-ink-subtlest focus:border-primary focus:ring-2 focus:ring-primary/20 ${
-          body ? "min-h-[84px]" : "min-h-11 focus:min-h-[84px]"
-        } ${isInternal ? "border-note-line bg-note" : "border-line-strong bg-surface"}`}
+        className={`block max-h-60 min-h-11 w-full resize-none rounded-md border px-3 py-2.5 text-body-lg text-ink outline-none [field-sizing:content] placeholder:text-ink-subtlest focus:border-primary focus:ring-2 focus:ring-primary/20 ${
+          isInternal ? "border-note-line bg-note" : "border-line-strong bg-surface"
+        }`}
       />
       {files.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
