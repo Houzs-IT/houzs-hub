@@ -268,7 +268,7 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
   const description = (
     <>
       <div className="whitespace-pre-wrap break-words text-body-lg leading-[1.6] text-ink">{ticket.description || <span className="text-ink-subtlest">No description</span>}</div>
-      {created && <Attachments items={created.attachments} isCompact />}
+      {created && <Attachments items={created.attachments} />}
     </>
   );
 

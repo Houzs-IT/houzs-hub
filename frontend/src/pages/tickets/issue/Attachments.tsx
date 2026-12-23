@@ -1,11 +1,11 @@
-import { FileText, Image, Play } from "lucide-react";
+import { FileText, Play } from "lucide-react";
 import { useState, type MouseEvent } from "react";
 import { attachmentUrl, type Attachment } from "../../../api/client";
 import { fmtSize } from "../../../lib/format";
 import ImageLightbox from "../../../components/ImageLightbox";
 import VideoLightbox, { isVideoFile } from "../../../components/VideoLightbox";
 
-export function Attachments({ items, isCompact = false }: { items: Attachment[]; isCompact?: boolean }) {
+export function Attachments({ items }: { items: Attachment[] }) {
   const [viewing, setViewing] = useState<Attachment | null>(null);
   if (!items.length) return null;
 
@@ -24,26 +24,8 @@ export function Attachments({ items, isCompact = false }: { items: Attachment[];
         ) : (
           <ImageLightbox src={attachmentUrl(viewing.id)} alt={viewing.filename} onClose={() => setViewing(null)} />
         ))}
-      {items.map((attachment) => {
-        const isImage = attachment.mime.startsWith("image/");
-        const isVideo = isVideoFile(attachment.mime, attachment.filename);
-        if (isCompact) {
-          const Icon = isImage ? Image : isVideo ? Play : FileText;
-          return (
-            <a
-              key={attachment.id}
-              href={attachmentUrl(attachment.id)}
-              target="_blank"
-              rel="noreferrer"
-              onClick={(event) => (isImage || isVideo) && openInPage(event, attachment)}
-              className="tap inline-flex min-h-9 min-w-0 max-w-full items-center gap-2 rounded-md border border-line bg-surface-2 px-3 text-meta font-semibold text-ink hover:border-line-strong"
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{attachment.filename}</span>
-            </a>
-          );
-        }
-        return isImage ? (
+      {items.map((attachment) =>
+        attachment.mime.startsWith("image/") ? (
           <a
             key={attachment.id}
             href={attachmentUrl(attachment.id)}
@@ -55,7 +37,7 @@ export function Attachments({ items, isCompact = false }: { items: Attachment[];
             <img src={attachmentUrl(attachment.id)} alt={attachment.filename} className="h-24 w-full object-cover group-hover:opacity-90" />
             <div className="truncate border-t border-line px-2 py-1 text-xs text-ink-subtle">{attachment.filename}</div>
           </a>
-        ) : isVideo ? (
+        ) : isVideoFile(attachment.mime, attachment.filename) ? (
           <a
             key={attachment.id}
             href={attachmentUrl(attachment.id)}
@@ -83,8 +65,8 @@ export function Attachments({ items, isCompact = false }: { items: Attachment[];
             <span className="mt-2 truncate text-ink">{attachment.filename}</span>
             <span className="text-ink-subtlest">{fmtSize(attachment.size)}</span>
           </a>
-        );
-      })}
+        ),
+      )}
     </div>
   );
 }
