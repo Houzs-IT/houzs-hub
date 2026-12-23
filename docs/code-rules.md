@@ -86,6 +86,13 @@ frontend/src/
 - Pop-up menus become bottom sheets on phones (`max-sm:fixed max-sm:inset-x-4 max-sm:bottom-4`) and cap their height.
 - Touch targets are at least 40px tall. Do not rely on hover or drag alone for an action; give a tap way too.
 
+## Before and after screenshots
+
+- Every pull request that changes what people see shows before and after screenshots in its Evidence section.
+- Take both in the running app, with the same screen and the same test records. Show a phone width (375px) and a desktop width.
+- Use test records only, never real names, tickets or amounts: this repo is public.
+- A pull request that changes nothing on screen says so, and shows test or command output from before and after instead.
+
 ## Before every commit
 
 - `npm run typecheck`, `npm run check:rules`, `npm --prefix backend test` and `npm run build`, all from the repo root.
