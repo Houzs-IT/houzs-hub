@@ -38,6 +38,7 @@ export function TaskRow({ ticket, systemName, isSelected, onOpen, details, owner
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-meta text-ink-subtlest">
           <span className="whitespace-nowrap font-docno font-semibold text-accent">{ticket.code}</span>
           <span>{systemName}</span>
+          <span className="min-w-0 break-words">From {ticket.reporter_name}</span>
           {details}
           <span className="sm:hidden">{STATUS_LABEL[ticket.status]}</span>
           {isReporterWaiting(ticket) && <RepliedMark />}
@@ -89,7 +90,7 @@ export function StatusTabs({ tabs, picked, onPick }: { tabs: StatusTab[]; picked
 }
 
 export function NextTaskCard({ title, ticket, onOpen }: { title: string; ticket: TicketRow; onOpen: () => void }): JSX.Element {
-  const reason = isReporterWaiting(ticket) ? "and the reporter has replied" : `and was submitted ${fmtAgo(ticket.created_at)}`;
+  const reason = isReporterWaiting(ticket) ? `and ${ticket.reporter_name} has replied` : `and was submitted by ${ticket.reporter_name} ${fmtAgo(ticket.created_at)}`;
   return (
     <section className="card px-4 py-3.5">
       <h2 className="mb-1.5 text-body-lg font-bold text-ink">{title}</h2>

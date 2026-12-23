@@ -85,6 +85,7 @@ export const SCREENS: Screen[] = [
     purpose: "Tickets assigned to you, grouped by status in the same order as the Board. The sidebar count is how many active ones you have.",
     parts: [
       { name: "Tabs", what: "All active tickets, or one status; Done shows your latest finished ones." },
+      { name: "Tickets", what: "Title, code, system, reporter, priority, status and age. A \"Replied\" mark means the reporter wrote last." },
       { name: "Start here", what: "The ticket to take first: highest priority, reporters who replied before others." },
       { name: "Oldest active", what: "Your tickets that have waited longest." },
     ],

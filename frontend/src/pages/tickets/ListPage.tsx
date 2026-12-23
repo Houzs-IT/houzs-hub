@@ -109,12 +109,7 @@ export default function ListPage(): JSX.Element {
       systemName={systemName(ticket.system_code)}
       isSelected={selected === ticket.code}
       onOpen={() => openTicket(ticket.code)}
-      details={
-        <>
-          <span>From {ticket.reporter_name}</span>
-          <span>Updated {fmtAgo(ticket.updated_at)}</span>
-        </>
-      }
+      details={<span>Updated {fmtAgo(ticket.updated_at)}</span>}
       owner={<TicketOwner ticket={ticket} onPickUp={() => pickUp(ticket.code)} />}
     />
   );
