@@ -11,34 +11,36 @@ const DRAWER_OUT_MS = 180;
 
 export default function ProjectShell({
   view,
+  summary,
+  ticketCodes,
   children,
-  showStatus = true,
-  showAssignee = true,
 }: {
-  view: "List" | "Board" | "My queue";
+  view: "List" | "Board" | "My tasks";
+  summary?: string;
+  // In the order they show on the page, so Previous and Next follow what the user sees.
+  ticketCodes: string[];
   children: ReactNode;
-  showStatus?: boolean;
-  showAssignee?: boolean;
 }) {
   const filters = useFilters();
   const { systems } = useHub();
   // Opened from a system in the sidebar: the system names the page and the view moves to the eyebrow.
   const systemCodes = filters.list("system");
-  const system = view !== "My queue" && systemCodes.length === 1 ? systems.find((candidate) => candidate.code === systemCodes[0]) : undefined;
+  const system = view !== "My tasks" && systemCodes.length === 1 ? systems.find((candidate) => candidate.code === systemCodes[0]) : undefined;
   const { search } = useLocation();
   const selected = filters.get("selected");
   const keep = new URLSearchParams(search);
   keep.delete("selected");
   keep.delete("page");
   const qs = keep.toString() ? `?${keep}` : "";
-  // My queue's "assigned to me" lives in code, not the URL, so carry it over to the Board.
-  const boardKeep = new URLSearchParams(keep);
-  if (view === "My queue") boardKeep.set("assignee", "me");
-  const boardQs = boardKeep.toString() ? `?${boardKeep}` : "";
 
   const drawerRef = useRef<HTMLElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const closePanel = (): void => filters.set({ selected: null });
+  const step = (direction: -1 | 1): void => {
+    const position = ticketCodes.indexOf(selected ?? "");
+    const next = position < 0 ? 0 : (position + direction + ticketCodes.length) % ticketCodes.length;
+    filters.set({ selected: ticketCodes[next] ?? null });
+  };
   const closePanelRef = useRef(closePanel);
   closePanelRef.current = closePanel;
 
@@ -94,27 +96,32 @@ export default function ProjectShell({
     }`;
 
   return (
-    <div className="relative flex h-full overflow-hidden">
+    <div className="ticket-tones relative flex h-full overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Phones shrink the title so the List/Board switch shares its row. */}
-        <div className="px-4 pt-4 sm:pt-6 md:px-8">
-          <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="px-4 pt-4 sm:pt-5 md:px-8">
+          {view === "List" ? (
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <div className="eyebrow">Houzs Hub · Tickets{system && ` · ${view}`}</div>
+                <h1 className="text-heading-lg font-extrabold tracking-tight text-ink sm:mt-1 sm:text-display">{system?.name ?? view}</h1>
+              </div>
+              <div className="inline-flex rounded-[9px] border border-line bg-surface p-1 shadow-stone">
+                <NavLink to={`/tickets${qs}`} end className={tab}>
+                  <List className="h-3.5 w-3.5" /> List
+                </NavLink>
+                <NavLink to={`/board${qs}`} className={tab}>
+                  <KanbanSquare className="h-3.5 w-3.5" /> Board
+                </NavLink>
+              </div>
+            </div>
+          ) : (
             <div>
-              <div className="eyebrow">Houzs Hub · Tickets{system && ` · ${view}`}</div>
-              <h1 className="text-heading-lg font-extrabold tracking-tight text-ink sm:mt-1 sm:text-display">{system?.name ?? view}</h1>
+              <h1 className="text-display-sm font-extrabold leading-[1.45] tracking-tight text-ink">{system?.name ?? view}</h1>
+              <p className="min-h-[19px] text-body text-ink-subtle">{summary}</p>
             </div>
-            <div className="inline-flex rounded-[9px] border border-line bg-surface p-1 shadow-stone">
-              <NavLink to={`/tickets${qs}`} end className={tab}>
-                <List className="h-3.5 w-3.5" /> List
-              </NavLink>
-              <NavLink to={`/board${boardQs}`} className={tab}>
-                <KanbanSquare className="h-3.5 w-3.5" /> Board
-              </NavLink>
-            </div>
-          </div>
-          <div className="py-3 sm:py-4">
-            <Toolbar showStatus={showStatus} showAssignee={showAssignee} />
-          </div>
+          )}
+          {view === "My tasks" ? <div className="h-3.5" /> : <div className="py-3"><Toolbar showStatus={view === "List"} /></div>}
         </div>
         <div className="min-h-0 flex-1 scroll-pt-10 overflow-auto px-4 pb-8 md:px-8">{children}</div>
       </div>
@@ -126,14 +133,14 @@ export default function ProjectShell({
           tabIndex={-1}
           aria-hidden={isClosing}
           aria-label="Ticket details"
-          className={`fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-line bg-surface shadow-overlay outline-none sm:max-w-xl ${
+          className={`absolute inset-y-0 right-0 z-20 flex w-full flex-col border-line bg-surface shadow-overlay outline-none sm:w-[480px] sm:border-l lg:w-[460px] ${
             // While it slides away it floats over the board, so the board takes its space back at once.
             isClosing
-              ? "pointer-events-none animate-[drawer-out_180ms_ease-in_forwards] lg:w-[min(560px,45%)]"
-              : "animate-[drawer-in_220ms_ease-out] motion-reduce:animate-none lg:static lg:z-auto lg:w-[min(560px,45%)] lg:shrink-0"
+              ? "pointer-events-none animate-[drawer-out_180ms_ease-in_forwards]"
+              : "animate-[drawer-in_220ms_ease-out] motion-reduce:animate-none lg:static lg:shrink-0 lg:shadow-none"
           }`}
         >
-          <IssueView key={shownCode} code={shownCode} variant="panel" onClose={closePanel} />
+          <IssueView key={shownCode} code={shownCode} variant="panel" onClose={closePanel} onStep={ticketCodes.length > 1 ? step : undefined} />
         </aside>
       )}
     </div>

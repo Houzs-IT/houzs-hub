@@ -57,7 +57,7 @@ frontend/src/
 - Never `data`, `item`, `info`, `obj`, `val`, `temp`, `res`, `list` as a name (CI checks `const`/`let`/`var`). Name it after what it holds: `openTickets`, `invoiceTotal`.
 - Booleans read as yes/no: `isOpen`, `hasFiles`, `canDelete`.
 - Functions start with a verb: `loadTickets`, `deleteTicket`, `showToast`.
-- Use the words the UI uses: List, Board, My queue, Reporter, Assignee.
+- Use the words the UI uses: List, Board, My tasks, Reporter, Assignee.
 - Do not rename existing code just to follow these rules; apply them to code you write or change.
 - Never rename exported names or API property keys as a side effect: other systems and the frontend depend on them.
 

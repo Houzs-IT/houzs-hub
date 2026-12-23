@@ -38,6 +38,13 @@ function pick<T extends string>(rawValue: string | undefined, allowed: readonly 
   return parseCommaList(rawValue).filter((x): x is T => (allowed as readonly string[]).includes(x));
 }
 
+// ilike: Postgres like is case-sensitive, and the search box should not be.
+const matchesHeading = (term: string): SQL | undefined =>
+  or(ilike(ticketsTable.code, term), ilike(ticketsTable.legacyCode, term), ilike(ticketsTable.title, term), ilike(ticketsTable.reporterName, term));
+
+const hasMatchingComment = (term: string): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${schema.ticketEvents} WHERE ${schema.ticketEvents.ticketId} = ${ticketsTable.id} AND ${schema.ticketEvents.kind} = 'comment' AND ${schema.ticketEvents.body} ILIKE ${term})`;
+
 // Every filter takes a comma list; status "active" = the open-ish set, assignee "me", "none" or user ids.
 function filterWhere(query: Record<string, string | undefined>, me: User, withStatus: boolean): SQL | undefined {
   const parts: (SQL | undefined)[] = [];
@@ -63,11 +70,10 @@ function filterWhere(query: Record<string, string | undefined>, me: User, withSt
   if (reporters.length) parts.push(inArray(ticketsTable.reporterName, reporters));
 
   // ponytail: '%term%' cannot use a btree index, so search scans the filtered set. Add a pg_trgm
-  // GIN index on code, legacy_code, title and reporter_name if "All statuses" searches get slow.
+  // GIN index on the searched ticket columns and ticket_events.body if "All statuses" searches get slow.
   if (query.q?.trim()) {
     const term = `%${query.q.trim()}%`;
-    // ilike: Postgres like is case-sensitive, and the search box should not be.
-    parts.push(or(ilike(ticketsTable.code, term), ilike(ticketsTable.legacyCode, term), ilike(ticketsTable.title, term), ilike(ticketsTable.reporterName, term)));
+    parts.push(or(matchesHeading(term), ilike(ticketsTable.description, term), hasMatchingComment(term)));
   }
   if (withStatus && query.status && query.status !== "all") {
     const statuses = query.status === "active" ? [...ACTIVE_STATUSES] : pick(query.status, TICKET_STATUSES);
@@ -80,7 +86,7 @@ const PRIORITY_RANK = sql`CASE ${ticketsTable.priority} WHEN 'high' THEN 0 WHEN 
 const STATUS_RANK = sql`CASE ${ticketsTable.status} WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'on_hold' THEN 2
   WHEN 'testing' THEN 3 WHEN 'waiting_reporter' THEN 4 WHEN 'resolved' THEN 5 WHEN 'closed' THEN 6 ELSE 7 END`;
 
-function orderFor(sort: string | undefined, dir: string | undefined) {
+function orderFor(sort: string | undefined, dir: string | undefined, searchText = "") {
   const direction = dir === "asc" ? asc : desc;
   switch (sort) {
     case "created":
@@ -96,6 +102,9 @@ function orderFor(sort: string | undefined, dir: string | undefined) {
       return [direction(schema.users.name), desc(ticketsTable.updatedAt)];
     case "updated":
       return [direction(ticketsTable.updatedAt)];
+    // Code, title and reporter matches come before ones found only in the description or a comment.
+    case "relevance":
+      return [sql`CASE WHEN ${matchesHeading(`%${searchText.trim()}%`)} THEN 0 ELSE 1 END`, desc(ticketsTable.updatedAt)];
     // Hand-sorted Board order. Cards not placed yet show first, most urgent on top.
     case "board":
       return [sql`${ticketsTable.boardRank} ASC NULLS FIRST`, asc(PRIORITY_RANK), desc(ticketsTable.updatedAt)];
@@ -133,7 +142,7 @@ tickets.get("/tickets", async (c) => {
       .from(ticketsTable)
       .leftJoin(schema.users, eq(schema.users.id, ticketsTable.assigneeId))
       .where(where)
-      .orderBy(...orderFor(query.sort, query.dir))
+      .orderBy(...orderFor(query.sort, query.dir, query.q))
       .limit(pageSize)
       .offset((page - 1) * pageSize),
     db.select({ n: count() }).from(ticketsTable).where(where),

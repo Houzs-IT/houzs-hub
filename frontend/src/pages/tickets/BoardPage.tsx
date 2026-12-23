@@ -1,13 +1,12 @@
-import { Clock, MessageSquare } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, json, type Status, type TicketRow } from "../../api/client";
-import { Avatar, PriorityPill, TypeIcon } from "../../components/Bits";
+import { Avatar, TypeIcon } from "../../components/Bits";
 import { useHub } from "../../components/hub-context";
+import { AgeChip, PriorityMark, RepliedMark } from "../../components/TicketMarks";
 import ProjectShell from "./ProjectShell";
 import { copyGhost, prefersReducedMotion, useCardMotion, type Landing } from "./board-motion";
-import { fmtAgo } from "../../lib/format";
-import { BOARD_COLUMNS, STATUS_COLUMN_STYLE, STATUS_DOT_STYLE, STATUS_HINT, STATUS_LABEL, isReporterWaiting, systemTagStyle } from "../../lib/labels";
+import { BOARD_COLUMNS, STATUS_COLUMN_STYLE, STATUS_DOT_STYLE, STATUS_HINT, STATUS_LABEL, isReporterWaiting } from "../../lib/labels";
 import { useFilters } from "../../lib/use-filters";
 import { usePoll } from "../../lib/use-poll";
 
@@ -54,35 +53,20 @@ function CardBody({ ticket }: { ticket: TicketRow }): JSX.Element {
   return (
     <>
       <div className="flex items-center gap-1.5">
-        <TypeIcon type={ticket.type} />
-        <span
-          className={`inline-flex h-5 items-center rounded border px-1.5 font-docno text-label font-semibold ${systemTagStyle(ticket.system_code)}`}
-        >
-          {ticket.code}
-        </span>
+        <TypeIcon type={ticket.type} size={18} />
+        <span className="whitespace-nowrap font-docno text-meta font-semibold text-accent">{ticket.code}</span>
         <span className="ml-auto">
-          <PriorityPill priority={ticket.priority} />
+          <PriorityMark priority={ticket.priority} />
         </span>
       </div>
-      <div className="mt-2 break-words text-body-lg font-bold leading-5 text-ink">{ticket.title}</div>
-      <div className="mt-3 flex items-center gap-2">
+      <div className="mb-2.5 mt-2 break-words text-body-lg font-bold leading-[1.45] text-ink">{ticket.title}</div>
+      <div className="flex items-center gap-1.5">
         <Avatar name={ticket.assignee_name} size={24} />
-        <span className={`min-w-0 truncate text-meta font-semibold ${ticket.assignee_name ? "text-ink" : "text-ink-subtlest"}`}>
+        <span className={`min-w-0 flex-1 truncate text-meta font-semibold ${ticket.assignee_name ? "text-ink" : "text-ink-subtlest"}`}>
           {ticket.assignee_name ?? "Unassigned"}
         </span>
-        <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          {isReporterWaiting(ticket) && (
-            <span title="The reporter replied" className="inline-flex items-center gap-1 text-xs font-medium text-primary">
-              <MessageSquare className="h-3.5 w-3.5" /> Replied
-            </span>
-          )}
-          <span
-            title="Time since it was submitted"
-            className="inline-flex h-6 items-center gap-1 rounded-md border border-line px-1.5 text-label font-semibold text-ink-subtle"
-          >
-            <Clock className="h-3.5 w-3.5" /> {fmtAgo(ticket.created_at)}
-          </span>
-        </span>
+        {isReporterWaiting(ticket) && <RepliedMark isIconOnly />}
+        <AgeChip createdAt={ticket.created_at} />
       </div>
     </>
   );
@@ -270,9 +254,12 @@ export default function BoardPage() {
 
   const selected = filters.get("selected");
   const shownError = moveError ?? error;
+  const repliedCount = tickets?.filter(isReporterWaiting).length ?? 0;
+  const summary = tickets ? `${total} ${total === 1 ? "ticket" : "tickets"}${repliedCount ? `, ${repliedCount} with a new reply` : ""}` : undefined;
+  const ticketCodes = BOARD_COLUMNS.flatMap((column) => (tickets ?? []).filter((ticket) => ticket.status === column).map((ticket) => ticket.code));
 
   return (
-    <ProjectShell view="Board" showStatus={false}>
+    <ProjectShell view="Board" summary={summary} ticketCodes={ticketCodes}>
       {shownError && (
         <div role="alert" className="mb-3 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">
           {shownError}
@@ -284,7 +271,7 @@ export default function BoardPage() {
         </div>
       )}
       {!tickets && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
-      <div ref={boardRef} className={`flex h-full min-h-[400px] gap-3 ${dragging ? "cursor-grabbing select-none" : ""}`}>
+      <div ref={boardRef} className={`flex h-full min-h-[420px] gap-2.5 ${dragging ? "cursor-grabbing select-none" : ""}`}>
         {BOARD_COLUMNS.map((col) => {
           const cards = tickets?.filter((t) => t.status === col) ?? [];
           const isDropTarget = dragging !== null && spot?.column === col;
@@ -298,28 +285,25 @@ export default function BoardPage() {
               className="shrink-0 rounded-[10px] border-2 border-dashed border-primary/40 bg-primary/5"
             />
           );
+          // Empty lanes fold to a strip and open again while a card is dragged, so every status stays an easy drop target.
+          const isFolded = tickets !== null && cards.length === 0 && !dragging;
           const hasVisibleCard = cards.some((t) => t.code !== dragging?.code);
           return (
             <div
               key={col}
               data-column={col}
-              className={`flex min-w-[272px] max-w-[360px] flex-1 shrink-0 flex-col rounded-[10px] border transition-[background-color,border-color,box-shadow] motion-reduce:transition-none ${
+              className={`flex shrink-0 flex-col rounded-[10px] border ${isFolded ? "w-11" : "min-w-[244px] max-w-[340px] flex-1"} transition-[background-color,border-color,box-shadow] motion-reduce:transition-none ${
                 isDropTarget ? "border-primary/50 bg-primary-soft shadow-[0_0_0_3px_rgb(var(--primary)/0.12)]" : STATUS_COLUMN_STYLE[col]
               }`}
             >
-              <div className="flex items-start gap-2.5 px-3 pb-2 pt-3">
-                <span aria-hidden className={`mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full ${STATUS_DOT_STYLE[col]}`} />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h2 className="truncate text-body font-bold text-ink">{STATUS_LABEL[col]}</h2>
-                    <span className="rounded-md border border-line bg-surface px-1.5 text-label font-semibold tabular-nums leading-[18px] text-ink-subtle">
-                      {cards.length}
-                    </span>
-                  </div>
-                  <p className="truncate text-meta text-ink-subtle">{STATUS_HINT[col]}</p>
-                </div>
+              <div title={STATUS_HINT[col]} className={`flex items-center gap-2 ${isFolded ? "mx-auto py-3 [writing-mode:vertical-rl]" : "px-3 pb-1.5 pt-2.5"}`}>
+                <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_STYLE[col]}`} />
+                <h2 className="truncate text-body font-bold text-ink">{STATUS_LABEL[col]}</h2>
+                <span className="rounded-md border border-line bg-surface px-1.5 text-meta font-semibold tabular-nums leading-[18px] text-ink [writing-mode:horizontal-tb]">
+                  {cards.length}
+                </span>
               </div>
-              <div data-cards className="relative flex flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 pt-1.5">
+              <div data-cards className={`relative flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 pt-1 ${isFolded ? "hidden" : "flex"}`}>
                 {cards.map((ticket, i) => {
                   // The dragged card is flattened, not removed: a touch drag stops getting move events once its starting element leaves the page.
                   const isDragSource = dragging?.code === ticket.code;

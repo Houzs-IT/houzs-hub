@@ -13,7 +13,7 @@ export function statusSelection(raw: string | null): Status[] {
   return raw.split(",") as Status[];
 }
 
-export default function Toolbar({ showStatus = true, showAssignee = true }: { showStatus?: boolean; showAssignee?: boolean }) {
+export default function Toolbar({ showStatus }: { showStatus: boolean }) {
   const { me, users, systems } = useHub();
   const filters = useFilters();
   const [searchText, setSearchText] = useState(filters.get("q") ?? "");
@@ -81,20 +81,18 @@ export default function Toolbar({ showStatus = true, showAssignee = true }: { sh
           selected={filters.list("priority")}
           onChange={(selectedValues) => filters.set({ priority: selectedValues })}
         />
-        {showAssignee && (
-          <FilterButton
-            label="Assignee"
-            options={[
-              { value: "none", label: "Unassigned", icon: <Avatar name={null} size={20} /> },
-              { value: "me", label: "Me", icon: <Avatar name={me.name} size={20} /> },
-              ...users
-                .filter((user) => user.id !== me.id)
-                .map((user) => ({ value: String(user.id), label: user.name, icon: <Avatar name={user.name} size={20} /> })),
-            ]}
-            selected={filters.list("assignee")}
-            onChange={(selectedValues) => filters.set({ assignee: selectedValues })}
-          />
-        )}
+        <FilterButton
+          label="Assignee"
+          options={[
+            { value: "none", label: "Unassigned", icon: <Avatar name={null} size={20} /> },
+            { value: "me", label: "Me", icon: <Avatar name={me.name} size={20} /> },
+            ...users
+              .filter((user) => user.id !== me.id)
+              .map((user) => ({ value: String(user.id), label: user.name, icon: <Avatar name={user.name} size={20} /> })),
+          ]}
+          selected={filters.list("assignee")}
+          onChange={(selectedValues) => filters.set({ assignee: selectedValues })}
+        />
         {/* A name from a shared link stays listed even if no ticket carries it any more. */}
         <FilterButton
           label="Reporter"

@@ -257,6 +257,20 @@ body {
   }
 }
 
+/* Small muted text on the ticket screens, darkened to stay readable at 12px on tinted rows and lanes. */
+.ticket-tones {
+  --ink-muted: 103 108 95;
+  --accent: 141 90 36;
+  --loz-grey-ink: 96 101 90;
+  --loz-green-ink: 36 115 74;
+}
+.dark .ticket-tones {
+  --ink-muted: 152 162 150;
+  --accent: 216 168 90;
+  --loz-grey-ink: 176 184 172;
+  --loz-green-ink: 111 207 151;
+}
+
 /* Touch screens only; desktop keeps the compact Century sizes. iOS zooms into any
    field under 16px, and fingers need 40px targets (`tap` marks small custom controls). */
 /* Native select arrows differ per browser; one drawn chevron keeps the form even. */

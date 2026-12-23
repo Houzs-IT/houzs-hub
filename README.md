@@ -167,7 +167,7 @@ Other roles are created on the **Roles** page.
 
 | Permission | What it unlocks |
 |---|---|
-| IT tickets | List, Board, My queue, Reports, and every system's tickets |
+| IT tickets | List, Board, My tasks, Reports, and every system's tickets |
 | Get notifications | The bell, the unread count, and new-ticket pop-ups and sounds (also needs IT tickets) |
 | Delete tickets | Deleting a ticket with its comments and files for good, and deleting anyone's comment |
 | Manage users | The Users page: add people, reset passwords, switch accounts off or on |

@@ -28,14 +28,14 @@ const COLS: Col[] = [
   { key: "updated", label: "Updated", sort: "updated", className: "w-24" },
 ];
 
-export default function ListPage({ queue = false }: { queue?: boolean }) {
+export default function ListPage() {
   const { version, refresh } = useHub();
   const filters = useFilters();
   const navigate = useNavigate();
   const [listData, setListData] = useState<ListResp | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const query = filters.apiQuery({ page_size: "15", ...(queue ? { assignee: "me" } : {}) });
+  const query = filters.apiQuery({ page_size: "15" });
   if (!query.get("status")) query.set("status", "active");
   const qs = query.toString();
 
@@ -73,7 +73,7 @@ export default function ListPage({ queue = false }: { queue?: boolean }) {
   const canClearFilters = filters.hasFilters || !!filters.get("status");
   const emptyState = (
     <div className="py-16 text-center text-sm text-ink-subtle">
-      {queue && !canClearFilters ? "Nothing is assigned to you right now." : "No tickets match these filters."}
+      No tickets match these filters.
       {canClearFilters && (
         <button className="btn-subtle ml-2" onClick={filters.clear}>
           Clear filters
@@ -83,7 +83,7 @@ export default function ListPage({ queue = false }: { queue?: boolean }) {
   );
 
   return (
-    <ProjectShell view={queue ? "My queue" : "List"} showAssignee={!queue}>
+    <ProjectShell view="List" ticketCodes={listData?.tickets.map((ticket) => ticket.code) ?? []}>
       {error && (
         <div role="alert" className="mb-3 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">
           {error}

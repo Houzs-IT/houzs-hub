@@ -96,6 +96,6 @@ export const ACTIVE: Status[] = ["open", "in_progress", "on_hold", "testing", "w
 export const SLA_HOURS: Record<Priority, number> = { high: 24, medium: 72, low: 168 };
 
 // The reporter spoke last on a ticket someone is already working.
-export const isReporterWaiting = (ticket: TicketRow) =>
+export const isReporterWaiting = (ticket: Pick<TicketRow, "last_public_actor" | "status">) =>
   ticket.last_public_actor === "reporter" && ticket.status !== "open" && ACTIVE.includes(ticket.status);
 export const BOARD_COLUMNS: Status[] = ["open", "in_progress", "on_hold", "testing", "waiting_reporter", "resolved"];

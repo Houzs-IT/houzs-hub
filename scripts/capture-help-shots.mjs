@@ -51,7 +51,7 @@ for (const screen of SCREENS) {
   for (const tab of screen.tabs) add(screen.path, tab);
 }
 for (const action of SCREENS.find((s) => s.path === "/tickets/:code").actions) add(TICKET_PANEL, action.label);
-for (const l of ["Pick up", "Reply", "Reply to reporter", "Add internal note", "Open full page", "Delete", "Assignee", "Module", "All", "Comments", "History"]) add(TICKET_PANEL, l);
+for (const l of ["Pick up", "Reply to reporter", "Internal note", "Also change status", "Open full page", "More", "Assignee", "Module", "All", "Comments", "History"]) add(TICKET_PANEL, l);
 for (const g of HOWTO_GUIDES) for (const st of g.steps) if (st.page && st.highlight) add(st.page, st.highlight);
 for (const tab of ["overview", "register", "cards", "statements", "invoices", "accounts"]) add(`/billing?tab=${tab}`, null);
 add("/meetings?tab=rooms", "Rooms");
