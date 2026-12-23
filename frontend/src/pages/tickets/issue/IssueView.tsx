@@ -141,7 +141,7 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
             </button>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-3 p-8 text-sm text-ink-subtle" role={error ? "alert" : undefined}>
+        <div className={`flex flex-wrap items-center gap-3 p-8 text-sm text-ink-subtle ${error ? "" : "animate-[fade-in_200ms_ease-out_250ms_both]"}`} role={error ? "alert" : undefined}>
           {error ?? "Loading..."}
           {error && (
             <button className="btn-default" onClick={load}>
@@ -329,7 +329,7 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
 
   if (variant === "panel") {
     return (
-      <div className="flex h-full min-h-0 flex-col">
+      <div className="flex h-full min-h-0 animate-[fade-in_180ms_ease-out] flex-col motion-reduce:animate-none">
         <header className="shrink-0 border-b border-line px-4 pb-3.5 pt-2.5">
           <div className="flex items-center gap-2">
             {codeChip}

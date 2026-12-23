@@ -314,6 +314,7 @@ export default function BoardPage() {
                         onClick={() => !justDropped.current && filters.set({ selected: ticket.code })}
                         onDoubleClick={() => navigate(`/tickets/${ticket.code}`)}
                         role="button"
+                        aria-current={selected === ticket.code}
                         tabIndex={0}
                         aria-label={`${ticket.code} ${ticket.title}`}
                         aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"

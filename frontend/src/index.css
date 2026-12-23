@@ -179,6 +179,24 @@ body {
   }
 }
 
+@keyframes dock-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes dock-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes dialog-in {
   from {
     opacity: 0;

@@ -89,7 +89,8 @@ export default function ListPage({ queue = false }: { queue?: boolean }) {
           {error}
         </div>
       )}
-      <div className="space-y-2 xl:hidden">
+      {/* With a ticket open beside it, the table would be a sideways-scrolling strip, so the cards show instead. */}
+      <div className={`space-y-2 ${selected ? "motion-safe:xl:animate-[fade-in_240ms_ease-out]" : "xl:hidden"}`}>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-xs text-ink-subtle">
             Sort by
@@ -113,6 +114,7 @@ export default function ListPage({ queue = false }: { queue?: boolean }) {
         {listData?.tickets.map((ticket) => (
             <button
               key={ticket.code}
+              aria-current={selected === ticket.code}
               onClick={() => filters.set({ selected: ticket.code })}
               className={`card block w-full p-3 text-left ${selected === ticket.code ? "border-primary ring-2 ring-primary/25" : ""}`}
             >
@@ -145,7 +147,7 @@ export default function ListPage({ queue = false }: { queue?: boolean }) {
         {!listData && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
       </div>
 
-      <div className="card hidden min-w-[920px] min-[1440px]:min-w-[1080px] xl:block">
+      <div className={`card min-w-[920px] min-[1440px]:min-w-[1080px] ${selected ? "hidden" : "hidden animate-[fade-in_240ms_ease-out] motion-reduce:animate-none xl:block"}`}>
       <table className="w-full table-fixed border-collapse text-body">
         <thead className="sticky top-0 z-10">
           <tr>

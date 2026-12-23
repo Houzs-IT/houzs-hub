@@ -43,7 +43,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
       { do: "Type a short \"Title\" and, in \"Description\", what happened, where, since when and the exact error text." },
       { do: "Set \"Type\" (Bug or Development) and \"Priority\" (High, Medium or Low).", check: "High only when work is blocked: High starts a 24-hour SLA clock." },
       { do: "Optional: click \"Attach files\", or paste a screenshot straight into the window." },
-      { do: "Click \"Create ticket\".", then: "The ticket is saved with the next code for that system (e.g. HC-0042) and opens over the list. Everyone with ticket notifications gets a new-ticket alert." },
+      { do: "Click \"Create ticket\".", then: "The ticket is saved with the next code for that system (e.g. HC-0042) and opens beside the list. Everyone with ticket notifications gets a new-ticket alert." },
     ],
     checkBefore: [
       "Search first: type a word in \"Search tickets\" to make sure the same problem is not already logged.",
@@ -71,7 +71,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
       { mistake: "No error text or screenshot.", fix: "Paste the screenshot into the window; it attaches automatically." },
     ],
     workedExample:
-      "Aisyah from the Kepong outlet phones: the DO print shows a blank page. IT → \"New ticket\" → System Houzs Century, Reporter \"Aisyah (Kepong)\", Title \"DO print blank at Kepong\", Description with the time and what she sees, Type Bug, Priority High (she cannot hand over goods) → paste her WhatsApp screenshot → \"Create ticket\". HC-0127 opens over the list.",
+      "Aisyah from the Kepong outlet phones: the DO print shows a blank page. IT → \"New ticket\" → System Houzs Century, Reporter \"Aisyah (Kepong)\", Title \"DO print blank at Kepong\", Description with the time and what she sees, Type Bug, Priority High (she cannot hand over goods) → paste her WhatsApp screenshot → \"Create ticket\". HC-0127 opens beside the list.",
     related: ["triage-ticket", "follow-up-ticket", "find-tickets"],
     nextStep: "triage-ticket",
     contact: CONTACT,
@@ -99,7 +99,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
       { do: "Type a code or words in \"Search tickets\". From any page, \"Search anything\" at the top (Ctrl K) also finds pages, systems, people and meetings.", page: "/tickets", highlight: "Search tickets" },
       { do: "Narrow with the filter buttons: \"System\", \"Type\", \"Status: Active\", \"Priority\", \"Assignee\", \"Reporter\". On a phone, open them with \"Filters\".", check: "Closed, Done and Rejected tickets are hidden until you tick them under Status." },
       { do: "Sort with \"Sort by\" and the arrow next to it; on a wide screen the list is a table and you click a column heading (Status, Priority, Assignee, Created, Updated) instead, again to reverse." },
-      { do: "Click a row to open the ticket over the list; \"Open full page\" opens it on its own page." },
+      { do: "Click a row to open the ticket beside the list; \"Open full page\" opens it on its own page." },
       { do: "Click \"Clear filters\" to go back to all active tickets." },
     ],
     checkBefore: ["The Status filter: an old ticket you cannot find is usually Done or Closed."],
@@ -132,7 +132,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     ],
     steps: [
       { do: "Open \"Board\" and look at the Open column (new, not picked up yet). Or on \"List\", tick Open under \"Status: Active\".", page: "/board", highlight: "Board" },
-      { do: "Click the ticket card to open it over the board." },
+      { do: "Click the ticket card to open it beside the board." },
       // routes/portal/dev/tickets.ts POST /tickets/:code/pickup: assigns you; Open moves to On Going; 409 "Already picked up by someone else"
       { do: "Click \"Pick up\".", check: "The button only shows on an active ticket nobody is assigned to.", then: "You become the assignee and an Open ticket moves to \"On Going\". The reporter sees who is on it." },
       { do: "In the ticket details, set \"Priority\" and \"Type\" if the reporter chose wrong.", then: "Saved at once; shows in History as an internal change." },

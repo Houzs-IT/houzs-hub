@@ -10,7 +10,7 @@ export const MODULES: ModuleOverview[] = [
     purpose:
       "The group's IT desk. Problems and change requests from Hookka, Houzs Century, 2990s, The Conts, Houzs Connect and Carres arrive here as tickets with a system code (HC-0042). IT staff pick them up, talk to the reporter, move them through the statuses to Done, and the reporter confirms. Reports measure speed against the SLA.",
     keyPages: [
-      { path: "/tickets", label: "List", what: "Every ticket with search, filters and sorting; click a row to open it over the list." },
+      { path: "/tickets", label: "List", what: "Every ticket with search, filters and sorting; click a row to open it beside the list." },
       { path: "/board", label: "Board", what: "Active tickets as cards in status columns; drag to change status." },
       { path: "/queue", label: "My queue", what: "Tickets assigned to you." },
       { path: "/notifications", label: "Notifications", what: "New tickets and replies for you (needs Get notifications)." },

@@ -475,7 +475,7 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Pick up": [
     1163,
-    84,
+    132,
     101,
     36
    ],
@@ -487,7 +487,7 @@ export const HELP_SHOTS: Record<string, Shot> = {
    ],
    "Delete": [
     1211,
-    657,
+    705,
     53,
     16
    ],
@@ -505,37 +505,37 @@ export const HELP_SHOTS: Record<string, Shot> = {
    ],
    "Open full page": [
     1156,
-    10,
+    58,
     36,
     36
    ],
    "More": [
     1192,
-    10,
+    58,
     36,
     36
    ],
    "Assignee": [
-    952,
-    143,
+    527,
+    187,
     107,
     36
    ],
    "All": [
     1074,
-    609,
+    657,
     35,
     28
    ],
    "Comments": [
     1111,
-    609,
+    657,
     84,
     28
    ],
    "History": [
     1197,
-    609,
+    657,
     63,
     28
    ]
