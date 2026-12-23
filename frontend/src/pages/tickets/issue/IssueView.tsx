@@ -13,7 +13,7 @@ import { ActivityItem } from "./Activity";
 import { Composer } from "./Composer";
 import { TicketDates, TicketProperties } from "./Properties";
 
-type Detail = { ticket: TicketFull; events: TicketEvent[]; modules?: string[] };
+type Detail = { ticket: TicketFull; events: TicketEvent[] };
 
 interface IssueViewProps {
   code: string;
@@ -251,7 +251,6 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
     <TicketProperties
       ticket={ticket}
       people={users}
-      modules={detail.modules ?? []}
       disabled={saving}
       isPaired={variant === "panel"}
       // Pick up already assigns you (and moves Open to On Going), so only one of them shows.
@@ -303,7 +302,7 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
       <Link to={`/tickets/${ticket.code}`} className="tap inline-flex items-center whitespace-nowrap font-docno text-meta font-semibold text-accent hover:underline">
         {ticket.code}
       </Link>
-      <span className={`truncate text-meta text-ink-subtlest ${variant === "panel" ? "max-sm:hidden" : ""}`}>{ticket.system_name}</span>
+      <span className="truncate text-meta text-ink-subtlest">{ticket.system_name}</span>
     </div>
   );
 

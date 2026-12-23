@@ -126,9 +126,8 @@ export default function TasksPage(): JSX.Element {
   const active = tasks?.active ?? { tickets: [], total: 0 };
   const done = tasks?.done ?? { tickets: [], total: 0 };
   const countOf = (status: Status): number => (status === "resolved" ? done.total : active.tickets.filter((ticket) => ticket.status === status).length);
-  const usedStatuses = BOARD_COLUMNS.filter((status) => countOf(status) > 0);
-  const counts: [Status | "all", number][] = [["all", active.total], ...usedStatuses.map((status): [Status, number] => [status, countOf(status)])];
-  const picked = usedStatuses.find((status) => status === filters.get("tab")) ?? "all";
+  const counts: [Status | "all", number][] = [["all", active.total], ...BOARD_COLUMNS.map((status): [Status, number] => [status, countOf(status)])];
+  const picked = BOARD_COLUMNS.find((status) => status === filters.get("tab")) ?? "all";
   const groups = groupTasks(picked === "all" ? active.tickets : [...active.tickets, ...done.tickets].filter((ticket) => ticket.status === picked));
 
   const systemName = (code: string): string => systems.find((system) => system.code === code)?.name ?? code;
@@ -170,7 +169,7 @@ export default function TasksPage(): JSX.Element {
                 ))}
               </div>
             ))}
-            {groups.length === 0 && <p className="px-4 py-16 text-center text-sm text-ink-subtle">Nothing is assigned to you right now.</p>}
+            {groups.length === 0 && <p className="px-4 py-16 text-center text-sm text-ink-subtle">{picked === "all" ? "Nothing is assigned to you right now." : `You have no ${STATUS_LABEL[picked]} tickets.`}</p>}
             {isCut && (
               <p className="border-t border-line-subtle px-4 py-3 text-meta text-ink-subtle">
                 Showing {shownPage.tickets.length} of {shownPage.total}.{" "}

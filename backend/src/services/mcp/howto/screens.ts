@@ -25,7 +25,7 @@ export const SCREENS: Screen[] = [
     parts: [
       { name: "Toolbar", what: "Search tickets plus filter buttons for System, Type, Status, Priority, Assignee, Reporter; Clear filters when any is on." },
       { name: "Table", what: "Summary, Status, Priority, Assignee, Reporter, Created, Updated; click a heading to sort. A \"Reporter replied\" mark means the reporter wrote last." },
-      { name: "Ticket panel", what: "Opens on the right: Pick up, previous and next ticket, Open full page, More (Delete), then Status, Assignee, Priority, Type, System, Module, Reporter, Description, Dates and Activity. The message box stays at the bottom." },
+      { name: "Ticket panel", what: "Opens on the right: Pick up, previous and next ticket, Open full page, More (Delete), then Status, Assignee, Priority, Type, Reporter, Description, Dates and Activity. The message box stays at the bottom." },
     ],
     actions: [
       { label: "New ticket", what: "Log a ticket (walk-in request).", guide: "report-it-problem" },
@@ -49,7 +49,7 @@ export const SCREENS: Screen[] = [
     parts: [
       { name: "Header", what: "All tickets link back to the List, the system name, Reply, Pick up and (with Delete tickets) Delete under More." },
       { name: "Activity", what: "Message box (Reply to reporter / Internal note; the arrow next to Send also changes the status) and the history; switch All / Comments / History." },
-      { name: "Side", what: "Status, Assignee, Priority, Type, System, Module, Reporter, Page and Sheet ID, then Dates (Occurred, Submitted, Picked up, Last updated)." },
+      { name: "Side", what: "Status, Assignee, Priority, Type, Reporter, Page and Sheet ID, then Dates (Occurred, Submitted, Picked up, Last updated)." },
     ],
     actions: [
       { label: "All tickets", what: "Back to the List." },

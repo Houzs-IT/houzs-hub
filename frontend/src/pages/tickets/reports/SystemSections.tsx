@@ -148,10 +148,10 @@ export function Modules({ r, mine }: { r: Report; mine: Mine }) {
   return (
     <Section
       title="By module"
-      note="Which part of each system the tickets are about. Systems send the module with each ticket; IT can set or correct it on the ticket page."
+      note="Which part of each system the tickets are about. Systems send the module with each ticket."
     >
       {named.length === 0 ? (
-        <Empty>No module set on any ticket yet. Set one on a ticket's page, or have the system send `module` with each ticket.</Empty>
+        <Empty>No module set on any ticket yet. Have the system send `module` with each ticket.</Empty>
       ) : (
         <Table>
           <thead>

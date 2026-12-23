@@ -5,7 +5,7 @@ import { Avatar, TypeIcon } from "../../../components/Bits";
 import { PriorityMark, StatusPill } from "../../../components/TicketMarks";
 import { fmtDateTime } from "../../../lib/format";
 import { PRIORITIES, PRIORITY_DOT_STYLE, PRIORITY_LABEL, STATUSES, STATUS_DOT_STYLE, STATUS_LABEL, TYPES, TYPE_LABEL } from "../../../lib/labels";
-import { FieldMenu, ModuleField } from "./Fields";
+import { FieldMenu } from "./Fields";
 
 const CONTACT_LINK = "tap inline-flex min-h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md border border-line px-2 text-meta font-medium text-primary hover:border-primary/50";
 
@@ -23,7 +23,6 @@ const dot = (style: string): JSX.Element => <span aria-hidden className={`h-2 w-
 interface TicketPropertiesProps {
   ticket: TicketFull;
   people: User[];
-  modules: string[];
   disabled: boolean;
   isPaired: boolean;
   canAssignToMe: boolean;
@@ -69,9 +68,8 @@ function ReporterRows({ ticket }: { ticket: TicketFull }): JSX.Element {
   );
 }
 
-export function TicketProperties({ ticket, people, modules, disabled, isPaired, canAssignToMe, onAssign, onAssignToMe, onChange }: TicketPropertiesProps): JSX.Element {
+export function TicketProperties({ ticket, people, disabled, isPaired, canAssignToMe, onAssign, onAssignToMe, onChange }: TicketPropertiesProps): JSX.Element {
   const assignee = people.find((person) => person.id === ticket.assigneeId);
-  const pairedRow = isPaired ? "sm:grid-cols-[56px_minmax(0,1fr)]" : "";
   return (
     <div>
       <PropertyRow label="Status">
@@ -117,7 +115,7 @@ export function TicketProperties({ ticket, people, modules, disabled, isPaired, 
             <PriorityMark priority={ticket.priority} />
           </FieldMenu>
         </PropertyRow>
-        <PropertyRow label="Type" className={pairedRow}>
+        <PropertyRow label="Type" className={isPaired ? "sm:grid-cols-[56px_minmax(0,1fr)]" : ""}>
           <FieldMenu
             label="Type"
             value={ticket.type}
@@ -129,14 +127,6 @@ export function TicketProperties({ ticket, people, modules, disabled, isPaired, 
             <TypeIcon type={ticket.type} size={18} />
             <span className="truncate">{TYPE_LABEL[ticket.type]}</span>
           </FieldMenu>
-        </PropertyRow>
-        <PropertyRow label="System">
-          <span className="truncate px-2 font-semibold text-ink" title={ticket.system_name}>
-            {ticket.system_name}
-          </span>
-        </PropertyRow>
-        <PropertyRow label="Module" className={pairedRow}>
-          <ModuleField key={ticket.module ?? ""} value={ticket.module} options={modules} disabled={disabled} onSave={(module) => onChange({ module })} />
         </PropertyRow>
       </div>
       <ReporterRows ticket={ticket} />

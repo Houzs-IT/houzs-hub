@@ -238,9 +238,6 @@ body {
   .input {
     @apply h-9 rounded-md border border-line bg-surface px-2.5 text-body text-ink outline-none placeholder:text-ink-subtlest hover:border-line-strong focus:border-primary focus:ring-2 focus:ring-primary/20;
   }
-  .inline-select {
-    @apply -mx-1.5 h-8 w-[calc(100%+12px)] cursor-pointer rounded-md border border-transparent bg-transparent px-1 text-body text-ink outline-none hover:bg-surface-2 focus:border-primary focus:bg-surface;
-  }
   .section-title {
     @apply text-micro font-bold uppercase tracking-brand text-ink-subtle;
   }
@@ -294,7 +291,6 @@ body {
   .btn-default,
   .btn-subtle,
   .input,
-  .inline-select,
   .tap {
     min-height: 2.75rem;
   }

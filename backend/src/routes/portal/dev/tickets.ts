@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, ilike, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import { schema, type DB } from "../../../db/client";
 import {
@@ -298,7 +298,7 @@ tickets.get("/tickets/:code", async (c) => {
   const ticket = await findTicket(db, c.req.param("code"));
   if (!ticket) return c.json({ error: "Not found" }, 404);
 
-  const [events, attachments, [system], modules] = await Promise.all([
+  const [events, attachments, [system]] = await Promise.all([
     db.select().from(schema.ticketEvents).where(eq(schema.ticketEvents.ticketId, ticket.id)).orderBy(asc(schema.ticketEvents.id)),
     db
       .select({
@@ -311,17 +311,11 @@ tickets.get("/tickets/:code", async (c) => {
       .from(schema.ticketAttachments)
       .where(eq(schema.ticketAttachments.ticketId, ticket.id)),
     db.select({ name: schema.systems.name }).from(schema.systems).where(eq(schema.systems.code, ticket.systemCode)),
-    db
-      .selectDistinct({ module: ticketsTable.module })
-      .from(ticketsTable)
-      .where(and(eq(ticketsTable.systemCode, ticket.systemCode), isNotNull(ticketsTable.module)))
-      .orderBy(ticketsTable.module),
   ]);
 
   return c.json({
     ticket: { ...ticket, system_name: system?.name ?? ticket.systemCode },
     events: events.map((e) => ({ ...e, attachments: attachments.filter((a) => a.event_id === e.id) })),
-    modules: modules.map((m) => m.module!),
   });
 });
 

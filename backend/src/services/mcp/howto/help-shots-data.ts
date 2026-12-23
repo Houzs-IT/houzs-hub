@@ -468,7 +468,7 @@ export const HELP_SHOTS: Record<string, Shot> = {
    ],
    "Delete": [
     1211,
-    716,
+    678,
     53,
     16
    ],
@@ -502,27 +502,21 @@ export const HELP_SHOTS: Record<string, Shot> = {
     107,
     36
    ],
-   "Module": [
-    1071,
-    319,
-    56,
-    19
-   ],
    "All": [
     1074,
-    668,
+    630,
     35,
     28
    ],
    "Comments": [
     1111,
-    668,
+    630,
     84,
     28
    ],
    "History": [
     1197,
-    668,
+    630,
     63,
     28
    ]

@@ -117,10 +117,10 @@ export const TICKET_GUIDES: HowtoGuide[] = [
   {
     id: "triage-ticket",
     kind: "task",
-    title: "Triage a new ticket: pick it up, set priority, type and module",
+    title: "Triage a new ticket: pick it up, set priority and type",
     module: "IT tickets",
-    keywords: ["triage", "pick up", "take ticket", "new tickets", "set priority", "set module", "categorise", "first response", "接单", "分诊", "设置优先级", "ambil tiket"],
-    purpose: "Take ownership of a new ticket and set its priority, type and module so the SLA and the reports are right.",
+    keywords: ["triage", "pick up", "take ticket", "new tickets", "set priority", "categorise", "first response", "接单", "分诊", "设置优先级", "ambil tiket"],
+    purpose: "Take ownership of a new ticket and set its priority and type so the SLA and the reports are right.",
     prerequisites: ["IT tickets permission.", "The ticket is not Closed or Rejected (those cannot be picked up)."],
     who: "IT staff; usually whoever is on the desk.",
     permission: "IT tickets",
@@ -129,8 +129,6 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     fields: [
       { label: "Priority", required: true, format: "High, Medium or Low", validation: "Changing it is an internal change: the reporter does not see it.", example: "Medium" },
       { label: "Type", required: true, format: "Bug or Development", validation: "Internal change.", example: "Development" },
-      // routes/portal/dev/ parseChanges: module trimmed to 60 characters, empty = not set
-      { label: "Module", required: false, format: "Free text, up to 60 characters; modules already used in that system are suggested", validation: "Internal change. Leave empty for \"Not set\".", example: "Delivery orders" },
     ],
     steps: [
       { do: "Open \"Board\" and look at the Open column (new, not picked up yet). Or on \"List\", tick Open under \"Status: Active\".", page: "/board", highlight: "Board" },
@@ -138,7 +136,6 @@ export const TICKET_GUIDES: HowtoGuide[] = [
       // routes/portal/dev/tickets.ts POST /tickets/:code/pickup: assigns you; Open moves to On Going; 409 "Already picked up by someone else"
       { do: "Click \"Pick up\".", check: "The button only shows on an active ticket nobody is assigned to.", then: "You become the assignee and an Open ticket moves to \"On Going\". The reporter sees who is on it." },
       { do: "In the ticket details, set \"Priority\" and \"Type\" if the reporter chose wrong.", then: "Saved at once; shows in History as an internal change." },
-      { do: "Type or pick the \"Module\" (placeholder \"Not set\").", then: "Saved when you pick a suggestion or leave the field." },
       { do: "Optional: send a first answer with \"Reply to reporter\" at the bottom of the panel so they know it is being looked at." },
     ],
     checkBefore: ["Nobody else is already on it (the Assignee shows \"Unassigned\")."],
@@ -155,10 +152,9 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     approvals: [],
     deadlines: ["Pick up new tickets quickly: the SLA clock started when the ticket was submitted, not when you pick it up."],
     commonMistakes: [
-      { mistake: "Picking up without setting the module.", fix: "Set \"Module\" too; the By module report and AI digests use it." },
       { mistake: "Leaving a reporter-chosen High on a cosmetic issue.", fix: "Lower the priority; the reporter does not see priority changes." },
     ],
-    workedExample: "HK-0310 \"Add a column to the stock report\" arrives as Bug / High. Board → click the card → \"Pick up\" (moves to On Going, you are assignee) → Type Development, Priority Low → Module \"Stock report\" → Reply to reporter: \"Logged as a change request, aiming for next week.\"",
+    workedExample: "HK-0310 \"Add a column to the stock report\" arrives as Bug / High. Board → click the card → \"Pick up\" (moves to On Going, you are assignee) → Type Development, Priority Low → Reply to reporter: \"Logged as a change request, aiming for next week.\"",
     related: ["assign-ticket", "change-ticket-status", "follow-up-ticket"],
     nextStep: "change-ticket-status",
     contact: CONTACT,
@@ -429,7 +425,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     steps: [
       { role: "Reporter", do: "Reports the problem from their own system's IT Support page (or tells IT, who logs it with \"New ticket\").", then: "The ticket arrives in the hub as \"Open\" with the system's code; ticket notifications fire." },
       { role: "IT staff", do: "Opens \"Board\", clicks the card in the Open column and clicks \"Pick up\".", page: "/board", highlight: "Board", then: "Assigned to them and moved to \"On Going\"; the reporter sees who has it." },
-      { role: "IT staff", do: "Sets \"Priority\", \"Type\" and \"Module\"." },
+      { role: "IT staff", do: "Sets \"Priority\" and \"Type\"." },
       { role: "IT staff", do: "Needs more information: \"Reply to reporter\" → asks → arrow next to \"Send\" (\"Also change status\") → \"Waiting Reporter\" → sends.", then: "The SLA clock pauses." },
       { role: "Reporter", do: "Answers from their IT Support page.", then: "The hub moves the ticket back to \"On Going\" and the List shows \"Reporter replied\"." },
       { role: "IT staff", do: "Fixes it; moves it to \"Testing\" while it is being checked (\"Status\" or drag on the Board)." },
