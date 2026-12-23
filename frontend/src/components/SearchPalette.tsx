@@ -7,7 +7,7 @@ import { TAB_LINE_TRANSITION } from "../lib/motion-presets";
 import { api as meetingsApi } from "../pages/meetings/kit";
 import { Avatar, TypeIcon } from "./Bits";
 import { useHub } from "./hub-context";
-import { SEARCH_KINDS, buildSearchResults, type FoundMeeting, type SearchHit, type SearchKind } from "./search-results";
+import { SEARCH_KINDS, buildSearchResults, findMatchStart, type FoundMeeting, type SearchHit, type SearchKind } from "./search-results";
 import { StatusMark } from "./TicketMarks";
 
 const TYPING_PAUSE_MS = 200;
@@ -60,7 +60,7 @@ function useTicketSearch(query: string, isEnabled: boolean): TicketSearch | null
 }
 
 function Highlighted({ text, query }: { text: string; query: string }): JSX.Element {
-  const start = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  const start = findMatchStart(text, query);
   if (start < 0) return <>{text}</>;
   const end = start + query.length;
   return (
@@ -255,9 +255,10 @@ interface HitRowProps {
 
 function matchReason({ code, title, legacy_code: legacyCode, reporter_name: reporterName, snippet }: TicketRow, query: string): string {
   const matches = (text: string | null): boolean => Boolean(text?.toLowerCase().includes(query.toLowerCase()));
+  if (query && snippet) return snippet;
   if (!query || matches(code) || matches(title)) return "";
   if (legacyCode && matches(legacyCode)) return legacyCode;
-  return matches(reporterName) ? `Reported by ${reporterName}` : (snippet ?? "");
+  return matches(reporterName) ? `Reported by ${reporterName}` : "";
 }
 
 function TicketHitText({ ticket, query, systemName }: { ticket: TicketRow; query: string; systemName?: string }): JSX.Element {
