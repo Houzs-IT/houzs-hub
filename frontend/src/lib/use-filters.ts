@@ -48,6 +48,6 @@ export function useFilters() {
     set,
     apiQuery,
     hasFilters: active,
-    clear: () => set(Object.fromEntries([...FILTER_KEYS, "sort", "dir"].map((k) => [k, null]))),
+    clear: () => set(Object.fromEntries(FILTER_KEYS.map((k) => [k, null]))),
   };
 }

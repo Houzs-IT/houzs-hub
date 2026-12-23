@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Priority, type SystemRow, type TicketType } from "../api/client";
 import { isFileDrag, mergePickedFiles, takePastedFiles } from "../lib/attachments";
 import { PRIORITIES, PRIORITY_LABEL, TYPES, TYPE_LABEL } from "../lib/labels";
-import { afterDialogFades } from "../lib/motion-presets";
 import { Field, Select } from "./EditForm";
 import PendingFile from "./PendingFile";
 
@@ -81,9 +80,9 @@ export default function NewTicketDialog({ systems, defaultSystemCode, defaultTit
   return (
     <dialog
       ref={dialogRef}
-      onClose={() => afterDialogFades(onClose)}
+      onClose={onClose}
       aria-labelledby="new-ticket-title"
-      className="card w-[640px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40 max-sm:mb-0 max-sm:mt-auto max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none"
+      className="card w-[640px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40 animate-[dialog-in_200ms_cubic-bezier(0.2,0,0,1)] backdrop:animate-[backdrop-in_200ms_ease-out] motion-reduce:animate-none motion-reduce:backdrop:animate-none max-sm:mb-0 max-sm:mt-auto max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none"
     >
       <form
         onSubmit={submit}

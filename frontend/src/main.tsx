@@ -17,9 +17,9 @@ import AiConnectorPage from "./pages/ai-connector/AiConnectorPage";
 import AiConnectPage from "./pages/ai-connector/AiConnectPage";
 import GroupReportPage from "./pages/ai-connector/GroupReportPage";
 import ReportsPage from "./pages/tickets/reports";
-import TasksPage from "./pages/tickets/TasksPage";
 import RolesPage from "./pages/admin/RolesPage";
 import UsersPage from "./pages/admin/UsersPage";
+import AuditTrailPage from "./pages/admin/AuditTrailPage";
 import { LazyMotion, MotionConfig } from "motion/react";
 import "./index.css";
 
@@ -40,7 +40,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/" element={<Navigate to="/tickets" replace />} />
           <Route path="/tickets" element={<ListPage />} />
           <Route path="/board" element={<BoardPage />} />
-          <Route path="/queue" element={<TasksPage />} />
+          <Route path="/queue" element={<ListPage queue />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/tickets/:code" element={<IssuePage />} />
@@ -52,6 +52,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/accounts" element={<Navigate to="/billing?tab=accounts" replace />} />
           <Route path="/billing" element={<BillingPage />} />
           <Route path="/roles" element={<RolesPage />} />
+          <Route path="/audit" element={<AuditTrailPage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route path="/meetings" element={<MeetingsPage />} />
           <Route path="*" element={<Navigate to="/tickets" replace />} />

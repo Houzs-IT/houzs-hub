@@ -255,7 +255,7 @@ export default function BoardPage() {
   const ticketCodes = BOARD_COLUMNS.flatMap((column) => (tickets ?? []).filter((ticket) => ticket.status === column).map((ticket) => ticket.code));
 
   return (
-    <ProjectShell view="Board" summary={summary} ticketCodes={ticketCodes}>
+    <ProjectShell view="Board" showStatus={false} summary={summary} ticketCodes={ticketCodes}>
       {shownError && (
         <div role="alert" className="mb-3 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">
           {shownError}
@@ -266,7 +266,7 @@ export default function BoardPage() {
           Showing {tickets.length} of {total} tickets. Use the filters to narrow it down.
         </div>
       )}
-      {!tickets && !error && <div className="late h-0 text-center text-sm text-ink-subtle"><span className="relative top-16 z-10">Loading...</span></div>}
+      {!tickets && !error && <div className="h-0 text-center text-sm text-ink-subtle"><span className="relative top-16 z-10">Loading...</span></div>}
       <div ref={boardRef} className={`flex min-h-[max(100%,420px)] gap-2.5 ${dragging ? "cursor-grabbing select-none" : ""}`}>
         {BOARD_COLUMNS.map((col) => {
           const cards = tickets?.filter((t) => t.status === col) ?? [];
@@ -314,6 +314,7 @@ export default function BoardPage() {
                         onClick={() => !justDropped.current && filters.set({ selected: ticket.code })}
                         onDoubleClick={() => navigate(`/tickets/${ticket.code}`)}
                         role="button"
+                        aria-current={selected === ticket.code}
                         tabIndex={0}
                         aria-label={`${ticket.code} ${ticket.title}`}
                         aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"

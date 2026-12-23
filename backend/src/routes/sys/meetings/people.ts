@@ -45,7 +45,7 @@ router.put("/directory", async (c) => {
     if (!ext || !name) continue;
     const email = String(personInput.email ?? "").trim().slice(0, 200) || null;
     const active = personInput.active !== false;
-    peopleByExternalId.set(ext, sql`(${system}, ${ext}, ${personKey(system, ext, email)}, ${name}, ${email}, ${String(personInput.company ?? "").slice(0, 120)}, ${String(personInput.department ?? "").slice(0, 120)}, ${active}, now())`);
+    peopleByExternalId.set(ext, sql`(${system}, ${ext}, ${personKey(system, ext)}, ${name}, ${email}, ${String(personInput.company ?? "").slice(0, 120)}, ${String(personInput.department ?? "").slice(0, 120)}, ${active}, now())`);
   }
   const seen = [...peopleByExternalId.keys()];
   const personRows = [...peopleByExternalId.values()];

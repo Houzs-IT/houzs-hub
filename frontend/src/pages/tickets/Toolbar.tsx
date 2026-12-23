@@ -13,7 +13,7 @@ export function statusSelection(raw: string | null): Status[] {
   return raw.split(",") as Status[];
 }
 
-export default function Toolbar({ showStatus }: { showStatus: boolean }) {
+export default function Toolbar({ showStatus = true, showAssignee = true }: { showStatus?: boolean; showAssignee?: boolean }) {
   const { me, users, systems } = useHub();
   const filters = useFilters();
   const [searchText, setSearchText] = useState(filters.get("q") ?? "");
@@ -42,9 +42,9 @@ export default function Toolbar({ showStatus }: { showStatus: boolean }) {
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className={`relative min-w-0 flex-1 ${showStatus ? "sm:min-w-40" : "sm:flex-none"}`}>
+      <div className="relative min-w-0 flex-1 sm:flex-none">
         <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
-        <input className={`input block w-full pl-8 ${showStatus ? "" : "sm:w-56"}`} aria-label="Search tickets" placeholder="Search tickets" value={searchText} onChange={(event) => setSearchText(event.target.value)} />
+        <input className="input block w-full pl-8 sm:w-56" aria-label="Search tickets" placeholder="Search tickets" value={searchText} onChange={(event) => setSearchText(event.target.value)} />
       </div>
       <button className="btn-default sm:hidden" onClick={() => setIsFiltersOpen((open) => !open)} aria-expanded={isFiltersOpen}>
         <SlidersHorizontal className="h-4 w-4" /> Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}
@@ -81,18 +81,20 @@ export default function Toolbar({ showStatus }: { showStatus: boolean }) {
           selected={filters.list("priority")}
           onChange={(selectedValues) => filters.set({ priority: selectedValues })}
         />
-        <FilterButton
-          label="Assignee"
-          options={[
-            { value: "none", label: "Unassigned", icon: <Avatar name={null} size={20} /> },
-            { value: "me", label: "Me", icon: <Avatar name={me.name} size={20} /> },
-            ...users
-              .filter((user) => user.id !== me.id)
-              .map((user) => ({ value: String(user.id), label: user.name, icon: <Avatar name={user.name} size={20} /> })),
-          ]}
-          selected={filters.list("assignee")}
-          onChange={(selectedValues) => filters.set({ assignee: selectedValues })}
-        />
+        {showAssignee && (
+          <FilterButton
+            label="Assignee"
+            options={[
+              { value: "none", label: "Unassigned", icon: <Avatar name={null} size={20} /> },
+              { value: "me", label: "Me", icon: <Avatar name={me.name} size={20} /> },
+              ...users
+                .filter((user) => user.id !== me.id)
+                .map((user) => ({ value: String(user.id), label: user.name, icon: <Avatar name={user.name} size={20} /> })),
+            ]}
+            selected={filters.list("assignee")}
+            onChange={(selectedValues) => filters.set({ assignee: selectedValues })}
+          />
+        )}
         {/* A name from a shared link stays listed even if no ticket carries it any more. */}
         <FilterButton
           label="Reporter"

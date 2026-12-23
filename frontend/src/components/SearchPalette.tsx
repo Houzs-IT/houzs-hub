@@ -3,7 +3,7 @@ import * as m from "motion/react-m";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type TicketRow } from "../api/client";
-import { TAB_LINE_TRANSITION, afterDialogFades } from "../lib/motion-presets";
+import { TAB_LINE_TRANSITION } from "../lib/motion-presets";
 import { api as meetingsApi } from "../pages/meetings/kit";
 import { Avatar, TypeIcon } from "./Bits";
 import { useHub } from "./hub-context";
@@ -165,9 +165,9 @@ export default function SearchPalette({ canCreateTicket, onOpenTicket, onNewTick
     <dialog
       ref={dialogRef}
       aria-label="Search"
-      onClose={() => afterDialogFades(onClose)}
+      onClose={onClose}
       onClick={(event) => event.target === event.currentTarget && dialogRef.current?.close()}
-      className="ticket-tones mx-auto mb-auto mt-2 w-[620px] max-w-[calc(100vw-16px)] overflow-hidden rounded-xl bg-overlay p-0 text-ink shadow-overlay backdrop:bg-black/50 sm:mt-11 sm:max-w-[calc(100vw-32px)]"
+      className="ticket-tones mx-auto mb-auto mt-2 w-[620px] max-w-[calc(100vw-16px)] overflow-hidden rounded-xl bg-overlay p-0 text-ink shadow-overlay backdrop:bg-black/50 animate-[dialog-in_200ms_cubic-bezier(0.2,0,0,1)] backdrop:animate-[backdrop-in_200ms_ease-out] motion-reduce:animate-none motion-reduce:backdrop:animate-none sm:mt-11 sm:max-w-[calc(100vw-32px)]"
     >
       <div className="flex max-h-[calc(100dvh-16px)] flex-col sm:max-h-[calc(100dvh-88px)]">
         <div className="flex shrink-0 items-center gap-2.5 border-b border-line px-3.5">

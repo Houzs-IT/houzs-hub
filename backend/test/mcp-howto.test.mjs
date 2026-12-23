@@ -247,7 +247,7 @@ test("explain_error, glossary, module_overview, onboarding answer", () => {
   const ob = call(["it"], "onboarding", { role: "it-staff" });
   assert.equal(ob.days.length, 5);
   assert.ok(ob.days[0].guides.every((g) => g.title));
-  assert.equal(screenForLabels(["Book a room", "Today", "Guest links"]).path, "/meetings");
+  assert.equal(screenForLabels(["Book a meeting room", "Today", "Guest links"]).path, "/meetings");
   assert.equal(screenForPath("/").path, "/tickets");
   assert.equal(whereIs("Pick up")[0].action.label, "Pick up");
 });

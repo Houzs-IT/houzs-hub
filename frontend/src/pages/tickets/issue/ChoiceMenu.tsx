@@ -57,7 +57,7 @@ export function ChoiceMenu<Value extends string | number | null>({ label, headin
             >
               {choice.mark}
               <span className="min-w-0 flex-1 truncate">{choice.label}</span>
-              {isPicked && <Check className="tick h-4 w-4 shrink-0 text-primary" />}
+              {isPicked && <Check className="h-4 w-4 shrink-0 text-primary" />}
             </button>
           );
         })}

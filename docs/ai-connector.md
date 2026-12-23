@@ -54,8 +54,10 @@ Ordered fastest first. "Reads" is the hub endpoint the tool calls as the person,
 | `my_tickets` | `/dev/tickets?assignee=me&status=active` | My active tickets, most urgent first |
 | `meetings_today {date?}` | `/meetings/mine` + `/meetings/calendar` | My meetings that day, and every room booking |
 | `daily_brief` | My tickets, unassigned high-priority tickets, `/meetings/mine`, unread `/dev/notifications` | Everything that is mine today |
-| `export_excel {list: "tickets", status?, priority?, system?, type?, assignee?, q?, from?, to?, fields?}` | `/dev/tickets`, 200 at a time | An `.xlsx` file and a download link valid for 15 minutes. Up to 5,000 rows (`truncated` says if there were more) |
-| `whoami`, `list_modules`, `list_endpoints`, `erp_get {path, query?, fields?}` | Any readable GET | The general-purpose path. `fields` keeps only the named keys; replies are cut at 30,000 characters |
+| `export_excel {list: "tickets", status?, priority?, system?, type?, assignee?, q?, from?, to?, fields?, part?}` | `/dev/tickets`, 200 at a time | The `.xlsx` file itself in the reply (no link). Up to 5,000 rows (`truncated` says if there were more) |
+| `get_document {number, attachments?}` | `/dev/tickets/:code`, as the person | The ticket and its conversation, and a list of its attachments (name, type, size, fileId); no file bytes |
+| `get_file {id, part?}` | `/dev/tickets/:code` again as the person, then `/dev/attachments/:id` only if the file is on that ticket | One attachment as the file itself: an image as image content, anything else as an embedded resource with a blob. No link |
+| `whoami`, `list_modules`, `list_endpoints`, `erp_get {path, query?, fields?, all_pages?}` | Any readable GET | The general-purpose path. `fields` keeps only the named keys; replies are cut at 100,000 characters. `all_pages` reads query `page` 1, 2, 3... (each page as the person) and joins up to 2,000 rows in one lookup, cut at a whole row (`backend/src/services/mcp/all-pages.ts`) |
 
 ### What "overdue" means
 
@@ -136,7 +138,7 @@ All three need the **IT tickets** permission, checked by the route itself.
 
 ### Switches
 
-Admin > AI Connector > **AI actions**: "Allow AI actions" (the main switch, `actions_enabled`) plus one switch per action. **All are off until an admin turns them on.** A missing row or unreadable table counts as off. Only holders of **Manage users** can change them (`POST /api/v1/ai-connector/admin/actions {key, enabled}`); a connector token can never reach that route.
+AI Connector page, top cards (layout: [ai-connector-page-spec.md](ai-connector-page-spec.md)): "Allow AI actions" (the main switch, `actions_enabled`), then "AI write actions" with one switch per module and the high-risk switch. **All are off until an admin turns them on.** A missing row or unreadable table counts as off. Only holders of **Manage users** can change them (`POST /api/v1/ai-connector/admin/actions {key, enabled}`); a connector token can never reach that route. **Turn all on** / **Turn all off** beside the main switch (`POST /api/v1/ai-connector/admin/actions/all {enabled, expected}`) sets the main switch, every module switch and the high-risk switch. `expected` is the list of switches the confirm dialog showed; if the switches the server would change differ, it changes nothing and answers `409`, and the page reloads and asks again. Same permission, same refusal of connector tokens; it is excluded from the write catalog. For both routes, each switch that changes gets an `ai_action_switch` row in the Audit trail (who, before, after), written in the **same SQL statement** as the switch, so a failed audit write leaves the switches unchanged. Switches already in place write nothing. Missing switch rows are first seeded as off (which they already mean) so the statement can lock them. Every write under `/api/v1/ai-connector/admin/` must come from the hub's own page (`Sec-Fetch-Site: same-origin`, or else an `Origin` equal to the hub's). The person's yes, their own permissions, Approve for high-risk actions and the daily limits stay as they are. "Change history" on the same page reads those rows, newest first (`GET /api/v1/ai-connector/admin/switch-history?page=`, 25 a page, same permission, connector tokens refused).
 
 Write tools only appear in the AI app while the main switch and their own switch are on and the person has `it`. A switched-off action answers "... is switched off by your admin".
 
@@ -171,7 +173,7 @@ Everyone can use them. Each answer's `canDo` / `canOpen` / `canUse` follows the 
 
 **Unanswered questions.** A question no guide, term, screen or error can answer is logged in `mcp_calls` with note `no-guide`, with emails and long numbers removed and cut to 80 characters. Admin > AI Connector lists them under "Questions with no guide yet", most asked first. No names are kept.
 
-**`show_me`** (`services/mcp/show-me.ts`) returns the captured screenshot as a plain WebP image (never SVG), the box coordinates of the button, the live `?highlight=` link, and a 15-minute link (`/api/mcp/shot/<token>`) to an annotated page with the red box and caption. A page or button the person can't use gets a no-permission note and no picture.
+**`show_me`** (`services/mcp/show-me.ts`) returns the captured screenshot as a plain WebP image (never SVG), the box coordinates of the button, the live `?highlight=` link, and the annotated page (red box and caption drawn on) attached as an HTML resource. No link. A page or button the person can't use gets a no-permission note and no picture.
 
 ### Updating the help screenshots
 
@@ -188,13 +190,13 @@ The tests fail when a boxed label no longer exists in `frontend/src`, a box goes
 
 ## Limits, caching and speed
 
-**Rate limit:** 30 tool calls a minute and 600 a day per person, counted from `mcp_calls`. Over the limit, the call returns a normal answer marked `isError` ("Too many requests, wait a minute" / "Daily limit reached"). Refused calls are logged but not counted. `initialize`, `tools/list` and prompts are not counted. The admin leak check reads through `readEndpoint`, so it is never limited.
+**Rate limit:** 60 tool calls a minute and 3,000 a day per person (owner 2026-12-12), counted from `mcp_calls`. Over the limit, the call returns a normal answer marked `isError` ("Too many requests, wait a minute" / "Daily limit reached"). Refused calls are logged but not counted. `initialize`, `tools/list` and prompts are not counted. The admin leak check reads through `readEndpoint`, so it is never limited.
 
 **Cache:** 60 seconds per isolate, keyed by person + permissions + tool + arguments, for `ticket_summary`, `tickets_today`, `tickets_overdue`, `ticket_digest`, `data_gaps` and `daily_brief`. Logged as `cached`. A person's cache is cleared when they confirm an action.
 
 **One token check per lookup:** the entry point (`POST /api/mcp`) checks the token, account and access once. The tool's inner GETs reuse that result for up to 15 seconds (`rememberVerified` / `recallVerified` in `services/mcp/inner.ts`, cleared on Disconnect / Remove). The inner GETs also share the entry point's database connection (`lendDb` / `borrowDb`), so a lookup opens one connection instead of six.
 
-**Excel download links** are capability links: a random 24-byte token in the URL, whose SHA-256 names the file in R2 (`mcp-exports/`), valid for 15 minutes. Anyone holding the link can download it in that time, like a signed URL. Files older than a day are deleted on the next export.
+**Files come back in the reply itself** (`services/mcp/file-parts.ts`): `get_file`, `export_excel` and `show_me` never hand out a download link and never store a temporary copy. An image (JPEG, PNG, WebP, GIF) is an MCP `image` item; anything else is a `resource` with a base64 `blob`. A file over 10 MB comes in parts (`part` = 1..N, the reply's `next` names the next call): a PDF is split by pages into PDFs that each open on their own (pdf-lib); anything else, or a PDF pdf-lib cannot read, into 10 MB byte ranges to join in order (`howToJoin`). A file over 100 MB is refused with its name and size. File names and resource URIs (`houzs-hub-file://<kind>/<id>/<name>`) use only letters, digits, `-`, `_` and `.`: every other run of characters becomes one `-`, and nothing is percent-encoded (the iPhone app cannot download a name like `Qi%20Qi`). Every byte is read as the signed-in person, through the same checks as before.
 
 **Side effect to know about:** `meetings_today` and `daily_brief` read `/api/v1/meetings/mine` and `/calendar`, which refresh the person's row in `meeting_people` on every read. That is the existing Meetings page behaviour, not something the connector adds.
 
@@ -287,6 +289,6 @@ These parts are unit-tested but have **not** been seen working end to end on pro
 - The brief and alert tick firing from the real cron, a real email arriving, and how it looks in a mail client.
 - A real OAuth round trip with any other system, and real `company_report` answers (the builder was checked against shapes read from each system's source code).
 - The group report viewer's sandboxed frame rendering (the same HTML renders fine on its own).
-- `show_me`'s Worker-only route (`/api/mcp/shot`, R2 write); its pieces are unit-tested and the annotated page was checked in a browser.
+- `show_me`'s screenshot read from the Worker's assets; its pieces are unit-tested and the annotated page was checked in a browser.
 
 Why: local dev runs against the live database, so these weren't exercised locally.

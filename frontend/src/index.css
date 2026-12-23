@@ -179,24 +179,28 @@ body {
   }
 }
 
-@keyframes appear {
+@keyframes dock-in {
   from {
-    opacity: 0;
-    translate: 0 6px;
+    transform: translateX(100%);
   }
 }
 
-@keyframes tick {
+@keyframes dock-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes fade-in {
   from {
-    opacity: 0.55;
-    scale: 0.8;
+    opacity: 0;
   }
 }
 
 @keyframes dialog-in {
   from {
     opacity: 0;
-    translate: 0 6px;
+    transform: translateY(16px) scale(0.98);
   }
 }
 
@@ -240,7 +244,7 @@ body {
 @layer components {
   /* Century Button: h-9, 13px semibold, petrol primary with border. */
   .btn {
-    @apply inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-4 text-body font-semibold tracking-wide disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-4 text-body font-semibold tracking-wide transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
     @apply btn border border-primary bg-primary text-primary-on shadow-sm hover:border-primary-hover hover:bg-primary-hover;
@@ -253,6 +257,9 @@ body {
   }
   .input {
     @apply h-9 rounded-md border border-line bg-surface px-2.5 text-body text-ink outline-none placeholder:text-ink-subtlest hover:border-line-strong focus:border-primary focus:ring-2 focus:ring-primary/20;
+  }
+  .inline-select {
+    @apply -mx-1.5 h-8 w-[calc(100%+12px)] cursor-pointer rounded-md border border-transparent bg-transparent px-1 text-body text-ink outline-none hover:bg-surface-2 focus:border-primary focus:bg-surface;
   }
   .section-title {
     @apply text-micro font-bold uppercase tracking-brand text-ink-subtle;
@@ -270,57 +277,7 @@ body {
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  :where(button, a, summary, input, textarea, select) {
-    transition: 170ms cubic-bezier(0.2, 0.75, 0.25, 1);
-    transition-property: color, background-color, border-color, box-shadow, opacity, scale;
-  }
-  :where(.btn, .btn-primary, .btn-default, .btn-subtle, .tap, [role^="menuitem"]):active:not(:disabled) {
-    scale: 0.97;
-    transition-duration: 75ms;
-  }
-  .appear {
-    animation: appear 220ms cubic-bezier(0.2, 0.75, 0.25, 1);
-  }
-  .tick {
-    animation: tick 180ms ease-out;
-  }
-  /* Backwards only: a finished translate would trap fixed menus inside the page. */
-  .page-in {
-    animation: appear 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  }
-  /* Other pages only fade: moving them would drag their fixed buttons along. */
-  main > :not([data-staged]) {
-    animation: backdrop-in 280ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  /* Holds back "Loading..." so a quick load does not flash it. */
-  .late {
-    animation: backdrop-in 180ms ease-out 250ms backwards;
-  }
-  /* A closed dialog stays painted until it has faded; browsers without allow-discrete just close it. */
-  dialog,
-  dialog::backdrop {
-    opacity: 0;
-    transition:
-      opacity 130ms ease-in,
-      translate 130ms ease-in,
-      overlay 130ms allow-discrete,
-      display 130ms allow-discrete;
-  }
-  dialog:not([open]) {
-    translate: 0 6px;
-  }
-  dialog[open] {
-    opacity: 1;
-    animation: dialog-in 280ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  dialog[open]::backdrop {
-    opacity: 1;
-    animation: backdrop-in 200ms ease-out;
-  }
-}
-
-/* Small muted text on the ticket screens, darkened to stay readable at 12px on tinted rows and lanes. */
+/* Small muted text on the ticket panel, page, Board and search, darkened to stay readable at 12px on tinted surfaces. */
 .ticket-tones {
   --ink-muted: 103 108 95;
   --accent: 141 90 36;
@@ -357,6 +314,7 @@ body {
   .btn-default,
   .btn-subtle,
   .input,
+  .inline-select,
   .tap {
     min-height: 2.75rem;
   }

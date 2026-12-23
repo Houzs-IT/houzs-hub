@@ -174,6 +174,7 @@ export function dragRangeToSlot(day: number, startMinute: number, endMinute: num
   return { start, end: end - start < MIN_DRAG_SLOT_MS ? start + DEFAULT_SLOT_MS : end };
 }
 export const floorLabel = (floor: string) => (/^\d+$/.test(floor.trim()) ? `Level ${floor.trim()}` : floor);
+export const countLabel = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
 export const fmtRange = (startTime: number, endTime: number, isCompact = false) => {
   const [startClock, endClock] = [fmtTime(startTime), fmtTime(endTime)];
   const startMeridiem = startClock.slice(-3);

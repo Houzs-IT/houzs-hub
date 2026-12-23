@@ -1,0 +1,516 @@
+// Every non-GET route of the hub, one entry each: the single source of truth for what the AI connector may write.
+// A test loads the assembled app and fails when a registered write route has no entry here (test/mcp-write-catalog.test.mjs).
+// No runtime imports, so the fence in dev-auth.ts and the tests can load it as is.
+
+export type Tier = "normal" | "high" | "excluded";
+export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
+// create: before is none; delete: after is deleted; update / action: before and after are read from the record.
+export type ChangeKind = "create" | "update" | "delete" | "action";
+export type FieldType = "text" | "int" | "number" | "bool" | "date" | "datetime" | "list" | "json";
+// field: the record's own key for this body key when they differ (assignee_id in the body, assigneeId in the ticket).
+export type FieldSpec = { type: FieldType; max?: number; options?: readonly string[]; nullable?: boolean; required?: boolean; field?: string };
+// The GET route that reads the record "before", as the person. key holds the record, or a list matched by listBy.
+export type ReadSpec = { path: string; key: string; listBy?: { field: string; param: string }; watch?: readonly string[] };
+// needs: ANY ONE group, a group = ALL of its permissions, exactly as the route's need(...) chain checks; null = any signed-in person.
+export type CatalogEntry = {
+  id: string;
+  method: WriteMethod;
+  path: string;
+  module: string;
+  tier: Tier;
+  summary: string;
+  needs: readonly (readonly string[])[] | null;
+  entity: string;
+  kind: ChangeKind;
+  verb?: string;
+  body?: Readonly<Record<string, FieldSpec>>;
+  read?: ReadSpec;
+  params?: Readonly<Record<string, string>>;
+  openWorld?: boolean;
+  reason?: string;
+};
+
+const IT = [["it"]] as const;
+const BILLING_EDIT = [["billing_edit"]] as const;
+const ACCOUNTS_EDIT = [["accounts_edit"]] as const;
+const HEALTH_EDIT = [["health_edit"]] as const;
+const ROOMS = [["meeting_rooms"]] as const;
+
+const TICKET_STATUSES = ["open", "in_progress", "on_hold", "testing", "waiting_reporter", "resolved", "closed", "rejected"] as const;
+const TICKET_PRIORITIES = ["high", "medium", "low"] as const;
+const TICKET_TYPES = ["bug", "development"] as const;
+
+const text = (max = 500, extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "text", max, ...extra });
+const integerField = (extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "int", ...extra });
+const numberField = (extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "number", ...extra });
+const bool: FieldSpec = { type: "bool" };
+const date = (extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "date", ...extra });
+const listOf = (max = 200): FieldSpec => ({ type: "list", max });
+const json: FieldSpec = { type: "json", max: 50_000 };
+const oneOf = (options: readonly string[], extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "text", options, ...extra });
+
+const TICKET_READ: ReadSpec = { path: "/api/v1/dev/tickets/:code", key: "ticket", watch: ["status", "assigneeId", "priority"] };
+const COMMENT_READ: ReadSpec = { path: "/api/v1/dev/tickets/:code", key: "events", listBy: { field: "id", param: "id" }, watch: ["body"] };
+const MEETING_READ: ReadSpec = { path: "/api/v1/meetings/meetings/:id", key: "meeting", watch: ["status", "start", "end", "roomId"] };
+const listRead = (path: string, key: string, param = "id", field = "id"): ReadSpec => ({ path, key, listBy: { field, param } });
+
+const CHARGE_BODY = {
+  vendor: text(200),
+  registerId: text(),
+  company: text(),
+  system: text(),
+  serviceType: text(),
+  usedFor: text(),
+  plan: text(),
+  card: text(),
+  keyName: text(),
+  projectRef: text(),
+  module: text(),
+  notes: text(2000),
+  amount: numberField({ nullable: true }),
+  currency: oneOf(["USD", "MYR"]),
+  billed: text(40),
+  status: text(40),
+  checkedOn: date({ nullable: true }),
+  systemCode: text(20),
+  splitByUsage: bool,
+  splits: json,
+  accountId: integerField({ nullable: true }),
+};
+const LINE_BODY = { txnDate: date(), amountMyr: numberField(), checkedByHand: bool, card: text(), description: text(), registerId: text(), notes: text(2000) };
+const CARD_BODY = { nickname: text(60), bank: text(), holder: text(), company: text(), notes: text(2000), last4: text(4), statementDay: integerField({ nullable: true }) };
+const INVOICE_BODY = {
+  invoiceNo: text(100),
+  invoiceDate: date(),
+  vendor: text(200),
+  currency: oneOf(["USD", "MYR"]),
+  total: numberField(),
+  billTo: text(200),
+  notes: text(2000),
+  periodFrom: date({ nullable: true }),
+  periodTo: date({ nullable: true }),
+  statementLineId: integerField({ nullable: true }),
+  chargeId: integerField({ nullable: true }),
+  lines: json,
+};
+const ACCOUNT_BODY = {
+  name: text(200),
+  companies: text(),
+  vendor: text(),
+  mainOwner: text(),
+  control: text(),
+  itAccess: text(),
+  billsTo: text(),
+  registerIds: text(),
+  nextStep: text(),
+  status: text(40),
+};
+const HEALTH_TARGET_BODY = { name: text(120), checkUrl: text(500), pageUrl: text(500), systemCode: text(20), active: bool, sort: integerField() };
+// guestEmails is left out on purpose: inviting people outside the company stays in the hub.
+const MEETING_BODY = {
+  title: text(200),
+  start: { type: "datetime", required: true } as FieldSpec,
+  end: { type: "datetime", required: true } as FieldSpec,
+  roomId: integerField({ nullable: true }),
+  attendees: listOf(100),
+  videoType: text(20),
+  videoUrl: text(500),
+  notes: text(5000),
+  reminders: listOf(10),
+  repeat: text(20),
+  repeatUntil: date(),
+};
+const ROOM_BODY = {
+  name: text(80, { required: true }),
+  location: text(80),
+  address: text(300),
+  floor: text(80),
+  seats: integerField({ required: true }),
+  equipment: listOf(20),
+  days: listOf(7),
+  openFrom: integerField(),
+  openTo: integerField(),
+  closures: json,
+  color: text(7),
+  bufferMin: integerField(),
+  maxHours: integerField(),
+  advanceDays: integerField(),
+  active: bool,
+};
+const LINK_BODY = { name: text(80), rooms: listOf(50), hosts: listOf(20), days: listOf(7), length: integerField(), from: integerField(), to: integerField(), audience: oneOf(["anyone", "staff"]), until: date() };
+
+const SYSTEM_API = "System API: other systems call it with their own API key, never a staff session.";
+const SYSTEM_REPORT = "Machine report from another system (its API key), not a person's action.";
+const CONNECTOR_ITSELF = "The AI connector's own setup: the connector never manages itself.";
+const CRON = "Cron tick: in-process with this isolate's secret only.";
+// The owner's rule: the AI connector never deletes anything (delete, remove, trash, discard, archive or hide). No switch
+// or tier turns it back on: the entries are excluded and neverDeleteRefusal refuses them again at propose and confirm.
+export const NEVER_DELETE_REASON = "delete is never offered through the AI connector";
+
+type ExcludedArgs = [id: string, method: WriteMethod, path: string, module: string, summary: string, reason: string];
+const excluded = (...[id, method, path, module, summary, reason]: ExcludedArgs): CatalogEntry => ({ id, method, path, module, tier: "excluded", summary, needs: null, entity: module, kind: "action", reason });
+
+export const WRITE_CATALOG: readonly CatalogEntry[] = [
+  // Tickets (portal): need("it") on /tickets/*.
+  { id: "tickets_create", method: "POST", path: "/api/v1/dev/tickets", module: "tickets", tier: "normal", summary: "Log a new IT ticket as the signed-in person (the New ticket button).", needs: IT, entity: "ticket", kind: "create",
+    body: { system_code: text(20, { required: true }), title: text(200, { required: true }), description: text(10_000), type: oneOf(TICKET_TYPES), priority: oneOf(TICKET_PRIORITIES), reporter_name: text(120) } },
+  { id: "tickets_pickup", method: "POST", path: "/api/v1/dev/tickets/:code/pickup", module: "tickets", tier: "normal", summary: "Pick up a ticket: assign it to me (and In progress if it was Open).", needs: IT, entity: "ticket", kind: "action", verb: "pick up", read: TICKET_READ },
+  { id: "tickets_update", method: "PATCH", path: "/api/v1/dev/tickets/:code", module: "tickets", tier: "normal", summary: "Change a ticket's status, priority, type, assignee or module.", needs: IT, entity: "ticket", kind: "update", read: TICKET_READ,
+    body: { status: oneOf(TICKET_STATUSES), priority: oneOf(TICKET_PRIORITIES), type: oneOf(TICKET_TYPES), assignee_id: integerField({ nullable: true, field: "assigneeId" }), module: text(60, { nullable: true }) } },
+  { id: "tickets_reorder", method: "POST", path: "/api/v1/dev/tickets/reorder", module: "tickets", tier: "normal", summary: "Set the Board order of up to 200 tickets (no timeline event).", needs: IT, entity: "ticket", kind: "action", verb: "reorder",
+    body: { codes: { type: "list", max: 200, required: true } } },
+  excluded("tickets_delete", "DELETE", "/api/v1/dev/tickets/:code", "tickets", "Delete a ticket for good, with its comments and files.", NEVER_DELETE_REASON),
+  { id: "tickets_comment_add", method: "POST", path: "/api/v1/dev/tickets/:code/comments", module: "tickets", tier: "normal", summary: "Comment on a ticket (internal, or public for the reporter), optionally moving its status.", needs: IT, entity: "ticket", kind: "create", read: TICKET_READ,
+    body: { body: text(10_000, { required: true }), visibility: oneOf(["public", "internal"], { required: true }), status: oneOf(TICKET_STATUSES) } },
+  { id: "tickets_comment_edit", method: "PATCH", path: "/api/v1/dev/tickets/:code/comments/:id", module: "tickets", tier: "normal", summary: "Edit the text of my own comment.", needs: IT, entity: "ticket", kind: "update", read: COMMENT_READ,
+    body: { body: text(10_000, { required: true }) } },
+  excluded("tickets_comment_delete", "DELETE", "/api/v1/dev/tickets/:code/comments/:id", "tickets", "Delete a comment and its files (my own, or anyone's with Delete tickets).", NEVER_DELETE_REASON),
+
+  { id: "notifications_read", method: "POST", path: "/api/v1/dev/notifications/read", module: "notifications", tier: "normal", summary: "Mark one notification (id) or all of mine as read.", needs: [["it", "notifications"]], entity: "notification", kind: "action", verb: "mark read",
+    body: { id: integerField() } },
+
+  // My account: the email is a sign-in name, so changing it is a sign-in setting.
+  // Name only: the sign-in email is what account recovery trusts, so it is never changed through the AI connector.
+  { id: "account_update", method: "PATCH", path: "/api/v1/dev/me", module: "account", tier: "normal", summary: "Change my display name (my sign-in email is changed in the hub only).", needs: null, entity: "user", kind: "update", read: { path: "/api/v1/dev/me", key: "user" },
+    body: { name: text(60, { required: true }) } },
+  excluded("account_password", "POST", "/api/v1/dev/me/password", "account", "Change my password.", "Password: passwords never pass through the AI connector."),
+  excluded("account_presence", "POST", "/api/v1/dev/presence", "account", "Open-tab heartbeat (who is viewing which page).", "Internal heartbeat sent by open browser tabs every minute."),
+
+  // Users and roles: all high (users, roles, permissions, access).
+  excluded("users_create", "POST", "/api/v1/dev/admin/users", "users", "Add a hub user with roles.", "Its reply is the new account's first password, and passwords never pass through the AI connector. New sign-in accounts are made in the hub only."),
+  { id: "users_update", method: "PATCH", path: "/api/v1/dev/admin/users/:id", module: "users", tier: "high", summary: "Change a user's name, roles, or switch the account on or off.", needs: [["users"], ["roles"]], entity: "user", kind: "update", read: listRead("/api/v1/dev/admin/users", "users"),
+    body: { name: text(60), roles: listOf(20), active: bool } },
+  excluded("users_reset_password", "POST", "/api/v1/dev/admin/users/:id/reset-password", "users", "Hand a user a new random password.", "Its only output is a new password, and passwords never pass through the AI connector."),
+  excluded("users_delete", "DELETE", "/api/v1/dev/admin/users/:id", "users", "Delete a user account (their tickets become unassigned).", NEVER_DELETE_REASON),
+  { id: "roles_create", method: "POST", path: "/api/v1/dev/admin/roles", module: "roles", tier: "high", summary: "Create a role with permissions.", needs: [["roles"]], entity: "role", kind: "create",
+    body: { name: text(60, { required: true }), permissions: listOf(30) } },
+  { id: "roles_update", method: "PATCH", path: "/api/v1/dev/admin/roles/:key", module: "roles", tier: "high", summary: "Rename a role or change its permissions.", needs: [["roles"]], entity: "role", kind: "update", read: listRead("/api/v1/dev/admin/roles", "roles", "key", "key"),
+    body: { name: text(60), permissions: listOf(30) } },
+  excluded("roles_delete", "DELETE", "/api/v1/dev/admin/roles/:key", "roles", "Delete a role (not Admin or Developer).", NEVER_DELETE_REASON),
+
+  // System health.
+  { id: "health_check_now", method: "POST", path: "/api/v1/dev/health/check-now", module: "health", tier: "normal", summary: "Run the health checks of every system now.", needs: HEALTH_EDIT, entity: "health_target", kind: "action", verb: "check now" },
+  { id: "health_target_create", method: "POST", path: "/api/v1/dev/health/targets", module: "health", tier: "normal", summary: "Add a system for the hub to check.", needs: HEALTH_EDIT, entity: "health_target", kind: "create", body: HEALTH_TARGET_BODY },
+  { id: "health_target_update", method: "PATCH", path: "/api/v1/dev/health/targets/:id", module: "health", tier: "normal", summary: "Change a checked system's name, URLs, order or on/off.", needs: HEALTH_EDIT, entity: "health_target", kind: "update", read: listRead("/api/v1/dev/health", "targets"), body: HEALTH_TARGET_BODY },
+  excluded("health_target_delete", "DELETE", "/api/v1/dev/health/targets/:id", "health", "Stop checking a system and drop its results.", NEVER_DELETE_REASON),
+
+  // Account ownership register (who controls each outside account): records, not access itself.
+  { id: "accounts_create", method: "POST", path: "/api/v1/dev/accounts", module: "accounts", tier: "normal", summary: "Add an outside account to the Account ownership register.", needs: ACCOUNTS_EDIT, entity: "account", kind: "create", body: { ...ACCOUNT_BODY, name: text(200, { required: true }) } },
+  { id: "accounts_update", method: "PATCH", path: "/api/v1/dev/accounts/:id", module: "accounts", tier: "normal", summary: "Change an account's owner, control, access, billing or next step.", needs: ACCOUNTS_EDIT, entity: "account", kind: "update", read: listRead("/api/v1/dev/accounts", "accounts"), body: ACCOUNT_BODY },
+  excluded("accounts_delete", "DELETE", "/api/v1/dev/accounts/:id", "accounts", "Remove an account from the register.", NEVER_DELETE_REASON),
+
+  // System billing: money, so high, except re-reading the vendor's cost report.
+  { id: "billing_line_create", method: "POST", path: "/api/v1/dev/billing/lines", module: "billing", tier: "high", summary: "Add a card statement line.", needs: BILLING_EDIT, entity: "statement_line", kind: "create", body: LINE_BODY },
+  { id: "billing_lines_bulk", method: "POST", path: "/api/v1/dev/billing/lines/bulk", module: "billing", tier: "high", summary: "Add up to 500 statement lines at once.", needs: BILLING_EDIT, entity: "statement_line", kind: "create", body: { lines: { type: "list", max: 500, required: true } } },
+  { id: "billing_line_update", method: "PATCH", path: "/api/v1/dev/billing/lines/:id", module: "billing", tier: "high", summary: "Change a statement line.", needs: BILLING_EDIT, entity: "statement_line", kind: "update", read: listRead("/api/v1/dev/billing", "lines"), body: LINE_BODY },
+  excluded("billing_line_delete", "DELETE", "/api/v1/dev/billing/lines/:id", "billing", "Delete a statement line.", NEVER_DELETE_REASON),
+  { id: "billing_charge_create", method: "POST", path: "/api/v1/dev/billing/charges", module: "billing", tier: "high", summary: "Add a recurring charge (what a service costs and which card pays).", needs: BILLING_EDIT, entity: "charge", kind: "create", body: { ...CHARGE_BODY, vendor: text(200, { required: true }) } },
+  { id: "billing_charge_update", method: "PATCH", path: "/api/v1/dev/billing/charges/:id", module: "billing", tier: "high", summary: "Change a charge (amount, card, status, split).", needs: BILLING_EDIT, entity: "charge", kind: "update", read: listRead("/api/v1/dev/billing", "charges"), body: CHARGE_BODY },
+  excluded("billing_charge_delete", "DELETE", "/api/v1/dev/billing/charges/:id", "billing", "Delete a charge.", NEVER_DELETE_REASON),
+  { id: "billing_card_create", method: "POST", path: "/api/v1/dev/billing/cards", module: "billing", tier: "high", summary: "Add a payment card (nickname and last 4 digits only).", needs: BILLING_EDIT, entity: "card", kind: "create", body: { ...CARD_BODY, nickname: text(60, { required: true }) } },
+  { id: "billing_card_update", method: "PATCH", path: "/api/v1/dev/billing/cards/:id", module: "billing", tier: "high", summary: "Change a payment card's details.", needs: BILLING_EDIT, entity: "card", kind: "update", read: listRead("/api/v1/dev/billing", "cards"), body: CARD_BODY },
+  excluded("billing_card_delete", "DELETE", "/api/v1/dev/billing/cards/:id", "billing", "Delete a payment card.", NEVER_DELETE_REASON),
+  { id: "billing_usage_refresh", method: "POST", path: "/api/v1/dev/billing/usage/refresh", module: "billing", tier: "normal", summary: "Read Anthropic's cost report again (read-only at Anthropic).", needs: BILLING_EDIT, entity: "usage", kind: "action", verb: "refresh", openWorld: true },
+  { id: "billing_workspace_update", method: "PATCH", path: "/api/v1/dev/billing/workspaces", module: "billing", tier: "high", summary: "Set which system a vendor workspace's cost is billed to.", needs: BILLING_EDIT, entity: "workspace", kind: "update",
+    body: { vendor: text(40, { required: true }), workspaceId: text(200, { required: true }), systemCode: text(20, { required: true }) } },
+  { id: "billing_invoice_create", method: "POST", path: "/api/v1/dev/billing/invoices", module: "billing", tier: "high", summary: "Record a vendor invoice with its lines (no PDF: files stay in the hub).", needs: BILLING_EDIT, entity: "invoice", kind: "create", body: INVOICE_BODY },
+  { id: "billing_invoice_update", method: "PATCH", path: "/api/v1/dev/billing/invoices/:id", module: "billing", tier: "high", summary: "Change an invoice and its lines.", needs: BILLING_EDIT, entity: "invoice", kind: "update", read: listRead("/api/v1/dev/billing", "invoices"), body: INVOICE_BODY },
+  excluded("billing_invoice_delete", "DELETE", "/api/v1/dev/billing/invoices/:id", "billing", "Delete an invoice and its PDF.", NEVER_DELETE_REASON),
+  { id: "billing_ref_update", method: "PATCH", path: "/api/v1/dev/billing/refs/:ref", module: "billing", tier: "high", summary: "Name a vendor project ref, mark it in use, or tie it to a charge.", needs: BILLING_EDIT, entity: "project_ref", kind: "update", read: listRead("/api/v1/dev/billing", "projectRefs", "ref", "ref"),
+    body: { name: text(200), inUse: bool, chargeId: integerField({ nullable: true }) } },
+
+  // Meetings: the portal forwards /api/v1/meetings/* to the meetings code as the person; the route checks organiser and room rights.
+  { id: "meetings_create", method: "POST", path: "/api/v1/meetings/meetings", module: "meetings", tier: "normal", summary: "Book a meeting (room and / or video) as the organiser; attendees get an email invite.", needs: null, entity: "meeting", kind: "create", body: MEETING_BODY, openWorld: true },
+  { id: "meetings_update", method: "PATCH", path: "/api/v1/meetings/meetings/:id", module: "meetings", tier: "normal", summary: "Change a meeting I organise (time, room, people, notes); attendees get an email.", needs: null, entity: "meeting", kind: "update", read: MEETING_READ, openWorld: true,
+    body: { ...MEETING_BODY, start: { type: "datetime" }, end: { type: "datetime" }, scope: oneOf(["one", "following"]) } },
+  { id: "meetings_cancel", method: "POST", path: "/api/v1/meetings/meetings/:id/cancel", module: "meetings", tier: "high", summary: "Cancel a meeting I organise (or it and the following ones); attendees get an email.", needs: null, entity: "meeting", kind: "action", verb: "cancel", read: MEETING_READ, openWorld: true,
+    body: { scope: oneOf(["one", "following"]) } },
+  { id: "meetings_start_end", method: "POST", path: "/api/v1/meetings/meetings/:id/:act", module: "meetings", tier: "normal", summary: "Start a meeting I organise, or end it now (frees the room).", needs: null, entity: "meeting", kind: "action", read: MEETING_READ, params: { act: "start|end" } },
+  excluded("meetings_files", "POST", "/api/v1/meetings/meetings/:id/files", "meetings", "Attach files to a meeting.", "File upload: the AI connector reads files (get_meeting_file) but never uploads them; files are handled separately."),
+  { id: "meetings_meet_link", method: "POST", path: "/api/v1/meetings/meet-link", module: "meetings", tier: "normal", summary: "Create a new Google Meet link to paste into a meeting.", needs: null, entity: "meeting", kind: "action", verb: "create a Meet link for", openWorld: true },
+  { id: "meetings_notifications_read", method: "POST", path: "/api/v1/meetings/notifications/read", module: "meetings", tier: "normal", summary: "Mark all my meeting notifications as read.", needs: null, entity: "meeting_notification", kind: "action", verb: "mark read" },
+  { id: "meetings_link_create", method: "POST", path: "/api/v1/meetings/links", module: "meetings", tier: "normal", summary: "Make a guest booking link (a page guests use to book a room).", needs: null, entity: "meeting_link", kind: "create", body: LINK_BODY },
+  { id: "meetings_link_update", method: "PATCH", path: "/api/v1/meetings/links/:id", module: "meetings", tier: "normal", summary: "Turn a guest booking link on or off (its maker, hosts or a room manager).", needs: null, entity: "meeting_link", kind: "update", read: listRead("/api/v1/meetings/links", "links"), body: { active: { type: "bool", required: true } } },
+  excluded("meetings_mail_claim", "POST", "/api/v1/meetings/mail/claim", "meetings", "Claim queued meeting emails to send.", "Internal mail queue of the meetings code."),
+  excluded("meetings_mail_results", "POST", "/api/v1/meetings/mail/results", "meetings", "Report sent meeting emails.", "Internal mail queue of the meetings code."),
+  { id: "rooms_create", method: "POST", path: "/api/v1/meetings/rooms", module: "meeting_rooms", tier: "normal", summary: "Add a meeting room (seats, hours, rules, closed dates).", needs: ROOMS, entity: "meeting_room", kind: "create", body: ROOM_BODY },
+  { id: "rooms_update", method: "PATCH", path: "/api/v1/meetings/rooms/:id", module: "meeting_rooms", tier: "normal", summary: "Replace a room's settings: send every field, a missing one goes back to its default.", needs: ROOMS, entity: "meeting_room", kind: "update", read: listRead("/api/v1/meetings/bootstrap", "rooms"), body: ROOM_BODY },
+
+  // System API: the ERPs' own calls, behind systemAuth or their report keys.
+  excluded("sys_health_report", "POST", "/api/v1/sys/health", "sys", "A system reports its own health.", SYSTEM_REPORT),
+  excluded("sys_ai_usage_report", "POST", "/api/v1/sys/ai-usage", "sys", "A system reports its AI usage.", SYSTEM_REPORT),
+  excluded("sys_usage_costs_report", "POST", "/api/v1/sys/usage-costs", "sys", "A system reports its usage costs.", SYSTEM_REPORT),
+  excluded("sys_meetings_meet_link", "POST", "/api/v1/sys/meetings/meet-link", "sys", "An ERP asks for a Meet link.", SYSTEM_API),
+  excluded("sys_meetings_directory", "PUT", "/api/v1/sys/meetings/directory", "sys", "An ERP sends its staff list.", SYSTEM_API),
+  excluded("sys_meetings_mail_claim", "POST", "/api/v1/sys/meetings/mail/claim", "sys", "An ERP claims meeting emails to send.", SYSTEM_API),
+  excluded("sys_meetings_mail_results", "POST", "/api/v1/sys/meetings/mail/results", "sys", "An ERP reports sent meeting emails.", SYSTEM_API),
+  excluded("sys_meetings_notifications_read", "POST", "/api/v1/sys/meetings/notifications/read", "sys", "An ERP marks a person's meeting notifications read.", SYSTEM_API),
+  excluded("sys_meetings_create", "POST", "/api/v1/sys/meetings/meetings", "sys", "An ERP books a meeting for its user.", SYSTEM_API),
+  excluded("sys_meetings_update", "PATCH", "/api/v1/sys/meetings/meetings/:id", "sys", "An ERP changes a meeting for its user.", SYSTEM_API),
+  excluded("sys_meetings_cancel", "POST", "/api/v1/sys/meetings/meetings/:id/cancel", "sys", "An ERP cancels a meeting for its user.", SYSTEM_API),
+  excluded("sys_meetings_start_end", "POST", "/api/v1/sys/meetings/meetings/:id/:act", "sys", "An ERP starts or ends a meeting.", SYSTEM_API),
+  excluded("sys_meetings_files", "POST", "/api/v1/sys/meetings/meetings/:id/files", "sys", "An ERP attaches meeting files.", SYSTEM_API),
+  excluded("sys_meetings_rooms_create", "POST", "/api/v1/sys/meetings/rooms", "sys", "An ERP room manager adds a room.", SYSTEM_API),
+  excluded("sys_meetings_rooms_update", "PATCH", "/api/v1/sys/meetings/rooms/:id", "sys", "An ERP room manager changes a room.", SYSTEM_API),
+  excluded("sys_meetings_links_create", "POST", "/api/v1/sys/meetings/links", "sys", "An ERP user makes a guest link.", SYSTEM_API),
+  excluded("sys_meetings_links_update", "PATCH", "/api/v1/sys/meetings/links/:id", "sys", "An ERP user turns a guest link on or off.", SYSTEM_API),
+  excluded("sys_meetings_public_book", "POST", "/api/v1/sys/meetings/public/links/:code/book", "sys", "A guest books through a link.", SYSTEM_API),
+  excluded("sys_meetings_public_cancel", "POST", "/api/v1/sys/meetings/public/bookings/:token/cancel", "sys", "A guest cancels their booking.", SYSTEM_API),
+  excluded("sys_tickets_create", "POST", "/api/v1/sys/tickets", "sys", "An ERP user reports a ticket.", SYSTEM_API),
+  excluded("sys_tickets_reply", "POST", "/api/v1/sys/tickets/:code/replies", "sys", "An ERP user replies on their ticket.", SYSTEM_API),
+  excluded("sys_tickets_confirm", "POST", "/api/v1/sys/tickets/:code/confirm", "sys", "An ERP user confirms their ticket is fixed.", SYSTEM_API),
+  excluded("sys_tickets_edit", "PATCH", "/api/v1/sys/tickets/:code", "sys", "An ERP user edits their own open ticket.", SYSTEM_API),
+
+  excluded("auth_login", "POST", "/api/v1/auth/login", "auth", "Sign in.", "Sign-in endpoint."),
+  excluded("auth_logout", "POST", "/api/v1/auth/logout", "auth", "Sign out.", "Sign-in endpoint."),
+
+  excluded("mcp_rpc", "POST", "/api/mcp", "ai_connector", "The MCP endpoint.", "The MCP endpoint itself."),
+  excluded("mcp_rpc_delete", "DELETE", "/api/mcp", "ai_connector", "MCP session end (always 405).", "The MCP endpoint itself."),
+  excluded("mcp_oauth_register", "POST", "/api/mcp/oauth/register", "ai_connector", "An AI app registers itself.", "OAuth endpoint."),
+  excluded("mcp_oauth_token", "POST", "/api/mcp/oauth/token", "ai_connector", "An AI app swaps a code for a token.", "OAuth token endpoint."),
+  excluded("ai_connector_request", "POST", "/api/v1/ai-connector/me/request", "ai_connector", "Ask for AI connector access.", CONNECTOR_ITSELF),
+  excluded("ai_connector_revoke_mine", "POST", "/api/v1/ai-connector/me/revoke", "ai_connector", "Disconnect one of my AI apps.", CONNECTOR_ITSELF),
+  excluded("ai_connector_approve", "POST", "/api/v1/ai-connector/approvals/:id/approve", "ai_connector", "Approve a high-risk AI action I proposed.", "Approval is the person's own click in the hub; the AI app can never approve its own proposal."),
+  excluded("ai_connector_reject", "POST", "/api/v1/ai-connector/approvals/:id/reject", "ai_connector", "Reject a high-risk AI action I proposed.", "Approval is the person's own click in the hub; the AI app can never approve its own proposal."),
+  excluded("ai_connector_consent", "POST", "/api/v1/ai-connector/consent/:id", "ai_connector", "Allow or deny an AI app (OAuth consent).", "OAuth consent: only in the person's own browser session."),
+  excluded("ai_connector_switches", "POST", "/api/v1/ai-connector/admin/actions", "ai_connector", "Turn AI action switches on or off.", CONNECTOR_ITSELF),
+  excluded("ai_connector_switches_all", "POST", "/api/v1/ai-connector/admin/actions/all", "ai_connector", "Turn every AI action switch on or off at once.", CONNECTOR_ITSELF),
+  excluded("ai_connector_decide_request", "POST", "/api/v1/ai-connector/admin/requests/:id/:decision", "ai_connector", "Approve or reject an access request.", CONNECTOR_ITSELF),
+  excluded("ai_connector_grant", "POST", "/api/v1/ai-connector/admin/access", "ai_connector", "Give a person AI connector access.", CONNECTOR_ITSELF),
+  excluded("ai_connector_remove", "DELETE", "/api/v1/ai-connector/admin/access/:userId", "ai_connector", "Take AI connector access away.", CONNECTOR_ITSELF),
+  excluded("ai_connector_revoke", "POST", "/api/v1/ai-connector/admin/revoke", "ai_connector", "Disconnect someone's AI app.", CONNECTOR_ITSELF),
+  excluded("ai_connector_leak_check", "POST", "/api/v1/ai-connector/admin/leak-check", "ai_connector", "Run the leak check for a person.", CONNECTOR_ITSELF),
+  excluded("ai_brief_tick", "POST", "/api/v1/ai-brief/tick", "ai_connector", "Send due morning briefs.", CRON),
+  excluded("ai_brief_unsubscribe", "POST", "/api/v1/ai-brief/unsubscribe", "ai_connector", "Unsubscribe from the brief by email link.", "Email link with its own signed token."),
+  excluded("ai_brief_settings", "PUT", "/api/v1/ai-brief/me", "ai_connector", "My morning brief settings.", CONNECTOR_ITSELF),
+  excluded("ai_brief_test", "POST", "/api/v1/ai-brief/me/test", "ai_connector", "Send me a test brief.", CONNECTOR_ITSELF),
+  excluded("group_report_tick", "POST", "/api/v1/group-report/tick", "ai_connector", "Build the monthly group report.", CRON),
+  excluded("group_report_connect", "POST", "/api/v1/group-report/connect/:system", "ai_connector", "Connect the group report to a system (OAuth).", "OAuth to another system: tokens never pass through the AI connector."),
+  excluded("group_report_disconnect", "POST", "/api/v1/group-report/disconnect/:system", "ai_connector", "Disconnect the group report from a system.", "OAuth to another system: tokens never pass through the AI connector."),
+  excluded("group_report_build", "POST", "/api/v1/group-report/build", "ai_connector", "Build the group report now.", CONNECTOR_ITSELF),
+];
+
+export const HIGH_SWITCH = "mcp.write.high";
+export const moduleSwitchKey = (module: string): string => `mcp.write.${module}`;
+
+export const WRITE_MODULES: readonly string[] = [...new Set(WRITE_CATALOG.filter((entry) => entry.tier !== "excluded").map((entry) => entry.module))];
+
+export const MODULE_LABELS: Record<string, string> = {
+  tickets: "Tickets (create, comment, assign, status, priority, pick up)",
+  notifications: "Ticket notifications (mark read)",
+  account: "My account (display name, sign-in email)",
+  users: "Users (change name and roles, switch on or off)",
+  roles: "Roles and permissions",
+  health: "System health (checks and checked systems)",
+  accounts: "Account ownership register",
+  billing: "System billing (charges, cards, statement lines, invoices)",
+  meetings: "Meetings (book, change, start / end, cancel, guest links)",
+  meeting_rooms: "Meeting rooms (add and change rooms)",
+};
+
+// One line per module for the AI Connector page: what its switch lets the AI change.
+export const MODULE_CHANGES: Record<string, string> = {
+  tickets: "Log tickets, comment, pick up, change status, priority, type or assignee, reorder the Board.",
+  notifications: "Mark ticket notifications as read.",
+  account: "Change the person's own display name.",
+  users: "Change a user's name, roles or on / off.",
+  roles: "Create and rename roles and change their permissions.",
+  health: "Run health checks and add or change checked systems.",
+  accounts: "Add and change accounts in the Account ownership register.",
+  billing: "Charges, payment cards, statement lines, vendor invoices and cost settings.",
+  meetings: "Book, change, start, end and cancel meetings, Meet links and guest booking links.",
+  meeting_rooms: "Add meeting rooms and change their settings.",
+};
+
+export type WriteSwitches = { main: boolean; high: boolean; modules: Record<string, boolean> };
+export const NO_WRITE_SWITCHES: WriteSwitches = { main: false, high: false, modules: {} };
+
+export function holdsNeeds(perms: readonly string[], needs: readonly (readonly string[])[] | null | undefined): boolean {
+  if (needs === null || needs === undefined) return true;
+  return needs.some((group) => group.every((permission) => perms.includes(permission)));
+}
+
+// Words that mean a record goes away or out of sight. Matched anywhere in a path or action id, so a param value
+// that happens to contain one is refused too (refusing is the safe side).
+const DELETE_WORDS = /delete|remove|trash|discard|(?<!un)archive|(?<!un)hide|hidden|purge|destroy|erase|wipe|dispos(?:e|al)/i;
+// Body flags that delete or hide a record: { deleted: true }, { is_trashed: 1 }, { archived_at: "…" }, { hidden: true }.
+const DELETE_FLAG_KEY = /^(is_?)?(deleted?|trash(ed)?|archived?|removed?|discard(ed)?|hidden|hide|purged?|disposed?)(_?at)?$/i;
+const DELETE_STATES = new Set(["deleted", "trashed", "archived", "removed", "discarded", "hidden", "purged", "disposed"]);
+
+function deleteFlagIn(node: unknown, depth = 0): string | null {
+  if (depth > 8 || node === null || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const element of node) {
+      const found = deleteFlagIn(element, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  for (const [key, fieldValue] of Object.entries(node as Record<string, unknown>)) {
+    const truthy = fieldValue !== null && fieldValue !== undefined && fieldValue !== false && fieldValue !== 0 && fieldValue !== "" && fieldValue !== "0" && fieldValue !== "false";
+    if (DELETE_FLAG_KEY.test(key) && truthy) return key;
+    if (/^(visible|is_?visible|shown)$/i.test(key) && (fieldValue === false || fieldValue === 0 || fieldValue === "false")) return key;
+    if (/^(status|state)$/i.test(key) && typeof fieldValue === "string" && DELETE_STATES.has(fieldValue.trim().toLowerCase())) return `${key}: ${fieldValue}`;
+    const found = deleteFlagIn(fieldValue, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+// True for any entry that deletes, removes, trashes, discards, archives or hides, whatever its tier says.
+export function isDeleteEntry(entry: CatalogEntry): boolean {
+  if (entry.method === "DELETE" || entry.kind === "delete") return true;
+  if (DELETE_WORDS.test(entry.id) || DELETE_WORDS.test(entry.path)) return true;
+  return Object.keys(entry.body ?? {}).some((key) => DELETE_FLAG_KEY.test(key));
+}
+
+// The run-time refusal: by method DELETE, by a delete word in the path, or by a delete / hide flag in the body.
+export function neverDeleteRefusal(method: string, path: string, body?: unknown): string | null {
+  if (method.toUpperCase() === "DELETE") return `Not done: ${NEVER_DELETE_REASON} (method DELETE).`;
+  const word = path.match(DELETE_WORDS);
+  if (word) return `Not done: ${NEVER_DELETE_REASON} ("${word[0]}" in the path).`;
+  const deleteFlag = deleteFlagIn(body);
+  if (deleteFlag) return `Not done: ${NEVER_DELETE_REASON} (${deleteFlag} in the changes).`;
+  return null;
+}
+
+// Child rows a route replaces wholesale (delete then insert). Through the AI connector none may be lost:
+// every row on file must still be in the proposed list, and a list left out means "keep what is there".
+type ChildList = { field: string; label: string; keyOf?: (row: Record<string, unknown>) => string; keepWhenMissing?: (row: Record<string, unknown>) => Record<string, unknown> };
+export const CHILD_LISTS: Readonly<Record<string, ChildList>> = {
+  // Invoice lines carry no id the client sends back, so the count may not drop.
+  billing_invoice_update: { field: "lines", label: "invoice lines" },
+  billing_charge_update: { field: "splits", label: "splits", keyOf: (row) => String(row.systemCode ?? "") },
+  // The route clears closures when the field is left out, so the ones on file are sent again.
+  rooms_update: { field: "closures", label: "closures", keyOf: (row) => `${String(row.from ?? "")}..${String(row.to ?? "")}`, keepWhenMissing: (row) => ({ from: row.from, to: row.to, reason: row.reason ?? "" }) },
+};
+
+export function keepChildren(entryId: string, body: Readonly<Record<string, unknown>>, existing: readonly unknown[] | null): { ok: true; body: Record<string, unknown> } | { ok: false; refusal: string } {
+  const spec = CHILD_LISTS[entryId];
+  const onFile = (existing ?? []).filter((row): row is Record<string, unknown> => !!row && typeof row === "object");
+  if (!spec || onFile.length === 0) return { ok: true, body: { ...body } };
+  const refuse = (why: string) => ({ ok: false as const, refusal: `Not done: ${NEVER_DELETE_REASON} (${why}).` });
+  // A charge split by usage, or given one system with no split list, has its splits cleared by the route.
+  if (entryId === "billing_charge_update" && (body.splitByUsage === true || body.splitByUsage === 1 || (!(spec.field in body) && typeof body.systemCode === "string" && body.systemCode))) {
+    return refuse(`it would clear the charge's ${onFile.length} ${spec.label}`);
+  }
+  if (!(spec.field in body)) return spec.keepWhenMissing ? { ok: true, body: { ...body, [spec.field]: onFile.map(spec.keepWhenMissing) } } : { ok: true, body: { ...body } };
+  const proposed = Array.isArray(body[spec.field]) ? (body[spec.field] as unknown[]).filter((row): row is Record<string, unknown> => !!row && typeof row === "object") : [];
+  if (!spec.keyOf) return proposed.length < onFile.length ? refuse(`${onFile.length} ${spec.label} on file, ${proposed.length} sent: lines would be lost`) : { ok: true, body: { ...body } };
+  const sent = new Set(proposed.map(spec.keyOf));
+  const lost = onFile.map(spec.keyOf).filter((key) => !sent.has(key));
+  return lost.length ? refuse(`${spec.label} on file left out: ${lost.join(", ")}`) : { ok: true, body: { ...body } };
+}
+
+// The plain refusal naming the switch an admin must turn on, or null when every switch the entry needs is on.
+export function switchRefusal(entry: CatalogEntry, switches: WriteSwitches): string | null {
+  if (isDeleteEntry(entry)) return `${entry.id} is never available through the AI connector: ${NEVER_DELETE_REASON}.`;
+  if (entry.tier === "excluded") return `${entry.id} is never available through the AI connector: ${entry.reason ?? "excluded"}`;
+  if (!switches.main) return 'AI actions are switched off. An admin must turn on "Allow AI actions" on the AI Connector page.';
+  if (!switches.modules[entry.module]) return `AI actions on ${MODULE_LABELS[entry.module] ?? entry.module} are switched off. An admin must turn on "${moduleSwitchKey(entry.module)}" on the AI Connector page.`;
+  if (entry.tier === "high" && !switches.high) return `${entry.id} is a high-risk action and high-risk AI actions are switched off. An admin must turn on "${HIGH_SWITCH}" on the AI Connector page.`;
+  return null;
+}
+
+export const mayAct = (entry: CatalogEntry, perms: readonly string[], switches: WriteSwitches): boolean => switchRefusal(entry, switches) === null && holdsNeeds(perms, entry.needs);
+
+export const catalogEntry = (id: string): CatalogEntry | undefined => WRITE_CATALOG.find((entry) => entry.id === id);
+
+export const paramNames = (path: string): string[] => [...path.matchAll(/:([A-Za-z]+)/g)].map((match) => match[1]);
+
+// Ids, codes, keys and refs: letters, digits, dot, dash, underscore; never a slash, so a target cannot climb out of its route.
+const DEFAULT_PARAM = "[A-Za-z0-9][A-Za-z0-9_.-]{0,63}";
+
+const paramPattern = (entry: CatalogEntry, name: string): string => entry.params?.[name] ?? DEFAULT_PARAM;
+
+const pathRegex = (entry: CatalogEntry): RegExp =>
+  new RegExp(`^${entry.path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/:([A-Za-z]+)/g, (_match, name: string) => `(${paramPattern(entry, name)})`)}$`);
+
+// No percent-encoding anywhere in a connector path: a decoded %2F or %2E could reach a different route than the one checked.
+export const hasPercent = (path: string): boolean => path.includes("%");
+
+export function fillPath(entry: CatalogEntry, params: Record<string, string>): string | null {
+  if (Object.values(params).some((paramValue) => hasPercent(String(paramValue)))) return null;
+  let filled = entry.path;
+  for (const name of paramNames(entry.path)) {
+    const paramValue = params[name] ?? "";
+    if (!new RegExp(`^(${paramPattern(entry, name)})$`).test(paramValue)) return null;
+    filled = filled.replace(`:${name}`, paramValue);
+  }
+  return filled;
+}
+
+// The before-read's ids pass the same rule as the write's: no "/", "%", "?" or "#", and never a "." or ".." segment.
+export function fillReadPath(read: ReadSpec, params: Record<string, string>): string | null {
+  const safe = new RegExp(`^${DEFAULT_PARAM}$`);
+  let hasUnsafeValue = false;
+  const filled = read.path.replace(/:([A-Za-z]+)/g, (_match, name: string) => {
+    const paramValue = params[name] ?? "";
+    if (!safe.test(paramValue)) hasUnsafeValue = true;
+    return paramValue;
+  });
+  return hasUnsafeValue ? null : filled;
+}
+
+// The fence: a method + path an action may write, only when its entry is not excluded and never a delete.
+export function writableEntryFor(method: string, path: string): CatalogEntry | null {
+  if (hasPercent(path) || neverDeleteRefusal(method, path)) return null;
+  const upper = method.toUpperCase();
+  return WRITE_CATALOG.find((entry) => entry.tier !== "excluded" && !isDeleteEntry(entry) && entry.method === upper && pathRegex(entry).test(path)) ?? null;
+}
+
+export function catalogEntryFor(method: string, path: string): CatalogEntry | null {
+  if (hasPercent(path)) return null;
+  const upper = method.toUpperCase();
+  return WRITE_CATALOG.find((entry) => entry.method === upper && pathRegex(entry).test(path)) ?? null;
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+function fieldProblem(key: string, spec: FieldSpec, fieldValue: unknown): string | null {
+  if (fieldValue === null) return spec.nullable ? null : `${key} cannot be empty (null).`;
+  switch (spec.type) {
+    case "text":
+      if (typeof fieldValue !== "string") return `${key} must be text.`;
+      if (spec.max !== undefined && fieldValue.length > spec.max) return `${key} is longer than ${spec.max} characters.`;
+      if (spec.options && !spec.options.includes(fieldValue)) return `${key} is one of: ${spec.options.join(", ")}.`;
+      return null;
+    case "int":
+      return Number.isInteger(fieldValue) ? null : `${key} must be a whole number.`;
+    case "number":
+      return typeof fieldValue === "number" && Number.isFinite(fieldValue) ? null : `${key} must be a number.`;
+    case "bool":
+      return typeof fieldValue === "boolean" ? null : `${key} must be true or false.`;
+    case "date":
+      return typeof fieldValue === "string" && ISO_DATE.test(fieldValue) ? null : `${key} must be a date, YYYY-MM-DD.`;
+    case "datetime":
+      return typeof fieldValue === "string" && ISO_TIME.test(fieldValue) ? null : `${key} must be a time with its zone, e.g. 2026-12-14T10:00:00+08:00.`;
+    case "list":
+      if (!Array.isArray(fieldValue)) return `${key} must be a list.`;
+      return spec.max !== undefined && fieldValue.length > spec.max ? `${key} has more than ${spec.max} entries.` : null;
+    case "json":
+      return JSON.stringify(fieldValue).length > (spec.max ?? 50_000) ? `${key} is too large.` : null;
+  }
+}
+
+// Only the entry's own keys, each of its declared type; the route still validates the values itself.
+export function checkChanges(entry: CatalogEntry, changes: unknown): { ok: true; body: Record<string, unknown> } | { ok: false; message: string } {
+  const spec = entry.body ?? {};
+  if (changes === undefined || changes === null) changes = {};
+  if (typeof changes !== "object" || Array.isArray(changes)) return { ok: false, message: "changes must be an object of field: value." };
+  const body = changes as Record<string, unknown>;
+  const allowed = Object.keys(spec);
+  const unknownKeys = Object.keys(body).filter((key) => !allowed.includes(key));
+  if (unknownKeys.length) return { ok: false, message: `Not a field of ${entry.id}: ${unknownKeys.join(", ")}. Allowed: ${allowed.join(", ") || "none (send no changes)"}.` };
+  for (const [key, fieldSpec] of Object.entries(spec)) {
+    if (!(key in body) || body[key] === undefined) {
+      if (fieldSpec.required) return { ok: false, message: `${key} is required for ${entry.id}.` };
+      continue;
+    }
+    const problem = fieldProblem(key, fieldSpec, body[key]);
+    if (problem) return { ok: false, message: problem };
+  }
+  if (entry.kind === "update" && allowed.length && Object.keys(body).length === 0) return { ok: false, message: `Give at least one field to change: ${allowed.join(", ")}.` };
+  return { ok: true, body: Object.fromEntries(Object.entries(body).filter(([, fieldValue]) => fieldValue !== undefined)) };
+}

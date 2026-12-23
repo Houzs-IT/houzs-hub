@@ -171,7 +171,26 @@ const OVERVIEW = {
   calls: [{ id: "c1", userId: 2, name: "Demo Developer", app: "Claude", tool: "how_to", target: "how_to report-it-problem", status: 200, ok: true, note: "", ms: 12, at: iso(1) }],
   noGuide: [{ tool: "how_to", question: "demo question nobody wrote a guide for", times: 2, lastAt: iso(5) }],
   staff: [{ userId: 3, name: "Demo Support", position: "Developer" }],
-  actions: { enabled: false, perDay: 20, confirmMinutes: 10, list: [{ key: "ticket", label: "Log a new ticket", enabled: false }, { key: "ticket_comment", label: "Comment on a ticket", enabled: false }, { key: "ticket_update", label: "Assign / change status", enabled: false }] },
+  actions: {
+    enabled: true,
+    perDay: 30,
+    perDayHigh: 10,
+    confirmMinutes: 10,
+    list: [
+      { key: "mcp.write.tickets", label: "Tickets", name: "Tickets", changes: "Log tickets, comment, pick up, change status, priority, type or assignee, reorder the Board, delete tickets and comments.", needs: "IT tickets; some actions: IT tickets + Delete tickets", isHighRisk: false, enabled: true },
+      { key: "mcp.write.meetings", label: "Meetings", name: "Meetings", changes: "Book, change, start, end and cancel meetings, Meet links and guest booking links.", needs: "signed in only (the record's own rules still apply)", isHighRisk: false, enabled: false },
+      { key: "mcp.write.high", label: "High-risk actions", name: "High-risk actions", changes: "Deletes, cancels, money, users and roles, sign-in settings. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses).", needs: "the same as the action's module, whose switch must be on too", isHighRisk: true, enabled: false },
+    ],
+  },
+};
+const SWITCH_HISTORY = {
+  page: 1,
+  pageSize: 25,
+  total: 2,
+  changes: [
+    { id: "2", at: iso(2), by: "Demo Admin", key: "mcp.write.tickets", name: "Tickets", before: false, after: true, note: "" },
+    { id: "1", at: iso(3), by: "Demo Admin", key: "actions_enabled", name: "Allow AI actions", before: false, after: true, note: "" },
+  ],
 };
 const BRIEF = {
   allowed: true,
@@ -208,9 +227,7 @@ export function mockApi(method, u) {
     if (dev === "/tickets") {
       const status = u.searchParams.get("status");
       const visibleTickets = status && status !== "all" ? TICKETS.filter((t) => status.split(",").includes(t.status) || (status === "active" && t.status !== "resolved")) : TICKETS.filter((t) => t.status !== "resolved");
-      const statusCounts = {};
-      for (const ticket of TICKETS) statusCounts[ticket.status] = (statusCounts[ticket.status] ?? 0) + 1;
-      return { tickets: visibleTickets, total: visibleTickets.length, page: 1, page_size: 50, status_counts: statusCounts };
+      return { tickets: visibleTickets, total: visibleTickets.length, page: 1, page_size: 50 };
     }
     if (dev.startsWith("/tickets/")) return ticketDetail(decodeURIComponent(dev.slice("/tickets/".length)));
     if (dev === "/notifications") return NOTIFICATIONS;
@@ -230,6 +247,8 @@ export function mockApi(method, u) {
   if (pathname === "/api/v1/meetings/unread") return { unread: 0 };
   if (pathname === "/api/v1/ai-connector/me") return { allowed: true, isAdmin: true, pendingRequest: null, connectorUrl: CONNECTOR_URL, apps: [{ tokenId: "tok-me", app: "Claude", connectedAt: iso(30), lastUsedAt: iso(1) }] };
   if (pathname === "/api/v1/ai-connector/admin/overview") return OVERVIEW;
+  if (pathname === "/api/v1/ai-connector/approvals") return { hoursToApprove: 24, actions: [] };
+  if (pathname === "/api/v1/ai-connector/admin/switch-history") return SWITCH_HISTORY;
   if (pathname === "/api/v1/ai-brief/me") return BRIEF;
   if (pathname === "/api/v1/group-report") return GROUP;
   return undefined;

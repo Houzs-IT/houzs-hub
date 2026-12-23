@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bot, Copy, RefreshCw } from "lucide-react";
+import AiApprovals from "./AiApprovals";
 import AiBriefCard from "./AiBriefCard";
 import AdminView from "./AdminView";
+import AiActionSwitches from "./AiActionSwitches";
+import SwitchHistory from "./SwitchHistory";
 import { Button, Section, cn, hub, when } from "./connector-kit";
 import type { Overview } from "./connector-kit";
 
@@ -99,6 +102,7 @@ export default function AiConnectorPage() {
     }
   };
 
+  const isAdminLayout = Boolean(me?.isAdmin && ov?.actions);
   return (
     // Layout's <main> is overflow-hidden, so the page scrolls inside itself (h-full overflow-auto).
     // relative: keeps the absolute sr-only label inside instead of stretching the document.
@@ -111,7 +115,7 @@ export default function AiConnectorPage() {
           </div>
           <div>
             <h1 className="text-xl font-semibold text-ink">AI Connector</h1>
-            <p className="text-sm text-ink-subtle">Ask Claude or ChatGPT about the hub, with only what your own login can see. It changes tickets only if your admin turned AI actions on, and only after you confirm.</p>
+            <p className="text-sm text-ink-subtle">Ask Claude or ChatGPT about the hub, with only what your own login can see. It changes things only if your admin turned AI actions on, only what your own login may change, and only after you confirm. High-risk changes are never done from the chat: they wait here for your Approve.</p>
           </div>
         </div>
         <Button variant="secondary" icon={<RefreshCw size={14} />} onClick={reload}>
@@ -125,6 +129,15 @@ export default function AiConnectorPage() {
         </div>
       )}
       {!me && !err && <p className="text-sm text-ink-subtle">Loading…</p>}
+
+      {/* The AI Connector layout every system shares: docs/ai-connector-page-spec.md */}
+      {isAdminLayout && ov?.actions && (
+        <>
+          <AiActionSwitches a={ov.actions} reload={reload} />
+          <AiApprovals key={tick} showEmpty />
+          <SwitchHistory key={`history-${tick}`} />
+        </>
+      )}
 
       {me && (
         <Section title="Your connector address" sub={me.allowed ? "Paste it into your AI app (steps below)." : "AI Connector is not turned on for you yet."}>
@@ -141,6 +154,8 @@ export default function AiConnectorPage() {
           </div>
         </Section>
       )}
+
+      {me && !isAdminLayout && <AiApprovals key={tick} />}
 
       {me?.allowed && <AiBriefCard />}
 

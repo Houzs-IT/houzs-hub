@@ -1,42 +1,7 @@
 import { useState } from "react";
 import { Button, CARD, Empty, Section, TD, TH, cn, hub, when } from "./connector-kit";
-import type { ActionsState, Overview } from "./connector-kit";
+import type { Overview } from "./connector-kit";
 import LeakCheck from "./LeakCheck";
-
-// All OFF until an admin turns them on; the person confirms each change in their AI app.
-function Toggle({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className={cn("flex items-start gap-3 px-4 py-3 sm:px-5", disabled ? "opacity-60" : "cursor-pointer")}>
-      <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
-      <span className="min-w-0">
-        <span className="block text-sm font-medium text-ink">{label}</span>
-        {hint && <span className="block text-body text-ink-subtle">{hint}</span>}
-      </span>
-    </label>
-  );
-}
-
-function ActionSwitches({ a, busy, onSet }: { a: ActionsState; busy: string | null; onSet: (key: string, enabled: boolean) => void }) {
-  return (
-    <Section
-      title="AI actions"
-      sub={`Off by default. Each change is shown to the person first and needs their yes; one confirmation does one change, valid ${a.confirmMinutes} minutes. At most ${a.perDay} confirmed actions per person a day. Every action is in the lookups list below and on the ticket's timeline.`}
-    >
-      <div className="divide-y divide-line">
-        <Toggle
-          label="Allow AI actions"
-          hint="The main switch. While it is off, none of the actions below can run."
-          checked={a.enabled}
-          disabled={busy !== null}
-          onChange={(v) => onSet("actions_enabled", v)}
-        />
-        {a.list.map((x) => (
-          <Toggle key={x.key} label={x.label} hint={a.enabled ? "Needs the IT tickets permission, like the same button in the hub." : "Works only while Allow AI actions is on."} checked={x.enabled} disabled={busy !== null} onChange={(v) => onSet(x.key, v)} />
-        ))}
-      </div>
-    </Section>
-  );
-}
 
 export default function AdminView({ ov, reload }: { ov: Overview; reload: () => void }) {
   const [pick, setPick] = useState("");
@@ -78,11 +43,10 @@ export default function AdminView({ ov, reload }: { ov: Overview; reload: () => 
       {ov.limits && (
         <p className="text-xs text-ink-subtle">
           Limits per person: {ov.limits.perMinute} lookups a minute and {ov.limits.perDay} a day (the leak check is not counted). Excel exports: up to{" "}
-          {ov.limits.exportRows.toLocaleString()} rows, download link valid {ov.limits.exportLinkMinutes} minutes.
+          {ov.limits.exportRows.toLocaleString()} rows, sent as the file itself in the reply (no download link).
         </p>
       )}
 
-      {ov.actions && <ActionSwitches a={ov.actions} busy={busy} onSet={(key, enabled) => act(`sw:${key}`, () => hub.post("/admin/actions", { key, enabled }))} />}
 
       <Section title="Waiting for your approval" sub="Staff who pressed Request access.">
         {ov.requests.length === 0 ? (

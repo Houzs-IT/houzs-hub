@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HELP_SHOTS } from "../src/services/mcp/howto/help-shots-data.ts";
-import { annotatedHtml, ANNOTATED_CSP, livePage, mayUse, noPermissionText, resolveShot, SHOW_ME_TOOL, showMeContent, showMeText, TEST_DATA_NOTE } from "../src/services/mcp/show-me.ts";
+import { annotatedHtml, livePage, mayUse, noPermissionText, resolveShot, SHOW_ME_TOOL, showMeContent, showMeText, TEST_DATA_NOTE } from "../src/services/mcp/show-me.ts";
 import { HOWTO_GUIDES } from "../src/services/mcp/howto/index.ts";
 import { SCREENS } from "../src/services/mcp/howto/screens.ts";
 import { TOOL_NEEDS } from "../src/services/mcp/visibility.ts";
@@ -87,39 +87,45 @@ test("RBAC: no picture of a page or button the person may not use", () => {
   assert.equal(mayUse(del, { perms: ["it", "delete_tickets"] }), true);
   const charge = resolveShot({ path: "/billing?tab=register", label: "Add charge" });
   assert.equal(mayUse(charge, { perms: ["billing_view"] }), false);
-  assert.equal(mayUse(resolveShot({ label: "Book a room" }), { perms: [] }), true);
+  assert.equal(mayUse(resolveShot({ label: "Book a meeting room" }), { perms: [] }), true);
   assert.match(noPermissionText(pick).note, /don't have permission/);
 });
 
-test("answer: the plain WebP image (never SVG), red-box coordinates, the 15-minute link, the live-page link", () => {
+test("answer: the plain WebP image (never SVG), red-box coordinates, the annotated page attached, the live-page link", () => {
   const hit = resolveShot({ label: "Pick up" });
-  const text = showMeText(hit, O, `${O}/api/mcp/shot/abc`);
-  const content = showMeContent(text, "UklGRg==");
+  const text = showMeText(hit, O, true);
+  const content = showMeContent(hit, text, "UklGRg==", "<p>annotated</p>");
   assert.equal(content[0].type, "text");
   assert.equal(content[1].type, "image");
   assert.equal(content[1].mimeType, "image/webp");
   assert.ok(!content.some((c) => c.type === "image" && /svg/i.test(c.mimeType)));
   const j = JSON.parse(content[0].text);
   assert.deepEqual(j.redBox, { x: hit.box[0], y: hit.box[1], width: hit.box[2], height: hit.box[3], screenshotWidth: 1280, screenshotHeight: 800 });
-  assert.equal(j.expires, "15 minutes");
+  assert.equal(j.annotatedFile, "Pick-up-annotated.html");
+  assert.equal(content[2].type, "resource");
+  assert.equal(content[2].resource.mimeType, "text/html");
+  assert.equal(content[2].resource.uri, "houzs-hub-file://screenshot/tickets-selected-DA-0042/Pick-up-annotated.html");
+  assert.equal(Buffer.from(content[2].resource.blob, "base64").toString("utf8"), "<p>annotated</p>");
+  assert.doesNotMatch(JSON.stringify(content), /\/api\/mcp\/(shot|export)|expires|annotatedImage/);
+  assert.doesNotMatch(content[2].resource.uri + j.annotatedFile, /%/);
   assert.equal(j.openThePage, `${O}/tickets?highlight=Pick%20up`, "the demo ticket is not linked");
   assert.equal(j.note, TEST_DATA_NOTE);
-  assert.equal(JSON.parse(showMeContent(showMeText(hit, O, null), "A")[0].text).expires, undefined);
+  const plainOnly = showMeContent(hit, showMeText(hit, O, false), "A", null);
+  assert.equal(plainOnly.length, 2);
+  assert.equal(JSON.parse(plainOnly[0].text).annotatedFile, undefined);
   assert.equal(livePage("/billing?tab=register&selected=X"), "/billing?tab=register");
 });
 
-test("annotated page: no SVG, no script, escaped caption, box in percent; strict CSP", () => {
+test("annotated page: no SVG, no script, escaped caption, box in percent", () => {
   const hit = resolveShot({ label: "Pick up" });
   const html = annotatedHtml(hit, "UklGRg==", 'Press "<b>x</b>"');
   assert.doesNotMatch(html, /<svg|<script|javascript:/i);
   assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
   assert.match(html, /left:\d+(\.\d+)?%;top:\d+(\.\d+)?%/);
   assert.match(html, /data:image\/webp;base64,UklGRg==/);
-  assert.match(ANNOTATED_CSP, /default-src 'none'/);
-  assert.doesNotMatch(ANNOTATED_CSP, /script-src/);
 });
 
-test("wiring: listed for everyone, read-only; the route sends showMeContent and serves the link with the CSP", () => {
+test("wiring: listed for everyone, read-only; the tool sends showMeContent and no link route exists", () => {
   assert.equal(TOOL_NEEDS.show_me, null);
   assert.equal(SHOW_ME_TOOL.annotations.readOnlyHint, true);
   const mcp = readdirSync(join(here, "../src/routes/mcp/connector")).map((part) => readFileSync(join(here, "../src/routes/mcp/connector", part), "utf8")).join("\n");
@@ -127,6 +133,7 @@ test("wiring: listed for everyone, read-only; the route sends showMeContent and 
   assert.match(fn, /showMeContent\(/);
   assert.match(fn, /mayUse\(hit, id\.user\)/);
   assert.doesNotMatch(fn, /svg/i);
-  assert.match(mcp, /app\.get\("\/shot\/:token"[\s\S]*Content-Security-Policy": ANNOTATED_CSP/);
+  assert.doesNotMatch(mcp, /app\.get\("\/(shot|export)\/:token"/);
+  assert.doesNotMatch(mcp, /mcp-exports|EXPORT_TTL|FILES\.put/);
   assert.match(mcp, /if \(name === "show_me"\) return showMeTool/);
 });

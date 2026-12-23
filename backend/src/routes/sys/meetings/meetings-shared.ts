@@ -47,7 +47,7 @@ export async function loadActorKey(c: RouteContext, db: DB): Promise<string> {
   if (externalId === "guest" || externalId === "system") throw new MeetingInputError("This call needs a signed-in person.");
   const name = readHeader(c, "X-Person-Name") || `User ${externalId}`;
   const email = readHeader(c, "X-Person-Email") || null;
-  const key = personKey(system, externalId, email);
+  const key = personKey(system, externalId);
   await db.execute(sql`INSERT INTO meeting_people (system_code, external_id, person_key, name, email, company, department, active, synced_at)
     VALUES (${system}, ${externalId}, ${key}, ${name}, ${email}, ${readHeader(c, "X-Person-Company")}, ${readHeader(c, "X-Person-Department")}, true, now())
     ON CONFLICT (system_code, external_id) DO UPDATE SET person_key = EXCLUDED.person_key, name = EXCLUDED.name, email = EXCLUDED.email,

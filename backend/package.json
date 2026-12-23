@@ -7,6 +7,7 @@
     "deploy": "npm run typecheck && wrangler deploy",
     "typecheck": "tsc --noEmit -p .",
     "db:migrate": "node scripts/migrate.mjs",
+    "db:post-deploy": "node scripts/post-deploy.mjs",
     "db:local": "node scripts/local-db.mjs",
     "key:issue": "node scripts/issue-api-key.mjs",
     "user:set": "node scripts/set-password.mjs",
@@ -15,6 +16,7 @@
   "dependencies": {
     "drizzle-orm": "^0.45.2",
     "hono": "^4.12.14",
+    "pdf-lib": "^1.17.1",
     "postgres": "^3.4.9"
   },
   "devDependencies": {

@@ -1,5 +1,5 @@
-import { and, asc, count, desc, eq, inArray, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
-import { Hono } from "hono";
+import { and, asc, count, desc, eq, inArray, ilike, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { Hono, type Context } from "hono";
 import { schema, type DB } from "../../../db/client";
 import {
   TICKET_PRIORITIES,
@@ -25,6 +25,7 @@ import {
 } from "../../../services/tickets";
 import { buildReport, type ReportRange } from "../../../services/report";
 import { cutSnippet } from "../../../services/search-snippet";
+import { audit, auditMany, type AuditEntry } from "../../../services/audit";
 import type { DevApp } from "../../../types";
 import { countUnread } from "../notifications";
 
@@ -103,8 +104,6 @@ const PRIORITY_RANK = sql`CASE ${ticketsTable.priority} WHEN 'high' THEN 0 WHEN 
 const STATUS_RANK = sql`CASE ${ticketsTable.status} WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'on_hold' THEN 2
   WHEN 'testing' THEN 3 WHEN 'waiting_reporter' THEN 4 WHEN 'resolved' THEN 5 WHEN 'closed' THEN 6 ELSE 7 END`;
 
-const REPLIED_FIRST = sql`CASE WHEN ${ticketsTable.lastPublicActor} = 'reporter' AND ${ticketsTable.status} <> 'open' THEN 0 ELSE 1 END`;
-
 function orderFor(sort: string | undefined, dir: string | undefined, searchText = "") {
   const direction = dir === "asc" ? asc : desc;
   switch (sort) {
@@ -114,8 +113,6 @@ function orderFor(sort: string | undefined, dir: string | undefined, searchText 
       return [direction(PRIORITY_RANK), desc(ticketsTable.updatedAt)];
     case "status":
       return [direction(STATUS_RANK), desc(ticketsTable.updatedAt)];
-    case "queue":
-      return [asc(STATUS_RANK), asc(REPLIED_FIRST), asc(PRIORITY_RANK), asc(ticketsTable.createdAt), asc(ticketsTable.id)];
     // ponytail: no (system_code, id) index; fine while filters keep the set small.
     case "key":
       return [direction(ticketsTable.systemCode), direction(ticketsTable.id)];
@@ -143,7 +140,7 @@ tickets.get("/tickets", async (c) => {
   const searchText = query.q?.trim() ?? "";
   const hasSnippets = query.snippets === "1" && searchText !== "";
 
-  const [rows, [total], statusRows] = await Promise.all([
+  const [rows, [total]] = await Promise.all([
     db
       .select({
         code: ticketsTable.code,
@@ -169,13 +166,10 @@ tickets.get("/tickets", async (c) => {
       .limit(pageSize)
       .offset((page - 1) * pageSize),
     db.select({ n: count() }).from(ticketsTable).where(where),
-    query.counts === "1"
-      ? db.select({ status: ticketsTable.status, n: count() }).from(ticketsTable).where(filterWhere(query, c.get("user"), false)).groupBy(ticketsTable.status)
-      : null,
   ]);
 
   const listed = hasSnippets ? rows.map(({ matched_text: text, ...ticket }) => ({ ...ticket, snippet: cutSnippet(text ?? null, searchText) })) : rows;
-  return c.json({ tickets: listed, total: total?.n ?? 0, page, page_size: pageSize, ...(statusRows ? { status_counts: Object.fromEntries(statusRows.map((row) => [row.status, row.n])) } : {}) });
+  return c.json({ tickets: listed, total: total?.n ?? 0, page, page_size: pageSize });
 });
 
 tickets.get("/tickets/stats", async (c) => {
@@ -229,6 +223,7 @@ tickets.post("/tickets", async (c) => {
     fields,
     files,
   });
+  await audit(c, { entity: "ticket", entityId: ticket.code, action: "create", after: auditedTicket(ticket), note: files.length ? `${files.length} file(s)` : null });
   c.executionCtx.waitUntil(announceNewTicket(c.env, ticket));
   return c.json({ code: ticket.code }, 201);
 });
@@ -315,6 +310,11 @@ tickets.get("/tickets/digest", async (c) => {
   });
 });
 
+const auditedTicket = (ticket: Ticket) => {
+  const { lastPublicActivityAt, lastPublicActor, reporterSeenAt, boardRank, userAgent, ...kept } = ticket;
+  return kept;
+};
+
 async function findTicket(db: DB, code: string) {
   const [row] = await db.select().from(ticketsTable).where(eq(ticketsTable.code, code)).limit(1);
   return row ?? null;
@@ -357,11 +357,14 @@ type Changes = {
 // Status and assignee changes are public timeline events; priority, type and module stay internal.
 // ponytail: the events insert and the ticket update are two statements without a
 // transaction; wrap them in db.transaction if a half-applied change is ever seen.
-async function applyChanges(db: DB, ticket: Ticket, me: User, changes: Changes, at: string) {
+async function applyChanges(c: Context<DevApp>, db: DB, ticket: Ticket, actor: User, changes: Changes, at: string) {
   const patch: Partial<Ticket> = {};
+  const auditEntries: AuditEntry[] = [];
+  const auditChange = (action: string, before: Record<string, unknown>, after: Record<string, unknown>) =>
+    auditEntries.push({ entity: "ticket", entityId: ticket.code, action, before, after });
   const events: (typeof schema.ticketEvents.$inferInsert)[] = [];
   const event = (kind: "assign" | "status" | "priority" | "type" | "module", visibility: "public" | "internal", fromValue: string | null, toValue: string | null) =>
-    events.push({ ticketId: ticket.id, kind, visibility, authorKind: "developer", authorName: me.name, userId: me.id, fromValue, toValue, createdAt: at });
+    events.push({ ticketId: ticket.id, kind, visibility, authorKind: "developer", authorName: actor.name, userId: actor.id, fromValue, toValue, createdAt: at });
   let publicTouch = false;
 
   if (changes.assigneeId !== undefined && changes.assigneeId !== ticket.assigneeId) {
@@ -371,6 +374,11 @@ async function applyChanges(db: DB, ticket: Ticket, me: User, changes: Changes, 
     );
     if (changes.assigneeId !== null && !names.has(changes.assigneeId)) throw new InputError("Unknown user");
     event("assign", "public", ticket.assigneeId ? (names.get(ticket.assigneeId) ?? null) : null, changes.assigneeId ? names.get(changes.assigneeId)! : null);
+    auditChange(
+      "assign",
+      { assigneeId: ticket.assigneeId, assignee: ticket.assigneeId ? (names.get(ticket.assigneeId) ?? null) : null },
+      { assigneeId: changes.assigneeId, assignee: changes.assigneeId ? (names.get(changes.assigneeId) ?? null) : null },
+    );
     patch.assigneeId = changes.assigneeId;
     if (changes.assigneeId !== null && !ticket.pickedUpAt) patch.pickedUpAt = at;
     publicTouch = true;
@@ -378,6 +386,7 @@ async function applyChanges(db: DB, ticket: Ticket, me: User, changes: Changes, 
 
   if (changes.status && changes.status !== ticket.status) {
     event("status", "public", ticket.status, changes.status);
+    auditChange("status", { status: ticket.status }, { status: changes.status });
     patch.status = changes.status;
     patch.resolvedAt = changes.status === "resolved" ? at : changes.status === "closed" ? ticket.resolvedAt : null;
     patch.closedAt = changes.status === "closed" || changes.status === "rejected" ? at : null;
@@ -390,12 +399,14 @@ async function applyChanges(db: DB, ticket: Ticket, me: User, changes: Changes, 
     const next = changes[field];
     if (next && next !== ticket[field]) {
       event(field, "internal", ticket[field], next);
+      auditChange("update", { [field]: ticket[field] }, { [field]: next });
       (patch as Record<string, unknown>)[field] = next;
     }
   }
 
   if (changes.module !== undefined && changes.module !== ticket.module) {
     event("module", "internal", ticket.module, changes.module);
+    auditChange("update", { module: ticket.module }, { module: changes.module });
     patch.module = changes.module;
   }
 
@@ -408,6 +419,7 @@ async function applyChanges(db: DB, ticket: Ticket, me: User, changes: Changes, 
     patch.updatedAt = at;
     await db.update(ticketsTable).set(patch).where(eq(ticketsTable.id, ticket.id));
   }
+  if (auditEntries.length) await auditMany(c, auditEntries, db);
 }
 
 function parseChanges(fields: Record<string, string | undefined>): Changes {
@@ -436,6 +448,7 @@ tickets.post("/tickets/:code/pickup", async (c) => {
     return c.json({ error: "Ticket is closed" }, 409);
   }
   await applyChanges(
+    c,
     db,
     ticket,
     me,
@@ -452,7 +465,7 @@ tickets.patch("/tickets/:code", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(body)) fields[key] = value === null ? "null" : String(value);
-  await applyChanges(db, ticket, c.get("user"), parseChanges(fields), nowIso());
+  await applyChanges(c, db, ticket, c.get("user"), parseChanges(fields), nowIso());
   return c.json({ ok: true });
 });
 
@@ -480,6 +493,7 @@ tickets.delete("/tickets/:code", need("delete_tickets"), async (c) => {
     .from(schema.ticketAttachments)
     .where(eq(schema.ticketAttachments.ticketId, ticket.id));
   await db.delete(ticketsTable).where(eq(ticketsTable.id, ticket.id));
+  await audit(c, { entity: "ticket", entityId: ticket.code, action: "delete", before: auditedTicket(ticket), note: files.length ? `${files.length} file(s) removed` : null });
   if (files.length) await c.env.FILES.delete(files.map((f) => f.key));
   return c.json({ ok: true });
 });
@@ -508,6 +522,12 @@ tickets.post("/tickets/:code/comments", async (c) => {
     at,
   });
   await saveAttachments(c.env, db, ticket, commentEvent.id, files);
+  await audit(c, {
+    entity: "ticket",
+    entityId: ticket.code,
+    action: "comment_add",
+    after: { commentId: commentEvent.id, visibility, body, files: files.map((file) => file.name) },
+  });
 
   if (visibility === "public") {
     await db
@@ -521,7 +541,7 @@ tickets.post("/tickets/:code/comments", async (c) => {
   const changes = parseChanges({ status: fields.status });
   if (changes.status) {
     const fresh = (await findTicket(db, ticket.code))!;
-    await applyChanges(db, fresh, me, changes, at);
+    await applyChanges(c, db, fresh, me, changes, at);
   }
   return c.json({ ok: true, event_id: commentEvent.id }, 201);
 });
@@ -555,6 +575,7 @@ tickets.patch("/tickets/:code/comments/:id", async (c) => {
   }
   const at = nowIso();
   await db.update(schema.ticketEvents).set({ body, editedAt: at }).where(eq(schema.ticketEvents.id, comment.id));
+  await audit(c, { entity: "ticket", entityId: c.req.param("code"), action: "comment_edit", before: { commentId: comment.id, body: comment.body }, after: { commentId: comment.id, body } });
   await db.update(ticketsTable).set({ updatedAt: at }).where(eq(ticketsTable.id, comment.ticketId));
   return c.json({ ok: true });
 });
@@ -573,6 +594,12 @@ tickets.delete("/tickets/:code/comments/:id", async (c) => {
     .from(schema.ticketAttachments)
     .where(eq(schema.ticketAttachments.eventId, comment.id));
   await db.delete(schema.ticketEvents).where(eq(schema.ticketEvents.id, comment.id));
+  await audit(c, {
+    entity: "ticket",
+    entityId: c.req.param("code"),
+    action: "comment_delete",
+    before: { commentId: comment.id, visibility: comment.visibility, author: comment.authorName, body: comment.body, writtenAt: comment.createdAt },
+  });
   await db.update(ticketsTable).set({ updatedAt: nowIso() }).where(eq(ticketsTable.id, comment.ticketId));
   if (files.length) await c.env.FILES.delete(files.map((f) => f.key));
   return c.json({ ok: true });

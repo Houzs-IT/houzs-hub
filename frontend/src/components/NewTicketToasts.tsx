@@ -1,11 +1,8 @@
 import { Inbox, X } from "lucide-react";
-import { AnimatePresence } from "motion/react";
-import * as m from "motion/react-m";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type TicketRow } from "../api/client";
 import { PRIORITY_LABEL } from "../lib/labels";
-import { TOAST_MOTION } from "../lib/motion-presets";
 import { playSound } from "../lib/sound";
 import { usePoll } from "../lib/use-poll";
 import { PriorityIcon, SystemTag } from "./Bits";
@@ -104,7 +101,6 @@ export default function NewTicketToasts() {
 
   return (
     <div className="fixed bottom-4 right-4 z-50 flex w-[360px] max-w-[calc(100vw-32px)] flex-col gap-3 max-sm:[&>*:nth-child(n+2)]:hidden" aria-live="polite">
-      <AnimatePresence>
       {toasts.map((ticket) => (
         <Toast
           key={ticket.code}
@@ -117,7 +113,6 @@ export default function NewTicketToasts() {
           }}
         />
       ))}
-      </AnimatePresence>
     </div>
   );
 }
@@ -137,8 +132,7 @@ function Toast({ ticket, systemName, onClose, onView }: ToastProps) {
   }, [isHovered]);
 
   return (
-    <m.div
-      {...TOAST_MOTION}
+    <div
       className="card p-4"
       role="status"
       onMouseEnter={() => setIsHovered(true)}
@@ -177,6 +171,6 @@ function Toast({ ticket, systemName, onClose, onView }: ToastProps) {
           View ticket
         </button>
       </div>
-    </m.div>
+    </div>
   );
 }

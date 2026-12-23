@@ -26,10 +26,9 @@ export default function AccountPage() {
   const { me, setMe } = useHub();
   const hasNotifications = !!me.perms?.includes("it") && !!me.perms.includes("notifications");
   const [name, setName] = useState(me.name);
-  const [email, setEmail] = useState(me.email ?? "");
   const [nameMsg, setNameMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [savingName, setSavingName] = useState(false);
-  const dirty = name.trim() !== me.name || email.trim().toLowerCase() !== (me.email ?? "");
+  const dirty = name.trim() !== me.name;
   const [changed, setChanged] = useState(false);
   const [sound, setSound] = useState<SoundChoice>(loadSound);
   const [customSoundName, setCustomSoundName] = useState(loadCustomSoundName);
@@ -88,10 +87,9 @@ export default function AccountPage() {
     event.preventDefault();
     setSavingName(true);
     try {
-      const updated = await api<{ user: User }>("/me", json("PATCH", { name, email }));
+      const updated = await api<{ user: User }>("/me", json("PATCH", { name }));
       setMe(updated.user);
       setName(updated.user.name);
-      setEmail(updated.user.email ?? "");
       setNameMsg({ ok: true, text: "Profile saved." });
     } catch (err) {
       setNameMsg({ ok: false, text: (err as Error).message });
@@ -123,18 +121,10 @@ export default function AccountPage() {
             </label>
             <p className="mt-1 text-label text-ink-subtle">Shown on tickets, comments and the assignee list.</p>
             <label className="mt-3 block">
-              <span className="text-meta font-semibold text-ink-subtle">Email (optional)</span>
-              <input
-                className="input mt-1 w-full"
-                type="email"
-                value={email}
-                onChange={(event) => {
-                  setEmail(event.target.value);
-                  setNameMsg(null);
-                }}
-              />
+              <span className="text-meta font-semibold text-ink-subtle">Email</span>
+              <input className="input mt-1 w-full" type="email" value={me.email ?? ""} placeholder="Not set" readOnly disabled />
             </label>
-            <p className="mt-1 text-label text-ink-subtle">You can also sign in with it. Leave empty to remove it.</p>
+            <p className="mt-1 text-label text-ink-subtle">You can also sign in with it. Only an IT admin can change it, on the Users page.</p>
             <button className="btn-primary mt-3" disabled={savingName || !name.trim() || !dirty}>
               {savingName ? "Saving..." : "Save"}
             </button>

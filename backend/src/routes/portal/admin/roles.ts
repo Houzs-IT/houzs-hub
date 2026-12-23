@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { PERMISSIONS, joinPerms, parsePerms } from "../../../services/perms";
 import { need } from "../../../middleware/dev-auth";
 import type { DevApp } from "../../../types";
+import { audit } from "../../../services/audit";
 import { BUILT_IN, LOCKOUT, isUniqueViolation, lockout, rolesTable, userRolesTable } from "./admin-shared";
 
 const roles = new Hono<DevApp>();
@@ -51,6 +52,7 @@ roles.post("/roles", need("roles"), async (c) => {
     if (isUniqueViolation(error)) return c.json({ error: "A role with that name already exists" }, 409);
     throw error;
   }
+  await audit(c, { entity: "role", entityId: key, action: "create", after: { key, name, permissions: parsePerms(permissions) } });
   return c.json({ key }, 201);
 });
 
@@ -73,9 +75,19 @@ roles.patch("/roles/:key", need("roles"), async (c) => {
     return c.json({ error: LOCKOUT }, 400);
   }
 
+  const [before] = await db.select().from(rolesTable).where(eq(rolesTable.key, key));
   try {
-    const [row] = await db.update(rolesTable).set(set).where(eq(rolesTable.key, key)).returning({ key: rolesTable.key });
+    const [row] = await db.update(rolesTable).set(set).where(eq(rolesTable.key, key)).returning();
     if (!row) return c.json({ error: "Role not found" }, 404);
+    if (before) {
+      await audit(c, {
+        entity: "role",
+        entityId: key,
+        action: set.permissions !== undefined ? "permission_change" : "update",
+        before: { name: before.name, permissions: parsePerms(before.permissions) },
+        after: { name: row.name, permissions: parsePerms(row.permissions) },
+      });
+    }
   } catch (error) {
     if (isUniqueViolation(error)) return c.json({ error: "A role with that name already exists" }, 409);
     throw error;
@@ -89,8 +101,9 @@ roles.delete("/roles/:key", need("roles"), async (c) => {
   if (BUILT_IN.has(key)) return c.json({ error: "Admin and Developer are built in and cannot be deleted" }, 400);
   const [{ userCount }] = await db.select({ userCount: count() }).from(userRolesTable).where(eq(userRolesTable.roleKey, key));
   if (userCount) return c.json({ error: `Move its ${userCount} user(s) to another role first` }, 400);
-  const [row] = await db.delete(rolesTable).where(eq(rolesTable.key, key)).returning({ key: rolesTable.key });
+  const [row] = await db.delete(rolesTable).where(eq(rolesTable.key, key)).returning();
   if (!row) return c.json({ error: "Role not found" }, 404);
+  await audit(c, { entity: "role", entityId: key, action: "delete", before: { key, name: row.name, permissions: parsePerms(row.permissions) } });
   return c.json({ ok: true });
 });
 

@@ -18,6 +18,7 @@ export type HoverSlot = { dayIndex: number; minute: number } | null;
 
 type UseTimeGridDragParams = {
   days: number[];
+  meetings: Meeting[];
   columnRoomIds?: (number | null)[];
   now: number;
   canChange: (meeting: Meeting) => boolean;
@@ -29,6 +30,7 @@ type UseTimeGridDragParams = {
 type UseTimeGridDragResult = {
   drag: TimeGridDrag;
   hoverSlot: HoverSlot;
+  quickBookSlot: (dayIndex: number, minute: number) => { start: number; end: number };
   columnRefs: MutableRefObject<(HTMLDivElement | null)[]>;
   clearHover: () => void;
   trackHover: (event: RPointerEvent<HTMLDivElement>, dayIndex: number) => void;
@@ -44,7 +46,7 @@ function slotMinuteAt(column: HTMLElement, clientY: number): number {
   return Math.min(Math.max(GRID_FROM * 60, Math.floor(rawMinute / HOVER_SLOT_MINUTES) * HOVER_SLOT_MINUTES), GRID_TO * 60 - 60);
 }
 
-export function useTimeGridDrag({ days, columnRoomIds, now, canChange, onCreate, onMove, onOpen }: UseTimeGridDragParams): UseTimeGridDragResult {
+export function useTimeGridDrag({ days, meetings, columnRoomIds, now, canChange, onCreate, onMove, onOpen }: UseTimeGridDragParams): UseTimeGridDragResult {
   const columnRefs = useRef<(HTMLDivElement | null)[]>([]);
   const removeActiveListeners = useRef<(() => void) | null>(null);
   const [drag, setDrag] = useState<TimeGridDrag>(null);
@@ -57,6 +59,13 @@ export function useTimeGridDrag({ days, columnRoomIds, now, canChange, onCreate,
     const rect = column.getBoundingClientRect();
     return clientX >= rect.left && clientX < rect.right;
   });
+  const quickBookSlot = (dayIndex: number, minute: number): { start: number; end: number } => {
+    const slotStart = atHour(days[dayIndex], 0) + minute * MIN;
+    const columnMeetings = columnRoomIds ? meetings.filter((meeting) => (meeting.roomId ?? null) === columnRoomIds[dayIndex]) : meetings;
+    const start = columnMeetings.reduce((latest, meeting) => (ms(meeting.start) <= slotStart && ms(meeting.end) > latest ? ms(meeting.end) : latest), slotStart);
+    const end = columnMeetings.reduce((earliest, meeting) => { const meetingStart = ms(meeting.start); return meetingStart > start && meetingStart < earliest ? meetingStart : earliest; }, start + HOUR);
+    return { start, end };
+  };
   const clearHover = (): void => setHoverSlot(null);
   const trackHover = (event: RPointerEvent<HTMLDivElement>, dayIndex: number): void => {
     const minute = slotMinuteAt(event.currentTarget, event.clientY);
@@ -86,7 +95,7 @@ export function useTimeGridDrag({ days, columnRoomIds, now, canChange, onCreate,
     const column = event.currentTarget;
     const startY = event.clientY;
     const columnRoomId = columnRoomIds?.[dayIndex];
-    const bookTappedHour = (): void => { const slotStart = atHour(days[dayIndex], 0) + slotMinuteAt(column, startY) * MIN; onCreate(slotStart, slotStart + HOUR, columnRoomId); };
+    const bookTappedHour = (): void => { const slot = quickBookSlot(dayIndex, slotMinuteAt(column, startY)); onCreate(slot.start, slot.end, columnRoomId); };
     if (event.pointerType === "touch") {
       // On a phone a drag scrolls the page; a tap books an hour.
       listenUntilRelease(null, (upEvent) => { if (Math.abs(upEvent.clientY - startY) < TAP_SLOP_PX) bookTappedHour(); });
@@ -146,5 +155,5 @@ export function useTimeGridDrag({ days, columnRoomIds, now, canChange, onCreate,
     });
   };
 
-  return { drag, hoverSlot, columnRefs, clearHover, trackHover, startCreateDrag, startMeetingDrag };
+  return { drag, hoverSlot, quickBookSlot, columnRefs, clearHover, trackHover, startCreateDrag, startMeetingDrag };
 }

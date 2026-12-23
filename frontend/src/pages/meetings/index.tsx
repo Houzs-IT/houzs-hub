@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { PHONE_QUERY, useIsDesktop } from "../../lib/use-is-desktop";
-import { api, cn, openLoadedTab, TabStrip, useMediaQuery } from "./kit";
+import { api, cn, openMeetingFile, TabStrip, useMediaQuery } from "./kit";
 import {
   DAY, GRID_TO, HOUR, MIN, MONTH_NAMES, addDays, atHour, draftFrom, emptyDraft, fmtDay, ms, nextStart, peopleOf, startOfDay, startOfWeek,
   meetingColor, type ColorBy, type Draft, type Meeting, type Room, bestRoom } from "./meetings";
-import { ListView, MiniMonth, MonthView, RoomWeek, RoomsTimeline, TimeGrid, buildRoomColumns } from "./MeetingsCalendar";
+import { ListView, MiniMonth, MonthView, RoomsTimeline, TimeGrid, buildRoomColumns } from "./MeetingsCalendar";
+import { RoomWeek } from "./RoomWeek";
 import { BTN, ConflictDialog, MeetingDetail, MeetingEditor, PRI, QuickBook, ScopeQuestion } from "./MeetingsDialogs";
 import { EmailPage, LinkDialog, LinksPage, LogPage, MyMeetings, RoomDialog, RoomsPage, roomForm } from "./MeetingsAdmin";
 import { CalendarFilters } from "./CalendarFilters";
@@ -136,7 +137,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
           {!hasLoadedCalendar && !calError && <div className="px-4 py-1.5 text-meta text-ink-muted" role="status">Loading meetings...</div>}
           <div className="flex min-h-0 flex-1">
             <aside /* ds-allow-hardcode */ className={cn("hidden w-[248px] flex-none flex-col gap-3.5 overflow-auto [scrollbar-width:thin] border-r border-border bg-surface p-3.5", isPanelOpen && "lg:flex")}>
-              <button type="button" onClick={startNewBooking} className={cn(PRI, "w-full shrink-0 justify-center")}>+ Book a room
+              <button type="button" onClick={startNewBooking} className={cn(PRI, "w-full shrink-0 justify-center")}>+ Book a meeting room
               </button>
               <MiniMonth anchor={anchor} week={view === "week" || view === "workweek"} onPick={setAnchor} />
               {filterSections}
@@ -144,11 +145,9 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
             </aside>
             <CalendarFilterSheet isShown={isFilterSheetShown} onClose={() => setIsFiltersOpen(false)} query={query} onQueryChange={handleQueryChange}>{filterSections}</CalendarFilterSheet>
             <section className="flex min-w-0 flex-1 flex-col bg-surface" aria-label="Calendar">
-              {view === "week" && <RoomWeek {...cal} rooms={rooms.filter((room) => roomFilter[room.id] !== false)} days={days} onCreate={(day, roomId) => {
-                let start = nextStart(Date.now(), day);
-                while (roomId !== null && start < atHour(day, GRID_TO - 1) && busyRoomsFor(newDraft(start, start + HOUR, roomId)).has(roomId)) start += 30 * MIN;
-                setQuick(newDraft(start, start + HOUR, roomId));
-              }} />}
+              {view === "week" && <RoomWeek {...cal} rooms={rooms.filter((room) => roomFilter[room.id] !== false)} days={days} me={me} canChange={canChange}
+                onCreate={(s, e, roomId) => setQuick(newDraft(s, e, roomId))}
+                onMove={(m, s, e) => void save({ ...draftFrom(m), start: s, end: e }, false)} />}
               {(view === "day" || view === "workweek") && (
                 <TimeGrid {...cal} days={days} me={me} canChange={canChange}
                   roomColumns={view === "day" && !isPhone ? buildRoomColumns(rooms.filter((room) => roomFilter[room.id] !== false), shown, days) : undefined}
@@ -160,7 +159,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
               {view === "list" && <ListView {...cal} query={query} me={me} />}
             </section>
           </div>
-          <button type="button" onClick={startNewBooking} className={cn(PRI, "fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-4 z-30 min-h-12 shadow-lg lg:hidden")}>+ Book a room</button>
+          <button type="button" onClick={startNewBooking} className={cn(PRI, "fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-4 z-30 min-h-12 shadow-lg lg:hidden")}>+ Book a meeting room</button>
         </div>
       )}
       {tab !== "calendar" && (
@@ -182,7 +181,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
       {detail && (
         <MeetingDetail m={detail.m} rooms={rooms} people={people} me={me} x={detail.x} y={detail.y} color={colorOf(detail.m)} history={detail.history} files={detail.files}
           canChange={canChange(detail.m)} busy={saving} onClose={() => setDetail(null)}
-          onFile={(f) => { openLoadedTab(() => api.fetchBlobUrl(`/api/meetings/meetings/${detail.m.id}/files/${f.id}`, f.mime_type), 60_000).catch((error) => showError(error)); }}
+          onFile={(f) => { openMeetingFile(`/api/meetings/meetings/${detail.m.id}/files/${f.id}`, f, 60_000).catch((error) => showError(error)); }}
           onEdit={() => { setPendingFiles([]); setEditor({ draft: draftFrom(detail.m), isNew: false }); setDetail(null); }}
           onCancel={() => setScopeAsk({ act: "cancel", draft: draftFrom(detail.m), m: detail.m })}
           onStart={() => void act(detail.m, "start")} onEnd={() => void act(detail.m, "end")} />

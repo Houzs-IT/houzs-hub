@@ -1,10 +1,16 @@
 import { sql } from "drizzle-orm";
 import type { DB } from "../../db/client";
 import type { Env } from "../../types";
-import { NOT_CANCELLED, fmtDay, fmtTime, history, nameOf, notify, rows, type MeetingRow } from "./";
+import { NOT_CANCELLED, fmtDay, fmtTime, history, nameOf, notify, rows, type Exec, type MeetingRow } from "./";
 import { mailCancelled } from "./meeting-mail";
 
 type CancelledBy = { kind: "staff"; actor: string } | { kind: "guest" };
+
+async function isLinkTellingSomeone(db: Exec, linkId: number | null): Promise<boolean> {
+  if (linkId === null) return true;
+  const [link] = await rows<{ host_count: number }>(db, sql`SELECT cardinality(host_keys) AS host_count FROM meeting_links WHERE id = ${linkId}`);
+  return !link || link.host_count > 0;
+}
 
 export async function cancelMeeting(
   env: Env,
@@ -21,7 +27,7 @@ export async function cancelMeeting(
       const cancelled = await rows<{ id: number }>(tx, sql`UPDATE meetings SET status = 'cancelled', updated_at = now() WHERE id IN ${ids} AND ${NOT_CANCELLED} RETURNING id`);
       if (!cancelled.length) return false;
       await history(tx, meeting.id, "guest", "the guest cancelled it");
-      await notify(tx, [meeting.organizer], `Guest ${meeting.guest?.name ?? ""} cancelled ${startLabel}.`, meeting.id);
+      if (await isLinkTellingSomeone(tx, meeting.link_id)) await notify(tx, [meeting.organizer], `Guest ${meeting.guest?.name ?? ""} cancelled ${startLabel}.`, meeting.id);
       return true;
     }
     await tx.execute(sql`UPDATE meetings SET status = 'cancelled', updated_at = now() WHERE id IN ${ids}`);
@@ -37,7 +43,8 @@ export async function cancelMeeting(
   });
   if (!isCancelledNow) return false;
 
-  if (by.kind === "guest") await mailCancelled(env, db, meeting.id, [meeting.organizer], `Guest ${meeting.guest?.name ?? ""}`.trim(), null, []);
-  else await mailCancelled(env, db, meeting.id, insiders.filter((person) => person !== by.actor), await nameOf(db, by.actor), meeting.guest?.email ?? null, meeting.guest_emails);
+  if (by.kind === "guest") {
+    if (await isLinkTellingSomeone(db, meeting.link_id)) await mailCancelled(env, db, meeting.id, [meeting.organizer], `Guest ${meeting.guest?.name ?? ""}`.trim(), null, []);
+  } else await mailCancelled(env, db, meeting.id, insiders.filter((person) => person !== by.actor), await nameOf(db, by.actor), meeting.guest?.email ?? null, meeting.guest_emails);
   return true;
 }

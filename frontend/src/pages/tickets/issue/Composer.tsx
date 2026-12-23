@@ -3,7 +3,7 @@ import { AnimatePresence } from "motion/react";
 import { useCallback, useRef, useState } from "react";
 import { api, type Status } from "../../../api/client";
 import { mergePickedFiles, takePastedFiles } from "../../../lib/attachments";
-import { STATUSES, STATUS_DOT_STYLE, STATUS_LABEL } from "../../../lib/labels";
+import { STATUSES, STATUS_DOT_STYLE, STATUS_LABEL, STATUS_STYLE } from "../../../lib/labels";
 import { useOutside } from "../../../components/FilterButton";
 import PendingFile from "../../../components/PendingFile";
 import { ChoiceMenu, type MenuChoice } from "./ChoiceMenu";
@@ -15,65 +15,60 @@ const VISIBILITY_LABEL: Record<Visibility, string> = { public: "Reply to reporte
 // Stepping to the next ticket unmounts the reply box, so unsent text is kept per ticket until it is sent.
 const unsentReplies = new Map<string, string>();
 
-interface SendButtonProps {
-  label: string;
+interface SendStatusProps {
   status: Status;
   thenStatus: Status | null;
-  disabled: boolean;
-  onThenStatus: (status: Status | null) => void;
-  onSend: () => void;
+  onPick: (status: Status | null) => void;
 }
 
-function SendButton({ label, status, thenStatus, disabled, onThenStatus, onSend }: SendButtonProps): JSX.Element {
+function SendStatus({ status, thenStatus, onPick }: SendStatusProps): JSX.Element {
   const [isOpen, setIsOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => setIsOpen(false), []);
   const ref = useOutside<HTMLDivElement>(isOpen, close);
-  const choices: MenuChoice<Status | null>[] = [
-    { value: null, label: "No change", mark: <span aria-hidden className="h-2 w-2 shrink-0" /> },
-    ...STATUSES.filter((candidate) => candidate !== status).map((candidate) => ({
-      value: candidate,
-      label: STATUS_LABEL[candidate],
-      mark: <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_STYLE[candidate]}`} />,
-    })),
-  ];
+  const shownStatus = thenStatus ?? status;
+  const prefix = thenStatus ? "Move to" : "Keep";
+  const choices: MenuChoice<Status | null>[] = [null, ...STATUSES.filter((candidate) => candidate !== status)].map((candidate) => ({
+    value: candidate,
+    label: candidate ? STATUS_LABEL[candidate] : `Keep ${STATUS_LABEL[status]}`,
+    mark: <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_STYLE[candidate ?? status]}`} />,
+  }));
 
   return (
-    <div ref={ref} className="relative ml-auto flex min-w-0">
-      <button type="button" className="btn-primary min-w-0 rounded-r-none px-3.5" disabled={disabled} onClick={onSend}>
-        <span className="truncate">
-          {label}
-          {thenStatus && ` and move to ${STATUS_LABEL[thenStatus]}`}
-        </span>
-      </button>
+    <div ref={ref} className="relative ml-auto min-w-0">
       <button
         ref={toggleRef}
         type="button"
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        aria-label="Also change status"
+        aria-label={`Also change status: ${prefix} ${STATUS_LABEL[shownStatus]}`}
         title="Also change status"
         onClick={() => setIsOpen(!isOpen)}
-        className="btn-primary tap shrink-0 rounded-l-none border-l-primary-on/35 px-2"
+        className={`btn tap max-w-full border px-3 ${thenStatus ? `border-transparent ${STATUS_STYLE[thenStatus]} hover:brightness-95` : "border-line bg-surface text-ink-subtle hover:border-line-strong"}`}
       >
-        <ChevronDown className="h-4 w-4" />
+        <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_STYLE[shownStatus]}`} />
+        <span className="truncate">
+          <span className="max-sm:hidden">{prefix} </span>
+          {STATUS_LABEL[shownStatus]}
+        </span>
+        <ChevronDown aria-hidden className="h-4 w-4 shrink-0" />
       </button>
       <AnimatePresence>
-      {isOpen && (
-        <ChoiceMenu
-          label="Also change status"
-          heading="Also change status"
-          choices={choices}
-          value={thenStatus}
-          className="bottom-full right-0 mb-1.5"
-          onClose={close}
-          onPick={(picked) => {
-            setIsOpen(false);
-            toggleRef.current?.focus();
-            onThenStatus(picked);
-          }}
-        />
-      )}
+        {isOpen && (
+          <ChoiceMenu
+            label="Also change status"
+            heading="Also change status"
+            choices={choices}
+            value={thenStatus}
+            className="bottom-full right-0 mb-1.5"
+            onClose={close}
+            onPick={(picked) => {
+              setIsOpen(false);
+              toggleRef.current?.focus();
+              onPick(picked);
+            }}
+          />
+        )}
       </AnimatePresence>
     </div>
   );
@@ -175,14 +170,10 @@ export function Composer({ code, status, onDone }: { code: string; status: Statu
         <button type="button" className="btn-subtle tap shrink-0 px-2.5" title="Attach files" aria-label="Attach files" onClick={() => fileRef.current?.click()}>
           <Paperclip className="h-4 w-4" />
         </button>
-        <SendButton
-          label={isSending ? "Sending..." : isInternal ? "Add note" : "Send"}
-          status={status}
-          thenStatus={thenStatus}
-          disabled={isSending || (!body.trim() && !files.length)}
-          onThenStatus={setThenStatus}
-          onSend={send}
-        />
+        <SendStatus status={status} thenStatus={thenStatus} onPick={setThenStatus} />
+        <button type="button" className="btn-primary shrink-0 px-4" disabled={isSending || (!body.trim() && !files.length)} onClick={send}>
+          {isSending ? "Sending..." : isInternal ? "Add note" : "Send"}
+        </button>
       </div>
     </div>
   );
