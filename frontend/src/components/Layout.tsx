@@ -94,7 +94,6 @@ export default function Layout() {
   const [firstLogin, setFirstLogin] = useState<string | null>(null);
   const [presence, setPresence] = useState<{ id: number; page: string | null; idleSeconds: number }[]>([]);
   const { pathname, search } = useLocation();
-  // My tasks sits in a centred column, and the header lines up with it.
   const isTasksPage = pathname === "/queue";
   const isOutdated = useNewVersion();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -221,7 +220,6 @@ export default function Layout() {
   const defaultSystemCode = activeSystems.find((system) => system.code === viewedSystemCode)?.code ?? activeSystems[0]?.code;
 
   function openTicketPanel(code: string): void {
-    // On the List, Board or My tasks the ticket opens over the current view; elsewhere the List opens.
     const isTicketView = ["/tickets", "/board", "/queue"].includes(pathname);
     const query = new URLSearchParams(isTicketView ? search : "");
     query.set("selected", code);

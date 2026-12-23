@@ -46,7 +46,6 @@ const matchesHeading = (term: string): SQL | undefined =>
 const hasMatchingComment = (term: string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${schema.ticketEvents} WHERE ${schema.ticketEvents.ticketId} = ${ticketsTable.id} AND ${schema.ticketEvents.kind} = 'comment' AND ${schema.ticketEvents.body} ILIKE ${term})`;
 
-// The text a search matched when neither the code, title nor reporter did: the description, else the newest comment.
 const matchedText = (term: string): SQL<string | null> =>
   sql<string | null>`CASE WHEN ${matchesHeading(term)} THEN NULL WHEN ${ilike(ticketsTable.description, term)} THEN ${ticketsTable.description}
     ELSE (SELECT ${schema.ticketEvents.body} FROM ${schema.ticketEvents} WHERE ${schema.ticketEvents.ticketId} = ${ticketsTable.id}
@@ -109,7 +108,6 @@ function orderFor(sort: string | undefined, dir: string | undefined, searchText 
       return [direction(schema.users.name), desc(ticketsTable.updatedAt)];
     case "updated":
       return [direction(ticketsTable.updatedAt)];
-    // Code, title and reporter matches come before ones found only in the description or a comment.
     case "relevance":
       return [sql`CASE WHEN ${matchesHeading(`%${searchText.trim()}%`)} THEN 0 ELSE 1 END`, desc(ticketsTable.updatedAt)];
     // Hand-sorted Board order. Cards not placed yet show first, most urgent on top.

@@ -23,7 +23,6 @@ export const TAB_LINE_TRANSITION: Transition = { duration: 0.26, ease: SMOOTH_EA
 
 const DIALOG_FADE_MS = 130;
 
-// A dialog's words stay until it has faded, so it does not empty while still on screen.
 export function afterDialogFades(clearDialog: () => void): void {
   setTimeout(clearDialog, DIALOG_FADE_MS);
 }

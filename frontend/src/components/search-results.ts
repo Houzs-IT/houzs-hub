@@ -83,7 +83,6 @@ export function buildSearchResults({ query, kind, perms, tickets, ticketTotal, s
         .map((page) => ({ kind: "Pages", key: page.path, title: PAGE_NAMES[page.path] ?? page.path, detail: "Page", path: page.path })),
     },
   ];
-  // Names only show once something is typed, or when their own filter is picked.
   if (query || kind !== "All") {
     if (perms.includes("it")) {
       groups.push(

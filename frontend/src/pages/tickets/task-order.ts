@@ -11,7 +11,6 @@ export interface TaskGroup {
 
 const byAge = (first: TicketRow, second: TicketRow): number => Date.parse(first.created_at) - Date.parse(second.created_at);
 
-// Tickets the reporter answered come first, then the most urgent, then the oldest.
 function byUrgency(first: TicketRow, second: TicketRow): number {
   return Number(isReporterWaiting(second)) - Number(isReporterWaiting(first)) || PRIORITY_RANK[first.priority] - PRIORITY_RANK[second.priority] || byAge(first, second);
 }

@@ -17,7 +17,6 @@ export default function ProjectShell({
 }: {
   view: "List" | "Board" | "My tasks";
   summary?: string;
-  // In the order they show on the page, so Previous and Next follow what the user sees.
   ticketCodes: string[];
   children: ReactNode;
 }) {
@@ -44,7 +43,6 @@ export default function ProjectShell({
   const closePanelRef = useRef(closePanel);
   closePanelRef.current = closePanel;
 
-  // A closed panel stays mounted while it fades, so the ticket does not vanish mid-animation.
   const [shownCode, setShownCode] = useState<string | null>(selected);
   if (selected && selected !== shownCode) setShownCode(selected);
   const isClosing = !selected && shownCode !== null;
@@ -115,7 +113,6 @@ export default function ProjectShell({
         <div className="page-in min-h-0 flex-1 [animation-delay:70ms] scroll-pt-10 overflow-auto px-4 pb-8 md:px-8">{view === "My tasks" ? <div className="mx-auto max-w-[1240px]">{children}</div> : children}</div>
       </div>
 
-      {/* The panel slides over the page, so nothing behind it moves and other tickets stay clickable. On phones it fills the space under the header. */}
       {shownCode && (
         <aside
           ref={drawerRef}

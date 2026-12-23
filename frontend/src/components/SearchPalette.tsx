@@ -253,7 +253,6 @@ interface HitRowProps {
   onOpen: () => void;
 }
 
-// Says why a ticket is listed when its title does not: the old code, the reporter, or the words found inside it.
 function matchReason({ code, title, legacy_code: legacyCode, reporter_name: reporterName, snippet }: TicketRow, query: string): string {
   const matches = (text: string | null): boolean => Boolean(text?.toLowerCase().includes(query.toLowerCase()));
   if (!query || matches(code) || matches(title)) return "";
