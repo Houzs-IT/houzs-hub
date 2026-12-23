@@ -42,8 +42,8 @@ const PAGES: { path: string; needsAny?: Perm[]; alsoNeeds?: Perm }[] = [
   { path: "/account" },
 ];
 
-const MAX_NAMED_HITS = 5;
-const MAX_PAGES = 6;
+const HITS_PER_GROUP = 5;
+const HITS_ON_OWN_TAB = 50;
 const PAGES_BEFORE_TYPING = 3;
 
 const meetingDay = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuala_Lumpur", weekday: "short", day: "numeric", month: "short" });
@@ -54,23 +54,32 @@ interface SearchSources {
   kind: SearchKind | "All";
   perms: Perm[];
   tickets: TicketRow[];
+  ticketTotal: number;
   systems: SystemRow[];
   reporters: string[];
   meetings: FoundMeeting[];
   canCreateTicket: boolean;
 }
 
-export function buildHitGroups({ query, kind, perms, tickets, systems, reporters, meetings, canCreateTicket }: SearchSources): HitGroup[] {
+export interface SearchResults {
+  groups: HitGroup[];
+  counts: Record<SearchKind | "All", number>;
+}
+
+export function buildSearchResults({ query, kind, perms, tickets, ticketTotal, systems, reporters, meetings, canCreateTicket }: SearchSources): SearchResults {
   const needle = query.toLowerCase();
   const matches = (text: string): boolean => text.toLowerCase().includes(needle);
   const canOpen = (page: (typeof PAGES)[number]): boolean => (!page.needsAny || page.needsAny.some((perm) => perms.includes(perm))) && (!page.alsoNeeds || perms.includes(page.alsoNeeds));
 
+  const ticketHits: SearchHit[] = tickets.map((ticket) => ({ kind: "Tickets", key: ticket.code, title: ticket.title, ticket }));
+  if (query && ticketTotal > tickets.length) {
+    ticketHits.push({ kind: "Pages", key: "all-tickets", title: `See all ${ticketTotal} tickets`, detail: "Open them in List", path: `/tickets?status=all&q=${encodeURIComponent(query)}` });
+  }
   const groups: HitGroup[] = [
-    { heading: "Tickets", hits: tickets.map((ticket) => ({ kind: "Tickets", key: ticket.code, title: ticket.title, ticket })) },
+    { heading: "Tickets", hits: ticketHits },
     {
       heading: "Pages",
       hits: PAGES.filter((page) => canOpen(page) && matches(PAGE_NAMES[page.path] ?? ""))
-        .slice(0, query || kind === "Pages" ? MAX_PAGES : PAGES_BEFORE_TYPING)
         .map((page) => ({ kind: "Pages", key: page.path, title: PAGE_NAMES[page.path] ?? page.path, detail: "Page", path: page.path })),
     },
   ];
@@ -86,7 +95,6 @@ export function buildHitGroups({ query, kind, perms, tickets, systems, reporters
           heading: "People",
           hits: reporters
             .filter(matches)
-            .slice(0, MAX_NAMED_HITS)
             .map((reporter) => ({ kind: "People", key: reporter, title: reporter, detail: "See their tickets", path: `/tickets?status=all&reporter=${encodeURIComponent(reporter)}` })),
         },
       );
@@ -95,7 +103,6 @@ export function buildHitGroups({ query, kind, perms, tickets, systems, reporters
       heading: "Meetings",
       hits: meetings
         .filter((meeting) => matches(meeting.title))
-        .slice(0, MAX_NAMED_HITS)
         .map((meeting) => ({
           kind: "Meetings",
           key: String(meeting.id),
@@ -105,7 +112,17 @@ export function buildHitGroups({ query, kind, perms, tickets, systems, reporters
         })),
     });
   }
-  const shown = groups.filter((group) => group.hits.length > 0 && (kind === "All" || kind === group.heading));
-  if (kind === "All" && canCreateTicket) shown.push({ heading: "Actions", hits: [{ kind: "Actions", key: "new-ticket", title: query ? `New ticket “${query}”` : "New ticket" }] });
-  return shown;
+  const countOf = (heading: SearchKind): number => (heading === "Tickets" ? ticketTotal : (groups.find((group) => group.heading === heading)?.hits.length ?? 0));
+  const counts = { All: 0, Tickets: countOf("Tickets"), Pages: countOf("Pages"), Systems: countOf("Systems"), People: countOf("People"), Meetings: countOf("Meetings") };
+  counts.All = SEARCH_KINDS.reduce((sum, heading) => sum + counts[heading], 0);
+
+  const limitOf = (heading: HitGroup["heading"]): number => {
+    if (heading === "Tickets" || kind === heading) return HITS_ON_OWN_TAB;
+    return heading === "Pages" && !query ? PAGES_BEFORE_TYPING : HITS_PER_GROUP;
+  };
+  const shown = groups
+    .filter((group) => group.hits.length > 0 && (kind === "All" || kind === group.heading))
+    .map((group) => ({ ...group, hits: group.hits.slice(0, limitOf(group.heading)) }));
+  if (kind === "All" && canCreateTicket) shown.push({ heading: "Actions", hits: [{ kind: "Actions", key: "new-ticket", title: query ? `Create new ticket “${query}”` : "Create new ticket" }] });
+  return { groups: shown, counts };
 }

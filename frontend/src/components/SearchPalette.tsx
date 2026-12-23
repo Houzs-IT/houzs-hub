@@ -1,17 +1,24 @@
 import { CalendarDays, FileText, Plus, Search, Server } from "lucide-react";
+import * as m from "motion/react-m";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type TicketRow } from "../api/client";
-import { afterDialogFades } from "../lib/motion-presets";
+import { TAB_LINE_TRANSITION, afterDialogFades } from "../lib/motion-presets";
 import { api as meetingsApi } from "../pages/meetings/kit";
 import { Avatar, TypeIcon } from "./Bits";
 import { useHub } from "./hub-context";
-import { SEARCH_KINDS, buildHitGroups, type FoundMeeting, type SearchHit, type SearchKind } from "./search-results";
-import { StatusPill } from "./TicketMarks";
+import { SEARCH_KINDS, buildSearchResults, type FoundMeeting, type SearchHit, type SearchKind } from "./search-results";
+import { StatusMark } from "./TicketMarks";
 
 const TYPING_PAUSE_MS = 200;
 const RECENT_TICKETS = 3;
 const FOUND_TICKETS = 5;
+const KEY_HINTS = [
+  ["↑↓", "Navigate"],
+  ["↵", "Open"],
+  ["Tab", "Switch filter"],
+  ["Esc", "Close"],
+] as const;
 
 interface SearchPaletteProps {
   canCreateTicket: boolean;
@@ -23,6 +30,7 @@ interface SearchPaletteProps {
 interface TicketSearch {
   query: string;
   tickets: TicketRow[];
+  total: number;
   error: string | null;
 }
 
@@ -32,13 +40,13 @@ function useTicketSearch(query: string, isEnabled: boolean): TicketSearch | null
     if (!isEnabled) return;
     let isStale = false;
     const params = query
-      ? new URLSearchParams({ q: query, status: "all", sort: "relevance", page_size: String(FOUND_TICKETS) })
+      ? new URLSearchParams({ q: query, status: "all", sort: "relevance", snippets: "1", page_size: String(FOUND_TICKETS) })
       : new URLSearchParams({ status: "active", sort: "updated", page_size: String(RECENT_TICKETS) });
     const typingPause = setTimeout(
       () => {
-        api<{ tickets: TicketRow[] }>(`/tickets?${params}`)
-          .then(({ tickets }) => !isStale && setSearch({ query, tickets, error: null }))
-          .catch((searchError: Error) => !isStale && setSearch({ query, tickets: [], error: searchError.message }));
+        api<{ tickets: TicketRow[]; total: number }>(`/tickets?${params}`)
+          .then(({ tickets, total }) => !isStale && setSearch({ query, tickets, total, error: null }))
+          .catch((searchError: Error) => !isStale && setSearch({ query, tickets: [], total: 0, error: searchError.message }));
       },
       query ? TYPING_PAUSE_MS : 0,
     );
@@ -58,7 +66,7 @@ function Highlighted({ text, query }: { text: string; query: string }): JSX.Elem
   return (
     <>
       {text.slice(0, start)}
-      <mark className="rounded-sm bg-loz-yellow text-loz-yellow-ink">{text.slice(start, end)}</mark>
+      <mark className="rounded-sm bg-loz-yellow font-semibold text-loz-yellow-ink">{text.slice(start, end)}</mark>
       {text.slice(end)}
     </>
   );
@@ -111,7 +119,7 @@ export default function SearchPalette({ canCreateTicket, onOpenTicket, onNewTick
   }, [canSeeTickets]);
   useEffect(() => setActiveIndex(0), [query, kind]);
 
-  const groups = buildHitGroups({ query, kind, perms, tickets: ticketSearch?.tickets ?? [], systems, reporters, meetings, canCreateTicket });
+  const { groups, counts } = buildSearchResults({ query, kind, perms, tickets: ticketSearch?.tickets ?? [], ticketTotal: ticketSearch?.total ?? 0, systems, reporters, meetings, canCreateTicket });
   const hits = groups.flatMap((group) => group.hits);
   const activeHit = hits[Math.min(activeIndex, hits.length - 1)];
   const optionId = (hit: SearchHit): string => `search-${hit.kind}-${hit.key.replace(/\W+/g, "-")}`;
@@ -122,6 +130,13 @@ export default function SearchPalette({ canCreateTicket, onOpenTicket, onNewTick
   useEffect(() => {
     if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
   }, [activeId]);
+
+  const tabs = ["All", ...SEARCH_KINDS.filter((candidate) => canSeeTickets || candidate === "Pages" || candidate === "Meetings")] as const;
+  const isCounting = canSeeTickets && !ticketSearch;
+
+  useEffect(() => {
+    document.getElementById(`search-tab-${kind}`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [kind]);
 
   function openHit(hit: SearchHit): void {
     dialogRef.current?.close();
@@ -136,13 +151,15 @@ export default function SearchPalette({ canCreateTicket, onOpenTicket, onNewTick
       event.preventDefault();
       if (hits.length) setActiveIndex((activeIndex + (event.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length);
     }
+    if (event.key === "Tab") {
+      event.preventDefault();
+      setKind(tabs[(tabs.indexOf(kind) + (event.shiftKey ? -1 : 1) + tabs.length) % tabs.length] ?? "All");
+    }
     if (event.key === "Enter" && activeHit && !isSearching) {
       event.preventDefault();
       openHit(activeHit);
     }
   }
-
-  const kinds = SEARCH_KINDS.filter((candidate) => canSeeTickets || candidate === "Pages" || candidate === "Meetings");
 
   return (
     <dialog
@@ -163,6 +180,7 @@ export default function SearchPalette({ canCreateTicket, onOpenTicket, onNewTick
             aria-activedescendant={activeId}
             aria-autocomplete="list"
             aria-label="Search tickets, pages, people"
+            aria-describedby="search-keys"
             placeholder="Search tickets, pages, people"
             autoComplete="off"
             maxLength={100}
@@ -175,16 +193,22 @@ export default function SearchPalette({ canCreateTicket, onOpenTicket, onNewTick
             <kbd className="rounded border border-line bg-surface-2 px-1.5 font-sans">Esc</kbd>
           </button>
         </div>
-        <div role="group" aria-label="Search in" className="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-1 pt-2.5 [scrollbar-width:none]">
-          {(["All", ...kinds] as const).map((candidate) => (
+        <div role="group" aria-label="Search in" className="flex shrink-0 gap-5 overflow-x-auto border-b border-line px-3.5 [scrollbar-width:none]">
+          {tabs.map((candidate) => (
             <button
+              id={`search-tab-${candidate}`}
               key={candidate}
               type="button"
               aria-pressed={kind === candidate}
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => setKind(candidate)}
-              className={`tap min-h-8 shrink-0 rounded-full px-3 text-body font-semibold ${kind === candidate ? "bg-primary text-primary-on" : "bg-surface-2 text-ink-subtle hover:text-ink"}`}
+              className={`tap relative flex min-h-9 shrink-0 items-center justify-center gap-1.5 text-body font-semibold focus-visible:-outline-offset-2 ${kind === candidate ? "text-ink" : "text-ink-subtle hover:text-ink"}`}
             >
               {candidate}
+              {query && (
+                <span className="min-w-[1ch] text-meta font-normal tabular-nums text-ink-subtlest">{isCounting && (candidate === "All" || candidate === "Tickets") ? "" : counts[candidate]}</span>
+              )}
+              {kind === candidate && <m.span aria-hidden layoutId="search-tab-line" layoutDependency={kind} transition={TAB_LINE_TRANSITION} className="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />}
             </button>
           ))}
         </div>
@@ -207,10 +231,13 @@ export default function SearchPalette({ canCreateTicket, onOpenTicket, onNewTick
             </div>
           ))}
         </div>
-        <div className="hidden shrink-0 gap-3.5 border-t border-line px-3.5 py-2 text-meta text-ink-subtlest sm:flex">
-          <span>↑ ↓ to move</span>
-          <span>Enter to open</span>
-          <span>Esc to close</span>
+        <div id="search-keys" className="hidden shrink-0 gap-4 border-t border-line px-3.5 py-2 text-meta text-ink-subtlest sm:flex">
+          {KEY_HINTS.map(([keys, action]) => (
+            <span key={action} className="flex items-center gap-1.5">
+              <kbd className="rounded border border-line bg-surface-2 px-1.5 font-sans">{keys}</kbd>
+              {action}
+            </span>
+          ))}
         </div>
       </div>
     </dialog>
@@ -226,16 +253,44 @@ interface HitRowProps {
   onOpen: () => void;
 }
 
-function hitDetail(hit: SearchHit, query: string, systemName = ""): string {
-  if (hit.kind === "Actions") return "";
-  if (hit.kind !== "Tickets") return hit.detail;
-  const { code, legacy_code: legacyCode, title, reporter_name: reporterName } = hit.ticket;
-  const isInHeading = [code, legacyCode ?? "", title, reporterName].some((text) => text.toLowerCase().includes(query.toLowerCase()));
-  return `${code} · ${systemName}${isInHeading ? "" : " · found in the description or comments"}`;
+// Says why a ticket is listed when its title does not: the old code, the reporter, or the words found inside it.
+function matchReason({ code, title, legacy_code: legacyCode, reporter_name: reporterName, snippet }: TicketRow, query: string): string {
+  const matches = (text: string | null): boolean => Boolean(text?.toLowerCase().includes(query.toLowerCase()));
+  if (!query || matches(code) || matches(title)) return "";
+  if (legacyCode && matches(legacyCode)) return legacyCode;
+  return matches(reporterName) ? `Reported by ${reporterName}` : (snippet ?? "");
+}
+
+function TicketHitText({ ticket, query, systemName }: { ticket: TicketRow; query: string; systemName?: string }): JSX.Element {
+  const reason = matchReason(ticket, query);
+  const code = (
+    <span className="font-docno font-semibold text-accent">
+      <Highlighted text={ticket.code} query={query} />
+    </span>
+  );
+  return (
+    <>
+      <span className="flex min-w-0 items-baseline gap-2 text-body-lg font-medium">
+        <span className="shrink-0 text-meta max-sm:hidden">{code}</span>
+        <span className="truncate">
+          <Highlighted text={ticket.title} query={query} />
+        </span>
+      </span>
+      <span className="block truncate text-meta text-ink-subtlest">
+        <span className="sm:hidden">{code} · </span>
+        {systemName}
+        {reason && (
+          <span className="text-ink-subtle max-sm:block max-sm:truncate">
+            <span className="max-sm:hidden"> · </span>
+            <Highlighted text={reason} query={query} />
+          </span>
+        )}
+      </span>
+    </>
+  );
 }
 
 function HitRow({ id, hit, query, isActive, systemName, onOpen }: HitRowProps): JSX.Element {
-  const detail = hitDetail(hit, query, systemName);
   return (
     <button
       id={id}
@@ -244,18 +299,21 @@ function HitRow({ id, hit, query, isActive, systemName, onOpen }: HitRowProps): 
       aria-selected={isActive}
       tabIndex={-1}
       onClick={onOpen}
-      className={`flex min-h-12 w-full items-center gap-3 rounded-lg p-2 text-left ${isActive ? "bg-primary-soft" : "hover:bg-surface-2"}`}
+      className={`relative flex min-h-12 w-full items-center gap-3 rounded-lg py-2 pl-3 pr-2 text-left ${isActive ? "bg-ink/[0.07]" : "hover:bg-ink/[0.04]"}`}
     >
+      {isActive && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-primary" />}
       <HitIcon hit={hit} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-body-lg font-semibold">{hit.kind === "Actions" ? hit.title : <Highlighted text={hit.title} query={query} />}</span>
-        {detail && (
-          <span className="block truncate text-meta text-ink-subtlest">
-            <Highlighted text={detail} query={hit.kind === "Tickets" ? query : ""} />
-          </span>
+        {hit.kind === "Tickets" ? (
+          <TicketHitText ticket={hit.ticket} query={query} systemName={systemName} />
+        ) : (
+          <>
+            <span className="block truncate text-body-lg font-medium">{hit.kind === "Actions" ? hit.title : <Highlighted text={hit.title} query={query} />}</span>
+            {hit.kind !== "Actions" && <span className="block truncate text-meta text-ink-subtlest">{hit.detail}</span>}
+          </>
         )}
       </span>
-      {hit.kind === "Tickets" && <StatusPill status={hit.ticket.status} />}
+      {hit.kind === "Tickets" && <StatusMark status={hit.ticket.status} />}
     </button>
   );
 }

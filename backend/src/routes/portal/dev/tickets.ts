@@ -24,6 +24,7 @@ import {
   validateFiles,
 } from "../../../services/tickets";
 import { buildReport, type ReportRange } from "../../../services/report";
+import { cutSnippet } from "../../../services/search-snippet";
 import type { DevApp } from "../../../types";
 import { countUnread } from "../notifications";
 
@@ -44,6 +45,12 @@ const matchesHeading = (term: string): SQL | undefined =>
 
 const hasMatchingComment = (term: string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${schema.ticketEvents} WHERE ${schema.ticketEvents.ticketId} = ${ticketsTable.id} AND ${schema.ticketEvents.kind} = 'comment' AND ${schema.ticketEvents.body} ILIKE ${term})`;
+
+// The text a search matched when neither the code, title nor reporter did: the description, else the newest comment.
+const matchedText = (term: string): SQL<string | null> =>
+  sql<string | null>`CASE WHEN ${matchesHeading(term)} THEN NULL WHEN ${ilike(ticketsTable.description, term)} THEN ${ticketsTable.description}
+    ELSE (SELECT ${schema.ticketEvents.body} FROM ${schema.ticketEvents} WHERE ${schema.ticketEvents.ticketId} = ${ticketsTable.id}
+      AND ${schema.ticketEvents.kind} = 'comment' AND ${schema.ticketEvents.body} ILIKE ${term} ORDER BY ${schema.ticketEvents.id} DESC LIMIT 1) END`;
 
 // Every filter takes a comma list; status "active" = the open-ish set, assignee "me", "none" or user ids.
 function filterWhere(query: Record<string, string | undefined>, me: User, withStatus: boolean): SQL | undefined {
@@ -120,6 +127,8 @@ tickets.get("/tickets", async (c) => {
   // 200 covers the Board; it shows "N of total" when there are more.
   const pageSize = Math.min(200, Math.max(1, Number(query.page_size) || PAGE_SIZE));
   const where = filterWhere(query, c.get("user"), true);
+  const searchText = query.q?.trim() ?? "";
+  const hasSnippets = query.snippets === "1" && searchText !== "";
 
   const [rows, [total]] = await Promise.all([
     db
@@ -138,6 +147,7 @@ tickets.get("/tickets", async (c) => {
         last_public_actor: ticketsTable.lastPublicActor,
         created_at: ticketsTable.createdAt,
         updated_at: ticketsTable.updatedAt,
+        ...(hasSnippets ? { matched_text: matchedText(`%${searchText}%`) } : {}),
       })
       .from(ticketsTable)
       .leftJoin(schema.users, eq(schema.users.id, ticketsTable.assigneeId))
@@ -148,7 +158,8 @@ tickets.get("/tickets", async (c) => {
     db.select({ n: count() }).from(ticketsTable).where(where),
   ]);
 
-  return c.json({ tickets: rows, total: total?.n ?? 0, page, page_size: pageSize });
+  const listed = hasSnippets ? rows.map(({ matched_text: text, ...ticket }) => ({ ...ticket, snippet: cutSnippet(text ?? null, searchText) })) : rows;
+  return c.json({ tickets: listed, total: total?.n ?? 0, page, page_size: pageSize });
 });
 
 tickets.get("/tickets/stats", async (c) => {

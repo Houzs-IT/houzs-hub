@@ -1,10 +1,19 @@
 import { Clock, MessageSquare } from "lucide-react";
 import type { Priority, Status } from "../api/client";
 import { fmtAgo, fmtDateTime } from "../lib/format";
-import { PRIORITY_DOT_STYLE, PRIORITY_LABEL, STATUS_LABEL, STATUS_STYLE } from "../lib/labels";
+import { PRIORITY_DOT_STYLE, PRIORITY_LABEL, STATUS_DOT_STYLE, STATUS_LABEL, STATUS_STYLE } from "../lib/labels";
 
 export function StatusPill({ status }: { status: Status }): JSX.Element {
   return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-[9px] py-[3px] text-meta font-semibold ${STATUS_STYLE[status]}`}>{STATUS_LABEL[status]}</span>;
+}
+
+export function StatusMark({ status }: { status: Status }): JSX.Element {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-2 py-0.5 text-meta font-semibold text-ink-subtle">
+      <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT_STYLE[status]}`} />
+      {STATUS_LABEL[status]}
+    </span>
+  );
 }
 
 export function PriorityMark({ priority }: { priority: Priority }): JSX.Element {
