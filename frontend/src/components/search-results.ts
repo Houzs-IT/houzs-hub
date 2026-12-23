@@ -49,13 +49,25 @@ const PAGES_BEFORE_TYPING = 3;
 const meetingDay = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuala_Lumpur", weekday: "short", day: "numeric", month: "short" });
 const meetingDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
 
-const NO_MATCH = 3;
+const NO_MATCH = 4;
+
+function findWordStart(text: string, query: string): number {
+  const escapedQuery = query.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+  return text.search(new RegExp(`(?<![\\p{L}\\p{N}_])${escapedQuery}(?![\\p{L}\\p{N}_])`, "iu"));
+}
+
+export function findMatchStart(text: string, query: string): number {
+  if (!query) return -1;
+  const wordStart = findWordStart(text, query);
+  return wordStart >= 0 ? wordStart : text.toLowerCase().indexOf(query.toLowerCase());
+}
 
 function rankMatch(text: string | null, needle: string): number {
   const lowerText = (text ?? "").trim().toLowerCase();
   if (lowerText === needle) return 0;
   if (lowerText.startsWith(needle)) return 1;
-  return lowerText.includes(needle) ? 2 : NO_MATCH;
+  if (findWordStart(lowerText, needle) >= 0) return 2;
+  return lowerText.includes(needle) ? 3 : NO_MATCH;
 }
 
 interface SearchSources {

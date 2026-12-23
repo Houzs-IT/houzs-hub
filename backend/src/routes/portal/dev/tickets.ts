@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, ilike, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, ilike, isNotNull, isNull, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { schema, type DB } from "../../../db/client";
 import {
@@ -24,7 +24,7 @@ import {
   validateFiles,
 } from "../../../services/tickets";
 import { buildReport, type ReportRange } from "../../../services/report";
-import { cutSnippet } from "../../../services/search-snippet";
+import { cutSnippet, toWordPattern } from "../../../services/search-snippet";
 import { audit, auditMany, type AuditEntry } from "../../../services/audit";
 import type { DevApp } from "../../../types";
 import { countUnread } from "../notifications";
@@ -42,26 +42,45 @@ function pick<T extends string>(rawValue: string | undefined, allowed: readonly 
 
 const escapeLike = (searchText: string): string => searchText.replace(/[\\%_]/g, "\\$&");
 
-// ilike: Postgres like is case-sensitive, and the search box should not be.
-const matchesHeading = (term: string): SQL | undefined =>
-  or(ilike(ticketsTable.code, term), ilike(ticketsTable.legacyCode, term), ilike(ticketsTable.title, term), ilike(ticketsTable.reporterName, term));
+type TextMatch = (column: AnyColumn) => SQL;
 
-// The palette shows only the first few tickets, so an exact match must sort first here, not in the browser.
+// ilike: Postgres like is case-sensitive, and the search box should not be.
+const isExactly = (searchText: string): TextMatch => (column) => ilike(column, escapeLike(searchText));
+const startsWith = (searchText: string): TextMatch => (column) => ilike(column, `${escapeLike(searchText)}%`);
+const contains = (searchText: string): TextMatch => (column) => ilike(column, `%${escapeLike(searchText)}%`);
+const hasWord = (searchText: string): TextMatch => (column) => sql`${column} ~* ${toWordPattern(searchText)}`;
+
+const matchesHeading = (matchText: TextMatch): SQL | undefined =>
+  or(matchText(ticketsTable.code), matchText(ticketsTable.legacyCode), matchText(ticketsTable.title), matchText(ticketsTable.reporterName));
+
+const hasMatchingComment = (matchText: TextMatch): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${schema.ticketEvents} WHERE ${schema.ticketEvents.ticketId} = ${ticketsTable.id} AND ${schema.ticketEvents.kind} = 'comment' AND ${matchText(schema.ticketEvents.body)})`;
+
+const newestMatchingComment = (matchText: TextMatch): SQL =>
+  sql`(SELECT ${schema.ticketEvents.body} FROM ${schema.ticketEvents} WHERE ${schema.ticketEvents.ticketId} = ${ticketsTable.id}
+    AND ${schema.ticketEvents.kind} = 'comment' AND ${matchText(schema.ticketEvents.body)} ORDER BY ${schema.ticketEvents.id} DESC LIMIT 1)`;
+
+// The palette shows only the first few tickets, so the best match must sort first here, not in the browser.
 const rankByRelevance = (searchText: string): SQL => {
-  const exact = escapeLike(searchText);
-  return sql`CASE WHEN ${or(ilike(ticketsTable.code, exact), ilike(ticketsTable.legacyCode, exact), ilike(ticketsTable.title, exact))} THEN 0
-    WHEN ${ilike(ticketsTable.reporterName, exact)} THEN 1
-    WHEN ${matchesHeading(`${exact}%`)} THEN 2
-    WHEN ${matchesHeading(`%${exact}%`)} THEN 3 ELSE 4 END`;
+  const isExact = isExactly(searchText);
+  const isWord = hasWord(searchText);
+  return sql`CASE WHEN ${or(isExact(ticketsTable.code), isExact(ticketsTable.legacyCode), isExact(ticketsTable.title))} THEN 0
+    WHEN ${isExact(ticketsTable.reporterName)} THEN 1
+    WHEN ${matchesHeading(startsWith(searchText))} THEN 2
+    WHEN ${matchesHeading(isWord)} THEN 3
+    WHEN ${or(isWord(ticketsTable.description), hasMatchingComment(isWord))} THEN 4
+    WHEN ${matchesHeading(contains(searchText))} THEN 5 ELSE 6 END`;
 };
 
-const hasMatchingComment = (term: string): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${schema.ticketEvents} WHERE ${schema.ticketEvents.ticketId} = ${ticketsTable.id} AND ${schema.ticketEvents.kind} = 'comment' AND ${schema.ticketEvents.body} ILIKE ${term})`;
-
-const matchedText = (term: string): SQL<string | null> =>
-  sql<string | null>`CASE WHEN ${matchesHeading(term)} THEN NULL WHEN ${ilike(ticketsTable.description, term)} THEN ${ticketsTable.description}
-    ELSE (SELECT ${schema.ticketEvents.body} FROM ${schema.ticketEvents} WHERE ${schema.ticketEvents.ticketId} = ${ticketsTable.id}
-      AND ${schema.ticketEvents.kind} = 'comment' AND ${schema.ticketEvents.body} ILIKE ${term} ORDER BY ${schema.ticketEvents.id} DESC LIMIT 1) END`;
+// Empty when the title, code or reporter already shows the match. A whole word further down beats part of a word up there.
+const matchedText = (searchText: string): SQL<string | null> => {
+  const isWord = hasWord(searchText);
+  const isPart = contains(searchText);
+  return sql<string | null>`CASE WHEN ${matchesHeading(isWord)} THEN NULL
+    WHEN ${isWord(ticketsTable.description)} THEN ${ticketsTable.description}
+    ELSE COALESCE(${newestMatchingComment(isWord)}, CASE WHEN ${matchesHeading(isPart)} THEN NULL
+      WHEN ${isPart(ticketsTable.description)} THEN ${ticketsTable.description} ELSE ${newestMatchingComment(isPart)} END) END`;
+};
 
 // Every filter takes a comma list; status "active" = the open-ish set, assignee "me", "none" or user ids.
 function filterWhere(query: Record<string, string | undefined>, me: User, withStatus: boolean): SQL | undefined {
@@ -90,8 +109,8 @@ function filterWhere(query: Record<string, string | undefined>, me: User, withSt
   // ponytail: '%term%' cannot use a btree index, so search scans the filtered set. Add a pg_trgm
   // GIN index on the searched ticket columns and ticket_events.body if "All statuses" searches get slow.
   if (query.q?.trim()) {
-    const term = `%${escapeLike(query.q.trim())}%`;
-    parts.push(or(matchesHeading(term), ilike(ticketsTable.description, term), hasMatchingComment(term)));
+    const isPart = contains(query.q.trim());
+    parts.push(or(matchesHeading(isPart), isPart(ticketsTable.description), hasMatchingComment(isPart)));
   }
   if (withStatus && query.status && query.status !== "all") {
     const statuses = query.status === "active" ? [...ACTIVE_STATUSES] : pick(query.status, TICKET_STATUSES);
@@ -157,7 +176,7 @@ tickets.get("/tickets", async (c) => {
         last_public_actor: ticketsTable.lastPublicActor,
         created_at: ticketsTable.createdAt,
         updated_at: ticketsTable.updatedAt,
-        ...(hasSnippets ? { matched_text: matchedText(`%${escapeLike(searchText)}%`) } : {}),
+        ...(hasSnippets ? { matched_text: matchedText(searchText) } : {}),
       })
       .from(ticketsTable)
       .leftJoin(schema.users, eq(schema.users.id, ticketsTable.assigneeId))
