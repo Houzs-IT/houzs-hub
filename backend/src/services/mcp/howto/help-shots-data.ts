@@ -480,9 +480,9 @@ export const HELP_SHOTS: Record<string, Shot> = {
     36
    ],
    "Also change status": [
-    1230,
+    1054,
     752,
-    34,
+    134,
     36
    ],
    "Delete": [
