@@ -49,6 +49,15 @@ const PAGES_BEFORE_TYPING = 3;
 const meetingDay = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuala_Lumpur", weekday: "short", day: "numeric", month: "short" });
 const meetingDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
 
+const NO_MATCH = 3;
+
+function rankMatch(text: string | null, needle: string): number {
+  const lowerText = (text ?? "").trim().toLowerCase();
+  if (lowerText === needle) return 0;
+  if (lowerText.startsWith(needle)) return 1;
+  return lowerText.includes(needle) ? 2 : NO_MATCH;
+}
+
 interface SearchSources {
   query: string;
   kind: SearchKind | "All";
@@ -68,7 +77,9 @@ export interface SearchResults {
 
 export function buildSearchResults({ query, kind, perms, tickets, ticketTotal, systems, reporters, meetings, canCreateTicket }: SearchSources): SearchResults {
   const needle = query.toLowerCase();
-  const matches = (text: string): boolean => text.toLowerCase().includes(needle);
+  const findBestRank = (...texts: (string | null)[]): number => Math.min(...texts.map((text) => rankMatch(text, needle)));
+  const findBest = <T>(candidates: T[], textsOf: (candidate: T) => (string | null)[]): T[] =>
+    candidates.filter((candidate) => findBestRank(...textsOf(candidate)) < NO_MATCH).sort((first, second) => findBestRank(...textsOf(first)) - findBestRank(...textsOf(second)));
   const canOpen = (page: (typeof PAGES)[number]): boolean => (!page.needsAny || page.needsAny.some((perm) => perms.includes(perm))) && (!page.alsoNeeds || perms.includes(page.alsoNeeds));
 
   const ticketHits: SearchHit[] = tickets.map((ticket) => ({ kind: "Tickets", key: ticket.code, title: ticket.title, ticket }));
@@ -79,7 +90,7 @@ export function buildSearchResults({ query, kind, perms, tickets, ticketTotal, s
     { heading: "Tickets", hits: ticketHits },
     {
       heading: "Pages",
-      hits: PAGES.filter((page) => canOpen(page) && matches(PAGE_NAMES[page.path] ?? ""))
+      hits: findBest(PAGES.filter(canOpen), (page) => [PAGE_NAMES[page.path] ?? ""])
         .map((page) => ({ kind: "Pages", key: page.path, title: PAGE_NAMES[page.path] ?? page.path, detail: "Page", path: page.path })),
     },
   ];
@@ -88,20 +99,18 @@ export function buildSearchResults({ query, kind, perms, tickets, ticketTotal, s
       groups.push(
         {
           heading: "Systems",
-          hits: systems.filter((system) => matches(system.name) || matches(system.code)).map((system) => ({ kind: "Systems", key: system.code, title: system.name, detail: "Open its tickets", path: `/tickets?system=${encodeURIComponent(system.code)}` })),
+          hits: findBest(systems, (system) => [system.name, system.code]).map((system) => ({ kind: "Systems", key: system.code, title: system.name, detail: "Open its tickets", path: `/tickets?system=${encodeURIComponent(system.code)}` })),
         },
         {
           heading: "People",
-          hits: reporters
-            .filter(matches)
+          hits: findBest(reporters, (reporter) => [reporter])
             .map((reporter) => ({ kind: "People", key: reporter, title: reporter, detail: "See their tickets", path: `/tickets?status=all&reporter=${encodeURIComponent(reporter)}` })),
         },
       );
     }
     groups.push({
       heading: "Meetings",
-      hits: meetings
-        .filter((meeting) => matches(meeting.title))
+      hits: findBest(meetings, (meeting) => [meeting.title])
         .map((meeting) => ({
           kind: "Meetings",
           key: String(meeting.id),
@@ -119,9 +128,15 @@ export function buildSearchResults({ query, kind, perms, tickets, ticketTotal, s
     if (heading === "Tickets" || kind === heading) return HITS_ON_OWN_TAB;
     return heading === "Pages" && !query ? PAGES_BEFORE_TYPING : HITS_PER_GROUP;
   };
+  const hasExactHit = ({ hits: [topHit] }: HitGroup): boolean => {
+    if (!query || !topHit) return false;
+    if (topHit.kind === "Tickets") return findBestRank(topHit.ticket.code, topHit.ticket.legacy_code, topHit.title) === 0;
+    return findBestRank(topHit.title, topHit.kind === "Systems" ? topHit.key : null) === 0;
+  };
   const shown = groups
     .filter((group) => group.hits.length > 0 && (kind === "All" || kind === group.heading))
-    .map((group) => ({ ...group, hits: group.hits.slice(0, limitOf(group.heading)) }));
+    .map((group) => ({ ...group, hits: group.hits.slice(0, limitOf(group.heading)) }))
+    .sort((first, second) => Number(hasExactHit(second)) - Number(hasExactHit(first)));
   if (kind === "All" && canCreateTicket) shown.push({ heading: "Actions", hits: [{ kind: "Actions", key: "new-ticket", title: query ? `Create new ticket “${query}”` : "Create new ticket" }] });
   return { groups: shown, counts };
 }

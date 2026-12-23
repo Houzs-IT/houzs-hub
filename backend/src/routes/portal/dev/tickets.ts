@@ -40,9 +40,20 @@ function pick<T extends string>(rawValue: string | undefined, allowed: readonly 
   return parseCommaList(rawValue).filter((x): x is T => (allowed as readonly string[]).includes(x));
 }
 
+const escapeLike = (searchText: string): string => searchText.replace(/[\\%_]/g, "\\$&");
+
 // ilike: Postgres like is case-sensitive, and the search box should not be.
 const matchesHeading = (term: string): SQL | undefined =>
   or(ilike(ticketsTable.code, term), ilike(ticketsTable.legacyCode, term), ilike(ticketsTable.title, term), ilike(ticketsTable.reporterName, term));
+
+// The palette shows only the first few tickets, so an exact match must sort first here, not in the browser.
+const rankByRelevance = (searchText: string): SQL => {
+  const exact = escapeLike(searchText);
+  return sql`CASE WHEN ${or(ilike(ticketsTable.code, exact), ilike(ticketsTable.legacyCode, exact), ilike(ticketsTable.title, exact))} THEN 0
+    WHEN ${ilike(ticketsTable.reporterName, exact)} THEN 1
+    WHEN ${matchesHeading(`${exact}%`)} THEN 2
+    WHEN ${matchesHeading(`%${exact}%`)} THEN 3 ELSE 4 END`;
+};
 
 const hasMatchingComment = (term: string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${schema.ticketEvents} WHERE ${schema.ticketEvents.ticketId} = ${ticketsTable.id} AND ${schema.ticketEvents.kind} = 'comment' AND ${schema.ticketEvents.body} ILIKE ${term})`;
@@ -79,7 +90,7 @@ function filterWhere(query: Record<string, string | undefined>, me: User, withSt
   // ponytail: '%term%' cannot use a btree index, so search scans the filtered set. Add a pg_trgm
   // GIN index on the searched ticket columns and ticket_events.body if "All statuses" searches get slow.
   if (query.q?.trim()) {
-    const term = `%${query.q.trim()}%`;
+    const term = `%${escapeLike(query.q.trim())}%`;
     parts.push(or(matchesHeading(term), ilike(ticketsTable.description, term), hasMatchingComment(term)));
   }
   if (withStatus && query.status && query.status !== "all") {
@@ -110,7 +121,7 @@ function orderFor(sort: string | undefined, dir: string | undefined, searchText 
     case "updated":
       return [direction(ticketsTable.updatedAt)];
     case "relevance":
-      return [sql`CASE WHEN ${matchesHeading(`%${searchText.trim()}%`)} THEN 0 ELSE 1 END`, desc(ticketsTable.updatedAt)];
+      return [rankByRelevance(searchText.trim()), desc(ticketsTable.updatedAt)];
     // Hand-sorted Board order. Cards not placed yet show first, most urgent on top.
     case "board":
       return [sql`${ticketsTable.boardRank} ASC NULLS FIRST`, asc(PRIORITY_RANK), desc(ticketsTable.updatedAt)];
@@ -146,7 +157,7 @@ tickets.get("/tickets", async (c) => {
         last_public_actor: ticketsTable.lastPublicActor,
         created_at: ticketsTable.createdAt,
         updated_at: ticketsTable.updatedAt,
-        ...(hasSnippets ? { matched_text: matchedText(`%${searchText}%`) } : {}),
+        ...(hasSnippets ? { matched_text: matchedText(`%${escapeLike(searchText)}%`) } : {}),
       })
       .from(ticketsTable)
       .leftJoin(schema.users, eq(schema.users.id, ticketsTable.assigneeId))

@@ -10,4 +10,6 @@ The rules people break most:
 - Do not rename existing code or move files unless the task asks for it.
 - Local dev uses the throwaway Docker Postgres from the README, so test submits and deletes are fine locally. If `DATABASE_URL` in `backend/.env` is a Supabase address, `npm run dev` talks to the live database instead: then never run deletes or test submits.
 
+A pull request that changes what people see needs before and after screenshots, taken with test records. See "Before and after screenshots" in [docs/code-rules.md](docs/code-rules.md).
+
 Before you finish, run from the repo root: `npm run typecheck`, `npm run check:rules`, `npm --prefix backend test` and `npm run build`.
