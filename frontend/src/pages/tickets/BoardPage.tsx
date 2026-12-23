@@ -205,12 +205,8 @@ export default function BoardPage() {
       if (scroller && rect) {
         if (event.clientX < rect.left + EDGE_SCROLL_PX) scroller.scrollBy({ left: -16 });
         else if (event.clientX > rect.right - EDGE_SCROLL_PX) scroller.scrollBy({ left: 16 });
-      }
-      const columnCardList = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-column]")?.querySelector<HTMLElement>("[data-cards]");
-      const listRect = columnCardList?.getBoundingClientRect();
-      if (columnCardList && listRect) {
-        if (event.clientY < listRect.top + EDGE_SCROLL_PX) columnCardList.scrollBy({ top: -16 });
-        else if (event.clientY > listRect.bottom - EDGE_SCROLL_PX) columnCardList.scrollBy({ top: 16 });
+        if (event.clientY < rect.top + EDGE_SCROLL_PX) scroller.scrollBy({ top: -16 });
+        else if (event.clientY > rect.bottom - EDGE_SCROLL_PX) scroller.scrollBy({ top: 16 });
       }
     }
     function onUp(event: PointerEvent) {
@@ -271,7 +267,7 @@ export default function BoardPage() {
         </div>
       )}
       {!tickets && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
-      <div ref={boardRef} className={`flex h-full min-h-[420px] gap-2.5 ${dragging ? "cursor-grabbing select-none" : ""}`}>
+      <div ref={boardRef} className={`flex min-h-[max(100%,420px)] gap-2.5 ${dragging ? "cursor-grabbing select-none" : ""}`}>
         {BOARD_COLUMNS.map((col) => {
           const cards = tickets?.filter((t) => t.status === col) ?? [];
           const isDropTarget = dragging !== null && spot?.column === col;
@@ -286,22 +282,26 @@ export default function BoardPage() {
             />
           );
           const hasVisibleCard = cards.some((t) => t.code !== dragging?.code);
+          const laneStyle = isDropTarget ? "border-primary/50 bg-primary-soft" : STATUS_COLUMN_STYLE[col];
           return (
             <div
               key={col}
               data-column={col}
-              className={`flex shrink-0 flex-col rounded-[10px] border min-w-[244px] max-w-[340px] flex-1 transition-[background-color,border-color,box-shadow] motion-reduce:transition-none ${
-                isDropTarget ? "border-primary/50 bg-primary-soft shadow-[0_0_0_3px_rgb(var(--primary)/0.12)]" : STATUS_COLUMN_STYLE[col]
+              className={`flex shrink-0 flex-col rounded-[10px] border min-w-[244px] max-w-[340px] flex-1 transition-[background-color,border-color,box-shadow] motion-reduce:transition-none ${laneStyle} ${
+                isDropTarget ? "shadow-[0_0_0_3px_rgb(var(--primary)/0.12)]" : ""
               }`}
             >
-              <div title={STATUS_HINT[col]} className="flex items-center gap-2 px-3 pb-1.5 pt-2.5">
-                <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_STYLE[col]}`} />
-                <h2 className="truncate text-body font-bold text-ink">{STATUS_LABEL[col]}</h2>
-                <span className="rounded-md border border-line bg-surface px-1.5 text-meta font-semibold tabular-nums leading-[18px] text-ink">
-                  {cards.length}
-                </span>
+              {/* Lane colours are see-through, so the pinned name needs the page colour under them to hide passing cards. */}
+              <div className="sticky top-0 z-10 rounded-t-[9px] bg-canvas">
+                <div title={STATUS_HINT[col]} className={`flex items-center gap-2 rounded-t-[9px] px-3 pb-1.5 pt-2.5 transition-colors motion-reduce:transition-none ${laneStyle}`}>
+                  <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_STYLE[col]}`} />
+                  <h2 className="truncate text-body font-bold text-ink">{STATUS_LABEL[col]}</h2>
+                  <span className="rounded-md border border-line bg-surface px-1.5 text-meta font-semibold tabular-nums leading-[18px] text-ink">
+                    {cards.length}
+                  </span>
+                </div>
               </div>
-              <div data-cards className="relative flex flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 pt-1">
+              <div data-cards className="relative flex flex-1 flex-col gap-2 px-2 pb-3 pt-1">
                 {cards.map((ticket, i) => {
                   // The dragged card is flattened, not removed: a touch drag stops getting move events once its starting element leaves the page.
                   const isDragSource = dragging?.code === ticket.code;
