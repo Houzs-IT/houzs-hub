@@ -94,7 +94,7 @@ export default function Layout() {
   const [firstLogin, setFirstLogin] = useState<string | null>(null);
   const [presence, setPresence] = useState<{ id: number; page: string | null; idleSeconds: number }[]>([]);
   const { pathname, search } = useLocation();
-  const isTasksPage = pathname === "/queue";
+  const isCentredPage = pathname === "/queue" || pathname === "/tickets";
   const isOutdated = useNewVersion();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   useEffect(() => setIsMenuOpen(false), [pathname, search]);
@@ -360,7 +360,7 @@ export default function Layout() {
             </div>
           )}
           <header className="shrink-0 border-b border-line bg-surface">
-            <div className={`flex h-[52px] items-center gap-2 px-2 md:px-8 ${isTasksPage ? "mx-auto max-w-[1304px]" : ""}`}>
+            <div className={`flex h-[52px] items-center gap-2 px-2 md:px-8 ${isCentredPage ? "mx-auto max-w-[1304px]" : ""}`}>
               <button ref={openMenuButtonRef} className="btn-subtle h-10 px-2 lg:hidden" onClick={() => setIsMenuOpen(true)} aria-label="Open menu" aria-expanded={isMenuOpen}>
                 <Menu className="h-5 w-5" />
               </button>

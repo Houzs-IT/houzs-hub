@@ -85,15 +85,14 @@ export default function ProjectShell({
   return (
     <div data-staged className="ticket-tones relative flex h-full overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Phones shrink the title so the List/Board switch shares its row. */}
-        <div className={`px-4 pt-4 sm:pt-5 md:px-8 ${view === "My tasks" ? "mx-auto w-full max-w-[1304px]" : ""}`}>
-          {view === "List" ? (
-            <div className="page-in flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <div className="eyebrow">Houzs Hub · Tickets{system && ` · ${view}`}</div>
-                <h1 className="text-heading-lg font-extrabold tracking-tight text-ink sm:mt-1 sm:text-display">{system?.name ?? view}</h1>
-              </div>
-              <div className="inline-flex rounded-[9px] border border-line bg-surface p-1 shadow-stone">
+        <div className={`px-4 pt-4 sm:pt-5 md:px-8 ${view !== "Board" ? "mx-auto w-full max-w-[1304px]" : ""}`}>
+          <div className="page-in flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-display-sm font-extrabold leading-[1.45] tracking-tight text-ink">{system?.name ?? view}</h1>
+              <p className="min-h-[19px] text-body text-ink-subtle">{summary}</p>
+            </div>
+            {view === "List" && (
+              <div className="inline-flex shrink-0 rounded-[9px] border border-line bg-surface p-1 shadow-stone">
                 <NavLink to={`/tickets${qs}`} end className={tab}>
                   <List className="h-3.5 w-3.5" /> List
                 </NavLink>
@@ -101,16 +100,11 @@ export default function ProjectShell({
                   <KanbanSquare className="h-3.5 w-3.5" /> Board
                 </NavLink>
               </div>
-            </div>
-          ) : (
-            <div className="page-in">
-              <h1 className="text-display-sm font-extrabold leading-[1.45] tracking-tight text-ink">{system?.name ?? view}</h1>
-              <p className="min-h-[19px] text-body text-ink-subtle">{summary}</p>
-            </div>
-          )}
-          {view === "My tasks" ? <div className="h-3.5" /> : <div className="page-in relative z-20 py-3 [animation-delay:35ms]"><Toolbar showStatus={view === "List"} /></div>}
+            )}
+          </div>
+          {view !== "Board" ? <div className="h-3.5" /> : <div className="page-in relative z-20 py-3 [animation-delay:35ms]"><Toolbar /></div>}
         </div>
-        <div className="page-in min-h-0 flex-1 [animation-delay:70ms] scroll-pt-10 overflow-auto px-4 pb-8 md:px-8">{view === "My tasks" ? <div className="mx-auto max-w-[1240px]">{children}</div> : children}</div>
+        <div className="page-in min-h-0 flex-1 [animation-delay:70ms] scroll-pt-10 overflow-auto px-4 pb-8 md:px-8">{view !== "Board" ? <div className="mx-auto max-w-[1240px]">{children}</div> : children}</div>
       </div>
 
       {shownCode && (

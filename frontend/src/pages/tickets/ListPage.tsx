@@ -1,276 +1,225 @@
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { api, type TicketRow } from "../../api/client";
-import { Avatar, Lozenge, PriorityIcon, TypeIcon } from "../../components/Bits";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, type Status, type TicketRow } from "../../api/client";
+import { Avatar } from "../../components/Bits";
 import { useHub } from "../../components/hub-context";
-import ProjectShell from "./ProjectShell";
-import { fmtAgo, fmtDate, fmtDateTime } from "../../lib/format";
-import { ACTIVE, isReporterWaiting } from "../../lib/labels";
+import { fmtAgo } from "../../lib/format";
+import { ACTIVE, STATUSES, STATUS_LABEL } from "../../lib/labels";
 import { useFilters } from "../../lib/use-filters";
 import { usePoll } from "../../lib/use-poll";
+import ProjectShell from "./ProjectShell";
+import { NextTaskCard, OldestCard, StatusTabs, TaskRow } from "./TaskParts";
+import Toolbar from "./Toolbar";
 
-type ListResp = { tickets: TicketRow[]; total: number; page: number; page_size: number };
+const PAGE_SIZE = 50;
+const OLDEST_SHOWN = 3;
 
-// Reporter only shows from 1440px, so the table fits a 1280-1366px laptop without sideways scroll.
-const WIDE_ONLY = "hidden min-[1440px]:table-cell";
+const SORTS = [
+  { key: "queue", label: "Status", firstDir: "asc" },
+  { key: "priority", label: "Priority", firstDir: "asc" },
+  { key: "assignee", label: "Assignee", firstDir: "asc" },
+  { key: "created", label: "Created", firstDir: "desc" },
+  { key: "updated", label: "Updated", firstDir: "desc" },
+  { key: "key", label: "Key", firstDir: "asc" },
+] as const;
 
-type Col = { key: string; label: string; sort?: string; className?: string };
-const COLS: Col[] = [
-  // The type icon sits in front of the key, as on Board and phone cards; w-36 fits "CONNECT-0001".
-  { key: "key", label: "Key", sort: "key", className: "w-36" },
-  { key: "summary", label: "Summary" },
-  { key: "status", label: "Status", sort: "status", className: "w-40" },
-  { key: "priority", label: "Priority", sort: "priority", className: "w-24" },
-  { key: "assignee", label: "Assignee", sort: "assignee", className: "w-36" },
-  { key: "reporter", label: "Reporter", className: `w-36 ${WIDE_ONLY}` },
-  { key: "created", label: "Created", sort: "created", className: "w-28" },
-  { key: "updated", label: "Updated", sort: "updated", className: "w-24" },
-];
+interface TicketPage {
+  tickets: TicketRow[];
+  total: number;
+  status_counts?: Partial<Record<Status, number>>;
+}
 
-export default function ListPage() {
-  const { version, refresh } = useHub();
+interface ListData {
+  page: TicketPage;
+  unassigned: TicketRow | null;
+  oldest: TicketRow[];
+}
+
+function groupByStatus(tickets: TicketRow[]): { status: Status; tickets: TicketRow[] }[] {
+  return STATUSES.map((status) => ({ status, tickets: tickets.filter((ticket) => ticket.status === status) })).filter((group) => group.tickets.length > 0);
+}
+
+function TicketOwner({ ticket, onPickUp }: { ticket: TicketRow; onPickUp: () => void }): JSX.Element {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 text-meta font-semibold text-ink-subtle">
+      <Avatar name={ticket.assignee_name} size={20} />
+      {!ticket.assignee_id && ACTIVE.includes(ticket.status) ? (
+        <button
+          type="button"
+          className="tap rounded text-primary hover:underline [@media(hover:none)]:-my-3"
+          onClick={(event) => {
+            event.stopPropagation();
+            onPickUp();
+          }}
+        >
+          Pick up
+        </button>
+      ) : (
+        <span className="truncate">{ticket.assignee_name ?? "Unassigned"}</span>
+      )}
+    </span>
+  );
+}
+
+export default function ListPage(): JSX.Element {
+  const { version, refresh, systems } = useHub();
   const filters = useFilters();
-  const navigate = useNavigate();
-  const [listData, setListData] = useState<ListResp | null>(null);
+  const [listData, setListData] = useState<ListData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const query = filters.apiQuery({ page_size: "15" });
-  if (!query.get("status")) query.set("status", "active");
-  const qs = query.toString();
+  const sort = SORTS.find((option) => option.key === filters.get("sort")) ?? SORTS[0];
+  const dir = filters.get("dir") ?? "desc";
+  const isGrouped = sort.key === "queue";
+  const pickedStatus = filters.get("status") ?? "active";
+  const pageQuery = filters.apiQuery({ page_size: String(PAGE_SIZE), counts: "1", status: pickedStatus, sort: sort.key }).toString();
+  const oldestQuery = filters.apiQuery({ page: "1", page_size: String(OLDEST_SHOWN), status: "active", sort: "created", dir: "asc" }).toString();
+  const unassignedQuery = filters.get("assignee") ? null : filters.apiQuery({ page: "1", page_size: "1", status: "open", assignee: "none", sort: "queue" }).toString();
 
+  const latestQuery = useRef(pageQuery);
+  latestQuery.current = pageQuery;
   const load = useCallback(() => {
-    api<ListResp>(`/tickets?${qs}`)
-      .then((listResponse) => {
-        setListData(listResponse);
+    Promise.all([
+      api<TicketPage>(`/tickets?${pageQuery}`),
+      api<TicketPage>(`/tickets?${oldestQuery}`),
+      unassignedQuery ? api<TicketPage>(`/tickets?${unassignedQuery}`) : null,
+    ])
+      .then(([page, oldest, unassigned]) => {
+        if (latestQuery.current !== pageQuery) return;
+        setListData({ page, oldest: oldest.tickets, unassigned: unassigned?.tickets[0] ?? null });
         setError(null);
       })
-      .catch((error: Error) => setError(error.message));
-  }, [qs]);
+      .catch((loadError: Error) => setError(loadError.message));
+  }, [pageQuery, oldestQuery, unassignedQuery]);
   useEffect(load, [load, version]);
   usePoll(load, 60_000);
 
-  const sort = filters.get("sort") ?? "created";
-  const dir = filters.get("dir") ?? "desc";
-  const selected = filters.get("selected");
-  const page = Number(filters.get("page") ?? 1);
-  const pages = listData ? Math.max(1, Math.ceil(listData.total / listData.page_size)) : 1;
-
-  function sortBy(key: string) {
-    if (sort === key) filters.set({ sort: key, dir: dir === "desc" ? "asc" : "desc" });
-    else filters.set({ sort: key, dir: "desc" });
-  }
-
-  async function pickup(code: string) {
+  async function pickUp(code: string): Promise<void> {
     try {
       await api(`/tickets/${code}/pickup`, { method: "POST" });
       refresh();
-    } catch (error) {
-      setError((error as Error).message);
+    } catch (pickUpError) {
+      setError((pickUpError as Error).message);
     }
   }
 
-  const canClearFilters = filters.hasFilters || !!filters.get("status");
-  const emptyState = (
-    <div className="py-16 text-center text-sm text-ink-subtle">
-      No tickets match these filters.
-      {canClearFilters && (
-        <button className="btn-subtle ml-2" onClick={filters.clear}>
-          Clear filters
-        </button>
-      )}
-    </div>
+  const countOf = (statuses: Status[]): number => statuses.reduce((sum, status) => sum + (listData?.page.status_counts?.[status] ?? 0), 0);
+  const activeCount = countOf(ACTIVE);
+  const tabs = [
+    { key: "active", label: "Active", count: activeCount },
+    ...STATUSES.map((status) => ({ key: status, label: STATUS_LABEL[status], count: countOf([status]) })),
+    { key: "all", label: "All", count: countOf(STATUSES) },
+  ];
+  if (!tabs.some((tab) => tab.key === pickedStatus)) {
+    const linkedStatuses = STATUSES.filter((status) => pickedStatus.split(",").includes(status));
+    tabs.unshift({ key: pickedStatus, label: linkedStatuses.map((status) => STATUS_LABEL[status]).join(" + "), count: countOf(linkedStatuses) });
+  }
+
+  const tickets = listData?.page.tickets ?? [];
+  const total = listData?.page.total ?? 0;
+  const pageNumber = Number(filters.get("page") ?? 1);
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const selected = filters.get("selected");
+  const systemName = (code: string): string => systems.find((system) => system.code === code)?.name ?? code;
+  const openTicket = (code: string): void => filters.set({ selected: code });
+  const unassigned = listData?.unassigned;
+
+  const renderRow = (ticket: TicketRow): JSX.Element => (
+    <TaskRow
+      key={ticket.code}
+      ticket={ticket}
+      systemName={systemName(ticket.system_code)}
+      isSelected={selected === ticket.code}
+      onOpen={() => openTicket(ticket.code)}
+      details={
+        <>
+          <span>From {ticket.reporter_name}</span>
+          <span>Updated {fmtAgo(ticket.updated_at)}</span>
+        </>
+      }
+      owner={<TicketOwner ticket={ticket} onPickUp={() => pickUp(ticket.code)} />}
+    />
   );
 
   return (
-    <ProjectShell view="List" ticketCodes={listData?.tickets.map((ticket) => ticket.code) ?? []}>
+    <ProjectShell view="List" summary={listData ? `${activeCount} active ${activeCount === 1 ? "ticket" : "tickets"} across the whole team` : undefined} ticketCodes={tickets.map((ticket) => ticket.code)}>
       {error && (
         <div role="alert" className="mb-3 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">
           {error}
         </div>
       )}
-      <div className="space-y-2 xl:hidden">
-        <div className="flex items-center gap-2">
-          <label className="flex items-center gap-2 text-xs text-ink-subtle">
-            Sort by
-            <select className="input" value={sort} onChange={(event) => filters.set({ sort: event.target.value, dir: "desc" })}>
-              {COLS.filter((column) => column.sort).map((column) => (
-                <option key={column.key} value={column.sort}>
-                  {column.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            className="btn-default px-2.5"
-            onClick={() => sortBy(sort)}
-            aria-label={dir === "desc" ? "Sorted descending, switch to ascending" : "Sorted ascending, switch to descending"}
-          >
-            {dir === "desc" ? <ArrowDown className="h-4 w-4" /> : <ArrowUp className="h-4 w-4" />}
-          </button>
-        </div>
-        {listData?.tickets.map((ticket) => (
-            <button
-              key={ticket.code}
-              onClick={() => filters.set({ selected: ticket.code })}
-              className={`appear card block w-full p-3 text-left ${selected === ticket.code ? "border-primary ring-2 ring-primary/25" : ""}`}
-            >
-              <div className="flex items-center gap-2">
-                <TypeIcon type={ticket.type} />
-                <span className="font-docno text-meta font-semibold text-accent">{ticket.code}</span>
-                <span className="ml-auto">
-                  <Lozenge status={ticket.status} />
-                </span>
-              </div>
-              <div className="mt-1.5 line-clamp-2 text-sm font-medium text-ink">{ticket.title}</div>
-              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-subtle">
-                <span className="flex items-center gap-1 capitalize">
-                  <PriorityIcon priority={ticket.priority} /> {ticket.priority}
-                </span>
-                <span className="flex min-w-0 items-center gap-1">
-                  <Avatar name={ticket.assignee_name} size={18} />
-                  <span className="truncate">{ticket.assignee_name ?? "Unassigned"}</span>
-                </span>
-                <span>{fmtAgo(ticket.updated_at)}</span>
-                {isReporterWaiting(ticket) && (
-                  <span className="inline-flex items-center gap-1 font-medium text-primary">
-                    <MessageSquare className="h-3.5 w-3.5" /> Replied
-                  </span>
-                )}
-              </div>
-            </button>
-        ))}
-        {listData && listData.tickets.length === 0 && emptyState}
-        {!listData && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
-      </div>
-
-      <div className="card hidden min-w-[920px] min-[1440px]:min-w-[1080px] xl:block">
-      <table className="w-full table-fixed border-collapse text-body">
-        <thead className="sticky top-0 z-10">
-          <tr>
-            {COLS.map((c) => (
-              <th
-                key={c.key}
-                aria-sort={c.sort && sort === c.sort ? (dir === "desc" ? "descending" : "ascending") : undefined}
-                className={`border-b-2 border-line bg-surface-dim px-3 py-2.5 text-left text-micro font-bold uppercase tracking-brand text-ink-subtle first:rounded-tl-[10px] first:pl-4 last:rounded-tr-[10px] ${c.className ?? ""}`}
-              >
-                {c.sort ? (
-                  <button className="-mx-1 inline-flex items-center gap-1 rounded px-1 uppercase hover:text-primary" onClick={() => sortBy(c.sort!)}>
-                    {c.label}
-                    {sort === c.sort && (dir === "desc" ? <ArrowDown className="h-3 w-3" /> : <ArrowUp className="h-3 w-3" />)}
-                  </button>
-                ) : (
-                  c.label
-                )}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {listData?.tickets.map((ticketRow) => {
-            const reporterReplied = isReporterWaiting(ticketRow);
-            return (
-              <tr
-                key={ticketRow.code}
-                onClick={() => filters.set({ selected: ticketRow.code })}
-                onDoubleClick={() => navigate(`/tickets/${ticketRow.code}`)}
-                tabIndex={0}
-                aria-label={`${ticketRow.code} ${ticketRow.title}`}
-                onKeyDown={(event) => event.key === "Enter" && event.target === event.currentTarget && filters.set({ selected: ticketRow.code })}
-                className={`appear group h-11 cursor-pointer border-b border-line-subtle outline-none last:border-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${selected === ticketRow.code ? "bg-primary-soft" : "hover:bg-surface-2"}`}
-              >
-                <td className="pl-4 pr-3">
-                  <div className="flex items-center gap-2">
-                    <TypeIcon type={ticketRow.type} />
-                    <span className="truncate font-docno text-meta font-semibold text-accent">{ticketRow.code}</span>
-                  </div>
-                </td>
-                <td className="px-3">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="truncate text-ink">{ticketRow.title}</span>
-                    {reporterReplied && (
-                      <span title="Reporter replied" className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-primary">
-                        <MessageSquare className="h-3.5 w-3.5" />
-                      </span>
-                    )}
-                  </div>
-                </td>
-                <td className="px-3">
-                  <Lozenge status={ticketRow.status} />
-                </td>
-                <td className="px-3">
-                  <div className="flex items-center gap-1.5 capitalize text-ink-subtle">
-                    <PriorityIcon priority={ticketRow.priority} /> {ticketRow.priority}
-                  </div>
-                </td>
-                <td className="px-3" onClick={(event) => !ticketRow.assignee_id && ACTIVE.includes(ticketRow.status) && event.stopPropagation()}>
-                  {ticketRow.assignee_name ? (
-                    <div className="flex items-center gap-2">
-                      <Avatar name={ticketRow.assignee_name} size={24} />
-                      <span className="truncate">{ticketRow.assignee_name}</span>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <Avatar name={null} size={24} />
-                      {/* Touch screens cannot hover, so Pick up is always shown there. */}
-                      <span className={`text-ink-subtlest ${ACTIVE.includes(ticketRow.status) ? "group-hover:hidden group-focus-within:hidden [@media(hover:none)]:hidden" : ""}`}>
-                        Unassigned
-                      </span>
-                      {ACTIVE.includes(ticketRow.status) && (
-                        <button className="tap hidden h-6 rounded px-1.5 text-xs font-medium text-primary hover:bg-primary-soft group-hover:inline group-focus-within:inline [@media(hover:none)]:inline-block" onClick={() => pickup(ticketRow.code)}>
-                          Pick up
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </td>
-                <td className={`px-3 ${WIDE_ONLY}`}>
-                  <div className="flex items-center gap-2">
-                    <Avatar name={ticketRow.reporter_name} size={24} />
-                    <span className="truncate">{ticketRow.reporter_name}</span>
-                  </div>
-                </td>
-                <td className="truncate px-3 text-ink-subtle" title={fmtDateTime(ticketRow.created_at)}>
-                  {fmtDate(ticketRow.created_at)}
-                </td>
-                <td className="truncate px-3 text-ink-subtle">{fmtAgo(ticketRow.updated_at)}</td>
-              </tr>
-            );
-          })}
-          {listData && listData.tickets.length === 0 && (
-            <tr>
-              <td colSpan={COLS.length}>{emptyState}</td>
-            </tr>
-          )}
-          {!listData && !error && (
-            <tr>
-              <td colSpan={COLS.length} className="py-16 text-center text-ink-subtle">
-                Loading...
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-      </div>
-
+      {!listData && !error && <div className="late py-16 text-center text-sm text-ink-subtle">Loading...</div>}
       {listData && (
-        <div className="flex items-center justify-between py-3 text-sm text-ink-subtle">
-          <span>
-            {listData.total} {listData.total === 1 ? "ticket" : "tickets"}
-          </span>
-          {pages > 1 && (
-            <div className="flex items-center gap-1">
-              <button className="btn-subtle px-2" aria-label="Previous page" disabled={page <= 1} onClick={() => filters.set({ page: String(page - 1) })}>
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="px-2">
-                {page} / {pages}
-              </span>
-              <button className="btn-subtle px-2" aria-label="Next page" disabled={page >= pages} onClick={() => filters.set({ page: String(page + 1) })}>
-                <ChevronRight className="h-4 w-4" />
-              </button>
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_260px]">
+          <section className="card">
+            <div className="mx-4 border-b border-line">
+              <StatusTabs tabs={tabs} picked={pickedStatus} onPick={(tab) => filters.set({ status: tab === "active" || tab === pickedStatus ? null : tab })} />
             </div>
+            <div className="relative z-20 border-b border-line px-4 py-3">
+              <Toolbar>
+                <div className="flex items-center gap-2 max-sm:w-full">
+                  <select
+                    aria-label="Sort by"
+                    className="input h-9 max-sm:flex-1"
+                    value={sort.key}
+                    onChange={(event) => {
+                      const next = SORTS.find((option) => option.key === event.target.value) ?? SORTS[0];
+                      filters.set(next.key === "queue" ? { sort: null, dir: null } : { sort: next.key, dir: next.firstDir });
+                    }}
+                  >
+                    {SORTS.map((option) => (
+                      <option key={option.key} value={option.key}>
+                        Sort: {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  {!isGrouped && (
+                    <button
+                      type="button"
+                      className="btn-default h-9 px-2.5"
+                      onClick={() => filters.set({ dir: dir === "desc" ? "asc" : "desc" })}
+                      aria-label={dir === "desc" ? "Sorted descending, switch to ascending" : "Sorted ascending, switch to descending"}
+                    >
+                      {dir === "desc" ? <ArrowDown className="h-4 w-4" /> : <ArrowUp className="h-4 w-4" />}
+                    </button>
+                  )}
+                </div>
+              </Toolbar>
+            </div>
+            <div className="overflow-hidden rounded-b-[10px]">
+              {isGrouped
+                ? groupByStatus(tickets).map((group) => (
+                    <div key={group.status}>
+                      <h2 className="px-4 pb-1 pt-3 text-meta font-bold text-ink-subtle">
+                        {STATUS_LABEL[group.status]} · {countOf([group.status])}
+                      </h2>
+                      {group.tickets.map(renderRow)}
+                    </div>
+                  ))
+                : tickets.map(renderRow)}
+              {tickets.length === 0 && <p className="px-4 py-16 text-center text-sm text-ink-subtle">No tickets match these filters.</p>}
+            </div>
+            {pageCount > 1 && (
+              <div className="flex items-center justify-between border-t border-line-subtle px-4 py-2 text-meta text-ink-subtle">
+                <span>{total} tickets</span>
+                <div className="flex items-center gap-1">
+                  <button className="btn-subtle px-2" aria-label="Previous page" disabled={pageNumber <= 1} onClick={() => filters.set({ page: String(pageNumber - 1) })}>
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <span className="px-2">
+                    {pageNumber} / {pageCount}
+                  </span>
+                  <button className="btn-subtle px-2" aria-label="Next page" disabled={pageNumber >= pageCount} onClick={() => filters.set({ page: String(pageNumber + 1) })}>
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+          {listData.oldest.length > 0 && (
+            <aside aria-label="Suggestions" className="appear grid gap-4">
+              {unassigned && <NextTaskCard title="Nobody has this yet" ticket={unassigned} onOpen={() => openTicket(unassigned.code)} />}
+              <OldestCard tickets={listData.oldest} systemName={systemName} onOpen={openTicket} />
+            </aside>
           )}
         </div>
       )}

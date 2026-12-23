@@ -208,7 +208,9 @@ export function mockApi(method, u) {
     if (dev === "/tickets") {
       const status = u.searchParams.get("status");
       const visibleTickets = status && status !== "all" ? TICKETS.filter((t) => status.split(",").includes(t.status) || (status === "active" && t.status !== "resolved")) : TICKETS.filter((t) => t.status !== "resolved");
-      return { tickets: visibleTickets, total: visibleTickets.length, page: 1, page_size: 50 };
+      const statusCounts = {};
+      for (const ticket of TICKETS) statusCounts[ticket.status] = (statusCounts[ticket.status] ?? 0) + 1;
+      return { tickets: visibleTickets, total: visibleTickets.length, page: 1, page_size: 50, status_counts: statusCounts };
     }
     if (dev.startsWith("/tickets/")) return ticketDetail(decodeURIComponent(dev.slice("/tickets/".length)));
     if (dev === "/notifications") return NOTIFICATIONS;

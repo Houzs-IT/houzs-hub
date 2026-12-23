@@ -1,19 +1,13 @@
 import { Search, SlidersHorizontal } from "lucide-react";
-import { useEffect, useState } from "react";
-import { api, type Status } from "../../api/client";
-import { ACTIVE, PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, TYPES, TYPE_LABEL } from "../../lib/labels";
+import { useEffect, useState, type ReactNode } from "react";
+import { api } from "../../api/client";
+import { PRIORITIES, PRIORITY_LABEL, TYPES, TYPE_LABEL } from "../../lib/labels";
 import { useFilters } from "../../lib/use-filters";
 import { Avatar, PriorityIcon, TypeIcon } from "../../components/Bits";
 import FilterButton from "../../components/FilterButton";
 import { useHub } from "../../components/hub-context";
 
-export function statusSelection(raw: string | null): Status[] {
-  if (raw === "all") return [];
-  if (!raw || raw === "active") return ACTIVE;
-  return raw.split(",") as Status[];
-}
-
-export default function Toolbar({ showStatus }: { showStatus: boolean }) {
+export default function Toolbar({ children }: { children?: ReactNode }) {
   const { me, users, systems } = useHub();
   const filters = useFilters();
   const [searchText, setSearchText] = useState(filters.get("q") ?? "");
@@ -34,17 +28,14 @@ export default function Toolbar({ showStatus }: { showStatus: boolean }) {
 
   useEffect(() => setSearchText(filters.get("q") ?? ""), [filters.get("q")]);
 
-  const statusSel = statusSelection(filters.get("status"));
-  const statusDefault = !filters.get("status");
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
-  const activeFilterCount =
-    ["system", "type", "priority", "assignee", "reporter"].filter((key) => filters.list(key).length).length + (showStatus && !statusDefault ? 1 : 0);
+  const activeFilterCount = ["system", "type", "priority", "assignee", "reporter"].filter((key) => filters.list(key).length).length;
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="relative min-w-0 flex-1 sm:flex-none">
+      <div className={`relative min-w-0 flex-1 ${children ? "sm:min-w-40" : "sm:flex-none"}`}>
         <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
-        <input className="input block w-full pl-8 sm:w-56" aria-label="Search tickets" placeholder="Search tickets" value={searchText} onChange={(event) => setSearchText(event.target.value)} />
+        <input className={`input block w-full pl-8 ${children ? "" : "sm:w-56"}`} aria-label="Search tickets" placeholder="Search tickets" value={searchText} onChange={(event) => setSearchText(event.target.value)} />
       </div>
       <button className="btn-default sm:hidden" onClick={() => setIsFiltersOpen((open) => !open)} aria-expanded={isFiltersOpen}>
         <SlidersHorizontal className="h-4 w-4" /> Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}
@@ -63,18 +54,6 @@ export default function Toolbar({ showStatus }: { showStatus: boolean }) {
           selected={filters.list("type")}
           onChange={(selectedValues) => filters.set({ type: selectedValues })}
         />
-        {showStatus && (
-          <FilterButton
-            label={statusDefault ? "Status: Active" : "Status"}
-            isDefault={statusDefault}
-            options={STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
-            selected={statusSel}
-            onChange={(selectedStatuses) => {
-              const isDefault = selectedStatuses.length === ACTIVE.length && ACTIVE.every((status) => selectedStatuses.includes(status));
-              filters.set({ status: isDefault ? null : selectedStatuses.length ? selectedStatuses : "all" });
-            }}
-          />
-        )}
         <FilterButton
           label="Priority"
           options={PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p], icon: <PriorityIcon priority={p} /> }))}
@@ -101,12 +80,13 @@ export default function Toolbar({ showStatus }: { showStatus: boolean }) {
           selected={filters.list("reporter")}
           onChange={(selectedValues) => filters.set({ reporter: selectedValues })}
         />
-        {(filters.hasFilters || (showStatus && !statusDefault)) && (
+        {filters.hasFilters && (
           <button className="btn-subtle" onClick={filters.clear}>
             Clear filters
           </button>
         )}
       </div>
+      {children}
     </div>
   );
 }
