@@ -1,6 +1,7 @@
 // Staff say "the big room with Ben", not a room id and a directory key. A name that fits one record becomes its id;
 // a name that fits several, or none, is asked back. Nothing is guessed: the card still shows who and where in full.
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
+import { quoteTyped } from "./card-text.ts";
 import { hasWordsInOrder, matchesByName } from "./ticket-filters.ts";
 import { readRefusal } from "./write-actions.ts";
 
@@ -9,9 +10,11 @@ type NamedChanges = { ok: true; changes: UnknownRecord } | { ok: false; text: st
 
 const MAX_CHOICES = 8;
 const tidy = (value: unknown): string => asText(value).replace(/\s+/g, " ").trim();
-const place = (parts: unknown[]): string => parts.map(asText).filter(Boolean).join(", ");
-const describeRoom = (room: UnknownRecord): string => `${asText(room.name)} (${place([room.location, room.floor, `id ${asText(room.id)}`])})`;
-const describePerson = (person: UnknownRecord): string => `${asText(person.name)} (${place([person.company, person.department, person.key])})`;
+// Names and places were typed by someone, so they stand in quotes; the id or key to send back does not.
+const place = (typed: unknown[], idToSend: string): string => [...typed.map(asText).filter(Boolean).map(quoteTyped), idToSend].join(", ");
+const showKey = (key: string): string => (/^[A-Za-z0-9]+:[\w.@-]+$/.test(key) ? key : quoteTyped(key));
+const describeRoom = (room: UnknownRecord): string => `${quoteTyped(room.name)} (${place([room.location, room.floor], `id ${Number(room.id)}`)})`;
+const describePerson = (person: UnknownRecord): string => `${quoteTyped(person.name)} (${place([person.company, person.department], showKey(asText(person.key)))})`;
 
 function pickOne(typed: string, matches: UnknownRecord[], records: UnknownRecord[], what: string, describe: (record: UnknownRecord) => string): { record: UnknownRecord } | { error: string } {
   if (matches.length === 1) return { record: matches[0] };

@@ -73,9 +73,9 @@ describe("meeting tools take names", () => {
   test("a change by names, a Chinese room name, and none for no room", async () => {
     const meeting = await makeMeeting(hub.sql, { start: at("14:00"), end: at("15:00") });
     const moved = await hub.callTool("admin", "propose_meeting_change", { id: meeting.id, room: "大会议室" });
-    assert.match(moved.value?.summary ?? moved.text, /→ ZZTEST 大会议室/);
+    assert.match(moved.value?.summary ?? moved.text, /→ "ZZTEST 大会议室"/);
     assert.equal((await hub.confirm("admin", moved.value.confirmationId)).ok, true);
     const out = await hub.callTool("admin", "propose_meeting_change", { id: meeting.id, room: "none" });
-    assert.match(out.value?.summary ?? out.text, /Room: ZZTEST 大会议室 → no room/);
+    assert.match(out.value?.summary ?? out.text, /Room: "ZZTEST 大会议室" → no room/);
   });
 });
