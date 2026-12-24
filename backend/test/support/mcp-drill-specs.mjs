@@ -38,7 +38,7 @@ export async function makeMeeting(sql, { organizer = "admin", roomId = null, sta
 }
 
 const stamped = () => [nowIso(), nowIso(), "ZZTEST"];
-const make = {
+export const make = {
   async account(sql) {
     const [created, updated, by] = stamped();
     const [row] = await sql`INSERT INTO accounts (name, created_at, updated_at, updated_by) VALUES (${`ZZTEST account ${nextNumber()}`}, ${created}, ${updated}, ${by}) RETURNING id`;

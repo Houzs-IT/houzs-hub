@@ -36,6 +36,7 @@ import {
   type WriteSwitches,
 } from "./write-catalog.ts";
 import { describeClash, findValueProblem } from "./write-values.ts";
+import { describeInvoiceEffects } from "./invoice-effects.ts";
 import { describeTakeover, loadCardWords, readMoment } from "./card-words.ts";
 import { canReporterSeeTicket } from "../walk-in-reporter.ts";
 
@@ -528,6 +529,8 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   const valueProblem = await findValueProblem(entry, target.params, body, record, deps.read, deps.userId);
   if (valueProblem) return refuse(`Not proposed: ${valueProblem}`, 400, targetName);
   const reach = describeReach(entry, target.params, body, record);
+  const effects = await describeInvoiceEffects(entry, target.params, body, deps.read);
+  if (!effects.ok) return refuse("Not proposed: the hub could not read the linked charge just now, so the card could not say what else would change. Try again in a minute.", effects.status, targetName);
   const words = await loadCardWords(entry, body, record, deps.read);
   const showField = (key: string, fieldValue: unknown): string => (fieldValue === undefined ? "(none)" : (words.show(key, fieldValue) ?? display(fieldValue)));
   const targetWords = nameTarget(entry, recordIds(entry, target.params), record);
@@ -591,6 +594,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     `Action: ${entry.id} (${entry.tier} risk). Target: ${targetWords}.`,
     ...(extras.lines ?? []),
     ...lines,
+    ...effects.lines,
     ...describeTakeover(body, record, words),
   ].join("\n");
 
@@ -606,7 +610,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     kind: entry.id,
     tier: storableTier(entry),
     // before / after ride along whole, for the approval screen.
-    payload: { path, params: target.params, label: target.label, body, before, after, ...(seen ? { seen } : {}) },
+    payload: { path, params: target.params, label: target.label, body, before, after, ...(effects.lines.length ? { effects: effects.lines } : {}), ...(seen ? { seen } : {}) },
     summary,
     expiresAt: new Date(now + ACTION_TTL_MS).toISOString(),
   });
@@ -787,6 +791,12 @@ async function carryOut(deps: ActionDeps, confirmationId: string, entry: Catalog
     if (changed.length) {
       return fail(`Not done - ${entityLabel(entry)} ${label} was changed by someone since the summary was shown (${changed.join(", ")}). Look at it again and propose the change again.`, 409);
     }
+  }
+
+  if (Array.isArray(claimed.payload.effects)) {
+    const effectsNow = await describeInvoiceEffects(entry, params, body, deps.read);
+    if (!effectsNow.ok) return fail("Not done - the hub could not read the linked charge just now. Nothing was changed. Propose it again.", 424);
+    if (!isSameValue(effectsNow.lines, claimed.payload.effects)) return fail("Not done - the linked charge was changed by someone since the summary was shown. Look at it again and propose the change again.", 409);
   }
 
   let writeReply: Reply;
