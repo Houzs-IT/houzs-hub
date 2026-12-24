@@ -221,3 +221,96 @@ test("IT-12: a system reports AI usage only for itself and the companies it serv
   assert.equal(usageSystemFor("HK", "CONTS"), "HK");
   assert.equal(usageSystemFor("CONTS", "HOUZS"), "CONTS");
 });
+
+const realFetch = globalThis.fetch;
+const resetWithMail = (cookie, id, mailStatus) => callWithMail(`/api/v1/dev/admin/users/${id}/reset-password`, { method: "POST", cookie, headers: SAME_ORIGIN }, mailStatus);
+
+async function callWithMail(pathname, init, mailStatus = 200) {
+  const mails = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url) !== "https://api.resend.com/emails") return realFetch(url, init);
+    mails.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ id: "zz" }), { status: mailStatus });
+  };
+  env.RESEND_API_KEY = "zztest-mail";
+  try {
+    const response = await call(pathname, init);
+    return { mails, status: response.status, reply: await response.json() };
+  } finally {
+    globalThis.fetch = realFetch;
+    delete env.RESEND_API_KEY;
+  }
+}
+
+test("a reset password goes to the person's own mailbox and never back to whoever pressed Reset", async () => {
+  await sql`UPDATE users SET email = 'zzreset@zztest.example' WHERE id = ${ids.zzreset}`;
+  const boss = await signIn("zzboss");
+  const { mails, status, reply } = await resetWithMail(boss, ids.zzreset, 200);
+  assert.equal(status, 200);
+  assert.deepEqual(reply, { emailedTo: "zzreset@zztest.example" });
+  assert.deepEqual(mails.map((mail) => mail.to), [["zzreset@zztest.example"]]);
+  const password = /Temporary password: (\S+)/.exec(mails[0].text)[1];
+  const signedIn = await call("/api/v1/auth/login", { method: "POST", body: { login: "zzreset", password } });
+  assert.equal(signedIn.status, 200, "the mailed password works");
+  const [user] = await sql`SELECT must_change_password FROM users WHERE id = ${ids.zzreset}`;
+  assert.equal(user.must_change_password, 1);
+});
+
+test("a mail that fails changes nothing and shows no password", async () => {
+  const boss = await signIn("zzboss");
+  const readUser = async () => (await sql`SELECT password_hash, session_version FROM users WHERE id = ${ids.zzreset}`)[0];
+  const before = await readUser();
+  for (const mailStatus of [429, 500]) {
+    const refused = await resetWithMail(boss, ids.zzreset, mailStatus);
+    assert.equal(refused.status, 502);
+    assert.deepEqual(Object.keys(refused.reply), ["error"]);
+    assert.ok(!refused.reply.error.includes(/Temporary password: (\S+)/.exec(refused.mails[0].text)[1]));
+  }
+  assert.deepEqual(await readUser(), before, "the old password still works");
+});
+
+test("when no mail can ever go out, the password is shown once so nobody is locked out", async () => {
+  const boss = await signIn("zzboss");
+  const noService = await call(`/api/v1/dev/admin/users/${ids.zzreset}/reset-password`, { method: "POST", cookie: boss, headers: SAME_ORIGIN });
+  assert.match((await noService.json()).password, /\S{8,}/);
+  await sql`UPDATE users SET email = NULL WHERE id = ${ids.zzreset}`;
+  const noAddress = await resetWithMail(boss, ids.zzreset, 200);
+  assert.equal(noAddress.mails.length, 0);
+  assert.match(noAddress.reply.password, /\S{8,}/);
+});
+
+test("the old address is told when an admin changes or removes it, and the history says who saw the password", async () => {
+  await sql`UPDATE users SET email = 'zzold@zztest.example' WHERE id = ${ids.zzreset}`;
+  const boss = await signIn("zzboss");
+  const saveUser = (body) => callWithMail(`/api/v1/dev/admin/users/${ids.zzreset}`, { method: "PATCH", cookie: boss, headers: SAME_ORIGIN, body });
+  assert.deepEqual((await saveUser({ name: "ZZTEST zzreset" })).mails, [], "a name change tells nobody");
+  const moved = await saveUser({ email: "zznew@zztest.example" });
+  assert.deepEqual([moved.status, moved.mails.map((mail) => mail.to)], [200, [["zzold@zztest.example"]]]);
+  const [change] = await sql`SELECT after FROM audit_log WHERE entity = 'user' AND entity_id = ${String(ids.zzreset)} AND action = 'update' ORDER BY id DESC LIMIT 1`;
+  assert.equal(change.after.oldAddressNotice, "sent");
+  await resetWithMail(boss, ids.zzreset, 200);
+  assert.deepEqual((await saveUser({ email: null })).mails.map((mail) => mail.to), [["zznew@zztest.example"]]);
+  await resetWithMail(boss, ids.zzreset, 200);
+  const resets = await sql`SELECT after FROM audit_log WHERE entity = 'user' AND entity_id = ${String(ids.zzreset)} AND action = 'password_reset' ORDER BY id DESC LIMIT 2`;
+  assert.deepEqual(resets.map((row) => row.after.handover), ["shown once to the admin", "emailed to zznew@zztest.example"]);
+});
+
+test("a Manage users admin cannot change the email of someone with more permissions", async () => {
+  const userAdmin = await signIn("zzusers");
+  const changeEmail = (id) => call(`/api/v1/dev/admin/users/${id}`, { method: "PATCH", cookie: userAdmin, headers: SAME_ORIGIN, body: { email: `zznew${id}@zztest.example` } });
+  assert.equal((await changeEmail(ids.zzboss)).status, 403);
+  const [boss] = await sql`SELECT email FROM users WHERE id = ${ids.zzboss}`;
+  assert.notEqual(boss.email, `zznew${ids.zzboss}@zztest.example`);
+});
+
+test("a system picks a billing system for a new workspace only where it reports for it", async () => {
+  const reportAs = async (code) => {
+    const key = `zztest-key-${code}`;
+    await sql`UPDATE systems SET api_key_hash = ${createHash("sha256").update(key).digest("hex")} WHERE code = ${code}`;
+    const response = await call("/api/v1/sys/usage-costs", { method: "POST", headers: { "X-Api-Key": key, Authorization: `Bearer ${key}` }, body: { vendor: "Meta (WhatsApp Business)", currency: "MYR", months: [{ month: "2026-11", rows: [{ id: "zz1", code: "CONTS", cost: 1 }, { id: "zz2", code, cost: 1 }] }] } });
+    assert.equal(response.status, 201, await response.clone().text());
+    return Object.fromEntries((await sql`SELECT workspace_id, system_code FROM vendor_workspaces WHERE workspace_id LIKE ${`${code}:zz%`}`).map((row) => [row.workspace_id.split(":")[1], row.system_code]));
+  };
+  assert.deepEqual(await reportAs("HK"), { zz1: "", zz2: "HK" });
+  assert.deepEqual(await reportAs("CONNECT"), { zz1: "CONTS", zz2: "CONNECT" });
+});

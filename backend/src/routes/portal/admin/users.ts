@@ -4,7 +4,9 @@ import { schema } from "../../../db/client";
 import { EMAIL_RE, USERNAME_RE, hashPassword, randomPassword } from "../../../services/crypto";
 import { need } from "../../../middleware/dev-auth";
 import { joinPerms } from "../../../services/perms";
-import type { DevApp } from "../../../types";
+import { sendMail } from "../../../services/mailer";
+import { escapeHtml } from "../../../services/mcp/html";
+import type { DevApp, Env } from "../../../types";
 import { audit } from "../../../services/audit";
 import {
   LOCKOUT,
@@ -64,7 +66,7 @@ users.post("/users", need("users"), async (c) => {
       await tx.insert(userRolesTable).values(roles.map((roleKey) => ({ userId: created.id, roleKey })));
       return created;
     });
-    await audit(c, { entity: "user", entityId: user.id, action: "create", after: { ...auditedUser(user), roles, password: "handed out", mustChangePassword: 1 } });
+    await audit(c, { entity: "user", entityId: user.id, action: "create", after: { ...auditedUser(user), roles, handover: "shown once to the admin", mustChangePassword: 1 } });
     return c.json({ user: { ...userOut(user), roles }, password }, 201);
   } catch (error) {
     if (isUniqueViolation(error)) return c.json({ error: "That email or username is already in use" }, 409);
@@ -112,7 +114,8 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
   if (id === me.id && (touchesAccess || set.active !== undefined)) {
     return c.json({ error: "You cannot change your own roles, permissions or switch yourself off" }, 400);
   }
-  if (set.active === 0 && (await outranksCaller(db, id, me.perms))) return c.json({ error: OUTRANKED }, 403);
+  // An email is a sign-in name and where a new password goes, so it is guarded like the account itself.
+  if ((set.active === 0 || set.email !== undefined) && (await outranksCaller(db, id, me.perms))) return c.json({ error: OUTRANKED }, 403);
   const change = roles ? { id, ...set, roles } : { id, ...set };
   if ((touchesAccess || set.active !== undefined) && (await lockout(db, { user: change }))) {
     return c.json({ error: LOCKOUT }, 400);
@@ -139,26 +142,51 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
   if (!user) return c.json({ error: "User not found" }, 404);
   if (before) {
     const action = touchesAccess ? "permission_change" : set.active !== undefined ? (set.active ? "switch_on" : "switch_off") : "update";
-    await audit(c, { entity: "user", entityId: id, action, before: auditedUser(before), after: auditedUser(user) });
+    const lostAddress = before.email !== user.email ? before.email : null;
+    const notice = lostAddress ? { oldAddressNotice: (await tellOldAddress(c.env, lostAddress, before.name)) ? "sent" : "not sent" } : {};
+    await audit(c, { entity: "user", entityId: id, action, before: auditedUser(before), after: { ...auditedUser(user), ...notice } });
   }
   return c.json({ user: userOut(user) });
 });
 
-// The new password is handed out once; the user's existing sessions end (session_version goes up).
+async function isMailSent(env: Env, mail: Parameters<typeof sendMail>[1]): Promise<boolean> {
+  const mailResult = await sendMail(env, mail).catch((error: unknown) => ({ sent: false as const, reason: error instanceof Error ? error.message : String(error) }));
+  if (!mailResult.sent) console.warn("[users] mail not sent:", mailResult.reason);
+  return mailResult.sent;
+}
+
+// Whoever loses their address on an account hears of it at that address, so a quiet change does not stay quiet.
+function tellOldAddress(env: Env, oldEmail: string, name: string): Promise<boolean> {
+  const text = `The email address on your Houzs IT Hub account (${name}) was changed or removed, so this address no longer signs in or receives its passwords.\n\nIf you did not expect this, tell the IT team.`;
+  return isMailSent(env, { to: oldEmail, subject: "Your Houzs IT Hub email was changed", text, html: `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` });
+}
+
+function mailNewPassword(env: Env, email: string, signInName: string, password: string): Promise<boolean> {
+  const text = `Your Houzs IT Hub password was reset.\n\nSign in as: ${signInName}\nTemporary password: ${password}\n\nThe hub asks you to choose your own password straight after. If you did not ask for this, tell the IT team.`;
+  return isMailSent(env, { to: email, subject: "Your Houzs IT Hub password was reset", text, html: `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` });
+}
+
+// The user's existing sessions end (session_version goes up). Whoever pressed Reset sees the password only when it could
+// never be emailed: no address, or no mail service. A mail that fails changes nothing, or a hiccup would hand them the password.
 users.post("/users/:id/reset-password", need("users"), async (c) => {
   const db = c.get("db");
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "User not found" }, 404);
   if (await outranksCaller(db, id, c.get("user").perms)) return c.json({ error: OUTRANKED }, 403);
-  const password = randomPassword();
-  const [user] = await db
-    .update(usersTable)
-    .set({ passwordHash: await hashPassword(password), mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessionVersion: sql`${usersTable.sessionVersion} + 1` })
-    .where(eq(usersTable.id, id))
-    .returning({ id: usersTable.id });
+  const [user] = await db.select({ email: usersTable.email, username: usersTable.username }).from(usersTable).where(eq(usersTable.id, id));
   if (!user) return c.json({ error: "User not found" }, 404);
-  await audit(c, { entity: "user", entityId: id, action: "password_reset", after: { password: "handed out", mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessions: "signed out" } });
-  return c.json({ password });
+  const password = randomPassword();
+  const passwordHash = await hashPassword(password);
+  const mailTo = c.env.RESEND_API_KEY ? user.email : null;
+  if (mailTo && !(await mailNewPassword(c.env, mailTo, user.username ?? mailTo, password))) {
+    return c.json({ error: `The new password could not be emailed to ${mailTo}, so nothing was changed. Try again in a minute, or correct their email first.` }, 502);
+  }
+  await db
+    .update(usersTable)
+    .set({ passwordHash, mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessionVersion: sql`${usersTable.sessionVersion} + 1` })
+    .where(eq(usersTable.id, id));
+  await audit(c, { entity: "user", entityId: id, action: "password_reset", after: { handover: mailTo ? `emailed to ${mailTo}` : "shown once to the admin", mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessions: "signed out" } });
+  return c.json(mailTo ? { emailedTo: mailTo } : { password });
 });
 
 // Ticket history keeps author_name; only account links are cleared, so their tickets become unassigned.

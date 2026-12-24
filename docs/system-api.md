@@ -178,7 +178,7 @@ A system sends a vendor's **real** cost per company for whole months. Houzs Conn
 
 - Limits: 64 KB, 13 months, 100 rows per month.
 - Each month sent **replaces** that month for the sender, so re-sending the current month every day is safe.
-- IT picks which system each company belongs to once, on the Overview page. A `code` that is a billing system is picked automatically.
+- IT picks which system each company belongs to once, on the Overview page. A `code` that is a billing system is picked automatically when Houzs Connect sends it, or when it is a system the sender reports for. Anything else waits for IT to pick.
 
 ```json
 { "vendor": "Meta (WhatsApp Business)", "currency": "MYR",
