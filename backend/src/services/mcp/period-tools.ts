@@ -30,7 +30,7 @@ export function trimText(value: unknown, maxChars: number): string {
 
 // Days are Malaysia time, inclusive, "week" starts Monday; the previous period is the same span one unit earlier (custom: the days straight before).
 
-export const PERIODS = ["today", "week", "month", "last_month", "quarter", "year", "custom"] as const;
+export const PERIODS = ["today", "week", "last_week", "month", "last_month", "quarter", "year", "custom"] as const;
 export type Period = (typeof PERIODS)[number];
 export const MAX_CUSTOM_DAYS = 366;
 
@@ -39,6 +39,8 @@ export type PeriodWindow = { period: Period; current: Span; previous: Span };
 
 const ymdMs = (ymd: string) => Date.parse(`${ymd}T00:00:00Z`);
 const ymdOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+// 31 February reads as 3 March, so a day must come back as it went in.
+const isRealDay = (ymd: string) => YMD.test(ymd) && Number.isFinite(ymdMs(ymd)) && ymdOf(ymdMs(ymd)) === ymd;
 const addDays = (ymd: string, dayCount: number) => ymdOf(ymdMs(ymd) + dayCount * DAY_MS);
 const lastDayOf = (year: number, monthIndex: number) => new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
 // Shift a YYYY-MM-DD by whole months, clamping the day to the month's end (31 Mar - 1 month = 28/29 Feb).
@@ -82,6 +84,14 @@ export function periodWindow(periodRaw: unknown, fromRaw: unknown, toRaw: unknow
       prevTo = addDays(today, -7);
       break;
     }
+    case "last_week": {
+      const weekdayFromMonday = (new Date(ymdMs(today)).getUTCDay() + 6) % 7;
+      to = addDays(today, -weekdayFromMonday - 1);
+      from = addDays(to, -6);
+      prevFrom = addDays(from, -7);
+      prevTo = addDays(to, -7);
+      break;
+    }
     case "month":
       from = `${today.slice(0, 7)}-01`;
       prevFrom = addMonths(from, -1);
@@ -106,20 +116,33 @@ export function periodWindow(periodRaw: unknown, fromRaw: unknown, toRaw: unknow
       prevTo = addMonths(today, -12);
       break;
     case "custom": {
-      if (!YMD.test(fromIn) || !YMD.test(toIn) || !Number.isFinite(ymdMs(fromIn)) || !Number.isFinite(ymdMs(toIn))) {
+      if (!isRealDay(fromIn) || !isRealDay(toIn)) {
         return { error: "A custom period needs from and to as YYYY-MM-DD." };
       }
       if (fromIn > toIn) return { error: "from must be on or before to." };
+      if (fromIn > today) return { error: "from must not be in the future." };
       from = fromIn;
-      to = toIn;
-      const days = Math.round((ymdMs(to) - ymdMs(from)) / DAY_MS) + 1;
+      to = toIn > today ? today : toIn;
+      const days = Math.round((ymdMs(toIn) - ymdMs(from)) / DAY_MS) + 1;
       if (days > MAX_CUSTOM_DAYS) return { error: `A custom period is at most ${MAX_CUSTOM_DAYS} days.` };
-      prevTo = addDays(from, -1);
+      // Days still to come are left out of both sides.
       prevFrom = addDays(from, -days);
+      prevTo = addDays(to, -days);
       break;
     }
   }
   return { period, current: span(from, to), previous: span(prevFrom!, prevTo!) };
+}
+
+// from and to may each be left out: this month so far.
+export function ticketPeriod(args: UnknownRecord, today: string): PeriodWindow | { error: string } {
+  const isNamed = asText(args.period).trim() !== "";
+  const from = asText(args.from).trim();
+  const to = asText(args.to).trim();
+  const chosen = isNamed || (!from && !to) ? periodWindow(args.period, args.from, args.to, today) : periodWindow("custom", from || `${today.slice(0, 7)}-01`, to || today, today);
+  if ("error" in chosen) return chosen;
+  if (chosen.current.from < addMonths(`${today.slice(0, 7)}-01`, -11)) return { error: "Ticket numbers reach back 12 months at most (this month included)." };
+  return chosen;
 }
 
 // A 401 / 403 is the hub's own refusal.

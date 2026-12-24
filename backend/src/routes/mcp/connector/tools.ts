@@ -3,9 +3,9 @@ import type { Env } from "../../../types";
 import { type McpDb } from "../../../services/mcp/db";
 import type { DevUser } from "../../../types";
 import { borrowDb, lendDb, markApprovedAction, markFileRead, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
-import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchResults, ticketWindow } from "../../../services/mcp/quick";
-import { buildDailyBrief, DAILY_BRIEF_PROMPT, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
-import { periodWindow, PERIODS, ROUND4_TOOLS, runRound4Tool } from "../../../services/mcp/period-tools";
+import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchResults } from "../../../services/mcp/quick";
+import { buildDailyBrief, DAILY_BRIEF_PROMPT, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OLD_TICKET_DAYS, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
+import { PERIODS, ROUND4_TOOLS, runRound4Tool, ticketPeriod, type Span } from "../../../services/mcp/period-tools";
 import { readSystemFilter, readTicketFilters, readWholeNumber } from "../../../services/mcp/ticket-filters";
 import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
 import { scrubExportRows, scrubReplyText, scrubToolResult } from "../../../services/mcp/link-scrub";
@@ -47,11 +47,11 @@ export const TOOLS = [
     name: "ticket_summary",
     title: "Ticket summary (quick answer)",
     description:
-      "The IT desk in ONE call: open tickets now by status (open, in progress, on hold, testing, waiting on reporter), by system and by assignee; tickets new and resolved in the date range with median time to resolve; the oldest open tickets; every high-priority open ticket. Same numbers as the Reports page.",
+      "The IT desk in ONE call: open tickets now by status (open, in progress, on hold, testing, waiting on reporter), by system and by assignee; tickets new and resolved in the date range, by system and by person, with median time to resolve, beside the same days of the period before; the oldest open tickets; every high-priority open ticket. Same numbers as the Reports page.",
     inputSchema: {
       type: "object",
       properties: {
-        period: { type: "string", enum: [...PERIODS], description: "today | week | month | last_month | quarter | year | custom (with from / to). Overrides from / to unless custom." },
+        period: { type: "string", enum: [...PERIODS], description: "today | week (Monday to today) | last_week | month | last_month | quarter | year | custom (with from / to). Overrides from / to unless custom." },
         from: { type: "string", description: "YYYY-MM-DD. Default: the 1st of this month. Up to 12 months back." },
         to: { type: "string", description: "YYYY-MM-DD. Default: today." },
         system: { type: "string", description: "One system, by code or name (e.g. HK or Hookka). Default: all systems." },
@@ -64,12 +64,13 @@ export const TOOLS = [
     name: "tickets_today",
     title: "Tickets today (quick answer)",
     description:
-      "Today at the IT desk in ONE call: tickets opened today and resolved today by system (Hookka, Houzs, 2990s, Conts...) and category (type bug / development, module) with their titles; everything still open by system / type / module / status; every urgent (high-priority) open ticket; and the overdue ones (open longer than overdueDays; for the Reports page's SLA use tickets_overdue). Only what this person may see in the hub.",
+      "Today at the IT desk in ONE call: tickets opened today and resolved today by system (Hookka, Houzs, 2990s, Conts...) and category (type bug / development, module) with their titles; everything still open by system / type / module / status; every urgent (high-priority) open ticket; the ones open longer than olderThanDays; and how many are overdue (past the Reports page's SLA; tickets_overdue lists them). Only what this person may see in the hub.",
     inputSchema: {
       type: "object",
       properties: {
         system: { type: "string", description: "One system, by code or name (e.g. HK or Hookka). Default: all systems." },
-        overdueDays: { type: "number", description: `Open longer than this many days counts as overdue. Default ${OVERDUE_DAYS_DEFAULT}.` },
+        olderThanDays: { type: "number", description: `List tickets open longer than this many days. Default ${OLD_TICKET_DAYS}.` },
+        overdueDays: { type: "number", description: "The old name of olderThanDays." },
       },
       additionalProperties: false,
     },
@@ -454,29 +455,26 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
 
   switch (name) {
     case "ticket_summary": {
-      let from = args.from;
-      let to = args.to;
-      if (args.period !== undefined && args.period !== "") {
-        const period = periodWindow(args.period, args.from, args.to, myToday());
-        if ("error" in period) return refuseBuild(period.error);
-        from = period.current.from;
-        to = period.current.to;
-      }
-      const dateWindow = ticketWindow(from, to, myToday());
-      if ("error" in dateWindow) return refuseBuild(dateWindow.error);
+      const period = ticketPeriod(args, myToday());
+      if ("error" in period) return refuseBuild(period.error);
       const systemFilter = await readSystemFilter(args.system, readList);
       if ("error" in systemFilter) return refuseBuild(systemFilter.error, name, systemFilter.status);
       if (systemFilter.codes.length > 1) return refuseBuild(ONE_SYSTEM, name);
       const system = systemFilter.codes[0] ?? null;
       const filtersUsed = system ? { filtersUsed: { system: systemFilter.labels[0] } } : {};
-      const target = `tickets:${dateWindow.from}..${dateWindow.to}${system ? `:${system}` : ""}`;
+      const target = `tickets:${period.current.from}..${period.current.to}${system ? `:${system}` : ""}`;
       // The stats read only adds "assigned to you"; the report alone answers the rest.
-      const [report, stats] = await Promise.all([
-        readValue(c, token, "/api/v1/dev/tickets/report", { range: dateWindow.range }),
+      const readFlow = (days: Span) => readValue(c, token, "/api/v1/dev/tickets/flow", { from: days.start, to: days.end });
+      const [report, stats, current, previous] = await Promise.all([
+        readValue(c, token, "/api/v1/dev/tickets/report", { range: "this" }),
         readValue(c, token, "/api/v1/dev/tickets/stats", undefined),
+        readFlow(period.current),
+        readFlow(period.previous),
       ]);
       if (!report.ok) return failed(report, target);
-      return ok({ ...filtersUsed, ...summariseTickets(report.value, stats.ok ? stats.value : null, dateWindow, system) }, target);
+      if (!current.ok) return failed(current, target);
+      const flows = { period, current: current.value, previous: previous.ok ? previous.value : null };
+      return ok({ ...filtersUsed, ...summariseTickets(report.value, stats.ok ? stats.value : null, flows, system) }, target);
     }
     case "tickets_today": {
       const systemFilter = await readSystemFilter(args.system, readList);
@@ -484,13 +482,14 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       if (systemFilter.codes.length > 1) return refuseBuild(ONE_SYSTEM, name);
       const system = systemFilter.codes[0] ?? null;
       const filtersUsed = system ? { filtersUsed: { system: systemFilter.labels[0] } } : {};
-      const overdueDays = readWholeNumber("overdueDays", args.overdueDays, OVERDUE_DAYS_DEFAULT, DAYS_MAX);
-      if (typeof overdueDays !== "number") return refuseBuild(overdueDays.error, name);
+      const daysName = args.olderThanDays === undefined && args.overdueDays !== undefined ? "overdueDays" : "olderThanDays";
+      const olderThanDays = readWholeNumber(daysName, args[daysName], OLD_TICKET_DAYS, DAYS_MAX);
+      if (typeof olderThanDays !== "number") return refuseBuild(olderThanDays.error, name);
       const today = myToday();
       const target = `tickets_today:${today}${system ? `:${system}` : ""}`;
       const report = await readValue(c, token, "/api/v1/dev/tickets/report", { range: "this" });
       if (!report.ok) return failed(report, target);
-      return ok({ ...filtersUsed, ...summariseTicketsToday(report.value, { today, overdueDays, system, origin: originOf(c) }) }, target);
+      return ok({ ...filtersUsed, ...summariseTicketsToday(report.value, { today, olderThanDays, system, origin: originOf(c) }) }, target);
     }
     case "open_tickets": {
       const asked = await readTicketFilters({ ...args, status: args.status || "active" }, readList, id.user.id);

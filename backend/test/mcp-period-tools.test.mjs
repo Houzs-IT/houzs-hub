@@ -50,6 +50,12 @@ test("period: Malaysia-day instants, month-end clamp, refusals", () => {
   assert.equal(periodWindow("month", "", "", "2026-03-31").previous.to, "2026-02-28");
   assert.match(periodWindow("fortnight", "", "", "2026-11-26").error, /Unknown period/);
   assert.match(periodWindow("custom", "2026-11-01", "", "2026-11-26").error, /from and to/);
+  assert.match(periodWindow("custom", "2026-02-28", "2026-02-31", "2026-11-26").error, /YYYY-MM-DD/, "a day that does not exist");
+  assert.match(periodWindow("custom", "2026-12-01", "2026-12-05", "2026-11-26").error, /future/);
+  const lastWeek = periodWindow("last week", "", "", "2027-01-05");
+  assert.deepEqual([lastWeek.current.from, lastWeek.current.to, lastWeek.previous.from, lastWeek.previous.to], ["2026-12-28", "2027-01-03", "2026-12-21", "2026-12-27"]);
+  const unfinished = periodWindow("custom", "2026-11-23", "2026-11-29", "2026-11-26");
+  assert.deepEqual([unfinished.current.to, unfinished.previous.from, unfinished.previous.to], ["2026-11-26", "2026-11-16", "2026-11-19"], "days to come count on neither side");
   assert.match(periodWindow("custom", "2026-11-10", "2026-11-01", "2026-11-26").error, /on or before/);
   assert.match(periodWindow("custom", "2024-01-01", "2026-11-01", "2026-11-26").error, /at most 366/);
 });

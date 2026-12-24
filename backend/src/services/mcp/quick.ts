@@ -1,5 +1,6 @@
 import { asRecord, asRecordList, asText, num, YMD, type UnknownRecord } from "./coerce.ts";
 import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
+import type { PeriodWindow } from "./period-tools.ts";
 
 
 // ISO timestamps sort as plain strings; localeCompare is far slower over 2,000+ health checks.
@@ -9,45 +10,6 @@ const DAY_MS = 86_400_000;
 
 export function myToday(now: Date = new Date()): string {
   return new Date(now.getTime() + MALAYSIA_UTC_OFFSET_MS).toISOString().slice(0, 10);
-}
-
-export function shiftMonth(ym: string, monthsBack: number): string {
-  const [year, month] = ym.split("-").map(Number);
-  const shiftedMonth = new Date(Date.UTC(year, month - 1 - monthsBack, 1));
-  return shiftedMonth.toISOString().slice(0, 7);
-}
-
-const monthsBetween = (fromMonth: string, toMonth: string): number => {
-  const [fromYear, fromMonthNumber] = fromMonth.split("-").map(Number);
-  const [toYear, toMonthNumber] = toMonth.split("-").map(Number);
-  return (toYear - fromYear) * 12 + (toMonthNumber - fromMonthNumber);
-};
-
-export type TicketWindow = {
-  from: string;
-  to: string;
-  range: "this" | "last" | 6 | 12;
-  // "day": counts are exact for from..to; "month": whole months (the report keys months).
-  granularity: "day" | "month";
-};
-
-// Report counts by day for this / last month and by month for 6 / 12-month windows, so a range rounds to whole months.
-export function ticketWindow(fromRaw: unknown, toRaw: unknown, today: string): TicketWindow | { error: string } {
-  const thisMonth = today.slice(0, 7);
-  const from = asText(fromRaw).trim() || `${thisMonth}-01`;
-  let to = asText(toRaw).trim() || today;
-  if (!YMD.test(from) || !YMD.test(to)) return { error: "Give from and to as YYYY-MM-DD." };
-  if (to > today) to = today;
-  if (from > to) return { error: "from must be on or before to (and not in the future)." };
-  const fromMonth = from.slice(0, 7);
-  const toMonth = to.slice(0, 7);
-  if (fromMonth === thisMonth && toMonth === thisMonth) return { from, to, range: "this", granularity: "day" };
-  const lastMonth = shiftMonth(thisMonth, 1);
-  if (fromMonth === lastMonth && toMonth === lastMonth) return { from, to, range: "last", granularity: "day" };
-  const monthsBack = monthsBetween(fromMonth, thisMonth);
-  if (monthsBack <= 5) return { from, to, range: 6, granularity: "month" };
-  if (monthsBack <= 11) return { from, to, range: 12, granularity: "month" };
-  return { error: "The ticket report reaches back 12 months at most (this month included)." };
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -70,7 +32,32 @@ const ageDays = (createdAt: unknown, nowMs: number): number => {
   return Number.isFinite(createdMs) ? Math.floor((nowMs - createdMs) / DAY_MS) : 0;
 };
 
-export function summariseTickets(report: unknown, stats: unknown, ticketRange: TicketWindow, system: string | null, nowMs: number = Date.now()) {
+// Raised and done in one stretch of days, from GET /tickets/flow.
+function summariseFlow(flow: unknown, system: string | null) {
+  const flowRecord = asRecord(flow);
+  const inSystem = (row: UnknownRecord) => !system || asText(row.sys) === system;
+  const done = asRecordList(flowRecord.done).filter(inSystem);
+  const countBy = (rows: UnknownRecord[], nameOf: (row: UnknownRecord) => string) => {
+    const counts: Record<string, number> = {};
+    for (const row of rows) counts[nameOf(row)] = (counts[nameOf(row)] ?? 0) + (row.n === undefined ? 1 : num(row.n));
+    return Object.fromEntries(Object.entries(counts).sort((a, b) => b[1] - a[1]));
+  };
+  const newBySystem = countBy(asRecordList(flowRecord.opened).filter(inSystem), (row) => asText(row.sys));
+  const hoursOf = (field: string) => done.map((row) => row[field]).filter((hours): hours is number => typeof hours === "number");
+  return {
+    new: Object.values(newBySystem).reduce((total, count) => total + count, 0),
+    resolved: done.length,
+    newBySystem,
+    resolvedBySystem: countBy(done, (row) => asText(row.sys)),
+    resolvedByPerson: countBy(done, (row) => asText(row.assignee) || "Unassigned"),
+    medianHoursToResolve: median(hoursOf("hours")),
+    medianItHoursToResolve: median(hoursOf("it_hours")),
+  };
+}
+
+export type TicketFlows = { period: PeriodWindow; current: unknown; previous: unknown | null };
+
+export function summariseTickets(report: unknown, stats: unknown, flows: TicketFlows, system: string | null, nowMs: number = Date.now()) {
   const reportRecord = asRecord(report);
   const sysOk = (row: UnknownRecord) => !system || asText(row.sys) === system;
   const open = asRecordList(reportRecord.open_tickets).filter(sysOk);
@@ -107,29 +94,10 @@ export function summariseTickets(report: unknown, stats: unknown, ticketRange: T
   const byAge = [...open].sort((a, b) => cmp(asText(a.created_at), asText(b.created_at)));
   const high = byAge.filter((ticket) => asText(ticket.priority) === "high");
 
-  const keyFrom = ticketRange.granularity === "day" ? ticketRange.from : ticketRange.from.slice(0, 7);
-  const keyTo = ticketRange.granularity === "day" ? ticketRange.to : ticketRange.to.slice(0, 7);
-  const inKeys = (row: UnknownRecord) => sysOk(row) && asText(row.k) >= keyFrom && asText(row.k) <= keyTo;
-  const flow = (rows: unknown) => {
-    const bySys: Record<string, number> = {};
-    let total = 0;
-    for (const flowRow of asRecordList(rows).filter(inKeys)) {
-      total += num(flowRow.n);
-      bySys[asText(flowRow.sys)] = (bySys[asText(flowRow.sys)] ?? 0) + num(flowRow.n);
-    }
-    return { total, bySystem: bySys };
-  };
-  const created = flow(reportRecord.flow_opened);
-  const resolved = flow(reportRecord.flow_done);
-  const doneRows = asRecordList(reportRecord.done).filter((x) => asText(x.period) === "now" && inKeys(x));
   const statsRecord = asRecord(stats);
 
   return {
-    window: {
-      from: ticketRange.granularity === "day" ? ticketRange.from : `${keyFrom}-01`,
-      to: ticketRange.to,
-      ...(ticketRange.granularity === "month" ? { note: "Counted by whole months: the ticket report keys ranges longer than a month by month." } : {}),
-    },
+    window: { from: flows.period.current.from, to: flows.period.current.to },
     ...(system ? { system } : {}),
     openNow: {
       total: open.length,
@@ -140,17 +108,11 @@ export function summariseTickets(report: unknown, stats: unknown, ticketRange: T
       byAssignee: Object.fromEntries([...byAssignee.entries()].sort((a, b) => b[1].total - a[1].total).slice(0, 20)),
       ...(system ? {} : { assignedToYou: num(statsRecord.my_active) }),
     },
-    inWindow: {
-      new: created.total,
-      resolved: resolved.total,
-      newBySystem: created.bySystem,
-      resolvedBySystem: resolved.bySystem,
-      medianHoursToResolve: median(doneRows.map((x) => x.hours).filter((hours): hours is number => typeof hours === "number")),
-      medianItHoursToResolve: median(doneRows.map((x) => x.it_hours).filter((hours): hours is number => typeof hours === "number")),
-    },
+    inWindow: summariseFlow(flows.current, system),
+    previous: { from: flows.period.previous.from, to: flows.period.previous.to, ...(flows.previous === null ? { unavailable: "The period before could not be read just now." } : summariseFlow(flows.previous, system)) },
     oldestOpen: byAge.slice(0, 5).map(brief),
     highPriorityOpen: high.slice(0, 15).map(brief),
-    note: "Open = open, in progress, on hold, testing or waiting on the reporter. Resolved = moved to Done or Closed. IT hours leave out time spent waiting on the reporter. Ticket ids open with fetch.",
+    note: "Days are Malaysia time, counted exactly from the first to the last day. previous is the same stretch before it, up to the same day. By person = who held the ticket when it was done. Open = open, in progress, on hold, testing or waiting on the reporter. Resolved = moved to Done or Closed. IT hours leave out time spent waiting on the reporter. Ticket ids open with fetch.",
   };
 }
 

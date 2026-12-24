@@ -1,6 +1,7 @@
 import { asRecord, asRecordList, num, type UnknownRecord } from "./coerce.ts";
 import { MALAYSIA_UTC_OFFSET_MS as MY_MS } from "../malaysia-time.ts";
 import { ALL_PAGES_MAX_ROWS } from "./all-pages.ts";
+import { summariseOverdue } from "./period-tools.ts";
 
 const asText = (value: unknown): string => (value === undefined || value === null ? "" : value instanceof Date ? value.toISOString() : String(value));
 const cmp = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
@@ -43,10 +44,10 @@ const listTicket = (ticket: UnknownRecord, nowMs: number, origin: string) => ({
   url: ticketUrl(origin, asText(ticket.code)),
 });
 
-// Open longer than this (days) counts as overdue here: tickets keep no due date (past SLA is tickets_overdue, period-tools.ts).
-export const OVERDUE_DAYS_DEFAULT = 3;
+// "Overdue" always means past the SLA (summariseOverdue); a ticket open longer than this many days is only old.
+export const OLD_TICKET_DAYS = 3;
 
-export function summariseTicketsToday(report: unknown, options: { today: string; overdueDays: number; system: string | null; origin: string }, nowMs: number = Date.now()) {
+export function summariseTicketsToday(report: unknown, options: { today: string; olderThanDays: number; system: string | null; origin: string }, nowMs: number = Date.now()) {
   const reportRecord = asRecord(report);
   const sysOk = (row: UnknownRecord) => !options.system || asText(row.sys) === options.system;
   const open = asRecordList(reportRecord.open_tickets).filter(sysOk);
@@ -66,7 +67,7 @@ export function summariseTicketsToday(report: unknown, options: { today: string;
     url: ticketUrl(options.origin, asText(ticket.code)),
   });
   const urgent = open.filter((ticket) => asText(ticket.priority) === "high").sort((a, b) => cmp(asText(a.created_at), asText(b.created_at)));
-  const overdue = open.filter((ticket) => ageDays(ticket.created_at, nowMs) > options.overdueDays).sort((a, b) => cmp(asText(a.created_at), asText(b.created_at)));
+  const old = open.filter((ticket) => ageDays(ticket.created_at, nowMs) > options.olderThanDays).sort((a, b) => cmp(asText(a.created_at), asText(b.created_at)));
   const openedTotal = openedFlow.reduce((total, flowRow) => total + num(flowRow.n), 0);
   return {
     day: options.today,
@@ -92,8 +93,9 @@ export function summariseTicketsToday(report: unknown, options: { today: string;
       byStatus: tally(open, (ticket) => asText(ticket.status)),
     },
     urgent: { total: urgent.length, tickets: urgent.slice(0, 15).map(brief) },
-    overdue: { olderThanDays: options.overdueDays, total: overdue.length, tickets: overdue.slice(0, 15).map(brief) },
-    note: `Days are Malaysia time. Urgent = high priority. Tickets keep no due date, so overdue here = open more than ${options.overdueDays} days (no SLA target is applied; tickets_overdue gives past SLA). Category = type (bug / development) and module. "Opened today" counts every ticket raised today; the titles list those still open.`,
+    overdue: { total: summariseOverdue(report, { systems: options.system ? [options.system] : [], origin: options.origin }, nowMs).pastSla.total, rule: "Past the Reports page's SLA. tickets_overdue lists them." },
+    openOverNDays: { days: options.olderThanDays, total: old.length, tickets: old.slice(0, 15).map(brief) },
+    note: `Days are Malaysia time. Urgent = high priority. Overdue = past the SLA: high 24 h, medium 3 days, low 7 days, not counting time waiting on the reporter; tickets imported from the old sheet never count. openOverNDays = open more than ${options.olderThanDays} days, whether overdue or not. Category = type (bug / development) and module. "Opened today" counts every ticket raised today; the titles list those still open.`,
   };
 }
 
@@ -223,7 +225,7 @@ export function buildDailyBrief(
         top: rows.slice(0, 5).map((notification) => ({ ticket: asText(notification.ticket_code), title: asText(notification.ticket_title).slice(0, 100), what: asText(notification.kind), by: asText(notification.author_name), at: asText(notification.created_at) })),
       };
     }),
-    note: "The hub keeps no due date on tickets: 'open over 7 days' stands in for overdue. Ticket codes open with fetch.",
+    note: "openOver7Days is age only, not overdue: tickets_overdue gives the ones past their SLA. Ticket codes open with fetch.",
   };
 }
 

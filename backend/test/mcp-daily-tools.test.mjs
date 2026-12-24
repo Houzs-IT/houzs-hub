@@ -46,7 +46,7 @@ test("tickets_today: opened / resolved today, open now, urgent, overdue", () => 
       { code: "HC-7", title: "Previous window", k: "2026-11-26", sys: "HC", type: "bug", period: "prev" },
     ],
   };
-  const summary = summariseTicketsToday(report, { today: "2026-11-26", overdueDays: 3, system: null, origin: O }, NOW);
+  const summary = summariseTicketsToday(report, { today: "2026-11-26", olderThanDays: 3, system: null, origin: O }, NOW);
   assert.equal(summary.openedToday.total, 3);
   assert.deepEqual(summary.openedToday.bySystem, { HC: 2, HK: 1 });
   assert.equal(summary.openedToday.stillOpen, 1);
@@ -57,13 +57,13 @@ test("tickets_today: opened / resolved today, open now, urgent, overdue", () => 
   assert.equal(summary.openNow.total, 3);
   assert.deepEqual(summary.openNow.byType, { bug: 2, development: 1 });
   assert.equal(summary.urgent.total, 1);
-  assert.equal(summary.overdue.total, 1);
-  assert.equal(summary.overdue.tickets[0].code, "HK-2");
-  assert.match(summary.note, /no SLA target/);
-  const hc = summariseTicketsToday(report, { today: "2026-11-26", overdueDays: 1, system: "HC", origin: O }, NOW);
+  assert.equal(summary.openOverNDays.total, 1);
+  assert.equal(summary.openOverNDays.tickets[0].code, "HK-2");
+  assert.match(summary.note, /Overdue = past the SLA/);
+  const hc = summariseTicketsToday(report, { today: "2026-11-26", olderThanDays: 1, system: "HC", origin: O }, NOW);
   assert.equal(hc.openedToday.total, 2);
   assert.equal(hc.openNow.total, 2);
-  assert.equal(hc.overdue.total, 1);
+  assert.equal(hc.openOverNDays.total, 1);
 });
 
 const listBody = {

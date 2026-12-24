@@ -5,35 +5,22 @@ import {
   pickFields,
   promptText,
   PROMPTS,
-  shiftMonth,
   summariseHealth,
   summariseTickets,
   TICKET_CODE,
   ticketDocument,
   ticketSearchResults,
-  ticketWindow,
 } from "../src/services/mcp/quick.ts";
 import { forgetVerified, recallVerified, rememberVerified, VERIFIED_TTL_MS } from "../src/services/mcp/inner.ts";
 
+import { ticketPeriod } from "../src/services/mcp/period-tools.ts";
 const NOW = Date.parse("2026-11-25T04:00:00Z"); // 12:00 in Malaysia
 
-test("dates: Malaysia today and month shifts", () => {
+test("dates: Malaysia today", () => {
   assert.equal(myToday(new Date("2026-11-25T17:00:00Z")), "2026-11-26");
-  assert.equal(shiftMonth("2026-01", 1), "2025-12");
-  assert.equal(shiftMonth("2026-11", 5), "2026-06");
 });
 
-test("ticket window picks the smallest report range", () => {
-  const today = "2026-11-25";
-  assert.deepEqual(ticketWindow(undefined, undefined, today), { from: "2026-11-01", to: "2026-11-25", range: "this", granularity: "day" });
-  assert.deepEqual(ticketWindow("2026-10-03", "2026-10-20", today), { from: "2026-10-03", to: "2026-10-20", range: "last", granularity: "day" });
-  assert.equal(ticketWindow("2026-07-01", "2026-11-25", today).range, 6);
-  assert.equal(ticketWindow("2026-01-01", "2026-03-31", today).range, 12);
-  assert.ok("error" in ticketWindow("2025-10-01", "2025-12-31", today));
-  assert.ok("error" in ticketWindow("2026-11-20", "2026-11-01", today));
-  assert.ok("error" in ticketWindow("bad", undefined, today));
-  assert.equal(ticketWindow("2026-11-01", "2026-12-31", today).to, today);
-});
+const PERIOD = ticketPeriod({}, "2026-11-25");
 
 const report = {
   open_tickets: [
@@ -42,22 +29,19 @@ const report = {
     { code: "HK-0003", title: "Login loop", sys: "HK", status: "waiting_reporter", priority: "high", created_at: "2026-11-10T02:00:00Z", assignee: "Mei" },
     { code: "HK-0004", title: "Slow report", sys: "HK", status: "in_progress", priority: "medium", created_at: "2026-11-22T02:00:00Z", assignee: "Ali" },
   ],
-  flow_opened: [
-    { k: "2026-11-02", sys: "HC", type: "bug", n: 3 },
-    { k: "2026-11-20", sys: "HK", type: "bug", n: 2 },
-    { k: "2026-10-30", sys: "HK", type: "bug", n: 9 },
-  ],
-  flow_done: [{ k: "2026-11-05", sys: "HC", type: "bug", n: 4 }],
-  done: [
-    { code: "HC-0002", k: "2026-11-05", sys: "HC", period: "now", hours: 10, it_hours: 8 },
-    { code: "HC-0003", k: "2026-11-05", sys: "HC", period: "now", hours: 30, it_hours: 20 },
-    { code: "HC-0004", k: "2026-10-05", sys: "HC", period: "prev", hours: 999, it_hours: 999 },
-  ],
+};
+
+const FLOWS = {
+  period: PERIOD,
+  current: {
+    opened: [{ sys: "HC", n: 3 }, { sys: "HK", n: 2 }],
+    done: [{ sys: "HC", assignee: "Ali", hours: 10, it_hours: 8 }, { sys: "HC", assignee: "Ali", hours: 30, it_hours: 20 }, { sys: "HC", assignee: null, hours: null, it_hours: null }],
+  },
+  previous: { opened: [{ sys: "HK", n: 9 }], done: [{ sys: "HK", assignee: "Mei", hours: 5, it_hours: 5 }] },
 };
 
 test("ticket summary: open now, new vs resolved, oldest and high priority", () => {
-  const w = ticketWindow(undefined, undefined, "2026-11-25");
-  const summary = summariseTickets(report, { my_active: 2 }, w, null, NOW);
+  const summary = summariseTickets(report, { my_active: 2 }, FLOWS, null, NOW);
   assert.equal(summary.openNow.total, 4);
   assert.deepEqual(summary.openNow.byStatus, { open: 1, inProgress: 2, onHold: 0, testing: 0, waitingReporter: 1 });
   assert.equal(summary.openNow.highPriority, 2);
@@ -67,7 +51,11 @@ test("ticket summary: open now, new vs resolved, oldest and high priority", () =
   assert.equal(Object.keys(summary.openNow.byAssignee)[0], "Ali");
   assert.equal(summary.openNow.bySystem.HC.inProgress, 1);
   assert.equal(summary.inWindow.new, 5);
-  assert.equal(summary.inWindow.resolved, 4);
+  assert.equal(summary.inWindow.resolved, 3);
+  assert.deepEqual(summary.window, { from: "2026-11-01", to: "2026-11-25" });
+  assert.deepEqual(summary.inWindow.resolvedByPerson, { Ali: 2, Unassigned: 1 });
+  assert.deepEqual([summary.previous.from, summary.previous.to, summary.previous.new, summary.previous.resolvedByPerson], ["2026-10-01", "2026-10-25", 9, { Mei: 1 }]);
+  assert.match(summariseTickets(report, null, { ...FLOWS, previous: null }, null, NOW).previous.unavailable, /could not be read/);
   assert.equal(summary.inWindow.medianHoursToResolve, 20);
   assert.equal(summary.inWindow.medianItHoursToResolve, 14);
   assert.equal(summary.oldestOpen[0].code, "HC-0001");
@@ -76,8 +64,7 @@ test("ticket summary: open now, new vs resolved, oldest and high priority", () =
 });
 
 test("ticket summary filtered to one system", () => {
-  const w = ticketWindow(undefined, undefined, "2026-11-25");
-  const summary = summariseTickets(report, { my_active: 2 }, w, "HK", NOW);
+  const summary = summariseTickets(report, { my_active: 2 }, FLOWS, "HK", NOW);
   assert.equal(summary.openNow.total, 2);
   assert.equal(summary.inWindow.new, 2);
   assert.equal(summary.inWindow.resolved, 0);

@@ -43,13 +43,13 @@ Ordered fastest first. "Reads" is the hub endpoint the tool calls as the person,
 
 | Tool | Reads | Answers |
 | --- | --- | --- |
-| `ticket_summary {period?, from?, to?, system?}` | `/dev/tickets/report` + `/dev/tickets/stats` | Open now by status / system / assignee, new vs resolved in the range, median time to resolve, oldest open, every high-priority open ticket |
+| `ticket_summary {period?, from?, to?, system?}` | `/dev/tickets/report` + `/dev/tickets/stats` + `/dev/tickets/flow` (this period and the previous one) | Open now by status / system / assignee, new vs resolved in the range by system and person beside the previous period, median time to resolve, oldest open, every high-priority open ticket |
 | `health_summary` | `/dev/health` | Systems down (since when) or slow (over 2000 ms, as on the System health page), 24 h uptime, systems whose own reports show problems |
 | `search {query}` / `fetch {id}` | `/dev/tickets?q=` / `/dev/tickets/:code` | The shape ChatGPT requires. `id` is the ticket code. `fetch` is also the ticket lookup: status, assignee, whole history |
 | `tickets_overdue {system?}` | `/dev/tickets/report?range=this` | Tickets past SLA by system / assignee / priority, most overdue first; every high-priority ticket nobody is assigned to |
 | `ticket_digest {period?, from?, to?, system?, limit?}` | `/dev/tickets/digest` (this period and the previous one) | Tickets raised in the period, grouped by system: subject, short summary, latest comment (internal ones marked), status, assignee |
 | `data_gaps {system?}` | `/dev/tickets/report`, `/dev/billing`, `/dev/accounts` | Missing data: tickets with no assignee or module; charges with no amount, card, system, account or check date, or not confirmed; accounts with no main owner, IT access or bills-to |
-| `tickets_today {system?, overdueDays?}` | `/dev/tickets/report?range=this` | Opened and resolved today, by system and category, with titles; still open; urgent; open longer than `overdueDays` (default 3) |
+| `tickets_today {system?, olderThanDays?}` | `/dev/tickets/report?range=this` | Opened and resolved today, by system and category, with titles; still open; urgent; how many are past SLA; open longer than `olderThanDays` (default 3; `overdueDays` is the old name and still works) |
 | `open_tickets {status?, priority?, system?, type?, assignee?, olderThanDays?}` | `/dev/tickets` (oldest first, 200) | Counts by status / priority / system / age / assignee, and the 10 oldest |
 | `my_tickets` | `/dev/tickets?assignee=me&status=active` | My active tickets, most urgent first |
 | `meetings_today {date?}` | `/meetings/mine` + `/meetings/calendar` | My meetings that day, and every room booking |
@@ -61,19 +61,19 @@ Ordered fastest first. "Reads" is the hub endpoint the tool calls as the person,
 
 ### What "overdue" means
 
-Tickets have **no due date**. Two different rules are used, and every reply says which one:
+Tickets have **no due date**. Overdue means **past SLA** in every tool:
 
 - **`tickets_overdue`** uses the Reports page's **SLA**: high priority 24 hours, medium 3 days, low 7 days, from submitted to done, not counting time in Waiting Reporter. Imported tickets never count. The targets are `SLA_HOURS` in `frontend/src/lib/labels.ts`; the backend keeps a copy, and a test fails if the two drift apart.
-- **`tickets_today`** and **`open_tickets`** use "open longer than N days".
+- **`tickets_today`** gives the same past-SLA count. Its `openOverNDays`, and `olderThanDays` in `open_tickets`, are age only.
 
 ### The `period` argument
 
-Used by every period-type tool: `today | week | month | last_month | quarter | year | custom`.
+Used by every period-type tool: `today | week | last_week | month | last_month | quarter | year | custom`.
 
 - `custom` needs `from` and `to`, at most 366 days apart.
 - Days are Malaysia days, inclusive. Weeks start on Monday.
-- The "previous period" is the same span one unit earlier (yesterday; last week to the same weekday; last month to the same day, capped at month end). For `custom`, it is the same number of days just before.
-- `ticket_summary` ranges inside this or last month are exact by day. Longer ranges (up to 12 months back) are counted by whole months, and the reply says so.
+- The "previous period" is the same span one unit earlier (yesterday; last week to the same weekday; last month to the same day, capped at month end). For `custom`, it is the same number of days just before; days still to come are left out of both.
+- `ticket_summary` counts exactly the days asked for, up to 12 months back, from `GET /api/v1/dev/tickets/flow` (`from`, `to` as ISO times, needs `it`).
 
 ### `GET /api/v1/dev/tickets/digest`
 

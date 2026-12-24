@@ -23,7 +23,7 @@ import {
   str,
   validateFiles,
 } from "../../../services/tickets";
-import { buildReport, type ReportRange } from "../../../services/report";
+import { buildReport, buildTicketFlow, type ReportRange } from "../../../services/report";
 import { cutSnippet, toWordPattern } from "../../../services/search-snippet";
 import { audit, auditMany, type AuditEntry } from "../../../services/audit";
 import type { DevApp } from "../../../types";
@@ -253,20 +253,29 @@ tickets.get("/tickets/report", async (c) => {
   return c.json(await buildReport(c.get("db"), range));
 });
 
-// Internal comments included and marked, trimmed; from/to are ISO instants, to exclusive, at most 400 days apart.
-const DIGEST_MAX_MS = 400 * 86_400_000;
+// from and to are ISO instants, to exclusive.
+const RANGE_MAX_MS = 400 * 86_400_000;
+function readInstants(query: Record<string, string>): { from: string; to: string } {
+  const fromMs = Date.parse(query.from ?? "");
+  const toMs = Date.parse(query.to ?? "");
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs || toMs - fromMs > RANGE_MAX_MS) {
+    throw new InputError("from and to must be dates, from before to, at most 400 days apart");
+  }
+  return { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() };
+}
+
+tickets.get("/tickets/flow", async (c) => {
+  const { from, to } = readInstants(c.req.query());
+  return c.json(await buildTicketFlow(c.get("db"), from, to));
+});
+
+// Internal comments included and marked, trimmed.
 const DIGEST_TEXT = 400;
 
 tickets.get("/tickets/digest", async (c) => {
   const db = c.get("db");
   const query = c.req.query();
-  const fromMs = Date.parse(query.from ?? "");
-  const toMs = Date.parse(query.to ?? "");
-  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs || toMs - fromMs > DIGEST_MAX_MS) {
-    return c.json({ error: "from and to must be dates, from before to, at most 400 days apart" }, 400);
-  }
-  const from = new Date(fromMs).toISOString();
-  const to = new Date(toMs).toISOString();
+  const { from, to } = readInstants(query);
   const limit = Math.min(200, Math.max(1, Number(query.limit) || 50));
   const systems = parseCommaList(query.system);
   const where = and(
