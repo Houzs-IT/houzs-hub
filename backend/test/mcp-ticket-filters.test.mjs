@@ -126,6 +126,28 @@ describe("through the connector, on a real database", () => {
     assert.equal((await readTickets({ q: "ZZTEST" })).value.total, 4);
   });
 
+  test("a direct read never drops a filter it was given", async () => {
+    const read = (path, query) => ask("erp_get", { path, ...(query ? { query } : {}) });
+    const inPath = await read("/api/v1/dev/tickets?system=Hookka&status=active");
+    assert.equal(inPath.ok, false);
+    assert.match(inPath.text, /Put the filters in query/);
+    const misspelt = await read("/api/v1/dev/tickets", { Status: "open" });
+    assert.equal(misspelt.ok, false);
+    assert.match(misspelt.text, /no filter called "Status".*Filters: status/);
+    const range = { from: new Date(Date.now() - 30 * 86_400_000).toISOString(), to: new Date().toISOString() };
+    const digest = (system) => read("/api/v1/dev/tickets/digest", { ...range, system });
+    assert.equal((await digest("Hookka")).value.total, 2);
+    assert.equal((await digest("HK")).value.total, 2);
+    assert.equal((await digest("Hooka")).ok, false);
+  });
+
+  test("a blank status still means the open tickets", async () => {
+    for (const status of [" ", ",", "", null]) {
+      const { value } = await ask("open_tickets", { status });
+      assert.deepEqual([value.matching, value.filters?.status], [3, "active"], JSON.stringify(status));
+    }
+  });
+
   test("propose_ticket takes the system's name", async () => {
     const proposal = await ask("propose_ticket", { system: "Hookka", title: "ZZTEST printer" });
     assert.equal(proposal.ok, true, proposal.text);
