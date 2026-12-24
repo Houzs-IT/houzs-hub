@@ -32,17 +32,20 @@ type Rankable = { id: string; title: string; keywords: readonly string[] };
 
 // A Chinese keyword may be written in parts ("订 会议室"): people put the day or the ticket in between.
 const MAX_GAP = 14;
-// Words that only look like part of a ticket or meeting question: 账单 is a bill, not a 单. Parts never match across one.
-const LOOKALIKES = /(?:账|帐|菜|名|清|订|简)单|相关|大约|时候会|改名|(?:用户|账号|账户|系统|房间)的?状态/g;
-const LOOKALIKE_MARK = "#";
+// Words that hold a ticket or meeting word but mean something else: 账单 is a bill, not a 单. No part matches inside one.
+// One that names another subject also ends the match; a filler word (大约 about, 相关 related) may stand between two parts.
+const OTHER_SUBJECTS = /(?:账|帐|菜|名|清|订|简)单|改名|(?:用户|账号|账户|系统|房间)的?状态/g;
+const FILLERS = /相关|大约|时候会(?!议)/g;
+const SUBJECT_MARK = "#";
+const hideWord = (mark: string) => (word: string) => mark.repeat(word.length);
 function hasInOrder(text: string, parts: readonly string[]): boolean {
-  const question = parts.length > 1 ? text.replace(LOOKALIKES, (word) => LOOKALIKE_MARK.repeat(word.length)) : text;
+  const question = parts.length > 1 ? text.replace(OTHER_SUBJECTS, hideWord(SUBJECT_MARK)).replace(FILLERS, hideWord("~")) : text;
   const [first, ...rest] = parts;
   for (let start = question.indexOf(first); start >= 0; start = question.indexOf(first, start + 1)) {
     let end = start + first.length;
     const isWhole = rest.every((part) => {
       const next = question.indexOf(part, end);
-      if (next < 0 || next - end > MAX_GAP || question.slice(end, next).includes(LOOKALIKE_MARK)) return false;
+      if (next < 0 || next - end > MAX_GAP || question.slice(end, next).includes(SUBJECT_MARK)) return false;
       end = next + part.length;
       return true;
     });

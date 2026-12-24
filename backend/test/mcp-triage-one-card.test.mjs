@@ -32,6 +32,17 @@ describe("triage in one card", () => {
     assert.deepEqual(await readTicket(ticket.id), MOVED);
   });
 
+  test("picking up an Open ticket says the reporter also sees the new status", async () => {
+    for (const [status, said] of [["open", /the reporter sees the new status and who has the ticket/], ["testing", /the reporter sees who has the ticket/]]) {
+      const ticket = await makeTicket(hub.sql, { status });
+      const card = await hub.callTool("it", "propose_ticket_pickup", { code: ticket.code });
+      assert.match(card.text, said, status);
+      await hub.confirm("it", card.value.confirmationId);
+      const page = (await hub.asReporter("GET", `/api/v1/sys/tickets/${ticket.code}`)).body;
+      assert.equal(JSON.stringify(page).includes('"in_progress"'), status === "open");
+    }
+  });
+
   test("a reply goes in the same card, and all of it is saved with one yes", async () => {
     const ticket = await makeTicket(hub.sql);
     const card = await propose("propose_ticket_comment", { code: ticket.code, body: "ZZTEST we are checking", visibility: "public", ...MOVES });
