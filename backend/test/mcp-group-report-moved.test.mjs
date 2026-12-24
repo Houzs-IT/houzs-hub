@@ -1,7 +1,7 @@
 // The HR system moved from api.hris to api.hrms. The real group report routes, against a real Postgres (embedded-postgres):
 // a sign-in made at the old address is never sent to the new one, and the page and the report ask for a reconnect.
 import "./support/load-app.mjs";
-import { after, before, beforeEach, describe, test } from "node:test";
+import { after, before, beforeEach, describe, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -12,6 +12,7 @@ import EmbeddedPostgres from "embedded-postgres";
 import postgres from "postgres";
 import { GROUP_SYSTEMS, movedRefusal, systemByKey } from "../src/services/mcp/group-report.ts";
 import { seal } from "../src/services/mcp/group-crypto.ts";
+import { MCP_INNER_HEADER, mcpInnerSecret } from "../src/services/mcp/inner.ts";
 
 const MIGRATIONS = new URL("../src/db/migrations/", import.meta.url);
 const OLD_HR = "https://api.hris.houzscentury.com/mcp";
@@ -65,9 +66,14 @@ describe("group report after the HR system moved", () => {
     app = new Hono();
     app.route("/report", groupReport);
     env = { HYPERDRIVE: { connectionString }, SESSION_SECRET, GROUP_REPORT_KEY: REPORT_KEY, FILES: { put: async () => {} } };
-    // Stands in for the other systems: writes down who was asked, and answers company_report.
+    // Stands in for the other systems: writes down who was asked, signs people in, and answers company_report.
     globalThis.fetch = async (url, init) => {
       asked.push(String(url));
+      const { origin, pathname } = new URL(url);
+      if (pathname.startsWith("/.well-known/oauth-protected-resource")) return Response.json({ resource: `${origin}/mcp`, authorization_servers: [origin] });
+      if (pathname.startsWith("/.well-known/")) return Response.json({ authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register` });
+      if (pathname === "/register") return Response.json({ client_id: "zztest-new-client" });
+      if (pathname === "/token") return Response.json({ access_token: "zztest-new-access", refresh_token: "zztest-new-refresh", expires_in: 3600 });
       const { id } = JSON.parse(init.body);
       return Response.json({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "{}" }] } });
     };
@@ -85,9 +91,9 @@ describe("group report after the HR system moved", () => {
     await sql`DELETE FROM group_report_connections`;
   });
 
-  async function connect(system, mcpUrl) {
-    await sql`INSERT INTO group_report_connections (system, user_id, mcp_url, client_id, token_endpoint, access_enc, access_expires_at)
-      VALUES (${system}, ${userId}, ${mcpUrl}, 'zztest-client', ${`${new URL(mcpUrl).origin}/token`}, ${await seal(REPORT_KEY, "zztest-access", `${system}:access`)}, ${new Date(Date.now() + 3_600_000).toISOString()})`;
+  async function connect(system, mcpUrl, { expired = false } = {}) {
+    await sql`INSERT INTO group_report_connections (system, user_id, mcp_url, client_id, token_endpoint, access_enc, access_expires_at, refresh_enc)
+      VALUES (${system}, ${userId}, ${mcpUrl}, 'zztest-client', ${`${new URL(mcpUrl).origin}/token`}, ${await seal(REPORT_KEY, "zztest-access", `${system}:access`)}, ${new Date(Date.now() + (expired ? -1 : 1) * 3_600_000).toISOString()}, ${await seal(REPORT_KEY, "zztest-refresh", `${system}:refresh`)})`;
   }
 
   async function send(route, body) {
@@ -113,5 +119,49 @@ describe("group report after the HR system moved", () => {
     await send("/build", { month: "2026-11" });
     assert.deepEqual([...new Set(asked)], [NEW_HR]);
     assert.equal((await send("")).systems.find((system) => system.key === "hris").lastError, null);
+  });
+
+  test("an expired old sign-in is not renewed at the old address either", async () => {
+    await connect("hris", OLD_HR, { expired: true });
+    await send("/build", { month: "2026-11" });
+    assert.deepEqual(asked, []);
+    await sql`DELETE FROM group_report_connections`;
+    await connect("hris", NEW_HR, { expired: true });
+    await send("/build", { month: "2026-11" });
+    assert.deepEqual([...new Set(asked)], [`${new URL(NEW_HR).origin}/token`, NEW_HR], "a new one is renewed and used at the new address");
+  });
+
+  test("Reconnect signs in at the new address and replaces the old sign-in", async () => {
+    await connect("hris", OLD_HR);
+    const { url } = await send("/connect/hris", {});
+    assert.equal(new URL(url).origin, new URL(NEW_HR).origin);
+    const state = new URL(url).searchParams.get("state");
+    const reply = await app.request(`/report/callback?state=${state}&code=zztest-code`, { headers: { cookie } }, env);
+    assert.equal(reply.headers.get("location"), "/group-report?connected=hris");
+    assert.ok(asked.every((address) => address.startsWith(new URL(NEW_HR).origin)), asked.join(", "));
+    const [saved] = await sql`SELECT mcp_url, token_endpoint, last_error FROM group_report_connections WHERE system = 'hris'`;
+    assert.deepEqual({ ...saved }, { mcp_url: NEW_HR, token_endpoint: `${new URL(NEW_HR).origin}/token`, last_error: null });
+    asked = [];
+    await send("/build", { month: "2026-11" });
+    assert.deepEqual([...new Set(asked)], [NEW_HR]);
+  });
+
+  test("the monthly report leaves the old sign-in alone too", async () => {
+    await connect("hris", OLD_HR);
+    await connect("hookka", HOOKKA);
+    // The 1st, 10:00 in Malaysia.
+    mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-01T02:00:00Z") });
+    try {
+      const reply = await app.request("/report/tick", { method: "POST", headers: { [MCP_INNER_HEADER]: mcpInnerSecret() } }, env, { waitUntil: () => {}, passThroughOnException: () => {} });
+      assert.equal(reply.status, 200, await reply.clone().text());
+      assert.equal((await reply.json()).emailed, 0, "no email from a test");
+    } finally {
+      mock.timers.reset();
+    }
+    assert.deepEqual([...new Set(asked)], [HOOKKA]);
+  });
+
+  test("another path at the same address is still the same system", () => {
+    assert.equal(movedRefusal(systemByKey("hris"), NEW_HR.replace("/mcp", "/")), null);
   });
 });
