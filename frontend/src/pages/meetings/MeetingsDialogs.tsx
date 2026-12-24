@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Calendar, MapPin, Paperclip, Pencil, Repeat, StickyNote, Trash2, Users, Video, Bell, X, Mail } from "lucide-react";
-import { RemovableChip, cn } from "./kit";
+import { RemovableChip, api, cn } from "./kit";
 import { DateField } from "./kit";
 import {
-  DAY, DAY_NAMES, DEFAULT_REPEAT_SPAN_DAYS, GRID_FROM, GRID_TO, HOUR, minutesToClock, MIN, STATUS_TONE, addDays, atHour, busySentences, directoryTree, floorLabel, fmtDay, fmtDayLong, fmtMinutes, fmtRange, fmtTime,
+  DAY, DAY_NAMES, DEFAULT_REPEAT_SPAN_DAYS, GRID_FROM, GRID_TO, HOUR, minutesToClock, MIN, STATUS_TONE, addDays, atHour, busySentences, TAKEN_SLOT_TITLE, directoryTree, floorLabel, fmtDay, fmtDayLong, fmtMinutes, fmtRange, fmtTime,
   hhmm, hourLabel, inUsualHours, isoDay, minutesOfDay, ms, peopleOf, personLine, personName, remLabel, snapMinutes, startOfDay, withTime,
   type ConflictReply, type Draft, type Meeting, type Person, type Room, bestRoom } from "./meetings";
 import { AttachmentsField, RemindersField } from "./MeetingEditorFields";
 import { listEndMinutes, listStartMinutes } from "./guest-booking";
 import { BTN, CHIP, FIELD_BOX, FIELD_HINT, FIELD_LABEL, ICON_BTN, LABEL_ROW, chip } from "./meeting-styles";
+import { errorMessage } from "./use-toast";
 import { prefersReducedMotion } from "../tickets/board-motion";
 
 export const CONTROL =
@@ -150,7 +151,8 @@ export function MeetingDetail(props: {
           {meeting.guest && row(<Users size={17} />, <><b>{meeting.guest.name}</b>{meeting.guest.company ? ` · ${meeting.guest.company}` : ""}<br /><span className="text-body text-ink-secondary">{meeting.guest.phone} · {meeting.guest.email}</span></>)}
         </div>
         <div className={cn("mt-3 grid min-h-0 flex-1 grid-cols-[22px_minmax(0,1fr)] content-start gap-x-3.5 gap-y-3 overflow-y-auto overscroll-contain pr-2 text-body", SHEET_ITEM_IN.body)}>
-          {row(<Users size={17} />, <>
+          {meeting.detailsHidden && row(<Users size={17} />, <span className="text-ink-secondary">You are not in this meeting, so its title, people, notes and files are not shown.</span>)}
+          {!meeting.detailsHidden && row(<Users size={17} />, <>
             <b className="font-medium">{peopleOf(meeting).length} {peopleOf(meeting).length === 1 ? "person" : "people"}</b>
             <div className="mt-1 space-y-1.5 text-body">
               {peopleOf(meeting).map((personKey) => <div key={personKey}>{personName(personKey, people)}{personRoleLabel(personKey === meeting.organizer, personKey === props.me) && <span className="ml-1 rounded-full bg-primary-soft px-1.5 py-0.5 text-label font-semibold text-primary-ink">{personRoleLabel(personKey === meeting.organizer, personKey === props.me)}</span>} <span className="text-ink-muted">· {[people.get(personKey)?.company, people.get(personKey)?.department].filter(Boolean).join(" · ")}</span></div>)}
@@ -386,7 +388,7 @@ export function ConflictDialog(props: {
       )}
       {conflict.room && (
         <Alert tone="warn" title={`${room?.name ?? "The room"} is taken at that time`}>
-          <p className="my-1 text-ink-secondary"><b className="text-ink">{conflict.room.title}</b> has it from {fmtTime(conflict.room.start)} to {fmtTime(conflict.room.end)}{room?.buffer_min ? `, and this room keeps ${room.buffer_min} minutes free between meetings` : ""}.</p>
+          <p className="my-1 text-ink-secondary">{conflict.room.title === TAKEN_SLOT_TITLE ? <>{personName(conflict.room.organizer, props.people)} has booked it</> : <><b className="text-ink">{conflict.room.title}</b> has it</>} from {fmtTime(conflict.room.start)} to {fmtTime(conflict.room.end)}{room?.buffer_min ? `, and this room keeps ${room.buffer_min} minutes free between meetings` : ""}.</p>
         </Alert>
       )}
       {(conflict.room || conflict.rules.length > 0) && (suggestRooms.length > 0
@@ -507,7 +509,8 @@ function PeoplePicker({ people, value, exclude, onChange }: { people: Person[]; 
 const FIND_TIME_FROM_HOUR = 8;
 const FIND_TIME_TO_HOUR = 21;
 
-type Busy = { title: string; start: number; end: number; people: string[]; roomId: number | null; id: number };
+type Busy = { key: string; title: string; start: number; end: number; people: string[]; roomId: number | null };
+type BusyTime = { key: string; start: string; end: string };
 
 function FindTime({ d: draft, rooms, people, meetings, now, onPick }: { d: Draft; rooms: Room[]; people: Map<string, Person>; meetings: Meeting[]; now: number; onPick: (s: number, e: number, roomId?: number | null) => void }) {
   const base = Math.max(startOfDay(draft.start), startOfDay(now));
@@ -516,7 +519,26 @@ function FindTime({ d: draft, rooms, people, meetings, now, onPick }: { d: Draft
   const [lengthMin, setLengthMin] = useState(Math.round((draft.end - draft.start) / MIN));
   const [open, setOpen] = useState<number | null>(null);
   const who = [draft.organizer, ...draft.attendees.filter((a) => a !== draft.organizer)];
-  const busy: Busy[] = meetings.filter((m) => m.id !== draft.id && m.status !== "ended").map((m) => ({ id: m.id, title: m.title, start: ms(m.start), end: ms(m.end), people: peopleOf(m), roomId: m.roomId }));
+  const known: Busy[] = meetings.filter((m) => m.id !== draft.id && m.status !== "ended").map((m) => ({ key: `m${m.id}`, title: m.title, start: ms(m.start), end: ms(m.end), people: peopleOf(m), roomId: m.roomId }));
+  // The calendar does not say who is in a meeting you are not in, so the hub is asked when these people are busy.
+  const [busyTimes, setBusyTimes] = useState<BusyTime[] | null>(null);
+  const [busyError, setBusyError] = useState<string | null>(null);
+  const whoKeys = who.join(",");
+  const spanStart = Math.min(withTime(from, "00:00"), startOfDay(draft.start));
+  const spanEnd = Math.max(Math.min(withTime(to, "00:00"), addDays(withTime(from, "00:00"), 30)), startOfDay(draft.start)) + DAY;
+  useEffect(() => {
+    let live = true;
+    setBusyTimes(null);
+    const query = new URLSearchParams({ from: new Date(spanStart).toISOString(), to: new Date(spanEnd).toISOString(), people: whoKeys });
+    api.get<{ busy: BusyTime[] }>(`/api/meetings/busy?${query}`)
+      .then((reply) => { if (live) { setBusyTimes(reply.busy); setBusyError(null); } })
+      .catch((error) => { if (live) setBusyError(errorMessage(error)); });
+    return () => { live = false; };
+  }, [whoKeys, spanStart, spanEnd]);
+  // The meeting being edited keeps its own people busy at its own time; that time is free for it.
+  const edited = meetings.find((m) => m.id === draft.id);
+  const isShownAlready = (time: BusyTime) => [...known, ...(edited ? [{ people: peopleOf(edited), start: ms(edited.start), end: ms(edited.end) }] : [])].some((slot) => slot.people.includes(time.key) && slot.start === ms(time.start) && slot.end === ms(time.end));
+  const busy: Busy[] = [...known, ...(busyTimes ?? []).filter((time) => !isShownAlready(time)).map((time) => ({ key: `${time.key} ${time.start}`, title: "Busy", start: ms(time.start), end: ms(time.end), people: [time.key], roomId: null }))];
   const durationMs = lengthMin * MIN;
   const days: number[] = [];
   for (let t = withTime(from, "00:00"); t <= withTime(to, "00:00") && days.length < 31; t = addDays(t, 1)) days.push(t);
@@ -539,7 +561,9 @@ function FindTime({ d: draft, rooms, people, meetings, now, onPick }: { d: Draft
         <label className={cn(FIELD_LABEL, "col-span-2 items-start")}>Length<select /* ds-allow-native-select */ className={cn(FIELD_BOX, "field-select")} value={lengthMin} onChange={(event) => setLengthMin(Number(event.target.value))}>{[30, 45, 60, 90, 120, 180].map((v) => <option key={v} value={v}>{fmtMinutes(v, "decimal")}</option>)}</select></label>
       </div>
       <div className="text-body text-ink-secondary">{who.length} {who.length === 1 ? "person" : "people"} · times when everyone is free{draft.roomId === null ? "" : ` and a room with ${who.length}+ seats is open`}.</div>
-      {result.map(({ day, slots }) => (
+      {busyError && <p className="text-body text-err">Could not check when everyone is busy: {busyError}</p>}
+      {!busyTimes && !busyError && <p className="text-body text-ink-muted" role="status">Checking when everyone is busy...</p>}
+      {busyTimes && result.map(({ day, slots }) => (
         <div key={day}>
           <div className="mb-1.5 text-label font-semibold uppercase tracking-wide text-ink-muted">{fmtDay(day)}{slots.length ? "" : " · no common time"}</div>
           {slots.length ? (
@@ -584,7 +608,7 @@ function DayColumns({ d: draft, rooms, people, busy, who, onPick }: { d: Draft; 
           {cols.map((c) => (
             <div key={c.key} className={cn("relative border-l border-border/60", c.room && "cursor-pointer")}
               onClick={(event) => { if (!c.room) return; const r = event.currentTarget.getBoundingClientRect(); const s = atHour(day, 0) + snapMinutes(FIND_TIME_FROM_HOUR * 60 + ((event.clientY - r.top) / rowHeightPx) * 60, 30) * MIN; onPick(s, s + durationMs, c.room.id); }}>
-              {c.items.map((b) => <div key={b.id} className="absolute inset-x-0.5 overflow-hidden rounded border border-border bg-surface-2 px-1 text-micro text-ink-secondary" style={{ top: top(b.start), height: ((b.end - b.start) / HOUR) * rowHeightPx - 2 }}>{b.title}</div>)}
+              {c.items.map((b) => <div key={b.key} className="absolute inset-x-0.5 overflow-hidden rounded border border-border bg-surface-2 px-1 text-micro text-ink-secondary" style={{ top: top(b.start), height: ((b.end - b.start) / HOUR) * rowHeightPx - 2 }}>{b.title}</div>)}
               {(!c.room || c.room.id === draft.roomId) && <div className="pointer-events-none absolute inset-x-0.5 rounded border-2 border-primary bg-primary/10" style={{ top: top(draft.start), height: (durationMs / HOUR) * rowHeightPx }} />}
             </div>
           ))}
