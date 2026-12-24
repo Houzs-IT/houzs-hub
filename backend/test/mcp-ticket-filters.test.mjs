@@ -73,7 +73,7 @@ describe("through the connector, on a real database", () => {
       const byCode = await ask(tool, { system: "HK" });
       const byName = await ask(tool, { system: "Hookka" });
       assert.ok(byCode.ok, byCode.text);
-      const strip = ({ asOf: _asOf, ...answer }) => answer;
+      const strip = ({ asOf: _asOf, quotedData: _opens, quotedDataEnd: _closes, ...answer }) => answer;
       assert.deepEqual(strip(byName.value), strip(byCode.value), tool);
       assert.match(JSON.stringify(byName.value.filtersUsed ?? byName.value.filters), /HK \(Hookka ERP\)/, tool);
     }
@@ -151,6 +151,6 @@ describe("through the connector, on a real database", () => {
   test("propose_ticket takes the system's name", async () => {
     const proposal = await ask("propose_ticket", { system: "Hookka", title: "ZZTEST printer" });
     assert.equal(proposal.ok, true, proposal.text);
-    assert.match(proposal.text, /Hookka ERP \(HK\)/);
+    assert.match(proposal.value.summary, /"Hookka ERP" \(HK\)/);
   });
 });

@@ -678,7 +678,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       if (!found.shown) return ok(asTyped, target);
       // The ticket itself first; tickets that carry the code as it was typed are listed apart.
       const others = asTyped.results.filter((result) => !result.id.toUpperCase().includes(searchText.toUpperCase()) && !found.results.some((ticket) => ticket.id === result.id));
-      return ok({ ...found, ...(others.length ? { alsoMentioning: { words, results: others.slice(0, SEARCH_ROWS), ...(others.length > SEARCH_ROWS ? { more: `${others.length - SEARCH_ROWS} more: export_excel with q "${words}" has them all.` } : {}) } } : {}) }, target);
+      return ok({ ...found, ...(others.length ? { alsoMentioning: { words, results: others.slice(0, SEARCH_ROWS), ...(others.length > SEARCH_ROWS ? { more: `${asTyped.total > asTyped.shown ? "At least " : ""}${others.length - SEARCH_ROWS} more: export_excel with q "${words}" has them all.` } : {}) } } : {}) }, target);
     }
     case "get_document": {
       const code = cleanTicketCode(args.number ?? args.code);

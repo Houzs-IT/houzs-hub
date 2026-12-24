@@ -562,7 +562,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     title: "Admin: connect each system and build the Group report",
     module: "AI Connector",
     keywords: ["group report", "monthly report", "connect system", "company report", "build report", "group summary", "集团报表", "月报", "laporan kumpulan"],
-    purpose: "One monthly report across Hookka, Houzs ERP (and 2990s), The Conts ERP (and Dream Crafter) and HRIS, read through each system's own AI Connector with your own permissions there.",
+    purpose: "One monthly report across Hookka, Houzs ERP (and 2990s), The Conts ERP (and Dream Crafter), read through each system's own AI Connector with your own permissions there.",
     prerequisites: [
       // routes/mcp/group-report.ts: "Only an admin with Manage roles can use the group report."
       "Manage roles permission.",
@@ -581,7 +581,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     steps: [
       { do: "Click \"Group report\" under Admin.", page: "/group-report", highlight: "Group report" },
       { do: "Under \"Systems\", click \"Connect\" next to a system.", then: "That system's own sign-in and \"Allow?\" screen opens; after Allow you come back to the hub and the system shows as connected." },
-      { do: "Repeat for each system. \"Reconnect\" refreshes a broken connection; \"Disconnect\" removes it." },
+      { do: "Repeat for each system with a Connect button (HRIS has none: it is not part of the group report for now). \"Reconnect\" refreshes a broken connection; \"Disconnect\" removes it." },
       { do: "Under \"Build a report\", pick the \"Month\" and click \"Build report now\" (up to a minute).", page: "/group-report", highlight: "Build report now" },
       { do: "Under \"Past reports\", click \"View\" or \"Open in a tab\"." },
     ],
@@ -595,7 +595,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     approvals: [],
     deadlines: ["Automatic on the 1st of each month for last month."],
     commonMistakes: [{ mistake: "Connecting with a login that has little access.", fix: "Connect with the account whose figures you want." }],
-    workedExample: "First time: \"Group report\" → \"Connect\" Hookka → sign in → Allow → same for Houzs ERP, The Conts ERP, HRIS → Month 2026-10 → \"Build report now\" → \"View\".",
+    workedExample: "First time: \"Group report\" → \"Connect\" Hookka → sign in → Allow → same for Houzs ERP and The Conts ERP → Month 2026-10 → \"Build report now\" → \"View\".",
     related: ["approve-ai-access"],
     nextStep: null,
     contact: ADMIN_CONTACT,

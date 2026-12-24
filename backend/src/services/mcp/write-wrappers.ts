@@ -1,5 +1,6 @@
 // Named wrappers for what staff do most: each turns friendly arguments into ONE propose_change call (write-actions.ts).
 import { cleanTicketCode } from "./ticket-code.ts";
+import { own, say, type Sentence } from "./card-text.ts";
 import { TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES } from "../../db/schema.ts";
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
 import { clip, proposeChange, readRefusal, type ActionDeps, type ProposeOutcome } from "./write-actions.ts";
@@ -23,7 +24,7 @@ const collapseSpaces = (value: unknown): string => asText(value).replace(/\s+/g,
 const labelOf = (code: string): string => (code.length <= 40 ? code : "?");
 const STATUS_ALIASES: Record<string, string> = { close: "closed", done: "resolved", resolve: "resolved", reopen: "open", "in progress": "in_progress", "on hold": "on_hold", waiting: "waiting_reporter", reject: "rejected" };
 
-type Built = { ok: true; actionId: string; target?: unknown; changes: UnknownRecord; lines?: string[] } | { ok: false; text: string; status: number; target: string };
+type Built = { ok: true; actionId: string; target?: unknown; changes: UnknownRecord; lines?: Sentence[] } | { ok: false; text: string; status: number; target: string };
 type Wrapper = { tool: string; actionId: string; title: string; description: string; properties: Record<string, unknown>; required?: string[]; build: (deps: ActionDeps, args: UnknownRecord) => Promise<Built> | Built };
 
 const refuseBuild = (text: string, target: string): Built => ({ ok: false, text, status: 400, target });
@@ -107,7 +108,7 @@ export const WRAPPERS: readonly Wrapper[] = [
         ok: true,
         actionId: "tickets_create",
         changes: { system_code: asText(matchedSystem.code), title, description, type, priority, reporter_name: reporter },
-        lines: [`New ticket in ${asText(matchedSystem.name)} (${asText(matchedSystem.code)}), logged by ${deps.userName}.`],
+        lines: [say`New ticket in ${asText(matchedSystem.name)} (${own(asText(matchedSystem.code))}), logged by ${deps.userName}.`],
       };
     },
   },
@@ -139,7 +140,7 @@ export const WRAPPERS: readonly Wrapper[] = [
         actionId: "tickets_comment_add",
         target: code,
         changes: { body: text, visibility, ...moves.changes },
-        lines: [`A ${visibility === "public" ? "PUBLIC (for the reporter)" : "internal (IT only)"} comment.`],
+        lines: [say`A ${own(visibility === "public" ? "PUBLIC (for the reporter)" : "internal (IT only)")} comment.`],
       };
     },
   },

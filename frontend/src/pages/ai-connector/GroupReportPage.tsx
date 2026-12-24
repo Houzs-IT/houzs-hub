@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { FileBarChart, Link2, RefreshCw, Unlink } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 
-type SystemState = { key: string; name: string; mcpUrl: string; companies: string[]; connected: boolean; connectedBy: string | null; connectedAt: string | null; lastUsedAt: string | null; lastError: string | null };
+type SystemState = { key: string; name: string; mcpUrl: string; companies: string[]; connected: boolean; connectedBy: string | null; connectedAt: string | null; lastUsedAt: string | null; lastError: string | null; offNote?: string | null };
 type Report = { id: number; month: string; kind: string; builtAt: string; builtBy: string | null; systems: { key: string; name: string; status: string }[]; emailedTo: string | null; emailedAt: string | null; note: string | null };
 type State = { configured: boolean; mailReady: boolean; schedule: string; systems: SystemState[]; reports: Report[] };
 
@@ -172,20 +172,23 @@ export default function GroupReportPage() {
                       by {system.connectedBy ?? "-"} · {when(system.connectedAt)} · last used {when(system.lastUsedAt)}
                     </div>
                   )}
+                  {system.offNote && <div className="text-xs text-ink-subtle">{system.offNote}</div>}
                   {system.lastError && <div className="text-xs text-err">{system.lastError}</div>}
                 </div>
-                <div className="flex gap-2">
-                  {system.connected && (
-                    <button type="button" className="btn-default" disabled={!!busy} onClick={() => void disconnect(system)}>
-                      <Unlink size={14} aria-hidden="true" />
-                      Disconnect
+                {!system.offNote && (
+                  <div className="flex gap-2">
+                    {system.connected && (
+                      <button type="button" className="btn-default" disabled={!!busy} onClick={() => void disconnect(system)}>
+                        <Unlink size={14} aria-hidden="true" />
+                        Disconnect
+                      </button>
+                    )}
+                    <button type="button" className={system.connected ? "btn-default" : "btn-primary"} disabled={!!busy || !groupState.configured} onClick={() => void connect(system)}>
+                      <Link2 size={14} aria-hidden="true" />
+                      {busy === `connect:${system.key}` ? "Opening…" : system.connected ? "Reconnect" : `Connect ${system.name}`}
                     </button>
-                  )}
-                  <button type="button" className={system.connected ? "btn-default" : "btn-primary"} disabled={!!busy || !groupState.configured} onClick={() => void connect(system)}>
-                    <Link2 size={14} aria-hidden="true" />
-                    {busy === `connect:${system.key}` ? "Opening…" : system.connected ? "Reconnect" : `Connect ${system.name}`}
-                  </button>
-                </div>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

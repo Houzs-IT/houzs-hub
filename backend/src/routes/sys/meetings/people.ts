@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SysApp } from "../../../types";
 import { getDb } from "../../../db/client";
-import { DAY, MEETING_LIMITS, NOT_CANCELLED, atLocal, busyBetween, loadRooms, localIso, forViewer, inMeetingSql, mayReadMeetingContent, personKey, rows, type MeetingRow } from "../../../services/meetings";
+import { DAY, MEETING_LIMITS, NOT_CANCELLED, atLocal, busyBetween, busyTimes, loadRooms, localIso, forViewer, inMeetingSql, mayReadMeetingContent, personKey, rows, type MeetingRow } from "../../../services/meetings";
 import { checkRoom, describeRoomDay } from "../../../services/meetings/room-day";
 import { createMeetLink, GoogleMeetError, meetConfigured } from "../../../services/meetings/google-meet";
 import { claimMail, reportMail } from "../../../services/meetings/meeting-mail";
@@ -16,7 +16,7 @@ router.get("/bootstrap", async (c) => {
   const key = await loadActorKey(c, db);
   const [rooms, people, unread] = await Promise.all([
     loadRooms(db),
-    directory(db),
+    directory(db, key),
     rows<{ n: number }>(db, sql`SELECT count(*)::int AS n FROM meeting_notifications WHERE person_key = ${key} AND read_at IS NULL`),
   ]);
   return c.json({ me: key, canManage: canManage(c), rooms, people, unread: unread[0]?.n ?? 0, meetConnected: meetConfigured(c.env) });
@@ -62,13 +62,29 @@ router.put("/directory", async (c) => {
   return c.json({ ok: true, received: seen.length, switchedOff: switchedOffRows[0]?.n ?? 0 });
 });
 
-router.get("/calendar", async (c) => {
-  const from = c.req.query("from");
-  const to = c.req.query("to");
-  if (!isValidTime(from) || !isValidTime(to)) return c.json({ error: "from and to are required" }, 400);
+function readSpan(from: string | undefined, to: string | undefined): { fromMs: number; toMs: number } | { error: string } {
+  if (!isValidTime(from) || !isValidTime(to)) return { error: "from and to are required" };
   const fromMs = new Date(from).getTime();
   const toMs = new Date(to).getTime();
-  if (toMs <= fromMs || toMs - fromMs > MEETING_LIMITS.maxCalendarSpanMs) return c.json({ error: `Ask for at most ${MEETING_LIMITS.maxCalendarSpanMs / DAY} days at a time.` }, 400);
+  if (toMs <= fromMs || toMs - fromMs > MEETING_LIMITS.maxCalendarSpanMs) return { error: `Ask for at most ${MEETING_LIMITS.maxCalendarSpanMs / DAY} days at a time.` };
+  return { fromMs, toMs };
+}
+
+// For "Find a time": when the people picked are busy, never with what.
+router.get("/busy", async (c) => {
+  const span = readSpan(c.req.query("from"), c.req.query("to"));
+  if ("error" in span) return c.json(span, 400);
+  const people = [...new Set((c.req.query("people") ?? "").split(",").map((key) => key.trim()).filter(Boolean))];
+  if (!people.length || people.length > MEETING_LIMITS.maxAttendees + 1) return c.json({ error: `Name 1 to ${MEETING_LIMITS.maxAttendees + 1} people.` }, 400);
+  const db = getDb(c.env);
+  await loadActorKey(c, db);
+  return c.json({ busy: busyTimes(await busyBetween(db, span.fromMs, span.toMs, Date.now()), people) });
+});
+
+router.get("/calendar", async (c) => {
+  const span = readSpan(c.req.query("from"), c.req.query("to"));
+  if ("error" in span) return c.json(span, 400);
+  const { fromMs, toMs } = span;
   const db = getDb(c.env);
   const key = await loadActorKey(c, db);
   const meetingRows = await rows<MeetingRow>(

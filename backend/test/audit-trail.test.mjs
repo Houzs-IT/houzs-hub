@@ -6,7 +6,9 @@ import { buildAuditRow, maskSecrets, recordAudit, systemActor, CRON_ACTOR } from
 import { auditTarget, mayReadAudit } from "../src/services/audit/audit-read.ts";
 import { auditTrailQuery, AUDIT_TRAIL_TOOL } from "../src/services/mcp/audit-trail.ts";
 import { toolAllowed } from "../src/services/mcp/visibility.ts";
-import auditRoute from "../src/routes/portal/dev/audit.ts";
+import "./support/load-app.mjs";
+
+const { default: auditRoute } = await import("../src/routes/portal/dev/audit.ts");
 
 const source = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
 const staff = { kind: "staff", userId: 7, name: "Ali", system: null, onBehalfOf: null, via: "portal" };
