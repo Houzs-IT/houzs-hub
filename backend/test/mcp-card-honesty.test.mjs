@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { proposeChange, confirmAction } from "../src/services/mcp/write-actions.ts";
+import { approveAction, confirmAction, proposeChange } from "../src/services/mcp/write-actions.ts";
 import { catalogEntry, paramNames, WRITE_CATALOG } from "../src/services/mcp/write-catalog.ts";
 import { deps, fakeHub, memStore, switchesOn } from "./support/mcp-action-harness.mjs";
 
@@ -119,7 +119,7 @@ test("ratchet: every field an action can change names a key its before read real
   assert.deepEqual(wrong, [], "these fields would read as (none) and slip past the changed-since-the-summary check");
 });
 
-test("ratchet: a read's recordKeys are spelled the way the route that answers it spells them", () => {
+test("ratchet: a read's recordKeys are field paths, not sentences or placeholders", () => {
   for (const entry of WRITE_CATALOG) {
     if (entry.tier === "excluded" || !entry.read?.recordKeys) continue;
     for (const name of entry.read.recordKeys) assert.match(name, /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/, `${entry.id}: ${name}`);
@@ -170,4 +170,50 @@ test("the card names the record, not the id it already shows twice", async () =>
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
   assert.match(proposal.summary, /ticket ZZ-0042 "ZZTEST printer offline"/, proposal.summary);
   assert.ok(!/ZZ-0042 "ZZ-0042"/.test(proposal.summary), proposal.summary);
+});
+
+test("billing_invoice_update: the card reads the invoice's own lines, not (none)", async () => {
+  const hub = fakeHub(["it", "billing_edit"]);
+  const store = memStore(switchesOn({ high: true }));
+  const lines = [{ description: "ZZTEST seat", projectRef: "", amount: 100, kind: "line" }, { description: "ZZTEST extra seat", projectRef: "", amount: 50, kind: "line" }];
+  const proposal = await proposeChange(deps(store, hub), "billing_invoice_update", "8", { notes: "ZZTEST note", lines });
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  assert.ok(!/lines: \(none\)/.test(proposal.summary), proposal.summary);
+  assert.match(proposal.summary, /ZZTEST seat/, proposal.summary);
+  assert.equal(Array.isArray(proposal.before.lines), true, JSON.stringify(proposal.before));
+});
+
+test("billing_invoice_update: a line changed by someone else since the summary is refused", async () => {
+  const hub = fakeHub(["it", "billing_edit"]);
+  const store = memStore(switchesOn({ high: true }));
+  const lines = [{ description: "ZZTEST seat", projectRef: "", amount: 100, kind: "line" }, { description: "ZZTEST extra seat", projectRef: "", amount: 50, kind: "line" }];
+  const asPerson = deps(store, hub);
+  const proposal = await proposeChange(asPerson, "billing_invoice_update", "8", { notes: "ZZTEST note", lines });
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  await confirmAction(asPerson, proposal.confirmationId);
+  hub.invoiceLines = [{ id: 3, invoiceId: 8, description: "ZZTEST seat", projectRef: "", amount: 250, kind: "line" }];
+  const outcome = await approveAction(deps(store, hub, { tokenId: "", audits: asPerson.audits, audit: asPerson.audit }), proposal.confirmationId);
+  assert.equal(outcome.ok, false, JSON.stringify(outcome));
+  assert.equal(outcome.status, 409, outcome.text);
+  assert.match(outcome.text, /changed by someone/, outcome.text);
+});
+
+test("rooms_update: a room with no closures is proposed without restating closures", async () => {
+  const hub = fakeHub(["it", "meeting_rooms"]);
+  const { closures, ...settingsWithoutClosures } = ROOM_SETTINGS;
+  const proposal = await proposeChange(deps(memStore(), hub), "rooms_update", "2", { ...settingsWithoutClosures, name: "ZZTEST Huddle", seats: 6 });
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  assert.match(proposal.summary, /seats: 4 → 6/, proposal.summary);
+});
+
+test("rooms_update: closures kept for the person show no change on the card", async () => {
+  const store = memStore();
+  const hub = fakeHub(["it", "meeting_rooms"]);
+  const { closures, ...settingsWithoutClosures } = ROOM_SETTINGS;
+  const proposal = await proposeChange(deps(store, hub), "rooms_update", "1", { ...settingsWithoutClosures, seats: 12 });
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  assert.ok(!/closures:/.test(proposal.summary), proposal.summary);
+  const outcome = await confirmAction(deps(store, hub), proposal.confirmationId);
+  assert.equal(outcome.ok, true, JSON.stringify(outcome));
+  assert.deepEqual(hub.rooms.get(1).closures, [{ id: 1, from: "2026-12-25", to: "2026-12-25", reason: "ZZTEST holiday" }]);
 });

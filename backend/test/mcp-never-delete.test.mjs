@@ -176,7 +176,8 @@ test("never delete: invoice lines, charge splits and room closures on file are n
 
   const closures = [{ id: 3, from: "2026-12-24", to: "2026-12-26", reason: "ZZTEST Christmas" }];
   const missing = keepChildren("rooms_update", { name: "ZZTEST Room", seats: 6 }, closures);
-  assert.deepEqual(missing, { ok: true, body: { name: "ZZTEST Room", seats: 6, closures: [{ from: "2026-12-24", to: "2026-12-26", reason: "ZZTEST Christmas" }] } }, "left out means keep");
+  // Kept exactly as the room holds it, so the card shows no change where there is none; readRoom ignores the id.
+  assert.deepEqual(missing, { ok: true, body: { name: "ZZTEST Room", seats: 6, closures: [{ id: 3, from: "2026-12-24", to: "2026-12-26", reason: "ZZTEST Christmas" }] } }, "left out means keep");
   assert.equal(keepChildren("rooms_update", { name: "ZZTEST Room", seats: 6, closures: [] }, closures).ok, false);
   assert.equal(keepChildren("rooms_update", { name: "ZZTEST Room", seats: 6, closures: [...closures, { from: "2027-01-01", to: "2027-01-01" }] }, closures).ok, true, "adding one is fine");
 });

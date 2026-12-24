@@ -68,10 +68,11 @@ const listRead = (path: string, key: string, recordKeys: readonly string[], para
 const HEALTH_TARGET_KEYS = ["id", "name", "systemCode", "checkUrl", "pageUrl", "sort", "active"] as const;
 const ACCOUNT_KEYS = ["id", "name", "companies", "vendor", "mainOwner", "control", "itAccess", "status", "billsTo", "registerIds", "nextStep"] as const;
 const USER_KEYS = ["id", "email", "username", "name", "permAllow", "permDeny", "active", "lockedUntil", "roles"] as const;
-const ROLE_KEYS = ["key", "name", "permissions", "userCount"] as const;
+const ROLE_KEYS = ["key", "name", "permissions", "users", "builtIn"] as const;
 const LINE_KEYS = ["id", "txnDate", "card", "description", "registerId", "amountMyr", "notes", "checkedByHand"] as const;
 const CHARGE_KEYS = ["id", "registerId", "accountId", "company", "system", "systemCode", "projectRef", "module", "splitByUsage", "vendor", "serviceType", "usedFor", "plan", "amount", "currency", "billed", "card", "status", "checkedOn", "keyName", "notes", "splits"] as const;
 const CARD_KEYS = ["id", "nickname", "bank", "holder", "company", "statementDay", "notes", "last4"] as const;
+// routes/billing/index.ts answers invoice lines in their own invoiceLines list; the connector hangs the invoice's own lines on it (see childrenOnFile), so "lines" really is a field of the record the card reads.
 const INVOICE_KEYS = ["id", "vendor", "invoiceNo", "invoiceDate", "periodFrom", "periodTo", "billTo", "total", "currency", "chargeId", "statementLineId", "notes", "lines"] as const;
 const REF_KEYS = ["ref", "vendor", "name", "chargeId", "inUse"] as const;
 const LINK_KEYS = ["id", "code", "name", "rooms", "length", "days", "from", "to", "until", "hosts", "createdIn", "active", "createdBy", "audience"] as const;
@@ -415,6 +416,16 @@ export function neverDeleteRefusal(method: string, path: string, body?: unknown)
   return null;
 }
 
+// Reads a record's field, walking a dotted path ("video.type") the way the GET route nests it.
+export function readFieldAt(record: Readonly<Record<string, unknown>> | null, path: string): unknown {
+  let here: unknown = record;
+  for (const step of path.split(".")) {
+    if (!here || typeof here !== "object" || Array.isArray(here)) return undefined;
+    here = (here as Record<string, unknown>)[step];
+  }
+  return here;
+}
+
 // Child rows a route replaces wholesale (delete then insert). Through the AI connector none may be lost:
 // every row on file must still be in the proposed list, and a list left out means "keep what is there".
 type ChildList = { field: string; label: string; keyOf?: (row: Record<string, unknown>) => string; keepWhenMissing?: (row: Record<string, unknown>) => Record<string, unknown> };
@@ -423,7 +434,7 @@ export const CHILD_LISTS: Readonly<Record<string, ChildList>> = {
   billing_invoice_update: { field: "lines", label: "invoice lines" },
   billing_charge_update: { field: "splits", label: "splits", keyOf: (row) => String(row.systemCode ?? "") },
   // The route clears closures when the field is left out, so the ones on file are sent again.
-  rooms_update: { field: "closures", label: "closures", keyOf: (row) => `${String(row.from ?? "")}..${String(row.to ?? "")}`, keepWhenMissing: (row) => ({ from: row.from, to: row.to, reason: row.reason ?? "" }) },
+  rooms_update: { field: "closures", label: "closures", keyOf: (row) => `${String(row.from ?? "")}..${String(row.to ?? "")}`, keepWhenMissing: (row) => ({ ...row }) },
 };
 
 export function keepChildren(entryId: string, body: Readonly<Record<string, unknown>>, existing: readonly unknown[] | null): { ok: true; body: Record<string, unknown> } | { ok: false; refusal: string } {
@@ -443,13 +454,21 @@ export function keepChildren(entryId: string, body: Readonly<Record<string, unkn
   return lost.length ? refuse(`${spec.label} on file left out: ${lost.join(", ")}`) : { ok: true, body: { ...body } };
 }
 
+// A value longer than this is named by its length in a refusal, the way the card names one it cannot show.
+const MAX_NAMED_VALUE = 200;
+
 // A route that replaces the whole record resets any field left out, which no card could show as a change the person asked for.
 // So every field is required, and the refusal names the ones missing with the value they hold now.
 export function missingWholeRecordFields(entry: CatalogEntry, body: Readonly<Record<string, unknown>>, record: Readonly<Record<string, unknown>> | null): string | null {
   if (!entry.replacesWholeRecord || !record) return null;
-  const missing = Object.keys(entry.body ?? {}).filter((key) => !(key in body));
+  // A child list left out is kept by keepChildren, not reset, so it is not missing.
+  const keptChildField = CHILD_LISTS[entry.id]?.field;
+  const missing = Object.keys(entry.body ?? {}).filter((key) => !(key in body) && key !== keptChildField);
   if (!missing.length) return null;
-  const naming = missing.map((key) => `${key} (now ${JSON.stringify(record[entry.body?.[key]?.field ?? key] ?? null)})`);
+  const naming = missing.map((key) => {
+    const held = JSON.stringify(readFieldAt(record, entry.body?.[key]?.field ?? key) ?? null);
+    return `${key} (now ${held.length > MAX_NAMED_VALUE ? `${held.length} characters` : held})`;
+  });
   return `${entry.id} replaces the whole ${entry.entity.replace(/_/g, " ")}: a field left out goes back to its default. Send these too, or the values they hold now: ${naming.join(", ")}.`;
 }
 

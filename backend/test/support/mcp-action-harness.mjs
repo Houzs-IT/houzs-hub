@@ -113,7 +113,32 @@ function fakeHub(perms = ["it"]) {
           closures: [{ id: 1, from: "2026-12-25", to: "2026-12-25", reason: "ZZTEST holiday" }],
         },
       ],
+      [
+        2,
+        {
+          id: 2,
+          name: "ZZTEST Huddle",
+          location: "ZZTEST HQ",
+          address: "1 ZZTEST Street",
+          floor: "Level 2",
+          seats: 4,
+          equipment: [],
+          open_days: [1, 2, 3, 4, 5],
+          open_from: 9,
+          open_to: 18,
+          color: "#0b8043",
+          buffer_min: 0,
+          max_hours: 2,
+          advance_days: 14,
+          active: true,
+          closures: [],
+        },
+      ],
     ]),
+    invoices: new Map([
+      [8, { id: 8, vendor: "ZZTEST Vendor", invoiceNo: "ZZTEST-001", invoiceDate: "2026-11-01", periodFrom: null, periodTo: null, billTo: "ZZ", total: 100, currency: "USD", chargeId: null, statementLineId: null, notes: "" }],
+    ]),
+    invoiceLines: [{ id: 3, invoiceId: 8, description: "ZZTEST seat", projectRef: "", amount: 100, kind: "line" }],
     systems: [
       { code: "ZZ", name: "ZZTEST System", active: 1 },
       { code: "OLD", name: "ZZTEST Retired", active: 0 },
@@ -134,6 +159,10 @@ function fakeHub(perms = ["it"]) {
       const meeting = hub.meetings.get(Number(meetingMatch[1]));
       // Another company's meeting is not visible to this person at all.
       return meeting && meeting.company === "Houzs IT" ? { status: 200, body: { meeting: { ...meeting } } } : { status: 404, body: { error: "Meeting not found" } };
+    }
+    if (path === "/api/v1/dev/billing") {
+      if (!hub.perms.includes("billing_edit")) return deny;
+      return { status: 200, body: { invoices: [...hub.invoices.values()].map((invoice) => ({ ...invoice })), invoiceLines: hub.invoiceLines.map((line) => ({ ...line })), charges: [], cards: [], lines: [], projectRefs: [] } };
     }
     if (!hub.perms.includes("it")) return { status: 403, body: { error: "Not available to your role" } };
     const ticketMatch = path.match(/^\/api\/v1\/dev\/tickets\/([^/]+)$/);
@@ -166,9 +195,19 @@ function fakeHub(perms = ["it"]) {
         max_hours: Number(req.body.maxHours ?? 0),
         advance_days: Number(req.body.advanceDays ?? 0),
         active: req.body.active !== false,
-        closures: Array.isArray(req.body.closures) ? req.body.closures : [],
+        closures: (Array.isArray(req.body.closures) ? req.body.closures : []).map((closure, index) => ({ id: index + 1, from: closure.from, to: closure.to, reason: String(closure.reason ?? "") })),
       });
       return { status: 200, body: { ok: true, futureBookings: 0 } };
+    }
+    const invoicePatch = req.method === "PATCH" && req.path.match(/^\/api\/v1\/dev\/billing\/invoices\/(\d+)$/);
+    if (invoicePatch) {
+      const invoice = hub.invoices.get(Number(invoicePatch[1]));
+      if (!invoice) return { status: 404, body: { error: "Invoice not found" } };
+      hub.writes.push(req);
+      const { lines, ...fields } = req.body;
+      Object.assign(invoice, fields);
+      if (Array.isArray(lines)) hub.invoiceLines = [...hub.invoiceLines.filter((line) => line.invoiceId !== invoice.id), ...lines.map((line, index) => ({ ...line, id: 100 + index, invoiceId: invoice.id }))];
+      return { status: 200, body: { ok: true } };
     }
     // The meeting PATCH reads videoType / videoUrl and ignores repeat / repeatUntil (routes/sys/meetings/bookings.ts).
     const meetingPatch = req.method === "PATCH" && req.path.match(/^\/api\/v1\/meetings\/meetings\/(\d+)$/);

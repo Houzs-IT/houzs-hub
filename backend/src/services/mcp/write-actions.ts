@@ -23,6 +23,7 @@ import {
   isDeleteEntry,
   keepChildren,
   missingWholeRecordFields,
+  readFieldAt,
   CHILD_LISTS,
   neverDeleteRefusal,
   NEVER_DELETE_REASON,
@@ -410,15 +411,6 @@ function unshowable(key: string, fieldValue: unknown): string | null {
 const asComparable = (fieldValue: unknown): unknown => (fieldValue === true ? 1 : fieldValue === false ? 0 : (fieldValue ?? null));
 const isSameValue = (left: unknown, right: unknown) => JSON.stringify(asComparable(left)) === JSON.stringify(asComparable(right));
 
-// Reads a record's field, walking a dotted path ("video.type") the way the GET route nests it.
-function valueAt(record: UnknownRecord | null, path: string): unknown {
-  let here: unknown = record;
-  for (const step of path.split(".")) {
-    if (!here || typeof here !== "object" || Array.isArray(here)) return undefined;
-    here = (here as UnknownRecord)[step];
-  }
-  return here;
-}
 
 type Target = { params: Record<string, string>; label: string };
 
@@ -464,7 +456,7 @@ const readBodyFieldName = (entry: CatalogEntry, key: string): string => entry.bo
 function seenFields(entry: CatalogEntry, record: UnknownRecord, body: UnknownRecord): UnknownRecord {
   const fields = new Set<string>([...Object.keys(body).map((key) => readBodyFieldName(entry, key)), ...(entry.kind === "create" ? [] : (entry.read?.watch ?? []))]);
   if (entry.kind !== "create" && (fields.size === 0 || (entry.kind === "delete" && !entry.read?.watch))) for (const key of Object.keys(record)) if (!NOISE.has(key)) fields.add(key);
-  return Object.fromEntries([...fields].filter((key) => valueAt(record, key) !== undefined).map((key) => [key, valueAt(record, key)]));
+  return Object.fromEntries([...fields].filter((key) => readFieldAt(record, key) !== undefined).map((key) => [key, readFieldAt(record, key)]));
 }
 
 const RECORD_NAME_FIELDS = ["code", "title", "name", "nickname", "vendor", "username", "invoiceNo", "body"];
@@ -484,6 +476,14 @@ async function childrenOnFile(deps: ActionDeps, entry: CatalogEntry, params: Rec
   const reply = await deps.read("/api/v1/dev/billing");
   if (reply.status !== 200) return null;
   return asRecordList(asRecord(reply.body).invoiceLines).filter((line) => asText(line.invoiceId) === params.id);
+}
+
+// The invoice's lines come back in the billing reply's own invoiceLines list, so they are hung on the record
+// the card reads from: without this a line change would show as "lines: (none)".
+function hangChildren(entry: CatalogEntry, record: UnknownRecord | null, onFile: readonly unknown[] | null): UnknownRecord | null {
+  const spec = CHILD_LISTS[entry.id];
+  if (!record || !spec || !onFile || Array.isArray(record[spec.field])) return record;
+  return { ...record, [spec.field]: [...onFile] };
 }
 
 export type ProposeOutcome =
@@ -513,9 +513,11 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
 
   const beforeRead = await readRecord(deps, entry, target);
   if (!beforeRead.ok) return refuse(beforeRead.text, beforeRead.status, targetName);
-  const record = beforeRead.record;
-  const kept = keepChildren(entry.id, checked.body, await childrenOnFile(deps, entry, target.params, record));
+  let record = beforeRead.record;
+  const onFile = await childrenOnFile(deps, entry, target.params, record);
+  const kept = keepChildren(entry.id, checked.body, onFile);
   if (!kept.ok) return refuse(kept.refusal, 403, targetName);
+  record = hangChildren(entry, record, onFile);
   const body = kept.body;
   const missingFields = missingWholeRecordFields(entry, body, record);
   if (missingFields) return refuse(missingFields, 400, targetName);
@@ -531,7 +533,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     after = body;
     // A new row can still move a field of the record it hangs on (a comment that resolves its ticket): that field's real before is shown.
     for (const [key, fieldValue] of Object.entries(body)) {
-      const previousValue = valueAt(record, readBodyFieldName(entry, key));
+      const previousValue = readFieldAt(record, readBodyFieldName(entry, key));
       if (previousValue === undefined) {
         lines.push(`${key}: (none) → ${display(fieldValue)}`);
         continue;
@@ -545,7 +547,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     const shownFields = new Set<string>();
     for (const [key, fieldValue] of Object.entries(body)) {
       const field = readBodyFieldName(entry, key);
-      const previousValue = record ? valueAt(record, field) : undefined;
+      const previousValue = record ? readFieldAt(record, field) : undefined;
       if (record && isSameValue(previousValue, fieldValue)) continue;
       shownFields.add(field);
       before[key] = previousValue ?? null;
@@ -556,7 +558,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     // An action's new values come from the route's own rule, so the card names the record as it stands for the person to judge it against.
     if (entry.kind === "action" && record) {
       for (const watched of entry.read?.watch ?? []) {
-        const nowValue = valueAt(record, watched);
+        const nowValue = readFieldAt(record, watched);
         if (nowValue !== undefined && !shownFields.has(watched)) lines.push(`${watched} (now): ${display(nowValue)}`);
       }
     }
@@ -719,13 +721,15 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
       await deps.store.finish(confirmationId, fresh.status, "re-read refused");
       return fail(`Not done - ${fresh.text}`, fresh.status);
     }
-    const keptNow = keepChildren(entry.id, body, await childrenOnFile(deps, entry, params, fresh.record));
+    const onFileNow = await childrenOnFile(deps, entry, params, fresh.record);
+    const keptNow = keepChildren(entry.id, body, onFileNow);
     if (!keptNow.ok || !isSameValue(keptNow.body, body)) {
       await deps.store.finish(confirmationId, 403, "never delete");
       return fail(keptNow.ok ? `Not done: ${NEVER_DELETE_REASON} (rows were added since the proposal; propose it again).` : keptNow.refusal, 403);
     }
-    before = fresh.record ? seenFields(entry, fresh.record, body) : null;
-    const changed = Object.keys(seenAtProposal).filter((key) => !isSameValue(seenAtProposal[key], valueAt(fresh.record, key)));
+    const freshRecord = hangChildren(entry, fresh.record, onFileNow);
+    before = freshRecord ? seenFields(entry, freshRecord, body) : null;
+    const changed = Object.keys(seenAtProposal).filter((key) => !isSameValue(seenAtProposal[key], readFieldAt(freshRecord, key)));
     if (changed.length) {
       await deps.store.finish(confirmationId, 409, `changed since proposal: ${changed.join(", ")}`);
       return fail(`Not done - ${entityLabel(entry)} ${label} was changed by someone since the summary was shown (${changed.join(", ")}). Look at it again and propose the change again.`, 409);
