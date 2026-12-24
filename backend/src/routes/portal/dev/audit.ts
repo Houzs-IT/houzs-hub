@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { AUDIT_PAGE_SIZE, auditEntryOut, auditTarget, hideMeetingContent, mayReadAudit, type AuditLogRow } from "../../../services/audit/audit-read.ts";
+import { AUDIT_PAGE_SIZE, auditEntryOut, auditTarget, hideMeetingAddress, hideMeetingContent, mayReadAudit, type AuditLogRow } from "../../../services/audit/audit-read.ts";
 import { inMeeting, maySeeMeeting, personKey, rows } from "../../../services/meetings";
 import type { DB } from "../../../db/client";
 import type { DevApp } from "../../../types";
@@ -58,7 +58,7 @@ auditRoute.get("/audit", async (c) => {
     total,
     page,
     page_size: pageSize,
-    entries: (entryRows as unknown as AuditLogRow[]).map(auditEntryOut).map((entry) => (meetingAccess === "slot" ? hideMeetingContent(entry) : entry)),
+    entries: (entryRows as unknown as AuditLogRow[]).map(auditEntryOut).map((entry) => (target.entity === "meeting" ? hideMeetingAddress(entry) : entry)).map((entry) => (meetingAccess === "slot" ? hideMeetingContent(entry) : entry)),
   });
 });
 
