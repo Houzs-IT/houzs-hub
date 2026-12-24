@@ -13,7 +13,7 @@ import type { UserRow } from "./users/user-types";
 const CONFIRM = {
   reset: {
     title: "Reset password",
-    message: "gets a new password. Their old one stops working, and you will see the new one once to send them.",
+    message: "gets a new password. Their old one stops working. The new one is emailed to them; if that is not possible, you see it once to send them.",
     action: "Reset password",
     isDanger: false,
   },
@@ -55,7 +55,7 @@ export default function UsersPage() {
   const canUsers = !!me.perms?.includes("users");
   const canRoles = !!me.perms?.includes("roles");
   const [busy, setBusy] = useState(false);
-  const [issued, setIssued] = useState<{ who: string; password: string } | null>(null);
+  const [issued, setIssued] = useState<{ who: string; password?: string; emailedTo?: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const load = useCallback(() => {
@@ -127,9 +127,10 @@ export default function UsersPage() {
   }
 
   async function reset(user: UserRow) {
-    const resetResult = await run(() => api<{ password: string }>(`/admin/users/${user.id}/reset-password`, { method: "POST" }));
+    const resetResult = await run(() => api<{ password?: string; emailedTo?: string }>(`/admin/users/${user.id}/reset-password`, { method: "POST" }));
     if (resetResult) {
-      show(user.username ?? user.email ?? user.name, resetResult.password);
+      setIssued({ who: user.username ?? user.email ?? user.name, ...resetResult });
+      setCopied(false);
       load();
     }
   }
@@ -253,21 +254,25 @@ export default function UsersPage() {
         <div className="card mt-4 flex flex-wrap items-center gap-3 border-primary/40 bg-primary-soft p-4">
           <KeyRound className="h-5 w-5 text-primary" />
           <div className="min-w-[14rem] flex-1">
-            <div className="text-body font-semibold text-primary-ink">Password for {issued.who}</div>
+            <div className="text-body font-semibold text-primary-ink">{issued.password ? `Password for ${issued.who}` : `New password sent to ${issued.who}`}</div>
             <div className="text-meta text-ink-subtle">
-              Shown only once. Send it to them privately; they can change it on their Account page.
+              {issued.password ? "Shown only once. Send it to them privately; they can change it on their Account page." : `Emailed to ${issued.emailedTo}. They choose their own at the next sign-in.`}
             </div>
           </div>
-          <code className="break-all rounded-md border border-line bg-surface px-3 py-1.5 font-docno text-body-lg text-ink">
-            {issued.password}
-          </code>
-          <button
-            className="btn-default"
-            onClick={() => navigator.clipboard.writeText(issued.password).then(() => setCopied(true))}
-          >
-            <Copy className="h-4 w-4" /> {copied ? "Copied" : "Copy"}
-          </button>
-          <button className="btn-subtle px-2" title="Hide" aria-label="Hide password" onClick={() => setIssued(null)}>
+          {issued.password && (
+            <>
+              <code className="break-all rounded-md border border-line bg-surface px-3 py-1.5 font-docno text-body-lg text-ink">
+                {issued.password}
+              </code>
+              <button
+                className="btn-default"
+                onClick={() => navigator.clipboard.writeText(issued.password ?? "").then(() => setCopied(true))}
+              >
+                <Copy className="h-4 w-4" /> {copied ? "Copied" : "Copy"}
+              </button>
+            </>
+          )}
+          <button className="btn-subtle px-2" title="Hide" aria-label="Hide" onClick={() => setIssued(null)}>
             <X className="h-4 w-4" />
           </button>
         </div>

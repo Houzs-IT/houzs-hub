@@ -1,6 +1,7 @@
 import { inArray, sql } from "drizzle-orm";
 import { schema, type DB } from "../../../db/client";
 import { locksOut, parsePerms, type Account } from "../../../services/perms";
+import { loadUser } from "../../../middleware/dev-auth";
 
 export const usersTable = schema.users;
 export const rolesTable = schema.roles;
@@ -64,3 +65,12 @@ export async function parseRoles(db: DB, value: unknown): Promise<string[] | nul
   return found.length === keys.length ? keys : null;
 }
 export const UNKNOWN_ROLE = "Pick at least one role, and only roles that exist";
+
+// A "Manage users" admin must not take over or switch off someone who can do more than they can.
+export const OUTRANKED = "This user has permissions you do not have. Ask someone who has all of them.";
+export const hasPermsBeyond = (targetPerms: readonly string[], callerPerms: readonly string[]): boolean =>
+  targetPerms.some((permission) => !callerPerms.includes(permission));
+export async function outranksCaller(db: DB, targetId: number, callerPerms: readonly string[]): Promise<boolean> {
+  const target = await loadUser(db, targetId);
+  return target !== null && hasPermsBeyond(target.perms, callerPerms);
+}
