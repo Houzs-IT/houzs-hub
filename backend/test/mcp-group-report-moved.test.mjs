@@ -100,7 +100,7 @@ describe("group report after the HR system moved", () => {
   }
 
   async function send(route, body) {
-    const init = body ? { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) } : { headers: { cookie } };
+    const init = body ? { method: "POST", headers: { cookie, "content-type": "application/json", "Sec-Fetch-Site": "same-origin" }, body: JSON.stringify(body) } : { headers: { cookie } };
     const reply = await app.request(`/report${route}`, init, env, { waitUntil: () => {}, passThroughOnException: () => {} });
     assert.equal(reply.status, 200, await reply.clone().text());
     return reply.json();
@@ -172,7 +172,7 @@ describe("group report after the HR system moved", () => {
       await connect("hris", OLD_HR);
       const hr = (await send("")).systems.find((system) => system.key === "hris");
       assert.deepEqual([hr.connected, hr.lastError, hr.offNote], [false, null, OFF_NOTE]);
-      const reply = await app.request("/report/connect/hris", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: "{}" }, env);
+      const reply = await app.request("/report/connect/hris", { method: "POST", headers: { cookie, "content-type": "application/json", "Sec-Fetch-Site": "same-origin" }, body: "{}" }, env);
       assert.equal(reply.status, 409);
       assert.deepEqual(asked, []);
     });
