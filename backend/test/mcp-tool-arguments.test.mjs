@@ -2,6 +2,7 @@
 // Postgres, through the connector's own endpoint; test records only.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { startLiveHub } from "./support/mcp-live-hub.mjs";
 import { makeMeeting, makeTicket } from "./support/mcp-drill-specs.mjs";
 import { periodWindow, ticketPeriod } from "../src/services/mcp/period-tools.ts";
@@ -67,4 +68,9 @@ test("a past month is the whole month against the whole month before; this month
   assert.deepEqual(days(periodWindow("2026-12", "", "", "2026-12-25")), ["2026-12-01", "2026-12-25", "2026-11-01", "2026-11-25"]);
   assert.match(ticketPeriod({ period: "2025-06" }, "2026-12-25").error, /12 months/);
   assert.match(periodWindow("2026-13", "", "", "2026-12-25").error, /Unknown period/);
+});
+
+test("no tool says a period may be sent together with from and to", () => {
+  const source = readFileSync(new URL("../src/routes/mcp/connector/tools.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /Overrides from \/ to/);
 });

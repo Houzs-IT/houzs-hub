@@ -55,7 +55,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        period: { type: "string", description: "A month as YYYY-MM, or today | week (Monday to today) | last_week | month | last_month | quarter | year | custom (with from / to). Overrides from / to unless custom." },
+        period: { type: "string", description: "A month as YYYY-MM, or today | week (Monday to today) | last_week | month | last_month | quarter | year | custom (with from / to). Give either period or from and to, not both." },
         from: { type: "string", description: "YYYY-MM-DD. Default: the 1st of this month. Up to 12 months back." },
         to: { type: "string", description: "YYYY-MM-DD. Default: today." },
         system: { type: "string", description: "One system, by code or name (e.g. HK or Hookka). Default: all systems." },
