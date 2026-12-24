@@ -608,12 +608,17 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       // hc-42 is HC-0042, but covid-19 is only words: the code is tried first, then what was typed.
       let words = isTicketCode(searchText) ? cleanTicketCode(searchText) : searchText;
       let readResult = await find(words);
-      if (words !== searchText && readResult.ok && !ticketSearchResults(readResult.value, "").length) {
-        words = searchText;
-        readResult = await find(words);
-      }
       if (!readResult.ok) return failed(readResult, target);
-      return ok(ticketSearchReply(readResult.value, originOf(c), words), target);
+      const found = ticketSearchReply(readResult.value, originOf(c), words);
+      if (words === searchText.toUpperCase() || words === searchText) return ok(found, target);
+      words = searchText;
+      readResult = await find(words);
+      if (!readResult.ok) return failed(readResult, target);
+      const asTyped = ticketSearchReply(readResult.value, originOf(c), words);
+      if (!found.shown) return ok(asTyped, target);
+      // The ticket itself first; tickets that carry the code as it was typed are listed apart.
+      const others = asTyped.results.filter((result) => !result.id.toUpperCase().includes(searchText.toUpperCase()) && !found.results.some((ticket) => ticket.id === result.id));
+      return ok({ ...found, ...(others.length ? { alsoMentioning: { words, results: others } } : {}) }, target);
     }
     case "get_document": {
       const code = cleanTicketCode(args.number ?? args.code);
