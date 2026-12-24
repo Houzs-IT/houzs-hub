@@ -55,7 +55,7 @@ test("normal: propose writes nothing and answers before → after with a confirm
   assert.equal(hub.tickets.get("ZZ-0042").status, "open");
   assert.equal([...store.rows.values()][0].expiresAt, new Date(NOW + 10 * 60_000).toISOString());
 
-  const create = await proposeChange(deps(store, hub), "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST VPN down" });
+  const create = await proposeChange(deps(store, hub), "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST VPN down", reporter_name: "ZZTEST Reporter" });
   assert.equal(create.before, null);
   assert.match(create.summary, /title: \(none\) → ZZTEST VPN down/);
   const unchanged = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { status: "open" });
@@ -123,7 +123,7 @@ test("normal: a person without the permission is refused, and the route's own ch
 
   // Permission removed in the hub after the proposal: the route refuses the write.
   const later = fakeHub();
-  const q = await proposeChange(deps(store, later), "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST" });
+  const q = await proposeChange(deps(store, later), "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST", reporter_name: "ZZTEST Reporter" });
   later.perms = [];
   const outcome = await confirmAction(deps(store, later, { perms: ["it"] }), q.confirmationId);
   assert.equal(outcome.status, 403);
@@ -248,7 +248,7 @@ test("audit: a confirmed create names the new record from the route's reply, els
   const store = memStore();
   const hub = fakeHub();
   const d = deps(store, hub);
-  const ticket = await proposeChange(d, "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST VPN down" });
+  const ticket = await proposeChange(d, "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST VPN down", reporter_name: "ZZTEST Reporter" });
   await confirmAction(d, ticket.confirmationId);
   assert.equal(d.audits[0].entityId, "ZZ-0043");
   assert.equal(d.audits[0].after.responseStatus, 201);
@@ -261,7 +261,7 @@ test("audit: a confirmed create names the new record from the route's reply, els
   assert.equal(withId.audits[0].after.createdId, "501");
 
   const noId = deps(store, hub, { write: async () => ({ status: 202, body: { ok: true } }) });
-  const booking = await proposeChange(noId, "meetings_create", undefined, { title: "ZZTEST sync", start: "2026-12-14T10:00:00+08:00", end: "2026-12-14T11:00:00+08:00" });
+  const booking = await proposeChange(noId, "meetings_create", undefined, { title: "ZZTEST sync", start: "2026-12-14T10:00:00+08:00", end: "2026-12-14T11:00:00+08:00", videoUrl: "https://meet.example/zztest" });
   await confirmAction(noId, booking.confirmationId);
   assert.equal(noId.audits[0].entityId, "new");
   assert.equal(noId.audits[0].after.responseStatus, 202);

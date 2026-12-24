@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import type { Env } from "../../../types";
 import { type McpDb } from "../../../services/mcp/db";
 import type { DevUser } from "../../../types";
-import { borrowDb, lendDb, markApprovedAction, markFileRead, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
+import { borrowDb, forgetVerified, lendDb, markApprovedAction, markFileRead, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
 import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchResults, ticketWindow } from "../../../services/mcp/quick";
 import { buildDailyBrief, cleanList, cleanSystems, DAILY_BRIEF_PROMPT, dayCount, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, TICKET_PRIORITY_FILTERS, TICKET_STATUS_FILTERS, TICKET_TYPE_FILTERS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
 import { periodWindow, PERIODS, ROUND4_TOOLS, runRound4Tool } from "../../../services/mcp/period-tools";
@@ -285,6 +285,8 @@ async function innerAction(c: Context<HonoEnv>, id: Identity, token: string, act
   const db = borrowDb(c.req.raw);
   if (db) lendDb(req, db);
   const actionResponse = await appRef.fetch(req, c.env, ctx);
+  // The action may have changed the person's own record, so the read after it must not answer from the remembered one.
+  forgetVerified(token);
   return { status: actionResponse.status, body: await actionResponse.json().catch(() => null) };
 }
 

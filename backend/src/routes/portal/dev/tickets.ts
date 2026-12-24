@@ -103,6 +103,9 @@ function filterWhere(query: Record<string, string | undefined>, me: User, withSt
     );
   }
 
+  const codes = parseCommaList(query.codes);
+  if (codes.length) parts.push(inArray(ticketsTable.code, codes));
+
   const reporters = parseCommaList(query.reporter);
   if (reporters.length) parts.push(inArray(ticketsTable.reporterName, reporters));
 
@@ -466,6 +469,13 @@ tickets.post("/tickets/:code/pickup", async (c) => {
   if (ticket.status === "closed" || ticket.status === "rejected") {
     return c.json({ error: "Ticket is closed" }, 409);
   }
+  // Two people picking it up at once both read it as free above, so the claim itself decides who gets it.
+  const [claimed] = await db
+    .update(ticketsTable)
+    .set({ assigneeId: me.id })
+    .where(and(eq(ticketsTable.id, ticket.id), or(isNull(ticketsTable.assigneeId), eq(ticketsTable.assigneeId, me.id))))
+    .returning({ id: ticketsTable.id });
+  if (!claimed) return c.json({ error: "Already picked up by someone else" }, 409);
   await applyChanges(
     c,
     db,

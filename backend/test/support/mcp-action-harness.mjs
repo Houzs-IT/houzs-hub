@@ -127,7 +127,7 @@ function fakeHub(perms = ["it"]) {
     invoices: new Map([
       [8, { id: 8, vendor: "ZZTEST Vendor", invoiceNo: "ZZTEST-001", invoiceDate: "2026-11-01", periodFrom: null, periodTo: null, billTo: "ZZ", total: 100, currency: "USD", chargeId: null, statementLineId: null, notes: "" }],
     ]),
-    invoiceLines: [{ id: 3, invoiceId: 8, description: "ZZTEST seat", projectRef: "", amount: 100, kind: "line" }],
+    invoiceLines: [{ id: 3, invoiceId: 8, description: "ZZTEST seat", projectRef: "", amount: 100, kind: "charge" }],
     systems: [
       { code: "ZZ", name: "ZZTEST System", active: 1 },
       { code: "OLD", name: "ZZTEST Retired", active: 0 },

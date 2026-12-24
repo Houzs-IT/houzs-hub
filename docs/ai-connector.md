@@ -125,6 +125,7 @@ All three need the **IT tickets** permission, checked by the route itself.
 
 1. **Propose.** `propose_*` checks the input and stores **one** pending action (single use, valid 10 minutes, tied to the same token and person). Nothing else is written.
 2. **Show.** The AI shows the person a summary.
+   Values are checked here too, before the person is asked (`services/mcp/write-catalog.ts` for each field, `services/mcp/write-values.ts` for the room, person, system or charge it names): a value the hub would refuse or quietly drop is refused with the reason.
 3. **Confirm.** `confirm_action` then checks, in order: the main switch, the action's own switch, a single-use claim on the pending action (`UPDATE ... RETURNING`), a stale check (updates only), and the write fence. Then it makes **one** in-process call to the hub's own route, as the person.
 4. `cancel_action` drops a pending action.
 
@@ -276,6 +277,8 @@ The result is one HTML report: a **group summary first** (revenue, gross profit,
 | `026_mcp_proactive_group_report.sql` | `mcp_brief_subscriptions`, `mcp_proactive_keys`, `mcp_proactive_sends`, `group_report_connections`, `group_report_pending`, `group_reports` |
 
 All have row level security on with no policies.
+
+**Drills** (`test/mcp-drill-*.test.mjs`): every action the connector may propose, run through the real app on a throwaway Postgres: said yes twice, cancelled, expired, someone else's yes, switched off, permission taken away, record gone or changed, every field left out or odd, and each ticket, meeting and room state compared with doing the same by hand. A new action needs a drill in `test/support/mcp-drill-specs.mjs`, or the first test fails.
 
 **Tests** (`npm --prefix backend test`, Node 22.18+, also run in CI): `mcp-quick`, `mcp-daily-tools`, `mcp-period-tools`, `mcp-write-actions` (write actions and visibility), `mcp-proactive` (briefs, alerts, debounce, email escaping, encryption, report builder, schedule, MCP client), `mcp-howto` and `mcp-show-me`, all in `backend/test/`. They use an in-memory store and a fake hub that refuses exactly as the real routes do. No real system's MCP is called.
 

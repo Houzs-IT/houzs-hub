@@ -22,6 +22,7 @@ import {
   keepChildren,
   missingWholeRecordFields,
   readFieldAt,
+  describeField,
   describeReach,
   CHILD_LISTS,
   neverDeleteRefusal,
@@ -34,6 +35,7 @@ import {
   type Tier,
   type WriteSwitches,
 } from "./write-catalog.ts";
+import { describeClash, findValueProblem } from "./write-values.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
 // A high-risk proposal waits this long for the person's Approve in the hub, then lapses and never runs.
@@ -485,6 +487,8 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   const body = kept.body;
   const missingFields = missingWholeRecordFields(entry, body, record);
   if (missingFields) return refuse(missingFields, 400, targetName);
+  const valueProblem = await findValueProblem(entry, target.params, body, record, deps.read);
+  if (valueProblem) return refuse(`Not proposed: ${valueProblem}`, 400, targetName);
   const reach = describeReach(entry, target.params, body, record);
   const targetWords = nameTarget(entry, recordIds(entry, target.params), record);
   const lines: string[] = [...reach.lines];
@@ -589,6 +593,8 @@ function describeWrite(entry: CatalogEntry, entryParams: Readonly<Record<string,
   }
   if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the hub refused: ${readErrorText(reply.body, reply.status)}` };
   if (reply.status === 404) return { ok: false, text: `Not done - ${nameTarget(entry, ids, null)} was not found.` };
+  const clash = describeClash(reply.body);
+  if (clash) return { ok: false, text: `Not done - ${clash}` };
   return { ok: false, text: `Not done - the hub answered: ${readErrorText(reply.body, reply.status)}` };
 }
 
@@ -833,7 +839,7 @@ export function listWriteActions(perms: readonly string[], switches: WriteSwitch
     what: entry.summary,
     method: entry.method,
     target: paramNames(entry.path),
-    fields: Object.fromEntries(Object.entries(entry.body ?? {}).map(([key, spec]) => [key, `${spec.type}${spec.options ? ` (${spec.options.join(" | ")})` : ""}${spec.required ? ", required" : ""}${spec.nullable ? ", may be null" : ""}`])),
+    fields: Object.fromEntries(Object.entries(entry.body ?? {}).map(([key, spec]) => [key, describeField(spec)])),
     ...(wrapperFor[entry.id] ? { tool: wrapperFor[entry.id] } : {}),
   }));
   const switchedOff = modules
