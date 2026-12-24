@@ -102,6 +102,15 @@ describe("free rooms through the connector", () => {
     assert.equal((await ask({ from: "9:00", to: "9:30" })).time, "09:00-09:30");
   });
 
+  test("the last slot of the day can be asked, as 24:00 or 00:00", async () => {
+    for (const to of ["24:00", "00:00"]) {
+      const value = await ask({ from: "23:00", to });
+      assert.equal(value.time, "23:00-24:00");
+      assert.ok(value.free.length + value.notFree.length > 0);
+    }
+    for (const wrong of [{ from: "24:00", to: "24:00" }, { from: "23:00", to: "24:30" }]) assert.equal((await hub.callTool("none", "free_rooms", { date: DATE, ...wrong })).ok, false);
+  });
+
   test("a time or date that cannot be read is refused", async () => {
     for (const wrong of [{ from: "14:00" }, { from: "3pm", to: "4pm" }, { from: "15:00", to: "14:00" }, { from: "25:00", to: "26:00" }, { date: "esok" }, { date: "2027-02-31" }, { seats: "many" }]) {
       assert.equal((await hub.callTool("none", "free_rooms", { date: DATE, ...wrong })).ok, false, JSON.stringify(wrong));
