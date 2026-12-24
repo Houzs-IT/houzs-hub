@@ -28,6 +28,11 @@ function memStore(sw = switchesOn()) {
       const row = rows.get(id);
       return live(row, tokenId, userId, nowIso) ? shape(row) : null;
     },
+    async readEnd(id, tokenId, userId, nowIso) {
+      const row = rows.get(id);
+      if (!row || row.tokenId !== tokenId || row.userId !== userId) return null;
+      return { kind: row.kind, tier: row.tier, isUsed: Boolean(row.usedAt), isCancelled: Boolean(row.cancelledAt), isExpired: row.expiresAt <= nowIso, wasWaiting: Boolean(row.firstConfirmedAt), resultStatus: row.status ?? null, resultText: row.note ?? "" };
+    },
     async markAwaiting(id, tokenId, userId, nowIso, untilIso) {
       const row = rows.get(id);
       if (!live(row, tokenId, userId, nowIso) || row.tier !== "high" || row.firstConfirmedAt) return false;
@@ -57,7 +62,7 @@ function memStore(sw = switchesOn()) {
     },
     async finish(id, status, note) {
       const row = rows.get(id);
-      if (row) Object.assign(row, { status, note, payload: {} });
+      if (row) Object.assign(row, { usedAt: row.usedAt ?? new Date().toISOString(), status, note, payload: {} });
     },
     async cancel(id, tokenId, userId, nowIso) {
       const row = rows.get(id);

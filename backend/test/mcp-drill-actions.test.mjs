@@ -61,7 +61,11 @@ describe("drills: every action, every way it can go wrong", () => {
       assert.equal(outcome.ok, true, outcome.text);
       const afterYes = await snapshot();
       if (!drill.silent) assert.notEqual(afterYes, atStart, "it said done, so something changed");
-      await assertRefused(await sayYes(entry, id), afterYes, "second yes");
+      const again = await sayYes(entry, id);
+      assert.equal(await snapshot(), afterYes, "a second yes changes nothing");
+      if (entry.tier === "high") return assert.equal(again.ok, false);
+      assert.equal(again.ok, true, again.text);
+      assert.match(again.text, /already carried out and was not done again/);
     });
 
     test(`${entry.id}: no, cancelled, expired or someone else's yes changes nothing`, async () => {

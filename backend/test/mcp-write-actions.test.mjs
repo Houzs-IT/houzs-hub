@@ -67,7 +67,7 @@ test("normal: propose writes nothing and answers before → after with a confirm
   assert.match((await proposeChange(deps(store, hub), "nope", "x", {})).text, /Unknown action/);
 });
 
-test("normal: confirm runs ONE call through the hub's route; the same id again is refused", async () => {
+test("normal: confirm runs ONE call through the hub's route; the same id again gets the first result", async () => {
   const store = memStore();
   const hub = fakeHub();
   const d = deps(store, hub);
@@ -77,8 +77,8 @@ test("normal: confirm runs ONE call through the hub's route; the same id again i
   assert.deepEqual(hub.writes, [{ method: "PATCH", path: "/api/v1/dev/tickets/ZZ-0042", body: { status: "in_progress", assignee_id: 7 } }]);
   assert.deepEqual(first.details.after, { status: "in_progress", assigneeId: 7, priority: "medium" });
   const second = await confirmAction(d, proposal.confirmationId);
-  assert.equal(second.ok, false);
-  assert.equal(second.status, 404);
+  assert.equal(second.ok, true);
+  assert.ok(second.text.includes(first.text), second.text);
   assert.equal(hub.writes.length, 1, "single use");
   assert.deepEqual([...store.rows.values()][0].payload, {}, "payload dropped once run");
 });
@@ -384,7 +384,7 @@ test("switches turned off after the proposal refuse the confirm; cancel drops it
   assert.match(refused.text, /mcp\.write\.tickets/);
   store.sw.modules.tickets = true;
   assert.equal((await cancelAction(deps(store, hub), proposal.confirmationId)).ok, true);
-  assert.equal((await confirmAction(deps(store, hub), proposal.confirmationId)).status, 404);
+  assert.match((await confirmAction(deps(store, hub), proposal.confirmationId)).text, /was cancelled. Nothing was changed/);
   assert.equal((await cancelAction(deps(store, hub), proposal.confirmationId)).ok, false);
   assert.equal((await confirmAction(deps(store, hub), "nonsense")).status, 400);
   store.sw.main = false;

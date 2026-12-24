@@ -13,13 +13,14 @@ import { need } from "../../../middleware/dev-auth";
 import {
   ACTIVE_STATUSES,
   InputError,
+  addAttachments,
   addEvent,
   announceNewTicket,
   createTicket,
   nowIso,
   oneOf,
   readInput,
-  saveAttachments,
+  storeFiles,
   str,
   validateFiles,
 } from "../../../services/tickets";
@@ -337,7 +338,7 @@ const auditedTicket = (ticket: Ticket) => {
   return kept;
 };
 
-async function findTicket(db: DB, code: string) {
+async function findTicket(db: Pick<DB, "select">, code: string) {
   const [row] = await db.select().from(ticketsTable).where(eq(ticketsTable.code, code)).limit(1);
   return row ?? null;
 }
@@ -536,40 +537,27 @@ tickets.post("/tickets/:code/comments", async (c) => {
   if (!body && files.length === 0) throw new InputError("body or files required");
   const visibility = oneOf(fields.visibility, ["public", "internal"] as const, "public");
 
-  const at = nowIso();
-  const commentEvent = await addEvent(db, ticket.id, {
-    kind: "comment",
-    visibility,
-    authorKind: "developer",
-    authorName: me.name,
-    userId: me.id,
-    body,
-    at,
-  });
-  await saveAttachments(c.env, db, ticket, commentEvent.id, files);
-  await audit(c, {
-    entity: "ticket",
-    entityId: ticket.code,
-    action: "comment_add",
-    after: { commentId: commentEvent.id, visibility, body, files: files.map((file) => file.name) },
-  });
-
-  if (visibility === "public") {
-    await db
-      .update(ticketsTable)
-      .set({ lastPublicActivityAt: at, lastPublicActor: "developer", updatedAt: at })
-      .where(eq(ticketsTable.id, ticket.id));
-  } else {
-    await db.update(ticketsTable).set({ updatedAt: at }).where(eq(ticketsTable.id, ticket.id));
-  }
-
   const changes = parseChanges({ status: fields.status });
-  if (changes.status) {
-    const fresh = (await findTicket(db, ticket.code))!;
-    const auditEntries = await db.transaction((tx) => applyChanges(tx, fresh, me, changes, at));
-    if (auditEntries.length) await auditMany(c, auditEntries, db);
-  }
-  return c.json({ ok: true, event_id: commentEvent.id }, 201);
+
+  const at = nowIso();
+  const storedFiles = await storeFiles(c.env, ticket.code, files);
+  // The comment and the status it moves are saved together or not at all, so a failure never leaves a reply to be sent twice.
+  const { commentId, statusEntries } = await db.transaction(async (tx) => {
+    const commentEvent = await addEvent(tx, ticket.id, { kind: "comment", visibility, authorKind: "developer", authorName: me.name, userId: me.id, body, at });
+    await addAttachments(tx, ticket.id, commentEvent.id, storedFiles);
+    await tx
+      .update(ticketsTable)
+      .set(visibility === "public" ? { lastPublicActivityAt: at, lastPublicActor: "developer", updatedAt: at } : { updatedAt: at })
+      .where(eq(ticketsTable.id, ticket.id));
+    const fresh = changes.status ? await findTicket(tx, ticket.code) : null;
+    return { commentId: commentEvent.id, statusEntries: fresh ? await applyChanges(tx, fresh, me, changes, at) : [] };
+  });
+  await auditMany(
+    c,
+    [{ entity: "ticket", entityId: ticket.code, action: "comment_add", after: { commentId, visibility, body, files: files.map((file) => file.name) } }, ...statusEntries],
+    db,
+  );
+  return c.json({ ok: true, event_id: commentId }, 201);
 });
 
 async function findComment(db: DB, code: string, id: string) {

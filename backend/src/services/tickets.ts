@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import type { Context } from "hono";
-import { schema, type DB } from "../db/client";
+import { schema, type DB, type DbOrTransaction } from "../db/client";
 import { TICKET_PRIORITIES, TICKET_TYPES, type AuthorKind, type EventKind, type Ticket, type TicketMeta, type Visibility } from "../db/schema";
 import { getLiveRoom } from "../live";
 import type { Env } from "../types";
@@ -78,7 +78,7 @@ export async function nextTicketCode(db: DB, systemCode: string): Promise<string
 }
 
 export async function addEvent(
-  db: DB,
+  db: DbOrTransaction,
   ticketId: number,
   event: {
     kind: EventKind;
@@ -110,18 +110,23 @@ export async function addEvent(
   return row;
 }
 
-export async function saveAttachments(env: Env, db: DB, ticket: Ticket, eventId: number, files: File[]) {
-  if (!files.length) return;
+type StoredFile = Pick<typeof schema.ticketAttachments.$inferInsert, "r2Key" | "filename" | "mime" | "size" | "createdAt">;
+
+// The files go to storage before the transaction that records them, so a slow upload never holds the ticket locked.
+export async function storeFiles(env: Env, ticketCode: string, files: File[]): Promise<StoredFile[]> {
   const at = nowIso();
-  const rows = await Promise.all(
+  return Promise.all(
     files.map(async (file) => {
       const safeName = file.name.replace(/[^\w.\-]+/g, "_").slice(-80) || "file";
-      const key = `tickets/${ticket.code}/${crypto.randomUUID()}-${safeName}`;
+      const key = `tickets/${ticketCode}/${crypto.randomUUID()}-${safeName}`;
       await env.FILES.put(key, file.stream(), { httpMetadata: { contentType: mimeOf(file) } });
-      return { ticketId: ticket.id, eventId, r2Key: key, filename: file.name.slice(0, 200), mime: mimeOf(file), size: file.size, createdAt: at };
+      return { r2Key: key, filename: file.name.slice(0, 200), mime: mimeOf(file), size: file.size, createdAt: at };
     }),
   );
-  await db.insert(schema.ticketAttachments).values(rows);
+}
+
+export async function addAttachments(db: DbOrTransaction, ticketId: number, eventId: number, storedFiles: StoredFile[]) {
+  if (storedFiles.length) await db.insert(schema.ticketAttachments).values(storedFiles.map((storedFile) => ({ ticketId, eventId, ...storedFile })));
 }
 
 function byteSpan(range: R2Range, size: number): { start: number; end: number } {
@@ -180,42 +185,45 @@ export async function createTicket(env: Env, db: DB, input: NewTicketInput): Pro
 
   const now = nowIso();
   const code = await nextTicketCode(db, systemCode);
-  const [ticket] = await db
-    .insert(schema.tickets)
-    .values({
-      code,
-      systemCode,
-      type: oneOf(fields.type, TICKET_TYPES, "bug"),
-      // Urgent was dropped; a system still on an older build may send it.
-      priority: oneOf(fields.priority === "urgent" ? "high" : fields.priority, TICKET_PRIORITIES, "medium"),
-      status: "open",
-      title,
-      description: str(fields.description, 10000) ?? "",
-      // Reporters rarely say when it happened; submission time is the best guess.
-      occurredAt: str(fields.occurred_at, 40) ?? now,
-      reporterExternalId,
-      reporterName,
-      reporterEmail: str(fields.reporter_email, 200),
-      reporterPhone: str(fields.reporter_phone, 40),
-      reporterDepartment: str(fields.reporter_department, 120),
-      pageUrl: str(fields.page_url, 1000),
-      module: str(fields.module, 60),
-      userAgent: str(fields.user_agent, 500),
-      appVersion: str(fields.app_version, 60),
-      meta: extras?.meta ?? null,
-      sourceKind: extras?.sourceKind ?? null,
-      idempotencyKey: extras?.idempotencyKey ?? null,
-      lastPublicActivityAt: now,
-      lastPublicActor: createdBy.authorKind,
-      reporterSeenAt: now,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning();
+  const storedFiles = await storeFiles(env, code, files);
+  return db.transaction(async (tx) => {
+    const [ticket] = await tx
+      .insert(schema.tickets)
+      .values({
+        code,
+        systemCode,
+        type: oneOf(fields.type, TICKET_TYPES, "bug"),
+        // Urgent was dropped; a system still on an older build may send it.
+        priority: oneOf(fields.priority === "urgent" ? "high" : fields.priority, TICKET_PRIORITIES, "medium"),
+        status: "open",
+        title,
+        description: str(fields.description, 10000) ?? "",
+        // Reporters rarely say when it happened; submission time is the best guess.
+        occurredAt: str(fields.occurred_at, 40) ?? now,
+        reporterExternalId,
+        reporterName,
+        reporterEmail: str(fields.reporter_email, 200),
+        reporterPhone: str(fields.reporter_phone, 40),
+        reporterDepartment: str(fields.reporter_department, 120),
+        pageUrl: str(fields.page_url, 1000),
+        module: str(fields.module, 60),
+        userAgent: str(fields.user_agent, 500),
+        appVersion: str(fields.app_version, 60),
+        meta: extras?.meta ?? null,
+        sourceKind: extras?.sourceKind ?? null,
+        idempotencyKey: extras?.idempotencyKey ?? null,
+        lastPublicActivityAt: now,
+        lastPublicActor: createdBy.authorKind,
+        reporterSeenAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
 
-  const createdEvent = await addEvent(db, ticket.id, { kind: "created", visibility: "public", ...createdBy, at: now });
-  await saveAttachments(env, db, ticket, createdEvent.id, files);
-  return ticket;
+    const createdEvent = await addEvent(tx, ticket.id, { kind: "created", visibility: "public", ...createdBy, at: now });
+    await addAttachments(tx, ticket.id, createdEvent.id, storedFiles);
+    return ticket;
+  });
 }
 
 export async function announceNewTicket(env: Env, ticket: Ticket): Promise<void> {

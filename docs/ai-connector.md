@@ -128,6 +128,8 @@ All three need the **IT tickets** permission, checked by the route itself.
    Values are checked here too, before the person is asked (`services/mcp/write-catalog.ts` for each field, `services/mcp/write-values.ts` for the room, person, system or charge it names): a value the hub would refuse or quietly drop is refused with the reason.
 3. **Confirm.** `confirm_action` then checks, in order: the main switch, the action's own switch, a single-use claim on the pending action (`UPDATE ... RETURNING`), a stale check (updates only), and the write fence. Then it makes **one** in-process call to the hub's own route, as the person.
 4. `cancel_action` drops a pending action.
+5. **Again.** A second yes from the same person in the same AI app runs nothing: it gets the stored answer of the first (done, refused, not known, cancelled or lapsed). Anyone else gets the same reply as for a confirmation that does not exist.
+6. **Not known.** If the hub answers with an error after the change was sent, the reply says it is not known whether it was saved and to check the record first. The audit log keeps an `ai_outcome_unknown` row.
 
 ### The write fence
 

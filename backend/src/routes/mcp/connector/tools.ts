@@ -24,7 +24,7 @@ import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
 import { AUDIT_TRAIL_TOOL, auditTrailQuery } from "../../../services/mcp/audit-trail";
 import { RECORD_FILE_TOOLS, runRecordFileTool } from "../../../services/mcp/record-files";
 import { YMD } from "../../../services/mcp/coerce";
-import { GENERIC_FAILURE, executionCtxOf, markQuoted, originOf, publicFailure, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
+import { GENERIC_FAILURE, UNKNOWN_CONFIRM, executionCtxOf, markQuoted, originOf, publicFailure, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
 
 // The whole app, for in-process tool calls; set by index.ts (importing it here would be circular).
 type FetchApp = { fetch: (req: Request, env: Env, ctx?: unknown) => Response | Promise<Response>; routes: RouteInfo[] };
@@ -667,7 +667,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const actionResult = name === "confirm_action" ? await confirmAction(deps, args.confirmationId) : await cancelAction(deps, args.confirmationId);
       if (actionResult.ok && actionResult.status !== 202 && name === "confirm_action") answerCache.dropUser(id.user.id);
       const replyText = actionResult.details ? JSON.stringify({ result: actionResult.text, ...actionResult.details }) : actionResult.text;
-      const note = name === "confirm_action" ? (actionResult.status === 202 ? "waiting for approval in the hub" : actionResult.ok ? "done" : `refused ${actionResult.status}`) : "";
+      const note = name === "confirm_action" ? (actionResult.status === 202 ? "waiting for approval in the hub" : actionResult.details?.alreadyDone ? "already done" : actionResult.ok ? "done" : `refused ${actionResult.status}`) : "";
       return { result: text(replyText, !actionResult.ok), status: actionResult.status, note, target: actionResult.target };
     }
     case "whoami": {
@@ -771,9 +771,10 @@ export async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, 
   } catch (error) {
     // The detail stays in the server log; the AI app gets a plain sentence.
     console.error(`[mcp] ${name} failed:`, error);
-    outcome = { result: text(GENERIC_FAILURE, true), status: 500, note: "error", target: "" };
+    outcome = { result: text(name === "confirm_action" ? UNKNOWN_CONFIRM : GENERIC_FAILURE, true), status: 500, note: "error", target: "" };
   }
-  outcome = { ...outcome, result: markQuoted(name, publicFailure(outcome.result, outcome.status, [LIMITER_DOWN])) };
+  // confirm_action words its own 5xx answers and never repeats what the route said in one.
+  outcome = { ...outcome, result: markQuoted(name, publicFailure(outcome.result, outcome.status, [LIMITER_DOWN, ...(name === "confirm_action" ? [firstText(outcome.result)] : [])])) };
   outcome = { ...outcome, result: scrubToolResult(outcome.result) };
   const done = logCall(store, { tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target: outcome.target, status: outcome.status, ok: !outcome.result.isError, note: outcome.note, ms: Date.now() - startedAtMs });
   try {

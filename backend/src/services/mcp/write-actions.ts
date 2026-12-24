@@ -93,10 +93,14 @@ export type ApprovalRow = {
   redirectUris: string;
 };
 
+// How a proposal ended, for the person and connection that made it.
+export type ProposalEnd = { kind: string; tier: Tier; isUsed: boolean; isCancelled: boolean; isExpired: boolean; wasWaiting: boolean; resultStatus: number | null; resultText: string };
+
 export interface ActionStore {
   switches(): Promise<WriteSwitches>;
   create(action: { id: string; tokenId: string; userId: number; kind: string; tier: Tier; payload: UnknownRecord; summary: string; expiresAt: string }): Promise<void>;
   peek(id: string, tokenId: string, userId: number, nowIso: string): Promise<PendingRow | null>;
+  readEnd(id: string, tokenId: string, userId: number, nowIso: string): Promise<ProposalEnd | null>;
   // A high-risk proposal the connector confirmed: now it waits (until untilIso) for the person's click in the hub.
   markAwaiting(id: string, tokenId: string, userId: number, nowIso: string, untilIso: string): Promise<boolean>;
   peekAwaiting(id: string, userId: number, nowIso: string): Promise<PendingRow | null>;
@@ -104,11 +108,13 @@ export interface ActionStore {
   claim(id: string, userId: number, mode: ClaimMode, nowIso: string): Promise<ClaimResult>;
   awaiting(userId: number, sinceIso: string): Promise<ApprovalRow[]>;
   reject(id: string, userId: number, nowIso: string): Promise<PendingRow | null>;
-  finish(id: string, status: number, note: string): Promise<void>;
+  finish(id: string, status: number, resultText: string): Promise<void>;
   cancel(id: string, tokenId: string, userId: number, nowIso: string): Promise<boolean>;
 }
 
 const CLAIM_COLUMNS = ["kind", "tier", "payload_json", "summary", "first_confirmed_at"];
+
+const MAX_RESULT_TEXT = 1000;
 
 const LIVE = "used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?";
 
@@ -157,6 +163,23 @@ export function mcpActionStore(db: McpDb): ActionStore {
         .bind(id, tokenId, userId, nowIso)
         .first<UnknownRecord>();
       return pendingRow ? readPendingRow(pendingRow) : null;
+    },
+    async readEnd(id, tokenId, userId, nowIso) {
+      const endedRow = await db
+        .prepare("SELECT kind, tier, used_at, cancelled_at, first_confirmed_at, expires_at <= ? AS is_expired, result_status, result_note FROM mcp_pending_actions WHERE id = ? AND token_id = ? AND user_id = ?")
+        .bind(nowIso, id, tokenId, userId)
+        .first<UnknownRecord>();
+      if (!endedRow) return null;
+      return {
+        kind: asText(endedRow.kind),
+        tier: readTier(endedRow.tier),
+        isUsed: endedRow.used_at !== null,
+        isCancelled: endedRow.cancelled_at !== null,
+        isExpired: endedRow.is_expired === true,
+        wasWaiting: endedRow.first_confirmed_at !== null,
+        resultStatus: endedRow.result_status === null ? null : Number(endedRow.result_status),
+        resultText: asText(endedRow.result_note),
+      };
     },
     async markAwaiting(id, tokenId, userId, nowIso, untilIso) {
       const updateResult = await db
@@ -215,10 +238,10 @@ export function mcpActionStore(db: McpDb): ActionStore {
         .first<UnknownRecord>();
       return rejectedRow ? readPendingRow(rejectedRow) : null;
     },
-    async finish(id, status, note) {
-      // Keep the outcome; drop the payload (comment / description text) once it ran.
+    async finish(id, status, resultText) {
+      // Keep what the person was told, for when they say yes again; drop the payload (comment / description text) once it ran.
       try {
-        await db.prepare("UPDATE mcp_pending_actions SET result_status = ?, result_note = ?, payload_json = '{}' WHERE id = ?").bind(status, note.slice(0, 300), id).run();
+        await db.prepare("UPDATE mcp_pending_actions SET used_at = COALESCE(used_at, now()), result_status = ?, result_note = ?, payload_json = '{}' WHERE id = ?").bind(status, resultText.slice(0, MAX_RESULT_TEXT), id).run();
       } catch (error) {
         console.warn("[mcp] finish action failed:", error instanceof Error ? error.message : String(error));
       }
@@ -336,6 +359,7 @@ const readErrorText = (body: unknown, status: number): string => {
 };
 
 export function readRefusal(reply: Reply, what: string): string {
+  if (reply.status >= 500) return `The hub could not read the ${what} just now.`;
   if (reply.status === 401 || reply.status === 403) return `Not available to your role: you do not have permission for ${what} in the hub.`;
   if (reply.status === 404) return `No ${what} found. Check the code or id with search.`;
   return `The hub answered: ${readErrorText(reply.body, reply.status)}`;
@@ -585,6 +609,11 @@ export function redactDeep(node: unknown, depth = 0): unknown {
 
 export const redactedReply = (body: unknown): UnknownRecord => asRecord(redactDeep(asRecord(body)));
 
+const UNKNOWN_OUTCOME = "It is not known whether this was saved.";
+// Sent to the hub, then an error or no answer: some of it may be there. 501 means the hub never started.
+export const isUnknownOutcome = (status: number): boolean => status >= 500 && status !== 501;
+const describeUnknown = (targetName: string): string => `${UNKNOWN_OUTCOME} Open the ${targetName} in the hub and check before trying again.`;
+
 function describeWrite(entry: CatalogEntry, entryParams: Readonly<Record<string, string>>, reply: Reply): { ok: boolean; text: string } {
   const ids = recordIds(entry, entryParams);
   if (reply.status >= 200 && reply.status < 300) {
@@ -594,9 +623,28 @@ function describeWrite(entry: CatalogEntry, entryParams: Readonly<Record<string,
   }
   if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the hub refused: ${readErrorText(reply.body, reply.status)}` };
   if (reply.status === 404) return { ok: false, text: `Not done - ${nameTarget(entry, ids, null)} was not found.` };
+  if (reply.status === 501) return { ok: false, text: "Not done - this is not set up in the hub yet." };
+  if (isUnknownOutcome(reply.status)) return { ok: false, text: describeUnknown(nameTarget(entry, ids, null)) };
   const clash = describeClash(reply.body);
   if (clash) return { ok: false, text: `Not done - ${clash}` };
   return { ok: false, text: `Not done - the hub answered: ${readErrorText(reply.body, reply.status)}` };
+}
+
+// What a yes, or a cancel, on a proposal that is no longer open is told. Nothing runs a second time. A proposal that
+// belongs to someone else gets the same answer as one that does not exist.
+async function describeEnd(deps: ActionDeps, confirmationId: string, target: string, nowIso: string): Promise<Outcome> {
+  const answer = (text: string, status: number, details?: UnknownRecord): Outcome => ({ ok: status < 300, text, status, target, ...(details ? { details } : {}) });
+  const end = await deps.store.readEnd(confirmationId, deps.tokenId, deps.userId, nowIso);
+  if (!end) return answer("The IT Hub has no such confirmation from you in this AI app. Nothing was done.", 404);
+  const action = `This action (${end.kind})`;
+  if (end.isCancelled) return answer(end.wasWaiting ? `${action} was rejected in the hub. Nothing was changed.` : `${action} was cancelled. Nothing was changed.`, 409);
+  if (end.isUsed) {
+    if (end.resultStatus === null) return answer(`${action} was already started and its result is not in yet. Check the record in the hub before trying again.`, 409);
+    if (end.resultStatus < 300) return answer(`${action} was already carried out and was not done again. The result was: ${end.resultText}`, 200, { alreadyDone: true });
+    return answer(`${action} was already tried and was not tried again. The result was: ${end.resultText}`, 409);
+  }
+  if (end.isExpired) return answer(`${action} was not done: it lapsed after ${end.wasWaiting ? `${APPROVAL_TTL_MS / 3_600_000} hours without an approval` : `${ACTION_TTL_MS / 60_000} minutes`}. Nothing was changed. Propose it again if the person still wants it.`, 410);
+  return answer(`${action} could not be sent just now. Nothing was changed. Propose it again.`, 404);
 }
 
 export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
@@ -606,33 +654,25 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
   if (!ACTION_ID.test(confirmationId)) return fail("Give the confirmationId from propose_change or a propose_… tool.", 400);
   const now = nowMsOf(deps);
   const nowIso = new Date(now).toISOString();
-  const gone = "That confirmation is unknown, already used, cancelled, expired (10 minutes) or not yours. Propose it again.";
+  // A refusal here ends the proposal, so a second yes hears the same reason.
+  const refuse = async (text: string, status: number): Promise<Outcome> => {
+    await deps.store.finish(confirmationId, status, text);
+    return fail(text, status);
+  };
   const pending = await deps.store.peek(confirmationId, deps.tokenId, deps.userId, nowIso);
   if (!pending) {
     const switches = await deps.store.switches();
-    return fail(switches.main ? gone : 'AI actions are switched off. An admin must turn on "Allow AI actions" on the AI Connector page.', switches.main ? 404 : 403);
+    return switches.main ? describeEnd(deps, confirmationId, target, nowIso) : fail('AI actions are switched off. An admin must turn on "Allow AI actions" on the AI Connector page.', 403);
   }
   const entry = catalogEntry(pending.kind);
-  if (!entry || entry.tier === "excluded") {
-    await deps.store.finish(confirmationId, 400, "not in the write catalog");
-    return fail("Not done - that action is not in the AI connector's write catalog.", 400);
-  }
+  if (!entry || entry.tier === "excluded") return refuse("Not done - that action is not in the AI connector's write catalog.", 400);
   // A proposal made before the rule, or a row changed in the database, is refused again here.
   const neverDelete = isDeleteEntry(entry) ? `Not done: ${NEVER_DELETE_REASON}.` : neverDeleteRefusal(entry.method, asText(pending.payload.path), pending.payload.body);
-  if (neverDelete) {
-    await deps.store.finish(confirmationId, 403, "never delete");
-    return fail(neverDelete, 403);
-  }
+  if (neverDelete) return refuse(neverDelete, 403);
   const neverRoles = neverRolesRefusal(asText(pending.payload.path), pending.payload.body);
-  if (neverRoles) {
-    await deps.store.finish(confirmationId, 403, "never roles");
-    return fail(neverRoles, 403);
-  }
+  if (neverRoles) return refuse(neverRoles, 403);
   const outdated = outdatedRefusal(entry, pending);
-  if (outdated) {
-    await deps.store.finish(confirmationId, 400, "no longer offered");
-    return fail(outdated, 400);
-  }
+  if (outdated) return refuse(outdated, 400);
   const label = asText(pending.payload.label);
   target = `${entry.id}:${label}`;
   const switchOff = switchRefusal(entry, await deps.store.switches());
@@ -645,7 +685,7 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
     const until = new Date(now + APPROVAL_TTL_MS).toISOString();
     if (!pending.firstConfirmedAt) {
       // Lost to a cancel, an expiry or a second confirm in the same instant: say so, never "go and approve it".
-      if (!(await deps.store.markAwaiting(confirmationId, deps.tokenId, deps.userId, nowIso, until))) return fail(gone, 404);
+      if (!(await deps.store.markAwaiting(confirmationId, deps.tokenId, deps.userId, nowIso, until))) return describeEnd(deps, confirmationId, target, nowIso);
       await deps.audit({
         entity: entry.entity,
         entityId: label,
@@ -665,7 +705,7 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
   }
 
   const claimed = await claimProposal(deps, confirmationId, { by: "connector", tokenId: deps.tokenId }, now);
-  if (!claimed.ok) return fail(claimed.reason === "gone" ? gone : claimed.text, claimed.status);
+  if (!claimed.ok) return claimed.reason === "gone" ? describeEnd(deps, confirmationId, target, nowIso) : fail(claimed.text, claimed.status);
   return runClaimed(deps, confirmationId, entry, claimed.row, now, `AI connector: ${entry.id}, confirmation ${confirmationId}`);
 }
 
@@ -685,8 +725,15 @@ async function claimProposal(deps: ActionDeps, confirmationId: string, mode: Cla
   }
 }
 
-// The one call, for a proposal already claimed (by the connector, or by the person's Approve in the hub).
+// Runs a proposal already claimed (by the connector, or by the person's Approve in the hub) and keeps what it answered.
 async function runClaimed(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, claimed: PendingRow, now: number, note: string): Promise<Outcome> {
+  const outcome = await carryOut(deps, confirmationId, entry, claimed, now, note);
+  await deps.store.finish(confirmationId, outcome.status, outcome.text);
+  return outcome;
+}
+
+// The one call.
+async function carryOut(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, claimed: PendingRow, now: number, note: string): Promise<Outcome> {
   const label = asText(claimed.payload.label);
   const target = `${entry.id}:${label}`;
   const fail = (text: string, status: number): Outcome => ({ ok: false, text, status, target });
@@ -694,7 +741,6 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
   const body = asRecord(claimed.payload.body);
   const path = fillPath(entry, params);
   if (!path || path !== asText(claimed.payload.path) || !checkChanges(entry, body).ok) {
-    await deps.store.finish(confirmationId, 400, "blocked by the write fence");
     return fail("Not done - the request was blocked by the AI connector's write fence.", 400);
   }
 
@@ -704,20 +750,17 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
   if (entry.read && (entry.kind !== "create" || Object.keys(seenAtProposal).length > 0)) {
     const fresh = await readRecord(deps, entry, targetOf);
     if (!fresh.ok) {
-      await deps.store.finish(confirmationId, fresh.status, "re-read refused");
       return fail(`Not done - ${fresh.text}`, fresh.status);
     }
     const onFileNow = await childrenOnFile(deps, entry, params, fresh.record);
     const keptNow = keepChildren(entry.id, body, onFileNow);
     if (!keptNow.ok || !isSameValue(keptNow.body, body)) {
-      await deps.store.finish(confirmationId, 403, "never delete");
       return fail(keptNow.ok ? `Not done: ${NEVER_DELETE_REASON} (rows were added since the proposal; propose it again).` : keptNow.refusal, 403);
     }
     const freshRecord = hangChildren(entry, fresh.record, onFileNow);
     before = freshRecord ? seenFields(entry, freshRecord, body) : null;
     const changed = Object.keys(seenAtProposal).filter((key) => !isSameValue(seenAtProposal[key], readFieldAt(freshRecord, key)));
     if (changed.length) {
-      await deps.store.finish(confirmationId, 409, `changed since proposal: ${changed.join(", ")}`);
       return fail(`Not done - ${entityLabel(entry)} ${label} was changed by someone since the summary was shown (${changed.join(", ")}). Look at it again and propose the change again.`, 409);
     }
   }
@@ -730,14 +773,18 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
   }
   const written = describeWrite(entry, params, writeReply);
   if (!written.ok) {
-    await deps.store.finish(confirmationId, writeReply.status, written.text);
+    if (isUnknownOutcome(writeReply.status)) {
+      console.error(`[mcp] ${entry.id} ended with ${writeReply.status}:`, readErrorText(writeReply.body, writeReply.status).slice(0, 500));
+      await deps.audit({ entity: entry.entity, entityId: label, action: "ai_outcome_unknown", before: null, after: { actionId: entry.id, confirmationId, responseStatus: writeReply.status }, note: `AI connector sent ${entry.id}; it is not known whether it was saved` });
+    }
     return { ok: false, text: written.text, status: writeReply.status, target };
   }
 
   let after: UnknownRecord | "deleted" = "deleted";
   if (entry.kind === "create") after = redactedReply(writeReply.body);
   else if (entry.kind !== "delete" && entry.read) {
-    const reread = await readRecord(deps, entry, targetOf);
+    // It is saved by now, so a failed read here must not turn the answer into anything else.
+    const reread = await readRecord(deps, entry, targetOf).catch(() => ({ ok: false as const }));
     after = reread.ok && reread.record ? seenFields(entry, reread.record, body) : redactedReply(writeReply.body);
   } else if (entry.kind !== "delete") after = { ...body, reply: redactedReply(writeReply.body) };
   // A create's audit row names the record the route made, not "new"; without an id in the reply, the status says what the route answered.
@@ -753,7 +800,6 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
     after: after === "deleted" ? { deleted: true, ...trail } : { ...after, ...trail },
     note,
   });
-  await deps.store.finish(confirmationId, writeReply.status, "done");
   return { ok: true, text: written.text, status: writeReply.status, target, details: { action: entry.id, tier: entry.tier, before, after, routeReply: redactedReply(writeReply.body) } };
 }
 
@@ -818,10 +864,10 @@ export async function cancelAction(deps: ActionDeps, raw: unknown): Promise<Outc
   const confirmationId = asText(raw).trim();
   const target = `cancel:${confirmationId.slice(0, 40)}`;
   if (!ACTION_ID.test(confirmationId)) return { ok: false, text: "Give the confirmationId from propose_change or a propose_… tool.", status: 400, target };
-  const done = await deps.store.cancel(confirmationId, deps.tokenId, deps.userId, new Date(nowMsOf(deps)).toISOString());
-  return done
-    ? { ok: true, text: "Cancelled. Nothing was changed.", status: 200, target }
-    : { ok: false, text: "Nothing to cancel: that confirmation is unknown, already used or cancelled, or not yours.", status: 404, target };
+  const nowIso = new Date(nowMsOf(deps)).toISOString();
+  if (await deps.store.cancel(confirmationId, deps.tokenId, deps.userId, nowIso)) return { ok: true, text: "Cancelled. Nothing was changed.", status: 200, target };
+  const end = await describeEnd(deps, confirmationId, target, nowIso);
+  return { ok: false, text: `Nothing to cancel. ${end.text}`, status: end.ok ? 409 : end.status, target };
 }
 
 export const canActAtAll = (perms: readonly string[], switches: WriteSwitches): boolean => WRITE_CATALOG.some((entry) => mayAct(entry, perms, switches));

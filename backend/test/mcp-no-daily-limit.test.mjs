@@ -59,7 +59,7 @@ describe("no daily limit, against a real database", () => {
       const outcome = await confirmAction(deps(store, hub), proposal.confirmationId);
       assert.equal(outcome.ok, true, outcome.text);
       assert.equal(hub.writes.length, count);
-      assert.equal((await confirmAction(deps(store, hub), proposal.confirmationId)).ok, false, "one yes is good for one action");
+      assert.equal((await confirmAction(deps(store, hub), proposal.confirmationId)).details.alreadyDone, true, "one yes is good for one action");
       assert.equal(hub.writes.length, count);
     }
   });
@@ -99,7 +99,7 @@ describe("no daily limit, against a real database", () => {
     for (let round = 0; round < 10; round++) {
       const proposal = await proposeChange(deps(store, hub), "tickets_comment_add", "ZZ-0042", { body: `ZZTEST race ${round}`, visibility: "internal" });
       const outcomes = await Promise.all([1, 2, 3].map(() => confirmAction(deps(store, hub), proposal.confirmationId)));
-      assert.equal(outcomes.filter((outcome) => outcome.ok).length, 1);
+      assert.equal(outcomes.filter((outcome) => outcome.ok && !outcome.details.alreadyDone).length, 1);
       assert.equal(hub.writes.length, round + 1);
     }
   });
