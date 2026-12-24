@@ -4,6 +4,7 @@ import { own, say, type Sentence } from "./card-text.ts";
 import { TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES } from "../../db/schema.ts";
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
 import { clip, proposeChange, readRefusal, type ActionDeps, type ProposeOutcome } from "./write-actions.ts";
+import { readMeetingNames } from "./meeting-names.ts";
 import { resolvePerson, resolveSystem } from "./ticket-filters.ts";
 import { catalogEntry, type CatalogEntry } from "./write-catalog.ts";
 
@@ -209,16 +210,19 @@ export const WRAPPERS: readonly Wrapper[] = [
       title: { type: "string" },
       start: { type: "string", description: "Start, ISO time with zone" },
       end: { type: "string", description: "End, ISO time with zone" },
-      roomId: { type: "number", description: "Meeting room id (meetings_today or erp_get /api/v1/meetings/calendar list them). Leave out for video only." },
-      attendees: { type: "array", items: { type: "string" }, description: "People keys from the meetings directory" },
+      room: { type: "string", description: "The meeting room's name, as the person says it (free_rooms says which are free). Leave out for video only." },
+      roomId: { type: "number", description: "Or the room's id, in place of room" },
+      attendees: { type: "array", items: { type: "string" }, description: "Who to invite, by name (or directory key). A name that fits several people is asked back." },
       videoType: { type: "string", enum: ["none", "meet", "zoom", "link"], description: "meet = create a Google Meet link; zoom or link = paste videoUrl" },
       videoUrl: { type: "string" },
       notes: { type: "string" },
     },
     required: ["title", "start", "end"],
-    build(_deps, args) {
-      const changes: UnknownRecord = {};
-      for (const key of ["title", "start", "end", "roomId", "attendees", "videoType", "videoUrl", "notes"]) if (args[key] !== undefined) changes[key] = args[key];
+    async build(deps, args) {
+      const named = await readMeetingNames(args, deps.read);
+      if (!named.ok) return { ...named, target: "meetings_create" };
+      const changes: UnknownRecord = { ...named.changes };
+      for (const key of ["title", "start", "end", "roomId", "videoType", "videoUrl", "notes"]) if (args[key] !== undefined && changes[key] === undefined) changes[key] = args[key];
       return { ok: true, actionId: "meetings_create", changes };
     },
   },
@@ -232,17 +236,20 @@ export const WRAPPERS: readonly Wrapper[] = [
       title: { type: "string" },
       start: { type: "string" },
       end: { type: "string" },
-      roomId: { type: ["number", "null"] },
-      attendees: { type: "array", items: { type: "string" } },
+      room: { type: "string", description: "The new room's name, or none for no room" },
+      roomId: { type: ["number", "null"], description: "Or the room's id, in place of room" },
+      attendees: { type: "array", items: { type: "string" }, description: "The whole new list, by name (or directory key): anyone left out is taken off the meeting" },
       notes: { type: "string" },
       scope: { type: "string", enum: ["one", "following"], description: "For a repeating meeting: only this one (default) or this and the following ones" },
     },
     required: ["id"],
-    build(_deps, args) {
+    async build(deps, args) {
       const id = meetingId(args);
       if (!MEETING_ID_RE.test(id)) return refuseBuild(MEETING_ID_MESSAGE, "meetings_update");
-      const changes: UnknownRecord = {};
-      for (const key of ["title", "start", "end", "roomId", "attendees", "notes", "scope"]) if (args[key] !== undefined) changes[key] = args[key];
+      const named = await readMeetingNames(args, deps.read);
+      if (!named.ok) return { ...named, target: "meetings_update" };
+      const changes: UnknownRecord = { ...named.changes };
+      for (const key of ["title", "start", "end", "roomId", "notes", "scope"]) if (args[key] !== undefined && changes[key] === undefined) changes[key] = args[key];
       return { ok: true, actionId: "meetings_update", target: id, changes };
     },
   },
