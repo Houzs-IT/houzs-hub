@@ -57,6 +57,25 @@ describe("a card a person can read", () => {
     assert.match(summary, /→ ZZTEST Ben Lim \(id 906\)/);
   });
 
+  test("two people with one name in one company are told apart too, and swapping them shows", async () => {
+    const meeting = await makeMeeting(hub.sql, { start: at("08:00"), end: at("09:00") });
+    await hub.callTool("admin", "meetings_today", {});
+    await hub.sql`UPDATE users SET name = 'ZZTEST Ben Lim' WHERE id = 906`;
+    const { summary } = await readCard("admin", "propose_meeting_change", { id: meeting.id, attendees: ["IT:905", "IT:906"] });
+    await hub.sql`UPDATE users SET name = 'ZZTEST Ben Ong' WHERE id = 906`;
+    assert.match(summary, /→ ZZTEST Ben Lim \([^)]*IT:905\), ZZTEST Ben Lim \([^)]*IT:906\)/);
+  });
+
+  test("a start moved by seconds shows, and a ticket already held names who holds it", async () => {
+    const meeting = await makeMeeting(hub.sql, { start: at("10:00"), end: at("11:00") });
+    const moved = await readCard("admin", "propose_meeting_change", { id: meeting.id, start: at("10:00").replace(":00+", ":30+") });
+    assert.match(moved.summary, /10:00.AM \(Malaysia time\) → .*10:00:30.AM \(Malaysia time\)/);
+    const { code } = await makeTicket(hub.sql, { assigneeId: 903 });
+    const pickup = await readCard("it", "propose_ticket_pickup", { code });
+    assert.match(pickup.summary, /Assignee \(now\): ZZTEST /);
+    assert.doesNotMatch(pickup.summary, /903/);
+  });
+
   test("moving a meeting shows both times in Malaysia time, and the room by name", async () => {
     const [oldRoom, newRoom] = [await makeRoom(hub.sql), await makeRoom(hub.sql)];
     const meeting = await makeMeeting(hub.sql, { roomId: oldRoom.id, start: at("10:00"), end: at("11:00") });
