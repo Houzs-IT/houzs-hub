@@ -36,7 +36,7 @@ import {
   type Tier,
   type WriteSwitches,
 } from "./write-catalog.ts";
-import { markLines, showName, showValue } from "./card-text.ts";
+import { markLines, readCardValue, readTyped, renderCardText, renderSentence, say, showValue, type CardRow, type Sentence } from "./card-text.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
 // A high-risk proposal waits this long for the person's Approve in the hub, then lapses and never runs.
@@ -437,7 +437,7 @@ const recordIds = (entry: CatalogEntry, params: Readonly<Record<string, string>>
     .filter(Boolean)
     .join("/");
 
-const nameTarget = (entry: CatalogEntry, ids: string, record: UnknownRecord | null): string => `${entityLabel(entry)}${ids ? ` ${ids}${recordName(record, ids)}` : ""}`;
+const nameTarget = (entry: CatalogEntry, ids: string, record: UnknownRecord | null): Sentence => (ids ? say`${entityLabel(entry)} ${ids}${recordName(record, ids)}` : [entityLabel(entry)]);
 const nowMsOf = (deps: ActionDeps): number => deps.now?.() ?? Date.now();
 const storableTier = (entry: CatalogEntry): "high" | "normal" => (entry.tier === "high" ? "high" : "normal");
 
@@ -469,11 +469,11 @@ function seenFields(entry: CatalogEntry, record: UnknownRecord, body: UnknownRec
 
 const RECORD_NAME_FIELDS = ["code", "title", "name", "nickname", "vendor", "username", "invoiceNo", "body"];
 // What to call the record beside its id, skipping a name that only repeats the id the card already shows.
-const recordName = (record: UnknownRecord | null, label: string): string => {
-  if (!record) return "";
+const recordName = (record: UnknownRecord | null, label: string): Sentence => {
+  if (!record) return [];
   const key = RECORD_NAME_FIELDS.find((name) => typeof record[name] === "string" && record[name] && asText(record[name]) !== label);
   // A long name is left out rather than cut; the values below are always whole.
-  return key && asText(record[key]).length <= 200 ? ` "${showName(asText(record[key]))}"` : "";
+  return key && asText(record[key]).length <= 200 ? say` ${readTyped(asText(record[key]))}` : [];
 };
 
 // The child rows on file for an entry in CHILD_LISTS (invoice lines are a separate list in the billing read).
@@ -498,7 +498,7 @@ export type ProposeOutcome =
   | { ok: true; confirmationId: string; action: string; tier: Tier; target: string; summary: string; before: UnknownRecord | null; after: UnknownRecord | "deleted"; warnings: string[]; expiresInMinutes: number; approval: "chat" | "in_app" }
   | { ok: false; text: string; status: number; target: string };
 
-type ProposeExtras = { lines?: string[]; warnings?: string[] };
+type ProposeExtras = { lines?: Sentence[]; warnings?: string[] };
 
 // Generic, catalog-driven; writes NO business data (only the proposal row, which lapses after ACTION_TTL_MS).
 export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarget: unknown, changes: unknown, extras: ProposeExtras = {}): Promise<ProposeOutcome> {
@@ -533,25 +533,25 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   if (missingFields) return refuse(missingFields, 400, targetName);
   const reach = describeReach(entry, target.params, body, record);
   const targetWords = nameTarget(entry, recordIds(entry, target.params), record);
-  const lines: string[] = reach.lines.map(markLines);
+  const rows: CardRow[] = reach.lines.map((line) => ({ note: [line] }));
   let before: UnknownRecord | null = null;
   let after: UnknownRecord | "deleted";
   if (entry.kind === "delete") {
     // What is deleted is the whole record; a field too long to show is named with its length (it is not a value being set).
     before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, previousValue]) => [key, unshowable(key, previousValue) ? `(${showValue(previousValue).length} characters, deleted with the record)` : previousValue])) : null;
     after = "deleted";
-    lines.push(`Delete ${targetWords}: it will be gone for good.`);
+    rows.push({ note: say`Delete ${targetWords}: it will be gone for good.` });
   } else if (entry.kind === "create") {
     after = body;
     // A new row can still move a field of the record it hangs on (a comment that resolves its ticket): that field's real before is shown.
     for (const [key, fieldValue] of Object.entries(body)) {
       const previousValue = readFieldAt(record, readBodyFieldName(entry, key));
       if (previousValue === undefined) {
-        lines.push(`${key}: (none) → ${showValue(fieldValue)}`);
+        rows.push({ label: key, before: readCardValue(undefined), after: readCardValue(fieldValue) });
         continue;
       }
       before = { ...(before ?? {}), [key]: previousValue };
-      lines.push(`${key}: ${showValue(previousValue)} → ${showValue(fieldValue)}`);
+      rows.push({ label: key, before: readCardValue(previousValue), after: readCardValue(fieldValue) });
     }
   } else {
     before = {};
@@ -564,17 +564,17 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
       shownFields.add(field);
       before[key] = previousValue ?? null;
       after[key] = fieldValue;
-      lines.push(`${key}: ${record ? showValue(previousValue) : "(not readable before)"} → ${showValue(fieldValue)}`);
+      rows.push({ label: key, before: record ? readCardValue(previousValue) : { blank: "not readable before" }, after: readCardValue(fieldValue) });
     }
     if (entry.kind === "update" && Object.keys(body).length && !shownFields.size) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
     // An action's new values come from the route's own rule, so the card names the record as it stands for the person to judge it against.
     if (entry.kind === "action" && record) {
       for (const watched of entry.read?.watch ?? []) {
         const nowValue = readFieldAt(record, watched);
-        if (nowValue !== undefined && !shownFields.has(watched)) lines.push(`${watched} (now): ${showValue(nowValue)}`);
+        if (nowValue !== undefined && !shownFields.has(watched)) rows.push({ label: watched, now: readCardValue(nowValue) });
       }
     }
-    if (entry.kind === "action") lines.unshift(`${reach.verb.replace(/^./, (first) => first.toUpperCase())} ${targetWords}.`);
+    if (entry.kind === "action") rows.unshift({ note: say`${reach.verb.replace(/^./, (first) => first.toUpperCase())} ${targetWords}.` });
   }
   const shownValues: [string, unknown][] = [...Object.entries(body), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
   for (const [key, fieldValue] of shownValues) {
@@ -586,12 +586,13 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   if (entry.tier === "high") {
     warnings.push(`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${APPROVAL_TTL_MS / 3_600_000} hours.`);
   }
-  const summary = [
-    `${entry.summary} As ${showName(deps.userName)}.`,
-    `Action: ${entry.id} (${entry.tier} risk). Target: ${targetWords}.`,
-    ...(extras.lines ?? []).map(markLines),
-    ...lines,
-  ].join("\n");
+  const card: CardRow[] = [
+    { note: say`${entry.summary} As ${readTyped(deps.userName)}.` },
+    { note: say`Action: ${entry.id} (${entry.tier} risk). Target: ${targetWords}.` },
+    ...(extras.lines ?? []).map((note) => ({ note })),
+    ...rows,
+  ];
+  const summary = renderCardText(card);
 
   const confirmationId = newActionId();
   const now = nowMsOf(deps);
@@ -605,7 +606,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     kind: entry.id,
     tier: storableTier(entry),
     // before / after ride along whole, for the approval screen.
-    payload: { cardFormat: CARD_FORMAT, path, params: target.params, label: target.label, body, before, after, ...(seen ? { seen } : {}) },
+    payload: { cardFormat: CARD_FORMAT, card, path, params: target.params, label: target.label, body, before, after, ...(seen ? { seen } : {}) },
     summary,
     expiresAt: new Date(now + ACTION_TTL_MS).toISOString(),
   });
@@ -631,10 +632,10 @@ function describeWrite(entry: CatalogEntry, entryParams: Readonly<Record<string,
   if (reply.status >= 200 && reply.status < 300) {
     const created = asRecord(reply.body);
     const createdName = asText(created.code ?? created.id ?? asRecord(created[entry.entity]).id);
-    return { ok: true, text: `Done: ${entry.id} on ${nameTarget(entry, entry.kind === "create" && createdName ? createdName : ids, null)}.` };
+    return { ok: true, text: `Done: ${entry.id} on ${renderSentence(nameTarget(entry, entry.kind === "create" && createdName ? createdName : ids, null))}.` };
   }
   if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the hub refused: ${readErrorText(reply.body, reply.status)}` };
-  if (reply.status === 404) return { ok: false, text: `Not done - ${nameTarget(entry, ids, null)} was not found.` };
+  if (reply.status === 404) return { ok: false, text: `Not done - ${renderSentence(nameTarget(entry, ids, null))} was not found.` };
   return { ok: false, text: `Not done - the hub answered: ${readErrorText(reply.body, reply.status)}` };
 }
 

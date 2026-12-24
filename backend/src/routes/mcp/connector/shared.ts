@@ -52,7 +52,9 @@ const closeLabel = (boundary: string): string => `End of the quoted data ${bound
 
 function wrapObject(data: Record<string, unknown>, boundary: string): Record<string, unknown> {
   const { quotedData: _claimedStart, quotedDataEnd: _claimedEnd, ...rest } = data;
-  return { quotedData: openLabel(boundary), ...rest, quotedDataEnd: closeLabel(boundary) };
+  // Whole-number keys always come out first, ahead of the opening mark, so an answer that has any goes one level down.
+  const isKeptInOrder = !Object.keys(rest).some((key) => /^\d+$/.test(key));
+  return { quotedData: openLabel(boundary), ...(isKeptInOrder ? rest : { data: rest }), quotedDataEnd: closeLabel(boundary) };
 }
 
 export function markQuoted(name: string, result: ToolResult): ToolResult {

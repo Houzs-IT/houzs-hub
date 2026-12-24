@@ -2,14 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Empty, Section, hub, when } from "./connector-kit";
 
 type ApprovalState = "waiting" | "expired" | "approved" | "failed" | "rejected";
+type CardValue = { blank: string } | { typed: string };
+type CardRow = { note: (string | { typed: string })[] } | { label: string; before: CardValue; after: CardValue } | { label: string; now: CardValue };
 type Approval = {
   id: string;
   action: string;
   what: string;
   target: string;
   summary: string;
-  before: unknown;
-  after: unknown;
+  card: CardRow[] | null;
   app: string;
   proposedAt: string | null;
   waitingSince: string | null;
@@ -31,24 +32,33 @@ function Values({ label, values }: { label: string; values: unknown }) {
   );
 }
 
-// Same mark as the server's card-text.ts: what follows a line break inside a value. It gets a box of its own, and a long
-// line is indented where it wraps, so typed text never starts where one of the card's own lines starts.
-const VALUE_LINE = "  | ";
-
-function SummaryLines({ summary }: { summary: string }) {
-  const blocks: { line: string; more: string[] }[] = [];
-  for (const line of summary.split("\n")) {
-    if (line.startsWith(VALUE_LINE) && blocks.length) blocks[blocks.length - 1].more.push(line.slice(VALUE_LINE.length));
-    else blocks.push({ line, more: [] });
-  }
+// Whatever was typed sits inside its own box, so it can never stand where the hub's own words stand.
+function ValueBox({ heading, value }: { heading: string; value: CardValue }) {
   return (
-    <div className="space-y-1 text-sm text-ink">
-      {blocks.map((block, i) => (
-        <div key={i}>
-          <div className="whitespace-pre-wrap break-words pl-4 -indent-4">{block.line}</div>
-          {block.more.length > 0 && <div className="ml-4 mt-1 whitespace-pre-wrap break-words border-l-2 border-line pl-2 text-ink-subtle">{block.more.join("\n")}</div>}
-        </div>
-      ))}
+    <div className="min-w-0">
+      <div className="text-xs text-ink-subtle">{heading}</div>
+      {"blank" in value ? <div className="py-1 text-sm italic text-ink-subtle">{value.blank}</div> : <div className="whitespace-pre-wrap break-words rounded-md border border-line bg-surface-2 px-2 py-1 text-sm text-ink">{value.typed}</div>}
+    </div>
+  );
+}
+
+function Card({ rows }: { rows: CardRow[] }) {
+  return (
+    <div className="space-y-2">
+      {rows.map((row, i) =>
+        "note" in row ? (
+          <p key={i} className="break-words text-sm text-ink">
+            {row.note.map((piece, pieceIndex) => (typeof piece === "string" ? piece : <span key={pieceIndex} className="rounded border border-line bg-surface-2 px-1 [box-decoration-break:clone]">{piece.typed}</span>))}
+          </p>
+        ) : (
+          <div key={i} className="border-t border-line pt-2">
+            <div className="mb-1 break-words text-sm font-medium text-ink">{row.label}</div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {"now" in row ? <ValueBox heading="Now" value={row.now} /> : <><ValueBox heading="Before" value={row.before} /><ValueBox heading="After" value={row.after} /></>}
+            </div>
+          </div>
+        ),
+      )}
     </div>
   );
 }
@@ -116,11 +126,12 @@ export default function AiApprovals({ showEmpty = false }: { showEmpty?: boolean
               <div className="text-xs text-ink-subtle">
                 Proposed by you through {approval.app} {when(approval.proposedAt)} · {approval.state === "waiting" ? `lapses ${when(approval.expiresAt)}` : `lapsed ${when(approval.expiresAt)}`}
               </div>
-              <SummaryLines summary={approval.summary} />
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Values label="Before" values={approval.before} />
-                <Values label="After" values={approval.after} />
-              </div>
+              {approval.card ? (
+                <Card rows={approval.card} />
+              ) : (
+                // Prepared before cards had fields: the server refuses to approve it, so it is only shown.
+                <Values label="Details" values={approval.summary} />
+              )}
               {approval.result && <p className="text-xs text-ink-subtle">{approval.result}</p>}
               {approval.state === "waiting" && (
                 <div className="flex flex-wrap gap-2">

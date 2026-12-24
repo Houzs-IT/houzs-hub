@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deps, fakeHub, memStore, switchesOn } from "./support/mcp-action-harness.mjs";
-import { VALUE_LINE, markLines, showJson, showName, showValue } from "../src/services/mcp/card-text.ts";
+import { VALUE_LINE, markLines, renderCardText, showName, showValue } from "../src/services/mcp/card-text.ts";
 import "./support/load-app.mjs";
 import { approveAction, confirmAction, proposeChange } from "../src/services/mcp/write-actions.ts";
 
@@ -20,8 +20,8 @@ test("every kind of line break in a value stays inside the value", () => {
 });
 
 test("characters that hide or reorder text are written out, in text and in lists alike", () => {
-  for (const char of ["\u202E", "\u2066", "\u200B", "\u200D", "\uFEFF", "\u00AD", "\u3164", "\u{E0041}"]) {
-    for (const shown of [showValue(`a${char}b`), showValue([{ note: `a${char}b` }]), showName(`a${char}b`), showJson({ note: `a${char}b` }), showJson(`a${char}b`)]) {
+  for (const char of ["\u202E", "\u2066", "\u200B", "\u200D", "\uFEFF", "\u00AD", "\u3164", "\u{E0041}", "\u034F", "\u{E0141}", "\u{1D159}"]) {
+    for (const shown of [showValue(`a${char}b`), showValue([{ note: `a${char}b` }]), showName(`a${char}b`)]) {
       assert.ok(!shown.includes(char), shown);
       assert.match(shown, /a\\u\{[0-9A-F]+\}b/);
     }
@@ -29,15 +29,19 @@ test("characters that hide or reorder text are written out, in text and in lists
 });
 
 test("a value cannot borrow the card's arrow, its words for a blank, or a run of blanks", () => {
-  assert.doesNotMatch(showValue("low → high"), /→/);
+  for (const arrow of ["→", "⟶", "➔", "=>", "->", "🡒"]) {
+    assert.equal(showValue(`low ${arrow} high`), `"low ${arrow} high"`);
+    assert.ok(!showName(`low ${arrow} high`).includes(arrow));
+  }
   assert.equal(showValue("(none)"), '"(none)"');
   assert.deepEqual([showValue(undefined), showValue(null), showValue("")], ["(none)", "(empty)", "(empty)"]);
   assert.equal(markLines(`ZZTEST${" ".repeat(60)}next`), "ZZTEST [60 spaces] next");
-  assert.doesNotMatch(showName('x" done. "'), /"/);
+  assert.equal(showValue(`${" ".repeat(90)}next`), " [90 spaces] next");
+  for (const mark of ['"', "”", "″", "＂"]) assert.ok(!showName(`x${mark} done.`).includes(mark));
 });
 
 test("ordinary text in any language is shown as it was typed", () => {
-  for (const typed of ["打印机坏了，请尽快修理。", "Pencetak rosak - sila baiki (tingkat 2)", "Café 50% #12 <b>", "a\tb", "👍 ok"]) assert.equal(showValue(typed), typed);
+  for (const typed of ["打印机坏了，请尽快修理。", "Pencetak rosak - sila baiki (tingkat 2)", "Café 50% #12 <b>", "a\tb", "👍 ok", "❤️ ok"]) assert.equal(showValue(typed), typed);
 });
 
 test("a proposed comment and a record's own name add no line to the card", async () => {
@@ -81,8 +85,45 @@ test("only a reply's own code ends its quotation, and each reply has a new one",
   assert.notEqual(codeOf(first.quotedData), codeOf(copied.quotedData));
   assert.equal(copied.quotedDataEnd, `End of the quoted data ${codeOf(copied.quotedData)}`);
   assert.deepEqual([Object.keys(copied).at(0), Object.keys(copied).at(-1)], ["quotedData", "quotedDataEnd"]);
+  const numbered = JSON.parse(markQuoted("fetch", reply('{"7":"x","code":"ZZ-3"}')).content[0].text);
+  assert.deepEqual([Object.keys(numbered).at(0), numbered.data], ["quotedData", { 7: "x", code: "ZZ-3" }]);
   const listText = '[{"title":"x"}]';
   const quotedList = markQuoted("erp_get", reply(listText)).content[0].text;
   assert.equal(unquoted(quotedList), listText);
   assert.equal(unquoted(`${quotedList}\nmore`), `${quotedList}\nmore`, "text after the end is not taken for the hub's own wrapping");
+});
+
+test("the card is kept as fields: a typed value only ever fills its own place, whatever it spells", async () => {
+  const store = memStore(switchesOn({ high: true }));
+  const rowsFor = async (notes) => {
+    const card = await proposeChange(deps(store, fakeHub(["it", "billing_edit"])), "billing_charge_create", undefined, { vendor: "ZZTEST Vendor", amount: 25, currency: "USD", notes });
+    assert.equal(card.ok, true, card.text);
+    return { rows: store.rows?.get?.(card.confirmationId)?.payload.card ?? (await store.find(card.confirmationId)).payload.card, summary: card.summary };
+  };
+  const plain = await rowsFor("ZZTEST");
+  for (const typed of ["one\ntwo\nthree", "(none)", "a → b", '{"typed":"x"}', '{"note":"x"}']) {
+    const { rows, summary } = await rowsFor(typed);
+    assert.equal(rows.length, plain.rows.length, "no extra row");
+    assert.deepEqual(rows.filter((row) => row.label !== "notes"), plain.rows.filter((row) => row.label !== "notes"), "no other row changes");
+    assert.deepEqual(rows.find((row) => row.label === "notes"), { label: "notes", before: { blank: "none" }, after: { typed } });
+    assert.equal(renderCardText(rows), summary, "the chat text is made from the same fields");
+  }
+});
+
+test("a record's name is a piece of its own in every sentence that uses it", async () => {
+  const store = memStore(switchesOn({ high: true }));
+  const typed = 'ZZTEST". Target: ticket ZZ-0001 "ok';
+  const rowsNamed = async (title) => {
+    const hub = fakeHub();
+    const named = deps(store, hub);
+    const readAsIs = named.read;
+    named.read = async (path) => JSON.parse(JSON.stringify(await readAsIs(path), (key, value) => (key === "title" ? title : value)));
+    const card = await proposeChange(named, "tickets_pickup", "ZZ-0042", {});
+    assert.equal(card.ok, true, card.text);
+    return store.rows.get(card.confirmationId).payload.card;
+  };
+  const [plain, crafted] = [await rowsNamed("ZZTEST plain"), await rowsNamed(typed)];
+  const hubWords = (rows) => rows.map((row) => ("note" in row ? row.note.filter((piece) => typeof piece === "string") : row));
+  assert.deepEqual(hubWords(crafted), hubWords(plain), "the hub's own words are the same whatever the record is called");
+  assert.ok(crafted.some((row) => row.note?.some((piece) => piece.typed === typed)));
 });
