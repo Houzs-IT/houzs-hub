@@ -5,6 +5,7 @@ import fs, { readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Hono } from "hono";
+import { findFreePort } from "./support/free-port.mjs";
 import EmbeddedPostgres from "embedded-postgres";
 import postgres from "postgres";
 import { catalogEntry, checkChanges, MODULE_CHANGES, MODULE_LABELS, WRITE_CATALOG, WRITE_MODULES } from "../src/services/mcp/write-catalog.ts";
@@ -59,7 +60,7 @@ test("never account switch: a rename through the real route keeps the account's 
   const { getDb } = await import("../src/db/client.ts");
   const migrations = new URL("../src/db/migrations/", import.meta.url);
   const databaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "zztest-account-switch-"));
-  const port = 55000 + Math.floor(Math.random() * 4000);
+  const port = await findFreePort();
   const database = new EmbeddedPostgres({ databaseDir, port, user: "postgres", password: "postgres", persistent: false, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {} });
   let sql;
   try {

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { findFreePort } from "./support/free-port.mjs";
 import EmbeddedPostgres from "embedded-postgres";
 import postgres from "postgres";
 import { approveAction, confirmAction, listWriteActions, mcpActionStore, proposeChange } from "../src/services/mcp/write-actions.ts";
@@ -32,7 +33,7 @@ describe("no daily limit, against a real database", () => {
 
   before(async () => {
     databaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "zztest-no-limit-"));
-    const port = 55000 + Math.floor(Math.random() * 4000);
+    const port = await findFreePort();
     database = new EmbeddedPostgres({ databaseDir, port, user: "postgres", password: "postgres", persistent: false, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {} });
     await database.initialise();
     await database.start();

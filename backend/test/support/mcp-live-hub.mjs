@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { findFreePort } from "./free-port.mjs";
 import EmbeddedPostgres from "embedded-postgres";
 import { sign } from "hono/jwt";
 import postgres from "postgres";
@@ -35,7 +36,7 @@ const BUSINESS_TABLES = [
 
 export async function startLiveHub() {
   const databaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "zztest-live-hub-"));
-  const port = 55000 + Math.floor(Math.random() * 8000);
+  const port = await findFreePort();
   const database = new EmbeddedPostgres({
     databaseDir, port, user: "postgres", password: "postgres", persistent: false, onLog: () => {},
     initdbFlags: ["--encoding=UTF8", "--locale=C"], postgresFlags: ["-c", "fsync=off", "-c", "max_connections=300"],
