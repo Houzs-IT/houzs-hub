@@ -31,6 +31,28 @@ function Values({ label, values }: { label: string; values: unknown }) {
   );
 }
 
+// Same mark as the server's card-text.ts: what follows a line break inside a value. It gets a box of its own, and a long
+// line is indented where it wraps, so typed text never starts where one of the card's own lines starts.
+const VALUE_LINE = "  | ";
+
+function SummaryLines({ summary }: { summary: string }) {
+  const blocks: { line: string; more: string[] }[] = [];
+  for (const line of summary.split("\n")) {
+    if (line.startsWith(VALUE_LINE) && blocks.length) blocks[blocks.length - 1].more.push(line.slice(VALUE_LINE.length));
+    else blocks.push({ line, more: [] });
+  }
+  return (
+    <div className="space-y-1 text-sm text-ink">
+      {blocks.map((block, i) => (
+        <div key={i}>
+          <div className="whitespace-pre-wrap break-words pl-4 -indent-4">{block.line}</div>
+          {block.more.length > 0 && <div className="ml-4 mt-1 whitespace-pre-wrap break-words border-l-2 border-line pl-2 text-ink-subtle">{block.more.join("\n")}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // High-risk changes an AI app proposed for you. Nothing ran yet: Approve does it once, as you, through the hub's own screens' rules.
 // showEmpty: the admin layout always shows this section, with a line when nothing is waiting.
 export default function AiApprovals({ showEmpty = false }: { showEmpty?: boolean }) {
@@ -94,7 +116,7 @@ export default function AiApprovals({ showEmpty = false }: { showEmpty?: boolean
               <div className="text-xs text-ink-subtle">
                 Proposed by you through {approval.app} {when(approval.proposedAt)} · {approval.state === "waiting" ? `lapses ${when(approval.expiresAt)}` : `lapsed ${when(approval.expiresAt)}`}
               </div>
-              <pre className="whitespace-pre-wrap break-words text-sm text-ink">{approval.summary}</pre>
+              <SummaryLines summary={approval.summary} />
               <div className="grid gap-2 sm:grid-cols-2">
                 <Values label="Before" values={approval.before} />
                 <Values label="After" values={approval.after} />
