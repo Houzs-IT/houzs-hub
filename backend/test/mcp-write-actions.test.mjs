@@ -49,7 +49,7 @@ test("normal: propose writes nothing and answers before → after with a confirm
   assert.deepEqual(proposal.before, { status: "open", assignee_id: null });
   assert.deepEqual(proposal.after, { status: "in_progress", assignee_id: 7 });
   assert.match(proposal.summary, /status: open → in_progress/);
-  assert.match(proposal.summary, /assignee_id: \(empty\) → 7/);
+  assert.match(proposal.summary, /Assignee: nobody → /);
   assert.equal(hub.writes.length, 0, "nothing written");
   assert.equal(store.rows.size, 1, "only the proposal row");
   assert.equal(hub.tickets.get("ZZ-0042").status, "open");

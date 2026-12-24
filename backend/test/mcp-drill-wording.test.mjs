@@ -44,7 +44,7 @@ describe("drills: names, wording and values", () => {
       assert.equal(proposal.ok, false, `${name}: ${proposal.text}`);
     }
     const proposal = await hub.callTool("it", "propose_ticket_update", { code, assignee: "ben lim" });
-    assert.match(proposal.value.summary, /New assignee: ZZTEST Ben Lim/);
+    assert.match(proposal.value.summary, /Assignee: nobody → ZZTEST Ben Lim/);
   });
 
   test("a hub user who is switched off cannot be given a ticket", async () => {

@@ -143,7 +143,6 @@ export const WRAPPERS: readonly Wrapper[] = [
       if (!status && !hasAssignee) return refuseBuild("Give a new status and / or an assignee (me, none, a name or a user id).", target);
       if (status && !(TICKET_STATUSES as readonly string[]).includes(status)) return refuseBuild(`Status is one of: ${TICKET_STATUSES.join(", ")}.`, target);
       const changes: UnknownRecord = {};
-      const lines: string[] = [];
       if (hasAssignee) {
         const usersReply = await deps.read("/api/v1/dev/users");
         if (usersReply.status !== 200) return { ok: false, text: readRefusal(usersReply, "the user list"), status: usersReply.status, target };
@@ -151,10 +150,9 @@ export const WRAPPERS: readonly Wrapper[] = [
         const resolved = resolveAssignee(args.assignee, users, deps.userId);
         if ("error" in resolved) return refuseBuild(resolved.error, target);
         changes.assignee_id = resolved.id;
-        lines.push(`New assignee: ${resolved.name}.`);
       }
       if (status) changes.status = status;
-      return { ok: true, actionId: "tickets_update", target: code, changes, lines };
+      return { ok: true, actionId: "tickets_update", target: code, changes };
     },
   },
   {

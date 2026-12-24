@@ -36,6 +36,7 @@ import {
   type WriteSwitches,
 } from "./write-catalog.ts";
 import { describeClash, findValueProblem } from "./write-values.ts";
+import { describeTakeover, loadCardWords, readMoment } from "./card-words.ts";
 import { canReporterSeeTicket } from "../walk-in-reporter.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
@@ -387,7 +388,7 @@ function unshowable(key: string, fieldValue: unknown): string | null {
 }
 // A record keeps a switch as 0 / 1 while the body sends true / false, and those mean the same thing.
 const asComparable = (fieldValue: unknown): unknown => (fieldValue === true ? 1 : fieldValue === false ? 0 : (fieldValue ?? null));
-const isSameValue = (left: unknown, right: unknown) => JSON.stringify(asComparable(left)) === JSON.stringify(asComparable(right));
+const isSameValue = (left: unknown, right: unknown) => (readMoment(left) !== null && readMoment(left) === readMoment(right)) || JSON.stringify(asComparable(left)) === JSON.stringify(asComparable(right));
 
 
 type Target = { params: Record<string, string>; label: string };
@@ -527,6 +528,8 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   const valueProblem = await findValueProblem(entry, target.params, body, record, deps.read, deps.userId);
   if (valueProblem) return refuse(`Not proposed: ${valueProblem}`, 400, targetName);
   const reach = describeReach(entry, target.params, body, record);
+  const words = await loadCardWords(entry, body, record, deps.read);
+  const showField = (key: string, fieldValue: unknown): string => (fieldValue === undefined ? "(none)" : (words.show(key, fieldValue) ?? display(fieldValue)));
   const targetWords = nameTarget(entry, recordIds(entry, target.params), record);
   const lines: string[] = [...reach.lines];
   let before: UnknownRecord | null = null;
@@ -542,11 +545,11 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     for (const [key, fieldValue] of Object.entries(body)) {
       const previousValue = readFieldAt(record, readBodyFieldName(entry, key));
       if (previousValue === undefined) {
-        lines.push(`${key}: (none) → ${display(fieldValue)}`);
+        lines.push(`${words.labelOf(key)}: (none) → ${showField(key, fieldValue)}`);
         continue;
       }
       before = { ...(before ?? {}), [key]: previousValue };
-      lines.push(`${key}: ${display(previousValue)} → ${display(fieldValue)}`);
+      lines.push(`${words.labelOf(key)}: ${showField(key, previousValue)} → ${showField(key, fieldValue)}`);
     }
   } else {
     before = {};
@@ -559,14 +562,14 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
       shownFields.add(field);
       before[key] = previousValue ?? null;
       after[key] = fieldValue;
-      lines.push(`${key}: ${record ? display(previousValue) : "(not readable before)"} → ${display(fieldValue)}`);
+      lines.push(`${words.labelOf(key)}: ${record ? showField(key, previousValue) : "(not readable before)"} → ${showField(key, fieldValue)}`);
     }
     if (entry.kind === "update" && Object.keys(body).length && !shownFields.size) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
     // An action's new values come from the route's own rule, so the card names the record as it stands for the person to judge it against.
     if (entry.kind === "action" && record) {
       for (const watched of entry.read?.watch ?? []) {
         const nowValue = readFieldAt(record, watched);
-        if (nowValue !== undefined && !shownFields.has(watched)) lines.push(`${watched} (now): ${display(nowValue)}`);
+        if (nowValue !== undefined && !shownFields.has(watched)) lines.push(`${words.labelOf(watched)} (now): ${showField(watched, nowValue)}`);
       }
     }
     if (entry.kind === "action") lines.unshift(`${reach.verb.replace(/^./, (first) => first.toUpperCase())} ${targetWords}.`);
@@ -587,6 +590,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     `Action: ${entry.id} (${entry.tier} risk). Target: ${targetWords}.`,
     ...(extras.lines ?? []),
     ...lines,
+    ...describeTakeover(body, record, words),
   ].join("\n");
 
   const confirmationId = newActionId();
