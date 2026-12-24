@@ -75,6 +75,15 @@ describe("ticket lookups through the connector", () => {
     assert.deepEqual(rest.value.tickets.filter((ticket) => value.results.some((result) => result.id === ticket.code)), []);
   });
 
+  test("a short code finds its ticket first and still lists tickets that mention it as typed", async () => {
+    const [{ id }] = await hub.sql`SELECT id FROM tickets WHERE code = 'ZZ-0700'`;
+    await hub.sql`UPDATE tickets SET title = title || ' and form zz-42 error' WHERE id = ${id}`;
+    const { value } = await hub.callTool("it", "search", { query: "zz-42" });
+    assert.equal(value.results[0].id, "ZZ-0042");
+    assert.deepEqual(value.alsoMentioning.results.map((ticket) => ticket.id), ["ZZ-0700"]);
+    assert.equal((await hub.callTool("it", "search", { query: "zz-0042" })).value.alsoMentioning, undefined);
+  });
+
   test("words that only look like a code are still searched as typed", async () => {
     const { value } = await hub.callTool("it", "search", { query: "covid-19" });
     assert.deepEqual([value.results[0]?.id, value.total, value.more], ["ZZ-0700", 1, undefined]);
