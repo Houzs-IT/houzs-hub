@@ -36,9 +36,18 @@ describe("what an invoice does to its charge", () => {
   test("the newest invoice: the card shows the charge before and after, and that is what happens", async () => {
     const chargeId = await makeCharge();
     const card = await propose(invoice(chargeId));
-    assert.match(card.summary, /Also changes the charge ZZTEST Vendor seats, .*amount RM 100\.00 → RM 1,250\.50, checked on 2026-10-01 → 2026-12-02/);
+    assert.ok(card.summary.includes(`the charge ZZTEST Vendor seats (ZZ${chargeId}, no. ${chargeId})`), card.summary);
+    assert.match(card.summary, /Also changes the charge .*amount RM 100\.00 → RM 1,250\.50, checked on 2026-10-01 → 2026-12-02/);
     assert.equal((await sayYes(card.confirmationId)).status, 200);
     assert.deepEqual(await readCharge(chargeId), { amount: "1250.50", currency: "MYR", checked_on: "2026-12-02" });
+  });
+
+  test("a total with a fraction of a cent: the card shows the cents that are saved", async () => {
+    const chargeId = await makeCharge();
+    const card = await propose(invoice(chargeId, { total: 1.005, lines: [] }));
+    const shown = /→ RM ([\d.]+), checked/.exec(card.summary)[1];
+    assert.equal((await sayYes(card.confirmationId)).status, 200);
+    assert.equal((await readCharge(chargeId)).amount, shown);
   });
 
   test("an older invoice: the card says the charge stays, and it does", async () => {

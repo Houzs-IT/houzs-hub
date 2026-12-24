@@ -16,22 +16,26 @@ export const readMoment = (value: unknown): number | null => {
   return Number.isNaN(time) ? null : time;
 };
 
+const SECOND_FORMAT = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" });
 const DAY_FORMAT = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const HOUR_FORMAT = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 function showMoment(value: unknown): string {
   const time = readMoment(value);
   if (time === null) return asText(value);
   const local = new Date(time + MALAYSIA_UTC_OFFSET_MS);
-  return `${DAY_FORMAT.format(local)}, ${HOUR_FORMAT.format(local)} (Malaysia time)`;
+  return `${DAY_FORMAT.format(local)}, ${(time % 60_000 ? SECOND_FORMAT : HOUR_FORMAT).format(local)} (Malaysia time)`;
 }
 
-// Two rows with the same name are told apart by what is added in brackets.
+// Two rows with the same name are told apart by what is added in brackets, and by their key when that is the same too.
 function nameFrom(rows: readonly UnknownRecord[], key: string, tellApart: (row: UnknownRecord) => string, missing: (id: string) => string): ShowValue {
   return (id) => {
     const row = rows.find((candidate) => asText(candidate[key]) === asText(id));
     if (!row) return missing(asText(id));
     const name = asText(row.name);
-    return rows.filter((candidate) => asText(candidate.name) === name).length > 1 ? `${name} (${tellApart(row)})` : name;
+    const namesakes = rows.filter((candidate) => candidate !== row && asText(candidate.name) === name);
+    if (!namesakes.length) return name;
+    const isTold = namesakes.every((namesake) => tellApart(namesake) !== tellApart(row));
+    return `${name} (${isTold ? tellApart(row) : [...new Set([tellApart(row), asText(row[key])])].join(", ")})`;
   };
 }
 
@@ -39,7 +43,7 @@ const isEmpty = (value: unknown): boolean => value === null || value === undefin
 
 export async function loadCardWords(entry: CatalogEntry, body: UnknownRecord, record: UnknownRecord | null, read: Read): Promise<CardWords> {
   const shows: Record<string, ShowValue> = {};
-  if (body.assignee_id !== undefined) {
+  if (body.assignee_id !== undefined || (entry.id === "tickets_pickup" && !isEmpty(record?.assigneeId))) {
     const reply = await read("/api/v1/dev/users");
     if (reply.status === 200) {
       const showUser = nameFrom(asRecordList(asRecord(reply.body).users), "id", (user) => `id ${asText(user.id)}`, (id) => `hub user ${id}, no longer active`);

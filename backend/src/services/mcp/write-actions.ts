@@ -452,14 +452,21 @@ function seenFields(entry: CatalogEntry, record: UnknownRecord, body: UnknownRec
   return Object.fromEntries([...fields].filter((key) => readFieldAt(record, key) !== undefined).map((key) => [key, readFieldAt(record, key)]));
 }
 
+const LIST_FORMAT = new Intl.ListFormat("en-GB");
 // Only the reporter's own app shows them a ticket, and a ticket logged in the hub or imported belongs to no reporter there.
 function warnAboutReporter(entry: CatalogEntry, body: UnknownRecord, record: UnknownRecord | null): string[] {
   if (entry.id === "tickets_create") return ["The reporter cannot see this ticket or its replies in their own system. Tell them yourself."];
   const isPublicReply = entry.id === "tickets_comment_add" && body.visibility === "public";
-  const movesStatus = ["tickets_comment_add", "tickets_update"].includes(entry.id) && body.status !== undefined && body.status !== record?.status;
+  const isTicketMove = ["tickets_comment_add", "tickets_update"].includes(entry.id);
+  const moves = (field: string, recordField = field) => isTicketMove && body[field] !== undefined && body[field] !== record?.[recordField];
+  const movesStatus = moves("status");
+  if (canReporterSeeTicket(record?.reporterExternalId)) {
+    // An internal comment stays hidden, but these show on the reporter's own page of the ticket.
+    const seen = [isPublicReply && "this reply", movesStatus && "the new status", (entry.id === "tickets_pickup" || moves("assignee_id", "assigneeId")) && "who has the ticket", moves("priority") && "the new priority", moves("type") && "the new type"].filter((part) => typeof part === "string");
+    return seen.length ? [`Public: the reporter sees ${LIST_FORMAT.format(seen)} in their system.`] : [];
+  }
   if (!isPublicReply && !movesStatus) return [];
   const what = [isPublicReply ? "this reply" : "", movesStatus ? "the new status" : ""].filter(Boolean).join(" or ");
-  if (canReporterSeeTicket(record?.reporterExternalId)) return [`Public: the reporter sees ${what.replace(" or ", " and ")} in their system.`];
   const waiting = movesStatus && body.status === "waiting_reporter" ? " Waiting Reporter will wait for an answer they do not know about." : "";
   return [`The reporter cannot see ${what} in their own system: this ticket is not linked to their account there. Contact them directly.${waiting}`];
 }

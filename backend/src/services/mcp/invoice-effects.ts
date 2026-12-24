@@ -6,11 +6,15 @@ import type { CatalogEntry } from "./write-catalog.ts";
 type Read = (path: string) => Promise<{ status: number; body: unknown }>;
 export type InvoiceEffects = { ok: true; lines: string[] } | { ok: false; status: number };
 
+// Stored to the cent, rounded the way the route does it.
+const roundAsSaved = (amount: unknown): number => Number(Number(amount).toFixed(2));
 const showMoney = (amount: unknown, currency: unknown): string =>
   amount === null || amount === undefined || amount === ""
     ? "(empty)"
-    : `${currency === "MYR" ? "RM" : asText(currency)} ${Number(amount).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const describeCharge = (charge: UnknownRecord): string => [charge.vendor, charge.serviceType || charge.plan].map(asText).filter(Boolean).join(" ") || `charge ${asText(charge.id)}`;
+    : `${currency === "MYR" ? "RM" : asText(currency)} ${roundAsSaved(amount).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// Two charges may share a vendor, a service and even a sheet ID, so the charge's own number is always there.
+const describeCharge = (charge: UnknownRecord): string =>
+  `${[charge.vendor, charge.serviceType || charge.plan].map(asText).filter(Boolean).join(" ")} (${[charge.registerId, `no. ${asText(charge.id)}`].map(asText).filter(Boolean).join(", ")})`.trim();
 
 // The route takes the newest by date, then by id; a new invoice always has the highest id.
 function isNewest(invoices: readonly UnknownRecord[], chargeId: number, invoiceId: number, invoiceDate: string): boolean {
