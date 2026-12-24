@@ -11,6 +11,7 @@ import { runHealthChecks } from "./services/health";
 import { sendHealthAlerts } from "./services/health/alerts";
 import { nowIso } from "./services/tickets";
 import type { Env } from "./types";
+import { securityHeaders } from "./middleware/security-headers";
 import { syncAnthropicCosts, UsageSetupError } from "./services/anthropic-usage";
 import { auditManyAs, auditRequests, CRON_ACTOR } from "./services/audit";
 import { kickMailSyncs, MAIL_SYNC_TARGETS } from "./services/mail-sync-kick";
@@ -19,6 +20,8 @@ export { LiveRoom } from "./live";
 
 const app = new Hono<{ Bindings: Env }>();
 
+app.use("/api/*", securityHeaders);
+app.use("/.well-known/*", securityHeaders);
 app.get("/api/health", (c) => c.json({ ok: true, service: "houzs-it-hub" }));
 app.use("/api/*", auditRequests);
 app.route("/api/v1/sys", sys);
