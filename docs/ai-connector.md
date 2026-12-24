@@ -68,12 +68,17 @@ Tickets have **no due date**. Overdue means **past SLA** in every tool:
 - **`tickets_overdue`** uses the Reports page's **SLA**: high priority 24 hours, medium 3 days, low 7 days, from submitted to done, not counting time in Waiting Reporter. Imported tickets never count. The targets are `SLA_HOURS` in `frontend/src/lib/labels.ts`; the backend keeps a copy, and a test fails if the two drift apart.
 - **`tickets_today`** gives the same past-SLA count. Its `openOverNDays`, and `olderThanDays` in `open_tickets`, are age only.
 
+### Arguments a tool does not know
+
+A call with an argument the tool does not declare is refused by name, with the list of those it takes (`tool-arguments.ts`). Nothing is read or changed. Second names the tools have always read (`q` for `query`, `id` for a ticket's `code`) are declared there too.
+
 ### The `period` argument
 
-Used by every period-type tool: `today | week | last_week | month | last_month | quarter | year | custom`.
+Used by every period-type tool: a month as `YYYY-MM`, or `today | week | last_week | month | last_month | quarter | year | custom`.
 
 - `custom` needs `from` and `to`, at most 366 days apart.
 - Days are Malaysia days, inclusive. Weeks start on Monday.
+- `period` with `from` / `to` is refused unless it is `custom`, instead of one of them being passed over.
 - The "previous period" is the same span one unit earlier (yesterday; last week to the same weekday; last month to the same day, capped at month end). For `custom`, it is the same number of days just before; days still to come are left out of both.
 - `ticket_summary` counts exactly the days asked for, up to 12 months back, from `GET /api/v1/dev/tickets/flow` (`from`, `to` as ISO times, needs `it`).
 

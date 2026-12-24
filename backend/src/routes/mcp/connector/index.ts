@@ -44,7 +44,7 @@ ANSWER FAST - use a quick answer first; each is ONE call and already summarised:
 - Records missing something (tickets with no assignee / module, billing charges or accounts with blanks): data_gaps.
 - One ticket by code (e.g. HC-0042): fetch {id} directly (status, assignee, the whole history). By words from its title / reporter: search {query} first.
 Only when no quick answer fits (billing register, accounts, meeting rooms, ticket lists with filters): list_modules → list_endpoints → erp_get. With erp_get pass "fields" (only the keys you need) and query filters (e.g. /api/v1/dev/tickets with status, system, priority, assignee, q, page_size) to keep replies small.
-Periods: tools with "period" take today | week (Monday to today) | month | last_month | quarter | year | custom (with from / to), Malaysia days, and compare with the previous period where cheap.
+Periods: tools with "period" take a month as YYYY-MM, or today | week (Monday to today) | month | last_month | quarter | year | custom (with from / to), Malaysia days, and compare with the previous period where cheap.
 Dates are Malaysia time (UTC+8). Tickets have no due date. The Reports page's SLA (high 24 h, medium 3 d, low 7 d, not counting time waiting on the reporter) is what "overdue" means in every tool; "open longer than N days" (tickets_today, open_tickets) is age only.
 Each person may make ${RATE_LIMITS.perMinute} tool calls a minute, with no daily limit; over that a call says so - wait instead of retrying at once.
 If a call says "You do not have permission" or "not available to your role", tell the person they do not have permission for that data.

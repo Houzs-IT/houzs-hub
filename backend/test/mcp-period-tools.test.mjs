@@ -6,6 +6,7 @@ import {
   buildDataGaps,
   periodWindow,
   ROUND4_ENDPOINTS,
+  PERIODS,
   ROUND4_TOOLS,
   runRound4Tool,
   SLA_HOURS,
@@ -216,7 +217,7 @@ test("tools/list: round-4 tools are read-only with a schema", () => {
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.inputSchema.type, "object");
   }
-  assert.ok(ROUND4_TOOLS[1].inputSchema.properties.period.enum.includes("last_month"));
+  for (const period of [...PERIODS, "YYYY-MM"]) assert.ok(ROUND4_TOOLS[1].inputSchema.properties.period.description.includes(period), period);
 });
 
 test("ticket_digest: bad period is refused before any read", async () => {

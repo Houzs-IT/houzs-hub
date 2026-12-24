@@ -23,7 +23,7 @@ test("ticket ranges: this month by default, any days up to 12 months back", () =
   assert.deepEqual(daysOf({}), ["2026-11-01", "2026-11-25", "2026-10-01", "2026-10-25"]);
   assert.deepEqual(daysOf({ from: "2026-10-28", to: "2026-11-03" }), ["2026-10-28", "2026-11-03", "2026-10-21", "2026-10-27"]);
   assert.deepEqual(daysOf({ from: "2026-11-20" }).slice(0, 2), ["2026-11-20", today]);
-  assert.deepEqual(daysOf({ period: "week", from: "2026-01-01" }).slice(0, 2), ["2026-11-23", today]);
+  assert.match(daysOf({ period: "week", from: "2026-01-01" }), /not both/);
   assert.match(daysOf({ from: "2025-10-01", to: "2025-12-31" }), /12 months at most/);
   for (const args of [{ from: "bad" }, { from: "2026-11-20", to: "2026-11-01" }, { from: "2026-02-31" }, { period: "fortnight" }]) assert.equal(typeof daysOf(args), "string", JSON.stringify(args));
 });

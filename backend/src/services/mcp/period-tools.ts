@@ -35,7 +35,8 @@ export type Period = (typeof PERIODS)[number];
 export const MAX_CUSTOM_DAYS = 366;
 
 export type Span = { from: string; to: string; days: number; start: string; end: string };
-export type PeriodWindow = { period: Period; current: Span; previous: Span };
+// period is one of PERIODS, or the month asked for as YYYY-MM.
+export type PeriodWindow = { period: string; current: Span; previous: Span };
 
 const ymdMs = (ymd: string) => Date.parse(`${ymd}T00:00:00Z`);
 const ymdOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -62,12 +63,23 @@ export function span(from: string, to: string): Span {
   };
 }
 
+// A named month: this one so far against the same days before it, a past one against the whole month before.
+function monthWindow(month: string, today: string): PeriodWindow | { error: string } {
+  if (month > today.slice(0, 7)) return { error: `${month} has not started yet.` };
+  const from = `${month}-01`;
+  const previousFrom = addMonths(from, -1);
+  const isRunning = month === today.slice(0, 7);
+  return { period: month, current: span(from, isRunning ? today : addDays(addMonths(from, 1), -1)), previous: span(previousFrom, isRunning ? addMonths(today, -1) : addDays(from, -1)) };
+}
+
 export function periodWindow(periodRaw: unknown, fromRaw: unknown, toRaw: unknown, today: string, defaultPeriod: Period = "month"): PeriodWindow | { error: string } {
   const normalizedPeriod = asText(periodRaw).trim().toLowerCase().replace(/[\s-]+/g, "_");
   const fromIn = asText(fromRaw).trim();
   const toIn = asText(toRaw).trim();
+  if (normalizedPeriod && normalizedPeriod !== "custom" && (fromIn || toIn)) return { error: "Give either period or from and to, not both. For your own dates use from and to alone." };
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(normalizedPeriod.replace("_", "-"))) return monthWindow(normalizedPeriod.replace("_", "-"), today);
   const period: Period = normalizedPeriod ? ((PERIODS as readonly string[]).includes(normalizedPeriod) ? (normalizedPeriod as Period) : ("" as Period)) : fromIn || toIn ? "custom" : defaultPeriod;
-  if (!period) return { error: `Unknown period. Use one of: ${PERIODS.join(", ")} (custom needs from and to as YYYY-MM-DD).` };
+  if (!period) return { error: `Unknown period. Use one of: ${PERIODS.join(", ")}, or a month as YYYY-MM (custom needs from and to as YYYY-MM-DD).` };
   const [year, month] = today.split("-").map(Number);
   let from = today;
   let to = today;
@@ -370,7 +382,7 @@ export async function runRound4Tool(name: string, args: UnknownRecord, deps: Too
 
 const RO = { readOnlyHint: true, openWorldHint: false };
 const PERIOD_PROPS = {
-  period: { type: "string", enum: [...PERIODS], description: "today | week (Monday to today) | month (default for most tools) | last_month | quarter | year | custom (give from and to). Malaysia days." },
+  period: { type: "string", description: "A month as YYYY-MM, or today | week (Monday to today) | last_week | month (default for most tools) | last_month | quarter | year | custom (give from and to). Malaysia days." },
   from: { type: "string", description: "YYYY-MM-DD, for period custom" },
   to: { type: "string", description: "YYYY-MM-DD, for period custom" },
 };
