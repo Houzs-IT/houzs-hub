@@ -74,7 +74,7 @@ function pickMonth(asked: string, billing: Billing, today: string): { month: str
 function pickSystem(asked: string, billing: Billing): { code: string } | { error: string } {
   const wanted = asked.trim().toLowerCase();
   if (!wanted) return { code: "" };
-  if (NICKNAMES[wanted]) return { code: NICKNAMES[wanted] };
+  if (Object.hasOwn(NICKNAMES, wanted)) return { code: NICKNAMES[wanted] };
   const exact = billing.systems.filter((system) => [system.code, system.name].some((label) => asText(label).toLowerCase() === wanted));
   const close = exact.length ? exact : billing.systems.filter((system) => asText(system.name).toLowerCase().includes(wanted));
   if (close.length === 1) return { code: asText(close[0].code) };
@@ -96,6 +96,10 @@ export function summariseBilling(reply: unknown, asked: { month: string; system:
   const linesIn = (key: string) => billing.lines.filter((line) => monthOf(line.txnDate) === key && (key !== before || asText(line.txnDate).slice(8) <= cutDay));
   const nowLines = linesIn(month);
   const beforeLines = linesIn(before);
+  // With no card statement at all, what was paid is not known, which is not the same as zero.
+  const hasStatement = (key: string) => billing.lines.some((line) => monthOf(line.txnDate) === key);
+  const showPaid = (amount: number) => (hasStatement(month) ? roundCents(amount) : null);
+  const showPaidBefore = (amount: number) => (hasStatement(before) ? roundCents(amount) : null);
   // As on the page: when two charges carry one sheet ID, the later one takes the line.
   const chargeByRegister = new Map(billing.charges.filter((charge) => charge.registerId).map((charge) => [asText(charge.registerId), charge]));
   const paidOn = (charge: UnknownRecord, lines: UnknownRecord[]) => sumOf(lines.filter((line) => chargeByRegister.get(asText(line.registerId)) === charge), "amountMyr");
@@ -130,16 +134,16 @@ export function summariseBilling(reply: unknown, asked: { month: string; system:
       system: name,
       services: total.services,
       ...(total.toConfirm ? { toConfirm: total.toConfirm } : {}),
-      paidRM: roundCents(total.paid),
-      paidBeforeRM: roundCents(total.paidBefore),
-      ofWhichPerUseRM: roundCents(total.usage),
+      paidRM: showPaid(total.paid),
+      paidBeforeRM: showPaidBefore(total.paidBefore),
+      ofWhichPerUseRM: showPaid(total.usage),
       billed: roundMoney(total.billed),
       fixedPlansPerMonth: roundMoney(total.fixed),
     };
   };
 
   const systems = [...billing.systems.map((system) => totalFor(asText(system.code), asText(system.name))), totalFor(NO_SYSTEM, "No system yet")];
-  const shown = systems.filter((system) => (only ? (system.code ?? NO_SYSTEM) === only : system.services || system.paidRM || system.paidBeforeRM || Object.keys(system.billed).length)).sort((left, right) => right.paidRM - left.paidRM);
+  const shown = systems.filter((system) => (only ? (system.code ?? NO_SYSTEM) === only : system.services || system.paidRM || system.paidBeforeRM || Object.keys(system.billed).length)).sort((left, right) => (right.paidRM ?? 0) - (left.paidRM ?? 0));
   const invoiceOfLine = new Set(billing.invoices.map((invoice) => num(invoice.statementLineId)));
   const unmatched = unmatchedIn(nowLines);
   const notChecked = nowLines.filter((line) => !invoiceOfLine.has(num(line.id)) && !num(line.checkedByHand));
@@ -157,13 +161,13 @@ export function summariseBilling(reply: unknown, asked: { month: string; system:
         for: asText(charge.usedFor),
         status: asText(charge.status),
         ...(only && part < 1 ? { sharePercent: roundCents(part * 100) } : {}),
-        paidRM: roundCents(paid * part),
-        paidBeforeRM: roundCents(paidBefore * partBefore),
+        paidRM: showPaid(paid * part),
+        paidBeforeRM: showPaidBefore(paidBefore * partBefore),
         billed: roundMoney(Object.fromEntries(Object.entries(billed).map(([currency, amount]) => [currency, amount * part]))),
         plan: charge.amount === null ? null : { amount: num(charge.amount), currency: asText(charge.currency), billed: asText(charge.billed) || "not known" },
       };
     })
-    .sort((left, right) => right.paidRM - left.paidRM);
+    .sort((left, right) => (right.paidRM ?? 0) - (left.paidRM ?? 0));
 
   return {
     ok: true,
@@ -177,8 +181,8 @@ export function summariseBilling(reply: unknown, asked: { month: string; system:
         : {
             total: {
               services: billing.charges.filter(isLive).length,
-              paidRM: roundCents(sumOf(nowLines, "amountMyr")),
-              paidBeforeRM: roundCents(sumOf(beforeLines, "amountMyr")),
+              paidRM: showPaid(sumOf(nowLines, "amountMyr")),
+              paidBeforeRM: showPaidBefore(sumOf(beforeLines, "amountMyr")),
               billed: roundMoney(billedOf(nowInvoices)),
               fixedPlansPerMonth: roundMoney(fixedAll),
             },
@@ -189,14 +193,16 @@ export function summariseBilling(reply: unknown, asked: { month: string; system:
         ? {}
         : {
             notMatched: {
-              paidRM: roundCents(sumOf(unmatched, "amountMyr")),
+              paidRM: showPaid(sumOf(unmatched, "amountMyr")),
               lines: unmatched.length,
               list: unmatched.slice(0, MOST_LISTED).map((line) => ({ lineId: num(line.id), date: asText(line.txnDate), description: trimText(line.description, 80), amountRM: num(line.amountMyr) })),
               billed: roundMoney(billedOf(nowInvoices.filter((invoice) => !chargeIds.has(num(invoice.chargeId))))),
             },
             linesNotChecked: notChecked.length,
           }),
-      ...(nowLines.length ? {} : { noStatement: `The hub has no card statement line for ${month} yet, so paid is not known. Do not say nothing was paid.` }),
+      ...(hasStatement(month) && hasStatement(before)
+        ? {}
+        : { noStatement: `The hub has no card statement line for ${[month, before].filter((key) => !hasStatement(key)).join(" or ")}, so what was paid then is not known. Do not say nothing was paid.` }),
       note: "paid = card statement lines, in ringgit. billed = vendor invoices dated in the month. fixedPlansPerMonth = what the plans on record should cost, a yearly plan as a twelfth. They are three views of the same costs: never add them together, and never add two currencies.",
     },
   };
