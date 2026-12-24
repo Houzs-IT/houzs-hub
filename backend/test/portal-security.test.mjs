@@ -223,7 +223,9 @@ test("IT-12: a system reports AI usage only for itself and the companies it serv
 });
 
 const realFetch = globalThis.fetch;
-async function resetWithMail(cookie, id, mailStatus) {
+const resetWithMail = (cookie, id, mailStatus) => callWithMail(`/api/v1/dev/admin/users/${id}/reset-password`, { method: "POST", cookie, headers: SAME_ORIGIN }, mailStatus);
+
+async function callWithMail(pathname, init, mailStatus = 200) {
   const mails = [];
   globalThis.fetch = async (url, init) => {
     if (String(url) !== "https://api.resend.com/emails") return realFetch(url, init);
@@ -232,7 +234,7 @@ async function resetWithMail(cookie, id, mailStatus) {
   };
   env.RESEND_API_KEY = "zztest-mail";
   try {
-    const response = await call(`/api/v1/dev/admin/users/${id}/reset-password`, { method: "POST", cookie, headers: SAME_ORIGIN });
+    const response = await call(pathname, init);
     return { mails, status: response.status, reply: await response.json() };
   } finally {
     globalThis.fetch = realFetch;
@@ -247,7 +249,7 @@ test("a reset password goes to the person's own mailbox and never back to whoeve
   assert.equal(status, 200);
   assert.deepEqual(reply, { emailedTo: "zzreset@zztest.example" });
   assert.deepEqual(mails.map((mail) => mail.to), [["zzreset@zztest.example"]]);
-  const password = /one sign-in: (\S+)/.exec(mails[0].text)[1];
+  const password = /Temporary password: (\S+)/.exec(mails[0].text)[1];
   const signedIn = await call("/api/v1/auth/login", { method: "POST", body: { login: "zzreset", password } });
   assert.equal(signedIn.status, 200, "the mailed password works");
   const [user] = await sql`SELECT must_change_password FROM users WHERE id = ${ids.zzreset}`;
@@ -262,6 +264,20 @@ test("when no mail can go out, the password is shown once so nobody is locked ou
   const noAddress = await resetWithMail(boss, ids.zzreset, 200);
   assert.equal(noAddress.mails.length, 0);
   assert.match(noAddress.reply.password, /\S{8,}/);
+});
+
+test("the old address is told when an admin changes or removes it, and the history says who saw the password", async () => {
+  await sql`UPDATE users SET email = 'zzold@zztest.example' WHERE id = ${ids.zzreset}`;
+  const boss = await signIn("zzboss");
+  const saveUser = (body) => callWithMail(`/api/v1/dev/admin/users/${ids.zzreset}`, { method: "PATCH", cookie: boss, headers: SAME_ORIGIN, body });
+  assert.deepEqual((await saveUser({ name: "ZZTEST zzreset" })).mails, [], "a name change tells nobody");
+  const moved = await saveUser({ email: "zznew@zztest.example" });
+  assert.deepEqual([moved.status, moved.mails.map((mail) => mail.to)], [200, [["zzold@zztest.example"]]]);
+  await resetWithMail(boss, ids.zzreset, 200);
+  assert.deepEqual((await saveUser({ email: null })).mails.map((mail) => mail.to), [["zznew@zztest.example"]]);
+  await resetWithMail(boss, ids.zzreset, 200);
+  const resets = await sql`SELECT after FROM audit_log WHERE entity = 'user' AND entity_id = ${String(ids.zzreset)} AND action = 'password_reset' ORDER BY id DESC LIMIT 2`;
+  assert.deepEqual(resets.map((row) => row.after.handover), ["shown once to the admin", "emailed to zznew@zztest.example"]);
 });
 
 test("a Manage users admin cannot change the email of someone with more permissions", async () => {

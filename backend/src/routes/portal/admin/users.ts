@@ -66,7 +66,7 @@ users.post("/users", need("users"), async (c) => {
       await tx.insert(userRolesTable).values(roles.map((roleKey) => ({ userId: created.id, roleKey })));
       return created;
     });
-    await audit(c, { entity: "user", entityId: user.id, action: "create", after: { ...auditedUser(user), roles, password: "handed out", mustChangePassword: 1 } });
+    await audit(c, { entity: "user", entityId: user.id, action: "create", after: { ...auditedUser(user), roles, handover: "shown once to the admin", mustChangePassword: 1 } });
     return c.json({ user: { ...userOut(user), roles }, password }, 201);
   } catch (error) {
     if (isUniqueViolation(error)) return c.json({ error: "That email or username is already in use" }, 409);
@@ -143,14 +143,23 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
   if (before) {
     const action = touchesAccess ? "permission_change" : set.active !== undefined ? (set.active ? "switch_on" : "switch_off") : "update";
     await audit(c, { entity: "user", entityId: id, action, before: auditedUser(before), after: auditedUser(user) });
+    if (before.email && before.email !== user.email && id !== me.id) await tellOldAddress(c.env, before.email, before.name);
   }
   return c.json({ user: userOut(user) });
 });
 
+// Whoever loses their address on an account hears of it at that address, so a quiet change does not stay quiet.
+async function tellOldAddress(env: Env, oldEmail: string, name: string): Promise<void> {
+  const text = `The email address on your Houzs IT Hub account (${name}) was changed or removed by an admin, so this address no longer signs in or receives its passwords.\n\nIf you did not expect this, tell the IT team.`;
+  const mail = { to: oldEmail, subject: "Your Houzs IT Hub email was changed", text, html: `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` };
+  const mailResult = await sendMail(env, mail).catch((error: unknown) => ({ sent: false as const, reason: error instanceof Error ? error.message : String(error) }));
+  if (!mailResult.sent) console.warn("[users] the notice to the old address was not sent:", mailResult.reason);
+}
+
 // True only when the mail service took it. Then whoever pressed Reset never sees the password.
 async function mailNewPassword(env: Env, user: { email: string | null; username: string | null }, password: string): Promise<boolean> {
   if (!user.email) return false;
-  const text = `Your Houzs IT Hub password was reset.\n\nSign in as: ${user.username ?? user.email}\nPassword for one sign-in: ${password}\n\nThe hub asks you to choose your own password straight after. If you did not ask for this, tell the IT team.`;
+  const text = `Your Houzs IT Hub password was reset.\n\nSign in as: ${user.username ?? user.email}\nTemporary password: ${password}\n\nThe hub asks you to choose your own password straight after. If you did not ask for this, tell the IT team.`;
   try {
     const mailResult = await sendMail(env, { to: user.email, subject: "Your Houzs IT Hub password was reset", text, html: `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` });
     return mailResult.sent;
@@ -173,7 +182,7 @@ users.post("/users/:id/reset-password", need("users"), async (c) => {
     .returning({ id: usersTable.id, email: usersTable.email, username: usersTable.username });
   if (!user) return c.json({ error: "User not found" }, 404);
   const isEmailed = await mailNewPassword(c.env, user, password);
-  await audit(c, { entity: "user", entityId: id, action: "password_reset", after: { password: isEmailed ? "emailed to the person" : "handed out", mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessions: "signed out" } });
+  await audit(c, { entity: "user", entityId: id, action: "password_reset", after: { handover: isEmailed ? `emailed to ${user.email}` : "shown once to the admin", mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessions: "signed out" } });
   return c.json(isEmailed ? { emailedTo: user.email } : { password });
 });
 
