@@ -102,7 +102,7 @@ The history table scrolls sideways inside its card (`overflow-x-auto`, `min-w-[5
 | Row, permission line | Needs permission: {needs} |
 | Row, while the main switch is off | Works only while Allow AI actions is on. |
 | High-risk row title and badge | High-risk actions, badge "High risk" |
-| High-risk row text | High risk: system billing, cancelling a meeting, and switching a user account on or off. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses). |
+| High-risk row text | High risk: system billing, cancelling a meeting, and changing a user's display name. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses). |
 | High-risk row permission | Needs permission: the same as the action's module, whose switch must be on too |
 | Turn all on dialog | Title "Turn all AI actions on?", then "This turns on:" and the list, then "High-risk actions still need Approve on this page. Every action still uses the person's own permissions, needs their yes, and counts toward the daily limits." Buttons "Cancel" / "Turn all on" |
 | Turn all off dialog | Title "Turn all AI actions off?", then "This turns off:" and the list, then "The AI can then only look things up." Buttons "Cancel" / "Turn all off" |

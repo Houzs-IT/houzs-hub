@@ -223,13 +223,12 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("account_password", "POST", "/api/v1/dev/me/password", "account", "Change my password.", "Password: passwords never pass through the AI connector."),
   excluded("account_presence", "POST", "/api/v1/dev/presence", "account", "Open-tab heartbeat (who is viewing which page).", "Internal heartbeat sent by open browser tabs every minute."),
 
-  // Users: high, an account and who may sign in. Roles and permissions themselves are closed, see NEVER_ROLES_REASON.
+  // Users: the display name alone. Roles and permissions are closed, see NEVER_ROLES_REASON.
   excluded("users_create", "POST", "/api/v1/dev/admin/users", "users", "Add a hub user with roles.", "Its reply is the new account's first password, and passwords never pass through the AI connector. New sign-in accounts are made in the hub only."),
-  // roles is left out on purpose, and so the route keeps the account's roles as they are: it writes only the fields it
-  // is given. The per-user permission overrides (permAllow, permDeny) and the sign-in email are route fields this body
-  // has never offered. Only the users permission is named, because the route refuses a name or on/off change without it.
-  { id: "users_update", method: "PATCH", path: "/api/v1/dev/admin/users/:id", module: "users", tier: "high", summary: "Change a user's display name, or switch the account on or off (roles and permissions are changed in the hub only).", needs: [["users"]], entity: "user", kind: "update", read: listRead("/api/v1/dev/admin/users", "users", USER_KEYS),
-    body: { name: text(60), active: bool } },
+  // Name only, the owner's rule (也关掉): switching an account off ends that person's access, like a permission change.
+  // The route sets only the fields it is given, so roles and active stay as they are. It needs users for a name change.
+  { id: "users_update", method: "PATCH", path: "/api/v1/dev/admin/users/:id", module: "users", tier: "high", summary: "Change a user's display name (roles, permissions and switching the account on or off are done in the hub only).", needs: [["users"]], entity: "user", kind: "update", read: listRead("/api/v1/dev/admin/users", "users", USER_KEYS),
+    body: { name: text(60) } },
   excluded("users_reset_password", "POST", "/api/v1/dev/admin/users/:id/reset-password", "users", "Hand a user a new random password.", "Its only output is a new password, and passwords never pass through the AI connector."),
   excluded("users_delete", "DELETE", "/api/v1/dev/admin/users/:id", "users", "Delete a user account (their tickets become unassigned).", NEVER_DELETE_REASON),
   excluded("roles_create", "POST", "/api/v1/dev/admin/roles", "roles", "Create a role with permissions.", NEVER_ROLES_REASON),
@@ -347,7 +346,7 @@ export const MODULE_LABELS: Record<string, string> = {
   tickets: "Tickets (create, comment, assign, status, priority, pick up)",
   notifications: "Ticket notifications (mark read)",
   account: "My account (display name, sign-in email)",
-  users: "Users (change display name, switch on or off)",
+  users: "Users (change display name)",
   // Roles has no switch of its own any more, but a past switch change still names it on the switch history page.
   roles: "Roles and permissions",
   health: "System health (checks and checked systems)",
@@ -362,7 +361,7 @@ export const MODULE_CHANGES: Record<string, string> = {
   tickets: "Log tickets, comment, pick up, change status, priority, type or assignee, reorder the Board.",
   notifications: "Mark ticket notifications as read.",
   account: "Change the person's own display name.",
-  users: "Change a user's display name or switch the account on or off.",
+  users: "Change a user's display name.",
   health: "Run health checks and add or change checked systems.",
   accounts: "Add and change accounts in the Account ownership register.",
   billing: "Charges, payment cards, statement lines, vendor invoices and cost settings.",
