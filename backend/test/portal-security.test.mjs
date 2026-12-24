@@ -221,3 +221,65 @@ test("IT-12: a system reports AI usage only for itself and the companies it serv
   assert.equal(usageSystemFor("HK", "CONTS"), "HK");
   assert.equal(usageSystemFor("CONTS", "HOUZS"), "CONTS");
 });
+
+const realFetch = globalThis.fetch;
+async function resetWithMail(cookie, id, mailStatus) {
+  const mails = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url) !== "https://api.resend.com/emails") return realFetch(url, init);
+    mails.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ id: "zz" }), { status: mailStatus });
+  };
+  env.RESEND_API_KEY = "zztest-mail";
+  try {
+    const response = await call(`/api/v1/dev/admin/users/${id}/reset-password`, { method: "POST", cookie, headers: SAME_ORIGIN });
+    return { mails, status: response.status, reply: await response.json() };
+  } finally {
+    globalThis.fetch = realFetch;
+    delete env.RESEND_API_KEY;
+  }
+}
+
+test("a reset password goes to the person's own mailbox and never back to whoever pressed Reset", async () => {
+  await sql`UPDATE users SET email = 'zzreset@zztest.example' WHERE id = ${ids.zzreset}`;
+  const boss = await signIn("zzboss");
+  const { mails, status, reply } = await resetWithMail(boss, ids.zzreset, 200);
+  assert.equal(status, 200);
+  assert.deepEqual(reply, { emailedTo: "zzreset@zztest.example" });
+  assert.deepEqual(mails.map((mail) => mail.to), [["zzreset@zztest.example"]]);
+  const password = /one sign-in: (\S+)/.exec(mails[0].text)[1];
+  const signedIn = await call("/api/v1/auth/login", { method: "POST", body: { login: "zzreset", password } });
+  assert.equal(signedIn.status, 200, "the mailed password works");
+  const [user] = await sql`SELECT must_change_password FROM users WHERE id = ${ids.zzreset}`;
+  assert.equal(user.must_change_password, 1);
+});
+
+test("when no mail can go out, the password is shown once so nobody is locked out", async () => {
+  const boss = await signIn("zzboss");
+  const refused = await resetWithMail(boss, ids.zzreset, 500);
+  assert.match(refused.reply.password, /\S{8,}/);
+  await sql`UPDATE users SET email = NULL WHERE id = ${ids.zzreset}`;
+  const noAddress = await resetWithMail(boss, ids.zzreset, 200);
+  assert.equal(noAddress.mails.length, 0);
+  assert.match(noAddress.reply.password, /\S{8,}/);
+});
+
+test("a Manage users admin cannot change the email of someone with more permissions", async () => {
+  const userAdmin = await signIn("zzusers");
+  const changeEmail = (id) => call(`/api/v1/dev/admin/users/${id}`, { method: "PATCH", cookie: userAdmin, headers: SAME_ORIGIN, body: { email: `zznew${id}@zztest.example` } });
+  assert.equal((await changeEmail(ids.zzboss)).status, 403);
+  const [boss] = await sql`SELECT email FROM users WHERE id = ${ids.zzboss}`;
+  assert.notEqual(boss.email, `zznew${ids.zzboss}@zztest.example`);
+});
+
+test("a system picks a billing system for a new workspace only where it reports for it", async () => {
+  const reportAs = async (code) => {
+    const key = `zztest-key-${code}`;
+    await sql`UPDATE systems SET api_key_hash = ${createHash("sha256").update(key).digest("hex")} WHERE code = ${code}`;
+    const response = await call("/api/v1/sys/usage-costs", { method: "POST", headers: { "X-Api-Key": key, Authorization: `Bearer ${key}` }, body: { vendor: "Meta (WhatsApp Business)", currency: "MYR", months: [{ month: "2026-11", rows: [{ id: "zz1", code: "CONTS", cost: 1 }, { id: "zz2", code, cost: 1 }] }] } });
+    assert.equal(response.status, 201, await response.clone().text());
+    return Object.fromEntries((await sql`SELECT workspace_id, system_code FROM vendor_workspaces WHERE workspace_id LIKE ${`${code}:zz%`}`).map((row) => [row.workspace_id.split(":")[1], row.system_code]));
+  };
+  assert.deepEqual(await reportAs("HK"), { zz1: "", zz2: "HK" });
+  assert.deepEqual(await reportAs("CONNECT"), { zz1: "CONTS", zz2: "CONNECT" });
+});
