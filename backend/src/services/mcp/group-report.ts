@@ -30,8 +30,14 @@ export const GROUP_SYSTEMS: GroupSystem[] = [
       { company: "Dream Crafter", shape: "dream_crafter", args: (yearMonth) => ({ period: "month", month: yearMonth, company: "Dream Crafter" }) },
     ],
   },
-  { key: "hris", name: "HRIS", mcpUrl: "https://api.hris.houzscentury.com/mcp", calls: [{ company: "People (HRIS, every company)", shape: "hris", args: (yearMonth) => ({ period: yearMonth }) }] },
+  { key: "hris", name: "HRIS", mcpUrl: "https://api.hrms.houzscentury.com/mcp", calls: [{ company: "People (HRIS, every company)", shape: "hris", args: (yearMonth) => ({ period: yearMonth }) }] },
 ];
+
+// A sign-in belongs to the address it was made at. After a system moves, the old one is never sent to the new address.
+export function movedRefusal(system: GroupSystem, signedInAt: string): string | null {
+  if (URL.canParse(signedInAt) && new URL(signedInAt).origin === new URL(system.mcpUrl).origin) return null;
+  return `${system.name} has moved to a new address. Click Reconnect and sign in there once.`;
+}
 
 export const systemByKey = (key: string): GroupSystem | undefined => GROUP_SYSTEMS.find((system) => system.key === key);
 
