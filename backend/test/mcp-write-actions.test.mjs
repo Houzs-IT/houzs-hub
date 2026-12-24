@@ -465,7 +465,7 @@ test("wrappers: thin calls into propose_change with the screen's fields", async 
   const d = deps(store, hub);
   const ticket = await runWrapper(d, "propose_ticket", { system: "zz", title: "ZZTEST VPN down", description: "since 9", priority: "high" });
   assert.equal(ticket.ok, true, JSON.stringify(ticket));
-  assert.match(ticket.summary, /ZZTEST System \(ZZ\)/);
+  assert.match(ticket.summary, /"ZZTEST System" \(ZZ\)/);
   await confirmAction(d, ticket.confirmationId);
   const comment = await runWrapper(d, "propose_ticket_comment", { code: "zz-0042", body: "On it" });
   assert.match(comment.summary, /internal \(IT only\)/);

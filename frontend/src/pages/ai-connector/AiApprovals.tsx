@@ -2,14 +2,17 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Empty, Section, hub, when } from "./connector-kit";
 
 type ApprovalState = "waiting" | "expired" | "approved" | "failed" | "rejected";
+type CardValue = { blank: string } | { typed: string };
+type Sentence = (string | { typed: string })[];
+type CardRow = { note: Sentence } | { label: string; before: CardValue; after: CardValue } | { label: string; now: CardValue };
 type Approval = {
   id: string;
   action: string;
   what: string;
   target: string;
   summary: string;
-  before: unknown;
-  after: unknown;
+  card: CardRow[] | null;
+  warnings: Sentence[];
   app: string;
   proposedAt: string | null;
   waitingSince: string | null;
@@ -27,6 +30,40 @@ function Values({ label, values }: { label: string; values: unknown }) {
     <div>
       <div className="mb-1 text-xs font-semibold text-ink-subtle">{label}</div>
       <pre className="whitespace-pre-wrap break-words rounded-lg border border-line bg-surface-2 p-2 text-xs text-ink">{typeof values === "string" ? values : JSON.stringify(values, null, 2)}</pre>
+    </div>
+  );
+}
+
+// Whatever was typed sits inside its own box, so it can never stand where the hub's own words stand.
+function ValueBox({ heading, value }: { heading: string; value: CardValue }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-xs text-ink-subtle">{heading}</div>
+      {"blank" in value ? <div className="py-1 text-sm italic text-ink-subtle">{value.blank}</div> : <div dir="auto" className="whitespace-pre-wrap rounded-md border [overflow-wrap:anywhere] border-line bg-surface-2 px-2 py-1 text-sm text-ink">{value.typed}</div>}
+    </div>
+  );
+}
+
+const TypedText = ({ text }: { text: string }) => <bdi className="rounded border border-line bg-surface-2 px-1 [box-decoration-break:clone] [overflow-wrap:anywhere]">{text}</bdi>;
+const Words = ({ sentence }: { sentence: Sentence }) => <>{sentence.map((piece, i) => (typeof piece === "string" ? piece : <TypedText key={i} text={piece.typed} />))}</>;
+
+function Card({ rows }: { rows: CardRow[] }) {
+  return (
+    <div className="space-y-2">
+      {rows.map((row, i) =>
+        "note" in row ? (
+          <p key={i} className="break-words text-sm text-ink">
+            <Words sentence={row.note} />
+          </p>
+        ) : (
+          <div key={i} className="border-t border-line pt-2">
+            <div className="mb-1 break-words text-sm font-medium text-ink">{row.label}</div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {"now" in row ? <ValueBox heading="Now" value={row.now} /> : <><ValueBox heading="Before" value={row.before} /><ValueBox heading="After" value={row.after} /></>}
+            </div>
+          </div>
+        ),
+      )}
     </div>
   );
 }
@@ -87,19 +124,23 @@ export default function AiApprovals({ showEmpty = false }: { showEmpty?: boolean
             <li key={approval.id} className="space-y-2 px-4 py-3 sm:px-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="font-medium text-ink">
-                  {approval.what} <span className="text-ink-subtle">({approval.action}, {approval.target})</span>
+                  {approval.what} <span className="text-ink-subtle">({approval.action}, <TypedText text={approval.target} />)</span>
                 </div>
                 <span className="text-xs text-ink-subtle">{STATE_LABEL[approval.state]}</span>
               </div>
               <div className="text-xs text-ink-subtle">
-                Proposed by you through {approval.app} {when(approval.proposedAt)} · {approval.state === "waiting" ? `lapses ${when(approval.expiresAt)}` : `lapsed ${when(approval.expiresAt)}`}
+                Proposed by you through <TypedText text={approval.app} /> {when(approval.proposedAt)} · {approval.state === "waiting" ? `lapses ${when(approval.expiresAt)}` : `lapsed ${when(approval.expiresAt)}`}
               </div>
-              <pre className="whitespace-pre-wrap break-words text-sm text-ink">{approval.summary}</pre>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Values label="Before" values={approval.before} />
-                <Values label="After" values={approval.after} />
-              </div>
-              {approval.result && <p className="text-xs text-ink-subtle">{approval.result}</p>}
+              {approval.card ? (
+                <Card rows={approval.card} />
+              ) : (
+                // Prepared before cards had fields: the server refuses to approve it, so it is only shown.
+                <Values label="Details" values={approval.summary} />
+              )}
+              {approval.warnings.map((warning, i) => (
+                <p key={i} className="text-sm text-ink-subtle"><Words sentence={warning} /></p>
+              ))}
+              {approval.result && <p className="text-xs text-ink-subtle">The hub answered: <TypedText text={approval.result} /></p>}
               {approval.state === "waiting" && (
                 <div className="flex flex-wrap gap-2">
                   <Button disabled={busyId !== null} onClick={() => void decide(approval, "approve")}>
