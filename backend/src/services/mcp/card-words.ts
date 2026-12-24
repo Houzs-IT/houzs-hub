@@ -60,7 +60,7 @@ export async function loadCardWords(entry: CatalogEntry, body: UnknownRecord, re
     const reply = isNamed ? await read("/api/v1/meetings/bootstrap") : null;
     if (reply?.status === 200) {
       const lists = asRecord(reply.body);
-      const showRoom = nameFrom(asRecordList(lists.rooms), "id", (room) => say`room ${own(String(Number(room.id)))}`, (id) => say`room ${id}`);
+      const showRoom = nameFrom(asRecordList(lists.rooms), "id", (room) => say`room ${own(String(Number(room.id)))}`, (id) => say`room ${id}, no longer listed`);
       const showPerson = nameFrom(asRecordList(lists.people), "key", (person) => say`${asText(person.company) || asText(person.key)}`, (key) => say`${key}, not in the directory now`);
       const showAll = (showOne: ShowValue, none: Sentence) => (value: unknown): CardValue => ({ said: Array.isArray(value) && value.length ? joinSentences(value.map(showOne)) : none });
       shows.roomId = (value) => ({ said: isEmpty(value) ? say`no room` : showRoom(value) });
