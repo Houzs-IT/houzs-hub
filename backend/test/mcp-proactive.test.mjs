@@ -15,6 +15,7 @@ import {
   answerOf,
   buildGroupReport,
   GROUP_SYSTEMS,
+  systemsInReport,
   monthlyDue,
   normalise,
   renderReportHtml,
@@ -228,12 +229,12 @@ test("group report: summary totals over reporting companies, like-for-like previ
   assert.equal(report.totals.receivables.value, 910000);
   assert.equal(report.totals.headcount.value, null, "headcount is not added up across systems");
   const st = Object.fromEntries(report.systems.map((x) => [x.key, x.status]));
-  assert.deepEqual(st, { hookka: "connected", houzs: "partial", conts: "not_connected", hris: "connected" });
+  assert.deepEqual(st, { hookka: "connected", houzs: "partial", conts: "not_connected" }, "HR is left out for now");
   const conts = report.companies.find((c) => c.company === "The Conts");
   assert.equal(conts.status, "not_connected");
   assert.match(conts.message, /not connected/);
   assert.match(report.companies.find((c) => c.company === "2990s").message, /No access/);
-  assert.equal(report.companies.length, GROUP_SYSTEMS.reduce((n, s) => n + s.calls.length, 0), "one section per company, connected or not");
+  assert.equal(report.companies.length, systemsInReport().reduce((n, s) => n + s.calls.length, 0), "one section per company in the report, connected or not");
 });
 
 test("group report HTML: summary first, a section per company, vs previous month, escaped", () => {
