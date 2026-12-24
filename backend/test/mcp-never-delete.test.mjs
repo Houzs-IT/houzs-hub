@@ -11,7 +11,7 @@ import {
   WRITE_MODULES,
   writableEntryFor,
 } from "../src/services/mcp/write-catalog.ts";
-import { approveAction, confirmAction, listWriteActions, proposeChange } from "../src/services/mcp/write-actions.ts";
+import { approveAction, CARD_FORMAT, confirmAction, listWriteActions, proposeChange } from "../src/services/mcp/write-actions.ts";
 
 // The owner's rule: the AI connector never deletes anything. Delete, remove, trash, discard, archive and hide are all
 // excluded, no switch or tier turns them back on, and propose / confirm refuse them again at run time.
@@ -176,7 +176,8 @@ test("never delete: invoice lines, charge splits and room closures on file are n
 
   const closures = [{ id: 3, from: "2026-12-24", to: "2026-12-26", reason: "ZZTEST Christmas" }];
   const missing = keepChildren("rooms_update", { name: "ZZTEST Room", seats: 6 }, closures);
-  assert.deepEqual(missing, { ok: true, body: { name: "ZZTEST Room", seats: 6, closures: [{ from: "2026-12-24", to: "2026-12-26", reason: "ZZTEST Christmas" }] } }, "left out means keep");
+  // Kept exactly as the room holds it, so the card shows no change where there is none; readRoom ignores the id.
+  assert.deepEqual(missing, { ok: true, body: { name: "ZZTEST Room", seats: 6, closures: [{ id: 3, from: "2026-12-24", to: "2026-12-26", reason: "ZZTEST Christmas" }] } }, "left out means keep");
   assert.equal(keepChildren("rooms_update", { name: "ZZTEST Room", seats: 6, closures: [] }, closures).ok, false);
   assert.equal(keepChildren("rooms_update", { name: "ZZTEST Room", seats: 6, closures: [...closures, { from: "2027-01-01", to: "2027-01-01" }] }, closures).ok, true, "adding one is fine");
 });
@@ -194,7 +195,7 @@ test("never delete: propose / confirm refuse an invoice update that drops its li
   assert.equal(created.length, 0);
 
   // A proposal stored when the invoice had one line, confirmed after a second was added: refused, nothing written.
-  const row = { kind: "billing_invoice_update", tier: "high", payload: { path: "/api/v1/dev/billing/invoices/9", params: { id: "9" }, label: "9", body: { invoiceNo: "ZZ-INV-1", vendor: "ZZTEST", invoiceDate: "2026-12-01", currency: "USD", total: 15, lines: [{ amount: 15 }] }, seen: {} }, summary: "x", firstConfirmedAt: null };
+  const row = { kind: "billing_invoice_update", tier: "high", payload: { cardFormat: CARD_FORMAT, path: "/api/v1/dev/billing/invoices/9", params: { id: "9" }, label: "9", body: { invoiceNo: "ZZ-INV-1", vendor: "ZZTEST", invoiceDate: "2026-12-01", currency: "USD", total: 15, lines: [{ amount: 15 }] }, seen: {} }, summary: "x", firstConfirmedAt: null };
   const approveStore = { ...fakeStore(row), async markAwaiting() {}, async claim() { return { ok: true, row }; } };
   const approved = await approveAction({ ...fakeDeps(approveStore, writes), read: async () => ({ status: 200, body: billing }) }, "mcpa_0123456789abcdef01234567");
   assert.equal(approved.ok, false);

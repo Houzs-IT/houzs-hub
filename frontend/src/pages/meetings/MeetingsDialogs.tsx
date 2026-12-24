@@ -223,9 +223,21 @@ function RoomPicker({ rooms, d: draft, busyRooms, compact, canMakeMeet, onChange
   const best = bestRoom(rooms, count, busyRooms);
   const room = rooms.find((roomOption) => roomOption.id === draft.roomId);
   const onRoom = (id: number | null): void => onChange({ roomId: id });
+  const [videoBeforeOnline, setVideoBeforeOnline] = useState<Pick<Draft, "videoType" | "videoUrl"> | null>(null);
   const startVideo = (): Partial<Draft> => (draft.videoType === "none" ? { videoType: "meet", videoUrl: savedMeetUrl } : {});
-  const handlePickInPerson = (): void => { setOnline(false); setIsAddingVideo(draft.videoType !== "none"); if (draft.roomId === null) onRoom(best?.id ?? null); };
-  const handlePickOnline = (): void => { setOnline(true); onChange({ roomId: null, ...startVideo() }); };
+  const handlePickInPerson = (): void => {
+    if (!online) return;
+    const restoredVideo = videoBeforeOnline ?? { videoType: draft.videoType, videoUrl: draft.videoUrl };
+    setOnline(false);
+    setIsAddingVideo(restoredVideo.videoType !== "none");
+    onChange({ ...restoredVideo, ...(draft.roomId === null && { roomId: best?.id ?? null }) });
+  };
+  const handlePickOnline = (): void => {
+    if (online) return;
+    setVideoBeforeOnline({ videoType: draft.videoType, videoUrl: draft.videoUrl });
+    setOnline(true);
+    onChange({ roomId: null, ...startVideo() });
+  };
   const handleAddVideo = (): void => { setIsAddingVideo(true); onChange(startVideo()); };
   const handleRemoveVideo = (): void => { setIsAddingVideo(false); onChange({ videoType: "none", videoUrl: "" }); };
   return (

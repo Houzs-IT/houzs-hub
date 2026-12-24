@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { schema, type DB } from "../db/client";
-import { TICKET_PRIORITIES, TICKET_TYPES, type AuthorKind, type EventKind, type Ticket, type Visibility } from "../db/schema";
+import { TICKET_PRIORITIES, TICKET_TYPES, type AuthorKind, type EventKind, type Ticket, type TicketMeta, type Visibility } from "../db/schema";
 import { getLiveRoom } from "../live";
 import type { Env } from "../types";
 
@@ -14,6 +14,11 @@ const isZip = (file: File) => file.name.toLowerCase().endsWith(".zip");
 const mimeOf = (file: File) => (isZip(file) ? "application/zip" : file.type || "application/octet-stream");
 
 export const nowIso = () => new Date().toISOString();
+
+// The reporter may edit only while IT has not picked the request up: still open, no assignee. Returns the refusal text, or null to allow.
+export function editRefusal(ticket: { status: string; assigneeId: number | null }): string | null {
+  return ticket.status !== "open" || ticket.assigneeId ? "IT has this request now. Reply on it instead." : null;
+}
 
 export class InputError extends Error {}
 export class TooLargeError extends Error {}
@@ -39,7 +44,8 @@ export async function readInput(c: Context): Promise<Input> {
   }
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const fields: Record<string, string> = {};
-  for (const [fieldName, fieldValue] of Object.entries(body)) if (fieldValue != null) fields[fieldName] = String(fieldValue);
+  // Objects such as meta stay JSON text, not "[object Object]".
+  for (const [fieldName, fieldValue] of Object.entries(body)) if (fieldValue != null) fields[fieldName] = typeof fieldValue === "object" ? JSON.stringify(fieldValue) : String(fieldValue);
   return { fields, files: [] };
 }
 
@@ -153,16 +159,19 @@ export interface TicketCreator {
   userId: number | null;
 }
 
+export type TicketExtras = { meta: TicketMeta | null; sourceKind: string | null; idempotencyKey: string | null };
+
 export interface NewTicketInput {
   systemCode: string;
   reporterExternalId: string;
   createdBy: TicketCreator;
   fields: Record<string, string>;
   files: File[];
+  extras?: TicketExtras;
 }
 
 export async function createTicket(env: Env, db: DB, input: NewTicketInput): Promise<Ticket> {
-  const { systemCode, reporterExternalId, createdBy, fields, files } = input;
+  const { systemCode, reporterExternalId, createdBy, fields, files, extras } = input;
   validateFiles(files);
   const title = str(fields.title, 200);
   const reporterName = str(fields.reporter_name, 120);
@@ -193,6 +202,9 @@ export async function createTicket(env: Env, db: DB, input: NewTicketInput): Pro
       module: str(fields.module, 60),
       userAgent: str(fields.user_agent, 500),
       appVersion: str(fields.app_version, 60),
+      meta: extras?.meta ?? null,
+      sourceKind: extras?.sourceKind ?? null,
+      idempotencyKey: extras?.idempotencyKey ?? null,
       lastPublicActivityAt: now,
       lastPublicActor: createdBy.authorKind,
       reporterSeenAt: now,

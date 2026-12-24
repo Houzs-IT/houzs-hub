@@ -9,6 +9,7 @@ import PendingFile from "./PendingFile";
 export interface NewTicketDialogProps {
   systems: SystemRow[];
   defaultSystemCode: string;
+  defaultTitle?: string;
   onCreated: (code: string) => void;
   onClose: () => void;
 }
@@ -22,14 +23,14 @@ interface NewTicketForm {
   reporterName: string;
 }
 
-export default function NewTicketDialog({ systems, defaultSystemCode, onCreated, onClose }: NewTicketDialogProps): JSX.Element {
+export default function NewTicketDialog({ systems, defaultSystemCode, defaultTitle = "", onCreated, onClose }: NewTicketDialogProps): JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [form, setForm] = useState<NewTicketForm>({
     systemCode: defaultSystemCode,
-    title: "",
+    title: defaultTitle,
     description: "",
     type: "bug",
     priority: "medium",

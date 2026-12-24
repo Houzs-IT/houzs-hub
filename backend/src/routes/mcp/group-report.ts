@@ -17,6 +17,7 @@ import {
   GROUP_SYSTEMS,
   monthLabel,
   monthlyDue,
+  movedRefusal,
   renderReportHtml,
   renderReportText,
   systemByKey,
@@ -71,6 +72,8 @@ async function accessToken(env: Env, db: McpDb, connection: Conn, force = false)
 async function askSystem(env: Env, db: McpDb, sys: GroupSystem, conn: Conn, month: string): Promise<Record<string, Outcome>> {
   const out: Record<string, Outcome> = {};
   try {
+    const moved = movedRefusal(sys, conn.mcpUrl);
+    if (moved) throw new McpClientError(moved, "invalid_grant");
     let token = await accessToken(env, db, conn);
     for (const call of sys.calls) {
       try {
@@ -172,7 +175,7 @@ const NOT_CONFIGURED = "The group report is not configured: the GROUP_REPORT_KEY
 admin.get("/", async (c) => {
   const db = storeOf(c);
   const [conns, reports] = await Promise.all([
-    db.prepare("SELECT g.system, g.connected_at, g.last_used_at, g.last_error, u.name FROM group_report_connections g LEFT JOIN users u ON u.id = g.user_id").all<Row>(),
+    db.prepare("SELECT g.system, g.mcp_url, g.connected_at, g.last_used_at, g.last_error, u.name FROM group_report_connections g LEFT JOIN users u ON u.id = g.user_id").all<Row>(),
     db.prepare("SELECT r.id, r.month, r.kind, r.built_at, r.status_json, r.emailed_to, r.emailed_at, r.note, u.name FROM group_reports r LEFT JOIN users u ON u.id = r.built_by ORDER BY r.built_at DESC LIMIT 36").all<Row>(),
   ]);
   return c.json({
@@ -181,7 +184,7 @@ admin.get("/", async (c) => {
     schedule: "On the 1st of each month at 09:00 Malaysia time: last month's report, emailed to the admin who connected the systems.",
     systems: GROUP_SYSTEMS.map((sys) => {
       const connectionRow = conns.results.find((x) => readText(x, "system") === sys.key);
-      return { key: sys.key, name: sys.name, mcpUrl: sys.mcpUrl, companies: sys.calls.map((x) => x.company), connected: !!connectionRow, connectedBy: readText(connectionRow, "name") || null, connectedAt: readText(connectionRow, "connected_at") || null, lastUsedAt: readText(connectionRow, "last_used_at") || null, lastError: readText(connectionRow, "last_error") || null };
+      return { key: sys.key, name: sys.name, mcpUrl: sys.mcpUrl, companies: sys.calls.map((x) => x.company), connected: !!connectionRow, connectedBy: readText(connectionRow, "name") || null, connectedAt: readText(connectionRow, "connected_at") || null, lastUsedAt: readText(connectionRow, "last_used_at") || null, lastError: (connectionRow && movedRefusal(sys, readText(connectionRow, "mcp_url"))) || readText(connectionRow, "last_error") || null };
     }),
     reports: reports.results.map((reportRow) => {
       let systems: unknown = [];

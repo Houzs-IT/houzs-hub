@@ -22,6 +22,7 @@ import { logCall, takeSlots } from "../../../services/mcp/store";
 import { filesNote, fillFromStorage, sizeFromHeaders, ticketFileReply, ticketFiles, type StoredCheck } from "../../../services/mcp/get-document";
 import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
 import { AUDIT_TRAIL_TOOL, auditTrailQuery } from "../../../services/mcp/audit-trail";
+import { RECORD_FILE_TOOLS, runRecordFileTool } from "../../../services/mcp/record-files";
 import { YMD } from "../../../services/mcp/coerce";
 import { GENERIC_FAILURE, executionCtxOf, markQuoted, originOf, publicFailure, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
 
@@ -127,7 +128,7 @@ export const TOOLS = [
         system: { type: "string" },
         type: { type: "string" },
         assignee: { type: "string", description: "me, none or user ids" },
-        q: { type: "string", description: "Words from the code, title or reporter" },
+        q: { type: "string", description: "Words from the code, title, reporter, description or comments" },
         from: { type: "string", description: "Created on or after YYYY-MM-DD" },
         to: { type: "string", description: "Created on or before YYYY-MM-DD" },
         fields: { type: "array", items: { type: "string" }, description: "Columns to keep, e.g. [\"code\",\"title\",\"status\"]" },
@@ -180,6 +181,7 @@ export const TOOLS = [
     },
     annotations: RO,
   },
+  ...RECORD_FILE_TOOLS,
   { name: "whoami", title: "Who am I connected as", description: "The hub account this connection uses and its roles.", inputSchema: NO_ARGS, annotations: RO },
   { name: "list_modules", title: "List hub modules", description: "The hub's modules (API path prefixes) with how many read endpoints each has. Only when no quick answer fits.", inputSchema: NO_ARGS, annotations: RO },
   {
@@ -629,6 +631,13 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
         args.id,
         args.part,
       );
+      if (!reply.ok) return { result: text(reply.message, true), status: reply.status, note: reply.note, target };
+      return { result: { content: [{ type: "text", text: JSON.stringify(reply.meta) }, reply.item] }, status: 200, note: reply.note, target };
+    }
+    case "get_invoice_pdf":
+    case "get_meeting_file": {
+      const target = `${name}:${String(args.invoice_id ?? args.meeting_id ?? "")}`.slice(0, 120);
+      const reply = await runRecordFileTool(name, args, (path) => innerGet(c, token, path));
       if (!reply.ok) return { result: text(reply.message, true), status: reply.status, note: reply.note, target };
       return { result: { content: [{ type: "text", text: JSON.stringify(reply.meta) }, reply.item] }, status: 200, note: reply.note, target };
     }

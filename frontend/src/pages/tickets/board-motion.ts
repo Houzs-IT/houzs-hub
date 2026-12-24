@@ -53,7 +53,7 @@ function flyGhostCopyTo(card: HTMLElement, ghostCopy: HTMLElement): void {
   flight.oncancel = removeCopy;
 }
 
-// Cards are compared by their layout position inside their list, so scrolling a column never counts as a move.
+// Cards are compared by their layout position inside their list, so scrolling the board never counts as a move.
 export function useCardMotion(board: RefObject<HTMLElement>, landing: MutableRefObject<Landing | null>): void {
   const positions = useRef(new Map<string, CardPosition>());
 

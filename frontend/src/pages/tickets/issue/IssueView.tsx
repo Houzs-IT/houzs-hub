@@ -1,76 +1,75 @@
-import { CalendarClock, ChevronLeft, ExternalLink, FileText, Mail, Maximize2, MessageSquare, Phone, Tag, Trash2, UserPlus, Users, X, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp, Ellipsis, Maximize2, MessageSquare, Trash2, UserPlus, X } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, json, type TicketEvent, type TicketFull } from "../../../api/client";
-import { fmtDateTime } from "../../../lib/format";
-import { ACTIVE, PRIORITIES, PRIORITY_DOT_STYLE, PRIORITY_LABEL, STATUS_DOT_STYLE, TYPES, TYPE_LABEL, systemTagStyle } from "../../../lib/labels";
+import { ACTIVE, isReporterWaiting } from "../../../lib/labels";
+import { MENU_MOTION } from "../../../lib/motion-presets";
 import { usePoll } from "../../../lib/use-poll";
-import { Avatar, TypeIcon } from "../../../components/Bits";
+import { TypeIcon } from "../../../components/Bits";
+import { useOutside } from "../../../components/FilterButton";
 import { useHub } from "../../../components/hub-context";
+import { AgeChip, RepliedMark } from "../../../components/TicketMarks";
 import { Attachments } from "./Attachments";
 import { ActivityItem } from "./Activity";
-import { Composer } from "./Comments";
-import { AssigneeField, ChoiceGroup, ModuleField, StatusButton } from "./Fields";
+import { Composer } from "./Composer";
+import { TicketDates, TicketProperties } from "./Properties";
+import { McpErrorReport } from "./McpErrorReport";
 
-type Detail = { ticket: TicketFull; events: TicketEvent[]; modules?: string[] };
+type Detail = { ticket: TicketFull; events: TicketEvent[] };
 
-const SECTION_TONES = {
-  blue: { card: "border-loz-blue-ink/25 bg-loz-blue/40", header: "border-loz-blue-ink/20 bg-loz-blue", ink: "text-loz-blue-ink" },
-  purple: { card: "border-loz-purple-ink/25 bg-loz-purple/40", header: "border-loz-purple-ink/20 bg-loz-purple", ink: "text-loz-purple-ink" },
-  green: { card: "border-loz-green-ink/25 bg-loz-green/40", header: "border-loz-green-ink/20 bg-loz-green", ink: "text-loz-green-ink" },
-  yellow: { card: "border-loz-yellow-ink/25 bg-loz-yellow/40", header: "border-loz-yellow-ink/20 bg-loz-yellow", ink: "text-loz-yellow-ink" },
-} as const;
-
-type SectionTone = keyof typeof SECTION_TONES;
-
-interface SectionProps {
-  title: string;
-  icon: LucideIcon;
-  tone: SectionTone;
-  children: ReactNode;
+interface IssueViewProps {
+  code: string;
+  variant: "panel" | "page";
+  onClose?: () => void;
+  onStep?: (direction: -1 | 1) => void;
 }
 
-function Section({ title, icon: Icon, tone, children }: SectionProps): JSX.Element {
-  const { card, header, ink } = SECTION_TONES[tone];
+const ICON_BUTTON = "btn-subtle tap w-9 px-0 max-sm:w-8";
+
+function SheetSection({ title, children }: { title: string; children: ReactNode }): JSX.Element {
   return (
-    <section className={`card ${card}`}>
-      <div className={`flex items-center gap-2.5 rounded-t-[9px] border-b px-4 py-2.5 ${header}`}>
-        <span aria-hidden className={`grid h-6 w-6 place-items-center rounded-md bg-surface/70 ${ink}`}>
-          <Icon className="h-3.5 w-3.5" strokeWidth={2.5} />
-        </span>
-        <h2 className={`text-micro font-bold uppercase tracking-brand ${ink}`}>{title}</h2>
-      </div>
-      <div className="p-4">{children}</div>
+    <section className="mt-4 border-t border-line-subtle pt-3.5">
+      <h2 className="mb-1.5 text-body font-bold text-ink">{title}</h2>
+      {children}
     </section>
   );
 }
 
-function FieldLabel({ children }: { children: ReactNode }): JSX.Element {
-  return <div className="mb-1 text-micro font-bold uppercase tracking-wider text-ink-subtlest">{children}</div>;
-}
-
-interface TimelineEntry {
-  label: string;
-  at: string | null;
-  dot: string;
-}
-
-function Timeline({ entries }: { entries: TimelineEntry[] }): JSX.Element {
-  const shownEntries = entries.filter((entry) => entry.at);
+function MoreMenu({ disabled, onDelete }: { disabled: boolean; onDelete: () => void }): JSX.Element {
+  const [isOpen, setIsOpen] = useState(false);
+  const close = useCallback(() => setIsOpen(false), []);
+  const ref = useOutside<HTMLDivElement>(isOpen, close);
   return (
-    <ol className="relative space-y-3 before:absolute before:bottom-1.5 before:left-[4px] before:top-1.5 before:w-px before:bg-line">
-      {shownEntries.map((entry) => (
-        <li key={entry.label} className="relative flex items-baseline gap-3 pl-5">
-          <span aria-hidden className={`absolute left-0 top-[5px] h-[9px] w-[9px] rounded-full ring-2 ring-surface ${entry.dot}`} />
-          <span className="w-24 shrink-0 text-xs font-semibold text-ink-subtle">{entry.label}</span>
-          <span className="text-sm tabular-nums text-ink">{entry.at && fmtDateTime(entry.at)}</span>
-        </li>
-      ))}
-    </ol>
+    <div ref={ref} className="relative">
+      <button type="button" className={ICON_BUTTON} title="More" aria-label="More" aria-haspopup="menu" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>
+        <Ellipsis className="h-4 w-4" />
+      </button>
+      <AnimatePresence>
+      {isOpen && (
+        <m.div {...MENU_MOTION} role="menu" aria-label="More" className="absolute origin-top-right right-0 top-full z-30 mt-1 min-w-[180px] rounded-[10px] bg-overlay p-1.5 shadow-overlay">
+          <button
+            type="button"
+            role="menuitem"
+            autoFocus
+            disabled={disabled}
+            className="tap flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-body text-loz-red-ink hover:bg-loz-red"
+            onClick={() => {
+              setIsOpen(false);
+              onDelete();
+            }}
+          >
+            <Trash2 className="h-4 w-4" /> Delete
+          </button>
+        </m.div>
+      )}
+      </AnimatePresence>
+    </div>
   );
 }
 
-export default function IssueView({ code, variant, onClose }: { code: string; variant: "panel" | "page"; onClose?: () => void }) {
+export default function IssueView({ code, variant, onClose, onStep }: IssueViewProps) {
   const { me, users, refresh, version, changedCode } = useHub();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +83,7 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
 
   function jumpToReply() {
     composerRef.current?.scrollIntoView({ block: "start" });
-    composerRef.current?.querySelector("button")?.focus({ preventScroll: true });
+    composerRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
   }
 
   const load = useCallback(() => {
@@ -142,7 +141,7 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
             </button>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-3 p-8 text-sm text-ink-subtle" role={error ? "alert" : undefined}>
+        <div className={`flex flex-wrap items-center gap-3 p-8 text-sm text-ink-subtle ${error ? "" : "animate-[fade-in_200ms_ease-out_250ms_both]"}`} role={error ? "alert" : undefined}>
           {error ?? "Loading..."}
           {error && (
             <button className="btn-default" onClick={load}>
@@ -178,31 +177,25 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
 
   function closeAssignConfirm(): void {
     confirmAssign.current?.close();
-    setPendingAssigneeId(null);
   }
 
   const nextAssignee = pendingAssigneeId && users.find((user) => user.id === pendingAssigneeId.value);
   const assignAction = !pendingAssigneeId ? "" : pendingAssigneeId.value === null ? "Unassign" : pendingAssigneeId.value === me.id ? "Take ticket" : "Reassign";
 
-  const statusControls = (
-    <div className="flex flex-wrap items-center gap-2">
-      <StatusButton status={ticket.status} disabled={saving} onChange={(nextStatus) => patch({ status: nextStatus })} />
+  const isReplied = isReporterWaiting({ last_public_actor: ticket.lastPublicActor, status: ticket.status });
+  const canDelete = Boolean(me.perms?.includes("delete_tickets"));
+  const askDelete = (): void => confirmDelete.current?.showModal();
+
+  const marks = (
+    <div className="flex min-h-7 flex-wrap items-center gap-2">
+      <AgeChip createdAt={ticket.createdAt} />
+      {isReplied && <RepliedMark />}
       {canPickUp && (
-        <button className="btn-primary px-3.5" disabled={saving} onClick={() => patch({}, "/pickup")}>
+        <button className="btn-primary ml-auto px-3.5" disabled={saving} onClick={() => patch({}, "/pickup")}>
           <UserPlus className="h-4 w-4" /> Pick up
         </button>
       )}
     </div>
-  );
-
-  const deleteButton = me.perms?.includes("delete_tickets") && (
-    <button
-      className="btn bg-loz-red px-3 text-loz-red-ink transition-colors duration-150 hover:brightness-95"
-      disabled={saving}
-      onClick={() => confirmDelete.current?.showModal()}
-    >
-      <Trash2 className="h-4 w-4" /> Delete
-    </button>
   );
 
   const deleteDialog = (
@@ -259,190 +252,72 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
     </dialog>
   );
 
-  const overview = (
-      <Section title="Overview" icon={Users} tone="blue">
-        <div className="space-y-3">
-          <div className="flex items-start gap-3 rounded-lg bg-surface/80 p-3">
-            <Avatar name={assignee?.name} size={32} />
-            <div className="min-w-0 flex-1">
-              <FieldLabel>Assignee</FieldLabel>
-              <AssigneeField value={ticket.assigneeId} people={users} disabled={saving} onPick={requestAssign} />
-              {/* Pick up already assigns you (and moves Open to On Going), so only one of them shows. */}
-              {ticket.assigneeId !== me.id && !canPickUp && (
-                <button
-                  className="tap inline-flex items-center text-xs font-medium text-primary hover:underline disabled:opacity-50"
-                  disabled={saving}
-                  onClick={() => requestAssign(me.id)}
-                >
-                  Assign to me
-                </button>
-              )}
-            </div>
-          </div>
-          <div className="flex items-start gap-3 rounded-lg bg-surface/80 p-3">
-            <Avatar name={ticket.reporterName} size={32} />
-            <div className="min-w-0 flex-1">
-              <FieldLabel>Reporter</FieldLabel>
-              <div className="truncate text-sm font-semibold text-ink">{ticket.reporterName}</div>
-              {ticket.reporterDepartment && <div className="text-xs text-ink-subtle">{ticket.reporterDepartment}</div>}
-              {(ticket.reporterPhone || ticket.reporterEmail) && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {ticket.reporterPhone && (
-                    <a
-                      className="tap inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-xs font-medium text-primary hover:border-primary/50"
-                      href={`https://wa.me/${ticket.reporterPhone.replace(/\D/g, "").replace(/^0/, "60")}`}
-                      title="Open in WhatsApp"
-                      aria-label={`WhatsApp ${ticket.reporterPhone}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <Phone className="h-3 w-3" /> {ticket.reporterPhone}
-                    </a>
-                  )}
-                  {ticket.reporterEmail && (
-                    <a
-                      className="tap inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-xs font-medium text-primary hover:border-primary/50"
-                      href={`mailto:${ticket.reporterEmail}`}
-                    >
-                      <Mail className="h-3 w-3 shrink-0" /> <span className="break-all">{ticket.reporterEmail}</span>
-                    </a>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-x-6 gap-y-3 pt-1">
-          <div>
-            <FieldLabel>Priority</FieldLabel>
-            <ChoiceGroup
-              label="Priority"
-              value={ticket.priority}
-              disabled={saving}
-              onPick={(priority) => patch({ priority })}
-              choices={PRIORITIES.map((priority) => ({
-                value: priority,
-                label: PRIORITY_LABEL[priority],
-                mark: <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${PRIORITY_DOT_STYLE[priority]}`} />,
-              }))}
-            />
-          </div>
-          <div>
-            <FieldLabel>Type</FieldLabel>
-            <ChoiceGroup
-              label="Type"
-              value={ticket.type}
-              disabled={saving}
-              onPick={(type) => patch({ type })}
-              choices={TYPES.map((type) => ({ value: type, label: TYPE_LABEL[type], mark: <TypeIcon type={type} /> }))}
-            />
-          </div>
-          </div>
-        </div>
-      </Section>
-  );
-
   const properties = (
-      <Section title="Properties" icon={Tag} tone="purple">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="min-w-0">
-            <FieldLabel>System</FieldLabel>
-            <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-              <span className={`inline-flex h-5 items-center rounded border px-1.5 font-docno text-micro ${systemTagStyle(ticket.systemCode)}`}>{ticket.systemCode}</span>
-              <span className="truncate">{ticket.system_name}</span>
-            </div>
-          </div>
-          <div className="min-w-0">
-            <FieldLabel>Module</FieldLabel>
-            <ModuleField key={ticket.module ?? ""} value={ticket.module} options={detail.modules ?? []} disabled={saving} onSave={(module) => patch({ module })} />
-          </div>
-          {ticket.pageUrl && (
-            <div className="min-w-0 sm:col-span-2">
-              <FieldLabel>Page</FieldLabel>
-              <a className="break-all text-sm text-primary hover:underline" href={ticket.pageUrl} target="_blank" rel="noreferrer">
-                {ticket.pageUrl}
-                <ExternalLink className="ml-1 inline h-3 w-3 align-[-1px]" />
-              </a>
-            </div>
-          )}
-          {ticket.legacyCode && (
-            <div className="min-w-0">
-              <FieldLabel>Sheet ID</FieldLabel>
-              <div className="font-docno text-sm text-ink">{ticket.legacyCode}</div>
-            </div>
-          )}
-        </div>
-      </Section>
-  );
-
-  const timeline = (
-      <Section title="Timeline" icon={CalendarClock} tone="green">
-        <Timeline
-          entries={[
-            // Tickets from before occurred_at defaulted to submission time fall back to it here too.
-            { label: "Occurred", at: ticket.occurredAt ?? ticket.createdAt, dot: STATUS_DOT_STYLE.open },
-            { label: "Picked up", at: ticket.pickedUpAt, dot: STATUS_DOT_STYLE.in_progress },
-            { label: "Done", at: ticket.resolvedAt, dot: STATUS_DOT_STYLE.resolved },
-            { label: "Closed", at: ticket.closedAt, dot: STATUS_DOT_STYLE.closed },
-            { label: "Last updated", at: ticket.updatedAt, dot: "bg-primary" },
-          ]}
-        />
-        <Link to={`/audit?entity=ticket&id=${encodeURIComponent(ticket.code)}`} className="tap mt-3 inline-flex min-h-10 items-center text-meta font-semibold text-primary-ink underline underline-offset-2">
-          Audit trail: who changed what
-        </Link>
-      </Section>
+    <TicketProperties
+      ticket={ticket}
+      people={users}
+      disabled={saving}
+      isPaired={variant === "panel"}
+      // Pick up already assigns you (and moves Open to On Going), so only one of them shows.
+      canAssignToMe={ticket.assigneeId !== me.id && !canPickUp}
+      onAssign={requestAssign}
+      onAssignToMe={() => requestAssign(me.id)}
+      onChange={patch}
+    />
   );
 
   const description = (
-      <Section title="Description" icon={FileText} tone="yellow">
-        <div className="whitespace-pre-wrap break-words text-sm leading-6">{ticket.description || <span className="text-ink-subtlest">No description</span>}</div>
-        {created && created.attachments.length > 0 && (
-          <div className="mt-4 border-t border-loz-yellow-ink/20 pt-3">
-            <FieldLabel>Attachments ({created.attachments.length})</FieldLabel>
-            <Attachments items={created.attachments} />
-          </div>
-        )}
-      </Section>
+    <>
+      <div className="whitespace-pre-wrap break-words text-body-lg leading-[1.6] text-ink">{ticket.description || <span className="text-ink-subtlest">No description</span>}</div>
+      {created && <Attachments items={created.attachments} />}
+    </>
+  );
+
+  const reportTitle = ticket.sourceKind === "mcp_error" ? "MCP error report" : "System report";
+  const dates = (
+    <>
+      <TicketDates ticket={ticket} />
+      <Link to={`/audit?entity=ticket&id=${encodeURIComponent(ticket.code)}`} className="tap mt-3 inline-flex items-center text-meta font-semibold text-primary hover:underline">
+        Audit trail: who changed what
+      </Link>
+    </>
   );
 
   const composer = <Composer code={code} status={ticket.status} onDone={refresh} />;
 
-  const activity = (composerSlot: ReactNode): JSX.Element => (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="section-title">Activity</div>
-        <div role="group" aria-label="Show activity" className="inline-flex gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5 text-meta">
+  const activity = (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-body font-bold text-ink">Activity</h2>
+        <div role="group" aria-label="Show activity" className="inline-flex gap-0.5 rounded-[9px] border border-line bg-surface p-[3px] text-meta">
           {(["all", "comments", "history"] as const).map((tabName) => (
             <button
               key={tabName}
               aria-pressed={tab === tabName}
               onClick={() => setTab(tabName)}
-              className={`tap rounded-md px-2.5 py-1 font-semibold ${tab === tabName ? "bg-surface text-ink shadow-stone" : "text-ink-subtle hover:text-ink"}`}
+              className={`tap min-h-7 rounded-md px-2.5 font-semibold ${tab === tabName ? "bg-primary-soft text-primary" : "text-ink-subtle hover:text-ink"}`}
             >
               {tabName === "all" ? "All" : tabName === "comments" ? "Comments" : "History"}
             </button>
           ))}
         </div>
       </div>
-      <div className="space-y-5">
-        {composerSlot}
+      <div className="mt-3 space-y-3">
         {visibleEvents.map((event) => (
           <ActivityItem key={event.id} code={code} e={event} onChanged={refresh} />
         ))}
+        {visibleEvents.length === 0 && <p className="text-body text-ink-subtle">No comments yet.</p>}
       </div>
-    </div>
+    </>
   );
 
   const codeChip = (
-    <div className="flex min-w-0 items-center gap-2 text-sm text-ink-subtle">
-      <TypeIcon type={ticket.type} />
-      <Link
-        to={`/tickets/${ticket.code}`}
-        title={ticket.system_name}
-        className={`inline-flex h-6 shrink-0 items-center rounded border px-2 font-docno text-meta font-semibold hover:underline ${systemTagStyle(ticket.systemCode)}`}
-      >
+    <div className="flex min-w-0 items-center gap-2">
+      <TypeIcon type={ticket.type} size={18} />
+      <Link to={`/tickets/${ticket.code}`} className="tap inline-flex items-center whitespace-nowrap font-docno text-meta font-semibold text-accent hover:underline">
         {ticket.code}
       </Link>
-      <span className="truncate text-xs">{ticket.system_name}</span>
+      <span className="truncate text-meta text-ink-subtlest">{ticket.system_name}</span>
     </div>
   );
 
@@ -454,40 +329,46 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
 
   if (variant === "panel") {
     return (
-      <div className="flex h-full min-h-0 flex-col">
-        <header className="shrink-0 space-y-3 border-b border-line px-4 pb-4 pt-3 sm:px-6">
+      <div className="flex h-full min-h-0 animate-[fade-in_180ms_ease-out] flex-col motion-reduce:animate-none">
+        <header className="shrink-0 border-b border-line px-4 pb-3.5 pt-2.5">
           <div className="flex items-center gap-2">
             {codeChip}
-            <div className="ml-auto flex shrink-0 items-center gap-1">
-              <button className="btn-default px-3" onClick={jumpToReply}>
-                <MessageSquare className="h-4 w-4" /> Reply
-              </button>
-              <Link to={`/tickets/${ticket.code}`} className="btn-subtle px-2" title="Open full page" aria-label="Open full page">
+            <div className="ml-auto flex shrink-0 items-center">
+              {onStep && (
+                <>
+                  <button className={ICON_BUTTON} title="Previous ticket" aria-label="Previous ticket" onClick={() => onStep(-1)}>
+                    <ChevronUp className="h-4 w-4" />
+                  </button>
+                  <button className={ICON_BUTTON} title="Next ticket" aria-label="Next ticket" onClick={() => onStep(1)}>
+                    <ChevronDown className="h-4 w-4" />
+                  </button>
+                </>
+              )}
+              <Link to={`/tickets/${ticket.code}`} className={ICON_BUTTON} title="Open full page" aria-label="Open full page">
                 <Maximize2 className="h-4 w-4" />
               </Link>
-              <button className="btn-subtle px-2" title="Close" aria-label="Close" onClick={onClose}>
+              {canDelete && <MoreMenu disabled={saving} onDelete={askDelete} />}
+              <button className={ICON_BUTTON} title="Close" aria-label="Close" onClick={onClose}>
                 <X className="h-4 w-4" />
               </button>
             </div>
           </div>
-          <h1 className="break-words text-heading font-extrabold leading-snug tracking-tight text-ink">{ticket.title}</h1>
-          <div className="flex flex-wrap items-center gap-2">
-            {statusControls}
-            <span className="ml-auto">{deleteButton}</span>
-          </div>
+          <h1 className="mb-1.5 mt-2 break-words text-heading font-bold leading-[1.35] text-ink">{ticket.title}</h1>
+          {marks}
         </header>
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-5 pt-2 [scrollbar-color:rgb(var(--line))_transparent] [scrollbar-width:thin]">
           {errorBanner}
-          {overview}
-          {description}
           {properties}
-          {timeline}
-          {activity(
-            <div ref={composerRef} className="scroll-mt-4">
-              {composer}
-            </div>,
+          <SheetSection title="Description">{description}</SheetSection>
+          {ticket.meta && (
+            <SheetSection title={reportTitle}>
+              <McpErrorReport meta={ticket.meta} />
+            </SheetSection>
           )}
+          <SheetSection title="Dates">{dates}</SheetSection>
+          <section className="mt-4 border-t border-line-subtle pt-3">{activity}</section>
         </div>
+        <div className="shrink-0 border-t border-line bg-surface px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5">{composer}</div>
         {deleteDialog}
         {assignDialog}
       </div>
@@ -495,7 +376,7 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
   }
 
   return (
-    <div>
+    <div className="ticket-tones">
       <div className="mb-5 flex flex-wrap items-center gap-2 border-b border-line pb-4">
         <Link to="/tickets" className="tap inline-flex items-center gap-1 text-body font-medium text-primary transition-colors duration-150 hover:underline">
           <ChevronLeft className="h-4 w-4" /> All tickets
@@ -505,30 +386,42 @@ export default function IssueView({ code, variant, onClose }: { code: string; va
           <button className="btn-default px-3 transition-colors duration-150" onClick={jumpToReply}>
             <MessageSquare className="h-4 w-4" /> Reply
           </button>
-          {deleteButton}
+          {canDelete && <MoreMenu disabled={saving} onDelete={askDelete} />}
         </div>
       </div>
 
       <div className="mb-6 max-w-4xl space-y-2">
         {codeChip}
-        <h1 className="break-words text-display-lg font-extrabold leading-tight tracking-tight text-ink sm:text-display-lg">{ticket.title}</h1>
+        <h1 className="break-words text-display font-bold leading-tight text-ink">{ticket.title}</h1>
+        {marks}
       </div>
       {errorBanner && <div className="mb-4 max-w-4xl">{errorBanner}</div>}
 
-      <div className="flex flex-col gap-8 xl:flex-row xl:items-start">
-        <main className="min-w-0 flex-1 space-y-6 xl:max-w-4xl">
-          {description}
-          {activity(
-            <div ref={composerRef} className="scroll-mt-4">
-              {composer}
-            </div>,
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
+        <main className="min-w-0 flex-1 space-y-4 xl:max-w-4xl">
+          <section className="card p-4">
+            <h2 className="mb-1.5 text-body font-bold text-ink">Description</h2>
+            {description}
+          </section>
+          {ticket.meta && (
+            <section className="card p-4">
+              <h2 className="mb-1.5 text-body font-bold text-ink">{reportTitle}</h2>
+              <McpErrorReport meta={ticket.meta} />
+            </section>
           )}
+          <section className="card p-4">
+            <div ref={composerRef} className="mb-4 scroll-mt-4 border-b border-line-subtle pb-4">
+              {composer}
+            </div>
+            {activity}
+          </section>
         </main>
-        <aside className="space-y-6 xl:sticky xl:top-6 xl:w-96 xl:shrink-0">
-          {statusControls}
-          {overview}
-          {properties}
-          {timeline}
+        <aside className="space-y-4 xl:sticky xl:top-6 xl:w-96 xl:shrink-0">
+          <section className="card px-4 py-2">{properties}</section>
+          <section className="card p-4">
+            <h2 className="mb-2 text-body font-bold text-ink">Dates</h2>
+            {dates}
+          </section>
         </aside>
       </div>
       {deleteDialog}

@@ -1,6 +1,6 @@
 import { Bookmark, Bug, ChevronDown, ChevronUp, Equal } from "lucide-react";
 import type { Priority, Status, TicketType } from "../api/client";
-import { PRIORITY_DOT_STYLE, PRIORITY_LABEL, STATUS_LABEL, STATUS_STYLE, TYPE_LABEL, systemTagStyle } from "../lib/labels";
+import { PRIORITY_LABEL, STATUS_LABEL, STATUS_STYLE, TYPE_LABEL, systemTagStyle } from "../lib/labels";
 
 export function Lozenge({ status }: { status: Status }) {
   return (
@@ -36,15 +36,6 @@ export function PriorityIcon({ priority }: { priority: Priority }) {
   return (
     <span title={PRIORITY_LABEL[priority]}>
       <Icon className={`h-4 w-4 shrink-0 ${cls}`} strokeWidth={2.75} />
-    </span>
-  );
-}
-
-export function PriorityPill({ priority }: { priority: Priority }): JSX.Element {
-  return (
-    <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-line bg-surface px-2 text-label font-semibold text-ink">
-      <span aria-hidden className={`h-2 w-2 rounded-full ${PRIORITY_DOT_STYLE[priority]}`} />
-      {PRIORITY_LABEL[priority]}
     </span>
   );
 }

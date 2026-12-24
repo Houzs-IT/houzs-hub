@@ -1,4 +1,4 @@
-import { Activity, BarChart3, Bell, Bot, CalendarDays, ChevronDown, CreditCard, FileBarChart, History, KanbanSquare, List, Menu, Plug, Plus, ShieldCheck, UserCheck, Users, X } from "lucide-react";
+import { Activity, BarChart3, Bell, Bot, CalendarDays, ChevronDown, CreditCard, FileBarChart, History, KanbanSquare, List, Menu, Plug, Plus, Search, ShieldCheck, UserCheck, Users, X } from "lucide-react";
 import { useMeetingsUnread } from "../pages/meetings/kit";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -16,6 +16,7 @@ import { HubContext, type HubContextValue, type Stats } from "./hub-context";
 import NewTicketDialog from "./NewTicketDialog";
 import NewTicketToasts from "./NewTicketToasts";
 import { NotificationBell } from "./Notifications";
+import SearchPalette from "./SearchPalette";
 import ProfileMenu from "./layout/ProfileMenu";
 import TeamActivity from "./layout/TeamActivity";
 
@@ -23,6 +24,7 @@ const IT_PATH = /^\/($|tickets|board|queue|notifications|reports)/;
 // Pixels, not "-100%": Motion drag cannot turn a percent x into pixels before it has measured the layout, so the drawer froze under the finger.
 const CLOSED_SIDEBAR_X_PX = -340;
 const PHONE_SIDEBAR_WIDTH_PX = 288;
+const SEARCH_SHORTCUT = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘ K" : "Ctrl K";
 
 export { pageLabel } from "./layout/page-label";
 
@@ -112,7 +114,20 @@ export default function Layout() {
   useEffect(() => {
     if (!isMenuOpen && sidebarRef.current?.contains(document.activeElement)) openMenuButtonRef.current?.focus();
   }, [isMenuOpen]);
-  const [isCreatingTicket, setIsCreatingTicket] = useState(false);
+  const [newTicketTitle, setNewTicketTitle] = useState<string | null>(null);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const isReady = base !== null;
+  useEffect(() => {
+    if (!isReady) return;
+    function toggleSearch(event: KeyboardEvent): void {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      // Another open window, such as New ticket, keeps what is typed in it.
+      setIsSearchOpen((wasOpen) => !wasOpen && !document.querySelector("dialog[open], [aria-modal=true]"));
+    }
+    document.addEventListener("keydown", toggleSearch);
+    return () => document.removeEventListener("keydown", toggleSearch);
+  }, [isReady]);
   const navigate = useNavigate();
   const [itOpen, toggleIt] = useSectionOpen("sidebar.it");
   const [financeOpen, toggleFinance] = useSectionOpen("sidebar.finance");
@@ -203,9 +218,8 @@ export default function Layout() {
   const viewedSystemCode = new URLSearchParams(search).get("system");
   const defaultSystemCode = activeSystems.find((system) => system.code === viewedSystemCode)?.code ?? activeSystems[0]?.code;
 
-  function openCreatedTicket(code: string): void {
-    setIsCreatingTicket(false);
-    // On the List, Board or My queue the new ticket opens beside the current view; elsewhere the List opens.
+  function openTicketPanel(code: string): void {
+    // On the List, Board or My queue the ticket opens over the current view; elsewhere the List opens.
     const isTicketView = ["/tickets", "/board", "/queue"].includes(pathname);
     const query = new URLSearchParams(isTicketView ? search : "");
     query.set("selected", code);
@@ -280,7 +294,7 @@ export default function Layout() {
                     type="button"
                     onClick={() => {
                       setIsMenuOpen(false);
-                      setIsCreatingTicket(true);
+                      setNewTicketTitle("");
                     }}
                     className="tap flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-left text-body text-sidebar-ink-muted max-lg:h-11 max-lg:text-body-lg transition-colors hover:bg-[var(--sidebar-hover)] hover:text-sidebar-ink"
                   >
@@ -351,6 +365,17 @@ export default function Layout() {
               <Menu className="h-5 w-5" />
             </button>
             <span className="text-body-lg font-bold text-ink lg:hidden">Houzs Hub</span>
+            <button
+              type="button"
+              onClick={() => setIsSearchOpen(true)}
+              aria-label="Search anything"
+              aria-keyshortcuts="Control+K Meta+K"
+              className="tap flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-md border border-line bg-surface text-body text-ink-subtle hover:border-line-strong sm:h-9 sm:w-80 sm:min-w-0 sm:shrink sm:justify-start sm:pl-3 sm:pr-2"
+            >
+              <Search aria-hidden className="h-4 w-4 shrink-0" />
+              <span className="truncate max-sm:hidden">Search anything</span>
+              <kbd className="ml-auto whitespace-nowrap rounded border border-line bg-surface-2 px-1.5 font-sans text-meta font-semibold max-sm:hidden">{SEARCH_SHORTCUT}</kbd>
+            </button>
             <div className="flex-1" />
             <TeamActivity teammates={online} canManage={can("users", "roles")} />
             {hasNotifications && (
@@ -388,12 +413,24 @@ export default function Layout() {
       </div>
       <HighlightFromUrl />
       {hasNotifications && <NewTicketToasts />}
-      {isCreatingTicket && defaultSystemCode && (
+      {isSearchOpen && (
+        <SearchPalette
+          canCreateTicket={can("it") && defaultSystemCode !== undefined}
+          onOpenTicket={openTicketPanel}
+          onNewTicket={setNewTicketTitle}
+          onClose={() => setIsSearchOpen(false)}
+        />
+      )}
+      {newTicketTitle !== null && defaultSystemCode && (
         <NewTicketDialog
           systems={activeSystems}
           defaultSystemCode={defaultSystemCode}
-          onCreated={openCreatedTicket}
-          onClose={() => setIsCreatingTicket(false)}
+          defaultTitle={newTicketTitle}
+          onCreated={(code) => {
+            setNewTicketTitle(null);
+            openTicketPanel(code);
+          }}
+          onClose={() => setNewTicketTitle(null)}
         />
       )}
     </HubContext.Provider>

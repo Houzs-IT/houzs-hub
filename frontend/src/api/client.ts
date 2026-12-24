@@ -193,6 +193,7 @@ export type TicketRow = {
   last_public_actor: "reporter" | "developer" | "system";
   created_at: string;
   updated_at: string;
+  snippet?: string | null;
 };
 
 export type Notification = {
@@ -221,7 +222,7 @@ export type Attachment = { id: number; event_id: number; filename: string; mime:
 
 export type TicketEvent = {
   id: number;
-  kind: "created" | "comment" | "status" | "assign" | "priority" | "type" | "module";
+  kind: "created" | "comment" | "status" | "assign" | "priority" | "type" | "module" | "edit";
   visibility: "public" | "internal";
   authorKind: "reporter" | "developer" | "system";
   authorName: string;
@@ -233,6 +234,9 @@ export type TicketEvent = {
   editedAt: string | null;
   attachments: Attachment[];
 };
+
+// A calling system's structured report, e.g. an AI connector wrong-answer report. Seen by IT only.
+export type TicketMeta = Record<string, unknown>;
 
 export type TicketFull = {
   id: number;
@@ -255,6 +259,8 @@ export type TicketFull = {
   module: string | null;
   userAgent: string | null;
   appVersion: string | null;
+  meta: TicketMeta | null;
+  sourceKind: string | null;
   assigneeId: number | null;
   pickedUpAt: string | null;
   resolvedAt: string | null;

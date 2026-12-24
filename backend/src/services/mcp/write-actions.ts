@@ -22,8 +22,12 @@ import {
   switchRefusal,
   isDeleteEntry,
   keepChildren,
+  missingWholeRecordFields,
+  readFieldAt,
+  describeReach,
   CHILD_LISTS,
   neverDeleteRefusal,
+  neverRolesRefusal,
   NEVER_DELETE_REASON,
   WRITE_CATALOG,
   WRITE_MODULES,
@@ -32,6 +36,7 @@ import {
   type Tier,
   type WriteSwitches,
 } from "./write-catalog.ts";
+import { own, readCardValue, renderCardText, renderSentence, say, showValue, type CardRow, type Sentence } from "./card-text.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
 // A high-risk proposal waits this long for the person's Approve in the hub, then lapses and never runs.
@@ -389,12 +394,6 @@ export function readRefusal(reply: Reply, what: string): string {
 // Columns that change on every touch (a view, the Board order) and say nothing about the record itself.
 const NOISE = new Set(["updatedAt", "updated_at", "updatedBy", "updated_by", "lastSeenAt", "viewingPage", "reporterSeenAt", "lastPublicActivityAt", "lastPublicActor", "boardRank", "attachments", "emails"]);
 
-const display = (fieldValue: unknown): string => {
-  if (fieldValue === undefined) return "(none)";
-  if (fieldValue === null || fieldValue === "") return "(empty)";
-  return typeof fieldValue === "string" ? fieldValue : JSON.stringify(fieldValue);
-};
-
 const BINARY = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/;
 
 // Why a value cannot be shown whole, or null. Nothing in a summary or on the approval screen is ever cut short.
@@ -405,7 +404,10 @@ function unshowable(key: string, fieldValue: unknown): string | null {
   if (shown.length > MAX_SHOWN_VALUE) return `${key} is ${shown.length} characters, more than the ${MAX_SHOWN_VALUE} that can be shown whole for confirmation. Make this change in the hub instead.`;
   return null;
 }
-const isSameValue = (left: unknown, right: unknown) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+// A record keeps a switch as 0 / 1 while the body sends true / false, and those mean the same thing.
+const asComparable = (fieldValue: unknown): unknown => (fieldValue === true ? 1 : fieldValue === false ? 0 : (fieldValue ?? null));
+const isSameValue = (left: unknown, right: unknown) => JSON.stringify(asComparable(left)) === JSON.stringify(asComparable(right));
+
 
 type Target = { params: Record<string, string>; label: string };
 
@@ -425,6 +427,19 @@ function parseTarget(entry: CatalogEntry, raw: unknown): Target | { error: strin
 }
 
 const entityLabel = (entry: CatalogEntry): string => entry.entity.replace(/_/g, " ");
+
+// The ids that find the record, as the card says them: a path with none has nothing to name, and a path part
+// that picks what to do (start or end) is no part of the record's name.
+const recordIds = (entry: CatalogEntry, params: Readonly<Record<string, string>>): string =>
+  paramNames(entry.path)
+    .filter((name) => !entry.params || !(name in entry.params))
+    .map((name) => params[name])
+    .filter(Boolean)
+    .join("/");
+
+// An id of plain characters reads as the hub's own word; any other is shown as typed.
+const showIds = (ids: string) => (/^[\w./-]+$/.test(ids) ? own(ids) : ids);
+const nameTarget = (entry: CatalogEntry, ids: string, record: UnknownRecord | null): Sentence => (ids ? say`${own(entityLabel(entry))} ${showIds(ids)}${recordName(record, ids)}` : say`${own(entityLabel(entry))}`);
 const nowMsOf = (deps: ActionDeps): number => deps.now?.() ?? Date.now();
 const storableTier = (entry: CatalogEntry): "high" | "normal" => (entry.tier === "high" ? "high" : "normal");
 
@@ -447,18 +462,20 @@ async function readRecord(deps: ActionDeps, entry: CatalogEntry, target: Target)
 const readBodyFieldName = (entry: CatalogEntry, key: string): string => entry.body?.[key]?.field ?? key;
 
 // What the stale check compares: the fields being changed plus the entry's watch list; a delete with no watch list compares the record.
+// A create only ever compares the record's own fields its body touches (a comment's status), never the whole row.
 function seenFields(entry: CatalogEntry, record: UnknownRecord, body: UnknownRecord): UnknownRecord {
-  const fields = new Set<string>([...Object.keys(body).map((key) => readBodyFieldName(entry, key)), ...(entry.read?.watch ?? [])]);
-  if (fields.size === 0 || (entry.kind === "delete" && !entry.read?.watch)) for (const key of Object.keys(record)) if (!NOISE.has(key)) fields.add(key);
-  return Object.fromEntries([...fields].filter((key) => key in record).map((key) => [key, record[key]]));
+  const fields = new Set<string>([...Object.keys(body).map((key) => readBodyFieldName(entry, key)), ...(entry.kind === "create" ? [] : (entry.read?.watch ?? []))]);
+  if (entry.kind !== "create" && (fields.size === 0 || (entry.kind === "delete" && !entry.read?.watch))) for (const key of Object.keys(record)) if (!NOISE.has(key)) fields.add(key);
+  return Object.fromEntries([...fields].filter((key) => readFieldAt(record, key) !== undefined).map((key) => [key, readFieldAt(record, key)]));
 }
 
 const RECORD_NAME_FIELDS = ["code", "title", "name", "nickname", "vendor", "username", "invoiceNo", "body"];
-const recordName = (record: UnknownRecord | null): string => {
-  if (!record) return "";
-  const key = RECORD_NAME_FIELDS.find((name) => typeof record[name] === "string" && record[name]);
+// What to call the record beside its id, skipping a name that only repeats the id the card already shows.
+const recordName = (record: UnknownRecord | null, label: string): Sentence => {
+  if (!record) return say``;
+  const key = RECORD_NAME_FIELDS.find((name) => typeof record[name] === "string" && record[name] && asText(record[name]) !== label);
   // A long name is left out rather than cut; the values below are always whole.
-  return key && asText(record[key]).length <= 200 ? ` "${asText(record[key])}"` : "";
+  return key && asText(record[key]).length <= 200 ? say` ${asText(record[key])}` : say``;
 };
 
 // The child rows on file for an entry in CHILD_LISTS (invoice lines are a separate list in the billing read).
@@ -471,11 +488,19 @@ async function childrenOnFile(deps: ActionDeps, entry: CatalogEntry, params: Rec
   return asRecordList(asRecord(reply.body).invoiceLines).filter((line) => asText(line.invoiceId) === params.id);
 }
 
+// The invoice's lines come back in the billing reply's own invoiceLines list, so they are hung on the record
+// the card reads from: without this a line change would show as "lines: (none)".
+function hangChildren(entry: CatalogEntry, record: UnknownRecord | null, onFile: readonly unknown[] | null): UnknownRecord | null {
+  const spec = CHILD_LISTS[entry.id];
+  if (!record || !spec || !onFile || Array.isArray(record[spec.field])) return record;
+  return { ...record, [spec.field]: [...onFile] };
+}
+
 export type ProposeOutcome =
   | { ok: true; confirmationId: string; action: string; tier: Tier; target: string; summary: string; before: UnknownRecord | null; after: UnknownRecord | "deleted"; warnings: string[]; expiresInMinutes: number; approval: "chat" | "in_app" }
   | { ok: false; text: string; status: number; target: string };
 
-type ProposeExtras = { lines?: string[]; warnings?: string[] };
+type ProposeExtras = { lines?: Sentence[]; warnings?: Sentence[] };
 
 // Generic, catalog-driven; writes NO business data (only the proposal row, which lapses after ACTION_TTL_MS).
 export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarget: unknown, changes: unknown, extras: ProposeExtras = {}): Promise<ProposeOutcome> {
@@ -495,56 +520,87 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   if (!path) return refuse(`That target is not a valid ${paramNames(entry.path).join(" / ")} for ${entry.id}.`, 400, targetName);
   const neverDelete = neverDeleteRefusal(entry.method, path, checked.body);
   if (neverDelete) return refuse(neverDelete, 403, targetName);
+  const neverRoles = neverRolesRefusal(path, checked.body);
+  if (neverRoles) return refuse(neverRoles, 403, targetName);
 
   const beforeRead = await readRecord(deps, entry, target);
   if (!beforeRead.ok) return refuse(beforeRead.text, beforeRead.status, targetName);
-  const record = beforeRead.record;
-  const kept = keepChildren(entry.id, checked.body, await childrenOnFile(deps, entry, target.params, record));
+  let record = beforeRead.record;
+  const onFile = await childrenOnFile(deps, entry, target.params, record);
+  const kept = keepChildren(entry.id, checked.body, onFile);
   if (!kept.ok) return refuse(kept.refusal, 403, targetName);
+  record = hangChildren(entry, record, onFile);
   const body = kept.body;
-  const lines: string[] = [];
+  const missingFields = missingWholeRecordFields(entry, body, record);
+  if (missingFields) return refuse(missingFields, 400, targetName);
+  const reach = describeReach(entry, target.params, body, record);
+  const targetWords = nameTarget(entry, recordIds(entry, target.params), record);
+  const rows: CardRow[] = reach.lines.map((note) => ({ note }));
   let before: UnknownRecord | null = null;
   let after: UnknownRecord | "deleted";
   if (entry.kind === "delete") {
     // What is deleted is the whole record; a field too long to show is named with its length (it is not a value being set).
-    before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, previousValue]) => [key, unshowable(key, previousValue) ? `(${display(previousValue).length} characters, deleted with the record)` : previousValue])) : null;
+    before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, previousValue]) => [key, unshowable(key, previousValue) ? `(${showValue(previousValue).length} characters, deleted with the record)` : previousValue])) : null;
     after = "deleted";
-    lines.push(`Delete ${entityLabel(entry)} ${target.label}${recordName(record)}: it will be gone for good.`);
+    rows.push({ note: say`Delete ${targetWords}: it will be gone for good.` });
   } else if (entry.kind === "create") {
     after = body;
-    for (const [key, fieldValue] of Object.entries(body)) lines.push(`${key}: (none) → ${display(fieldValue)}`);
+    // A new row can still move a field of the record it hangs on (a comment that resolves its ticket): that field's real before is shown.
+    for (const [key, fieldValue] of Object.entries(body)) {
+      const previousValue = readFieldAt(record, readBodyFieldName(entry, key));
+      if (previousValue === undefined) {
+        rows.push({ label: key, before: readCardValue(undefined), after: readCardValue(fieldValue) });
+        continue;
+      }
+      before = { ...(before ?? {}), [key]: previousValue };
+      rows.push({ label: key, before: readCardValue(previousValue), after: readCardValue(fieldValue) });
+    }
   } else {
     before = {};
     after = {};
+    const shownFields = new Set<string>();
     for (const [key, fieldValue] of Object.entries(body)) {
-      const previousValue = record ? record[readBodyFieldName(entry, key)] : undefined;
+      const field = readBodyFieldName(entry, key);
+      const previousValue = record ? readFieldAt(record, field) : undefined;
       if (record && isSameValue(previousValue, fieldValue)) continue;
+      shownFields.add(field);
       before[key] = previousValue ?? null;
       after[key] = fieldValue;
-      lines.push(`${key}: ${record ? display(previousValue) : "(not readable before)"} → ${display(fieldValue)}`);
+      rows.push({ label: key, before: record ? readCardValue(previousValue) : { blank: "not readable before" }, after: readCardValue(fieldValue) });
     }
-    if (entry.kind === "update" && Object.keys(body).length && !lines.length) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
-    if (entry.kind === "action") lines.unshift(`${(entry.verb ?? entry.id).replace(/^./, (first) => first.toUpperCase())} ${entityLabel(entry)} ${target.label}${recordName(record)}.`);
+    if (entry.kind === "update" && Object.keys(body).length && !shownFields.size) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
+    // An action's new values come from the route's own rule, so the card names the record as it stands for the person to judge it against.
+    if (entry.kind === "action" && record) {
+      for (const watched of entry.read?.watch ?? []) {
+        const nowValue = readFieldAt(record, watched);
+        if (nowValue !== undefined && !shownFields.has(watched)) rows.push({ label: watched, now: readCardValue(nowValue) });
+      }
+    }
+    if (entry.kind === "action") rows.unshift({ note: say`${own(reach.verb.replace(/^./, (first) => first.toUpperCase()))} ${targetWords}.` });
   }
   const shownValues: [string, unknown][] = [...Object.entries(body), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
   for (const [key, fieldValue] of shownValues) {
     const tooBig = unshowable(key, fieldValue);
     if (tooBig) return refuse(`Not proposed: ${tooBig}`, 400, targetName);
   }
-  const warnings = [...(extras.warnings ?? [])];
-  if (entry.openWorld) warnings.push("This sends something outside the hub (email or another service).");
+  const warnings: Sentence[] = [...(extras.warnings ?? []), ...reach.warnings];
+  if (entry.openWorld) warnings.push(say`This reaches a service outside the hub.`);
   if (entry.tier === "high") {
-    warnings.push(`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${APPROVAL_TTL_MS / 3_600_000} hours.`);
+    warnings.push(say`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${own(String(APPROVAL_TTL_MS / 3_600_000))} hours.`);
   }
-  const summary = [
-    `${entry.summary} As ${deps.userName}.`,
-    `Action: ${entry.id} (${entry.tier} risk). Target: ${entityLabel(entry)} ${target.label}${recordName(record)}.`,
-    ...(extras.lines ?? []),
-    ...lines,
-  ].join("\n");
+  const card: CardRow[] = [
+    { note: say`${own(entry.summary)} As ${deps.userName}.` },
+    { note: say`Action: ${own(entry.id)} (${own(entry.tier)} risk). Target: ${targetWords}.` },
+    ...(extras.lines ?? []).map((note) => ({ note })),
+    ...rows,
+  ];
+  const summary = renderCardText(card);
 
   const confirmationId = newActionId();
   const now = nowMsOf(deps);
+  // What the record looked like, to refuse the write if someone else moved any of it before the person said yes.
+  const seenNow = record ? seenFields(entry, record, body) : null;
+  const seen = seenNow && Object.keys(seenNow).length ? seenNow : null;
   await deps.store.create({
     id: confirmationId,
     tokenId: deps.tokenId,
@@ -552,11 +608,11 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     kind: entry.id,
     tier: storableTier(entry),
     // before / after ride along whole, for the approval screen.
-    payload: { path, params: target.params, label: target.label, body, before, after, ...(record && entry.kind !== "create" ? { seen: seenFields(entry, record, body) } : {}) },
+    payload: { cardFormat: CARD_FORMAT, card, warnings, path, params: target.params, label: target.label, body, before, after, ...(seen ? { seen } : {}) },
     summary,
     expiresAt: new Date(now + ACTION_TTL_MS).toISOString(),
   });
-  return { ok: true, confirmationId, action: entry.id, tier: entry.tier, target: targetName, summary, before, after, warnings, expiresInMinutes: ACTION_TTL_MS / 60_000, approval: entry.tier === "high" ? "in_app" : "chat" };
+  return { ok: true, confirmationId, action: entry.id, tier: entry.tier, target: targetName, summary, before, after, warnings: warnings.map(renderSentence), expiresInMinutes: ACTION_TTL_MS / 60_000, approval: entry.tier === "high" ? "in_app" : "chat" };
 }
 
 const SECRET_FIELD = /password|secret|token|api_?key/i;
@@ -573,14 +629,15 @@ export function redactDeep(node: unknown, depth = 0): unknown {
 
 export const redactedReply = (body: unknown): UnknownRecord => asRecord(redactDeep(asRecord(body)));
 
-function describeWrite(entry: CatalogEntry, label: string, reply: Reply): { ok: boolean; text: string } {
+function describeWrite(entry: CatalogEntry, entryParams: Readonly<Record<string, string>>, reply: Reply): { ok: boolean; text: string } {
+  const ids = recordIds(entry, entryParams);
   if (reply.status >= 200 && reply.status < 300) {
     const created = asRecord(reply.body);
     const createdName = asText(created.code ?? created.id ?? asRecord(created[entry.entity]).id);
-    return { ok: true, text: `Done: ${entry.id} on ${entityLabel(entry)} ${entry.kind === "create" && createdName ? createdName : label}.` };
+    return { ok: true, text: `Done: ${entry.id} on ${renderSentence(nameTarget(entry, entry.kind === "create" && createdName ? createdName : ids, null))}.` };
   }
   if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the hub refused: ${readErrorText(reply.body, reply.status)}` };
-  if (reply.status === 404) return { ok: false, text: `Not done - ${entityLabel(entry)} ${label} was not found.` };
+  if (reply.status === 404) return { ok: false, text: `Not done - ${renderSentence(nameTarget(entry, ids, null))} was not found.` };
   return { ok: false, text: `Not done - the hub answered: ${readErrorText(reply.body, reply.status)}` };
 }
 
@@ -607,6 +664,16 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
   if (neverDelete) {
     await deps.store.finish(confirmationId, 403, "never delete");
     return fail(neverDelete, 403);
+  }
+  const neverRoles = neverRolesRefusal(asText(pending.payload.path), pending.payload.body);
+  if (neverRoles) {
+    await deps.store.finish(confirmationId, 403, "never roles");
+    return fail(neverRoles, 403);
+  }
+  const outdated = outdatedRefusal(entry, pending);
+  if (outdated) {
+    await deps.store.finish(confirmationId, 400, "no longer offered");
+    return fail(outdated, 400);
   }
   const label = asText(pending.payload.label);
   target = `${entry.id}:${label}`;
@@ -645,6 +712,16 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
   return runClaimed(deps, confirmationId, entry, claimed.row, now, `AI connector: ${entry.id}, confirmation ${confirmationId}`);
 }
 
+// A proposal stored before its action was narrowed is refused before it is claimed or logged as approved.
+// Raised when the card's own rules change: a proposal shown under older rules is proposed again, never approved.
+export const CARD_FORMAT = 2;
+
+function outdatedRefusal(entry: CatalogEntry, pending: PendingRow): string | null {
+  const checked = checkChanges(entry, asRecord(pending.payload.body));
+  if (!checked.ok) return `Not done: the AI connector no longer offers this change, so do it in the hub. ${checked.message}`;
+  return pending.payload.cardFormat === CARD_FORMAT ? null : "Not done: this was prepared before the approval card changed. Ask the AI app to propose it again.";
+}
+
 async function claimWithLimit(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, mode: ClaimMode, now: number): Promise<{ ok: true; row: PendingRow } | { ok: false; reason: "gone" | "limit" | "down"; text: string; status: number }> {
   let claim: ClaimResult;
   try {
@@ -673,20 +750,22 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
 
   const targetOf: Target = { params, label };
   let before: UnknownRecord | null = null;
-  if (entry.read && entry.kind !== "create") {
+  const seenAtProposal = asRecord(claimed.payload.seen);
+  if (entry.read && (entry.kind !== "create" || Object.keys(seenAtProposal).length > 0)) {
     const fresh = await readRecord(deps, entry, targetOf);
     if (!fresh.ok) {
       await deps.store.finish(confirmationId, fresh.status, "re-read refused");
       return fail(`Not done - ${fresh.text}`, fresh.status);
     }
-    const keptNow = keepChildren(entry.id, body, await childrenOnFile(deps, entry, params, fresh.record));
+    const onFileNow = await childrenOnFile(deps, entry, params, fresh.record);
+    const keptNow = keepChildren(entry.id, body, onFileNow);
     if (!keptNow.ok || !isSameValue(keptNow.body, body)) {
       await deps.store.finish(confirmationId, 403, "never delete");
       return fail(keptNow.ok ? `Not done: ${NEVER_DELETE_REASON} (rows were added since the proposal; propose it again).` : keptNow.refusal, 403);
     }
-    const seen = asRecord(claimed.payload.seen);
-    before = fresh.record ? seenFields(entry, fresh.record, body) : null;
-    const changed = Object.keys(seen).filter((key) => !isSameValue(seen[key], fresh.record?.[key]));
+    const freshRecord = hangChildren(entry, fresh.record, onFileNow);
+    before = freshRecord ? seenFields(entry, freshRecord, body) : null;
+    const changed = Object.keys(seenAtProposal).filter((key) => !isSameValue(seenAtProposal[key], readFieldAt(freshRecord, key)));
     if (changed.length) {
       await deps.store.finish(confirmationId, 409, `changed since proposal: ${changed.join(", ")}`);
       return fail(`Not done - ${entityLabel(entry)} ${label} was changed by someone since the summary was shown (${changed.join(", ")}). Look at it again and propose the change again.`, 409);
@@ -699,7 +778,7 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
   } catch (error) {
     writeReply = { status: 502, body: { error: error instanceof Error ? error.message : String(error) } };
   }
-  const written = describeWrite(entry, label, writeReply);
+  const written = describeWrite(entry, params, writeReply);
   if (!written.ok) {
     await deps.store.finish(confirmationId, writeReply.status, written.text);
     return { ok: false, text: written.text, status: writeReply.status, target };
@@ -742,6 +821,10 @@ export async function approveAction(deps: ActionDeps, raw: unknown): Promise<Out
   if (!entry || entry.tier !== "high") return fail("This action is not one that can be approved here.", 400);
   const neverDelete = isDeleteEntry(entry) ? `Not done: ${NEVER_DELETE_REASON}.` : neverDeleteRefusal(entry.method, asText(pending.payload.path), pending.payload.body);
   if (neverDelete) return fail(neverDelete, 403);
+  const neverRoles = neverRolesRefusal(asText(pending.payload.path), pending.payload.body);
+  if (neverRoles) return fail(neverRoles, 403);
+  const outdated = outdatedRefusal(entry, pending);
+  if (outdated) return fail(outdated, 400);
   const switchOff = switchRefusal(entry, await deps.store.switches());
   if (switchOff) return fail(switchOff, 403);
   if (!holdsNeeds(deps.perms, entry.needs)) return fail(`You no longer have the permission ${entry.id} needs.`, 403);
