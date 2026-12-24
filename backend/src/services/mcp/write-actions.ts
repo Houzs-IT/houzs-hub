@@ -462,9 +462,11 @@ function warnAboutReporter(entry: CatalogEntry, body: UnknownRecord, record: Unk
   const isTicketMove = ["tickets_comment_add", "tickets_update"].includes(entry.id);
   const moves = (field: string, recordField = field) => isTicketMove && body[field] !== undefined && body[field] !== record?.[recordField];
   const movesStatus = moves("status");
+  // Picking up an Open ticket also makes it In progress.
+  const startsWork = entry.id === "tickets_pickup" && record?.status === "open";
   if (canReporterSeeTicket(record?.reporterExternalId)) {
     // An internal comment stays hidden, but these show on the reporter's own page of the ticket.
-    const seen = [isPublicReply && "this reply", movesStatus && "the new status", (entry.id === "tickets_pickup" || moves("assignee_id", "assigneeId")) && "who has the ticket", moves("priority") && "the new priority", moves("type") && "the new type"].filter((part) => typeof part === "string");
+    const seen = [isPublicReply && "this reply", (movesStatus || startsWork) && "the new status", (entry.id === "tickets_pickup" || moves("assignee_id", "assigneeId")) && "who has the ticket", moves("priority") && "the new priority", moves("type") && "the new type"].filter((part) => typeof part === "string");
     return seen.length ? [`Public: the reporter sees ${LIST_FORMAT.format(seen)} in their system.`] : [];
   }
   if (!isPublicReply && !movesStatus) return [];

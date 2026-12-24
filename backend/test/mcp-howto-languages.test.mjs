@@ -32,6 +32,7 @@ test("a question about something else is not sent to a ticket or meeting guide",
   const first = (question) => rank(HOWTO_GUIDES, question)[0]?.item.id;
   for (const question of ["工单相关的报表在哪里看", "怎么在菜单关闭通知"]) assert.notEqual(first(question), "close-ticket", question);
   for (const question of ["会议室改名", "把会议室改名"]) assert.notEqual(first(question), "change-cancel-meeting", question);
+  for (const [question, guide] of [["取消大约三点的会议", "change-cancel-meeting"], ["取消跟 Ali 相关的会议", "change-cancel-meeting"], ["到时候会议取消怎么办", "change-cancel-meeting"], ["这张单大约什么时候关", "close-ticket"]]) assert.ok(rank(HOWTO_GUIDES, question).some((match) => match.item.id === guide), question);
   for (const question of ["大约什么时候会修好", "改一下用户状态"]) assert.equal(first(question), undefined, question);
 });
 
