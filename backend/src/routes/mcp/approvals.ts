@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { mcpDbOf } from "../../services/mcp/db";
 import { appLabel } from "../../services/mcp/store";
-import { aiConnectorActor, APPROVAL_TTL_MS, approveAction, isUnknownOutcome, mcpActionStore, rejectAction, type ActionDeps, type ApprovalRow } from "../../services/mcp/write-actions";
+import { aiConnectorActor, APPROVAL_TTL_MS, approveAction, mcpActionStore, rejectAction, type ActionDeps } from "../../services/mcp/write-actions";
+import { approvalState, readApprovals } from "../../services/mcp/own-approvals";
 import { catalogEntry } from "../../services/mcp/write-catalog";
 import { auditAs } from "../../services/audit";
 import { innerAsPerson } from "./connector/tools";
@@ -30,22 +31,9 @@ function personDeps(c: Context<HonoEnv>): ActionDeps {
   };
 }
 
-const APPROVAL_HISTORY_DAYS = 7;
-
-type ApprovalState = "waiting" | "expired" | "approved" | "failed" | "unknown" | "rejected";
-
-function approvalState(row: ApprovalRow, nowMs: number): ApprovalState {
-  if (row.cancelledAt) return "rejected";
-  if (row.usedAt) {
-    if (row.resultStatus === null || isUnknownOutcome(row.resultStatus)) return "unknown";
-    return row.resultStatus < 300 ? "approved" : "failed";
-  }
-  return row.expiresAt && Date.parse(row.expiresAt) <= nowMs ? "expired" : "waiting";
-}
-
 app.get("/", async (c) => {
   const nowMs = Date.now();
-  const rows = await mcpActionStore(mcpDbOf(c.get("db"))).awaiting(c.get("user").id, new Date(nowMs - APPROVAL_HISTORY_DAYS * 86_400_000).toISOString());
+  const rows = await readApprovals(mcpActionStore(mcpDbOf(c.get("db"))), c.get("user").id, nowMs);
   return c.json({
     hoursToApprove: APPROVAL_TTL_MS / 3_600_000,
     actions: rows.map((row) => {

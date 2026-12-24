@@ -12,7 +12,7 @@ import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
 import { scrubExportRows, scrubReplyText, scrubToolResult } from "../../../services/mcp/link-scrub";
 import { HOWTO_PROMPTS, HOWTO_TOOLS, isHowtoTool, redactQuestion, runHowtoTool, NO_GUIDE_NOTE } from "../../../services/mcp/howto";
 import { annotatedHtml, mayUse, noPermissionText, resolveShot, SHOW_ME_TOOL, showMeContent, showMeText } from "../../../services/mcp/show-me";
-import { aiConnectorActor, armConfirmedAction, canActAtAll, cancelAction, confirmAction, listWriteActions, MCP_ACTION_HEADER, mcpActionStore, proposeChange, type ActionDeps, type ProposeOutcome } from "../../../services/mcp/write-actions";
+import { aiConnectorActor, armConfirmedAction, canActAtAll, cancelAction, confirmAction, describeActionState, listWriteActions, MCP_ACTION_HEADER, mcpActionStore, proposeChange, type ActionDeps, type ProposeOutcome } from "../../../services/mcp/write-actions";
 import { GENERIC_ACTION_TOOLS, runWrapper, WRAPPER_ENTRY, WRAPPER_FOR_ACTION } from "../../../services/mcp/write-wrappers";
 import { NO_WRITE_SWITCHES } from "../../../services/mcp/write-catalog";
 import { getDb, type DB } from "../../../db/client";
@@ -25,6 +25,7 @@ import { filesNote, fillFromStorage, sizeFromHeaders, ticketFileReply, ticketFil
 import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
 import { cleanTicketCode, describeNoTicket, isTicketCode } from "../../../services/mcp/ticket-code";
 import { declareSecondNames, refuseUnknownArguments } from "../../../services/mcp/tool-arguments";
+import { describeApprovals, OWN_APPROVALS_TOOL, readApprovals } from "../../../services/mcp/own-approvals";
 import { AUDIT_TRAIL_TOOL, auditTrailQuery } from "../../../services/mcp/audit-trail";
 import { RECORD_FILE_TOOLS, runRecordFileTool } from "../../../services/mcp/record-files";
 import { isRealDate } from "../../../services/mcp/coerce";
@@ -184,6 +185,7 @@ export const TOOLS = [
   },
   ...ROUND4_TOOLS,
   BILLING_SUMMARY_TOOL,
+  OWN_APPROVALS_TOOL,
   ...GENERIC_ACTION_TOOLS,
   {
     name: "get_document",
@@ -723,7 +725,23 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     case "whoami": {
       const actionSwitches = await mcpActionStore(store).switches();
       const actions = Object.keys(WRAPPER_ENTRY).filter((tool) => toolAllowed(tool, id.user.perms, actionSwitches, WRAPPER_ENTRY));
-      return ok({ name: id.user.name, email: id.user.email, roles: id.user.roleName, readOnly: !canActAtAll(id.user.perms, actionSwitches), actions }, "");
+      return ok(
+        {
+          system: "Houzs IT Hub",
+          address: originOf(c),
+          name: id.user.name,
+          email: id.user.email,
+          roles: id.user.roleName,
+          readOnly: !canActAtAll(id.user.perms, actionSwitches),
+          actions,
+          aiActions: describeActionState(id.user.perms, actionSwitches),
+        },
+        "",
+      );
+    }
+    case OWN_APPROVALS_TOOL.name: {
+      const nowMs = Date.now();
+      return ok(describeApprovals(await readApprovals(mcpActionStore(store), id.user.id, nowMs), originOf(c), nowMs), "");
     }
     case "list_modules":
       return ok(

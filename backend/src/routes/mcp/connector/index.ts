@@ -41,6 +41,7 @@ ANSWER FAST - use a quick answer first; each is ONE call and already summarised:
 - Overdue (past SLA, the Reports page's rule) and urgent tickets nobody is assigned to, by system and assignee: tickets_overdue {system?}.
 - What the recent tickets are about, short, grouped by system (subject, summary, latest comment): ticket_digest {period?, system?}.
 - What the systems cost in a month (paid on the cards, billed, fixed plans), by system and service, against the month before: billing_summary {month?, system?}.
+- What became of a high-risk action sent for approval ("has it been approved?"): my_ai_approvals.
 - Records missing something (tickets with no assignee / module, billing charges or accounts with blanks): data_gaps.
 - One ticket by code (e.g. HC-0042): fetch {id} directly (status, assignee, the whole history). By words from its title / reporter: search {query} first.
 Only when no quick answer fits (billing register, accounts, meeting rooms, ticket lists with filters): list_modules → list_endpoints → erp_get. With erp_get pass "fields" (only the keys you need) and query filters (e.g. /api/v1/dev/tickets with status, system, priority, assignee, q, page_size) to keep replies small.

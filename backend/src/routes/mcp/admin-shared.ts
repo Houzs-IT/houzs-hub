@@ -5,7 +5,7 @@ import { isMcpAdmin } from "./connector";
 import { PERMISSIONS } from "../../services/perms";
 import { MCP_TOKEN_PREFIX } from "../../services/mcp/store";
 import { MAIN_SWITCH } from "../../services/mcp/write-actions";
-import { HIGH_SWITCH, MODULE_LABELS, moduleSwitchKey, WRITE_CATALOG } from "../../services/mcp/write-catalog";
+import { HIGH_SWITCH, HIGH_SWITCH_NAME, MAIN_SWITCH_NAME, MODULE_LABELS, moduleName, moduleSwitchKey, WRITE_CATALOG } from "../../services/mcp/write-catalog";
 
 export type HonoEnv = DevApp;
 
@@ -38,9 +38,7 @@ export function denyUnlessSwitchAdmin(c: Context<HonoEnv>): Response | null {
   return denyUnlessAdmin(c);
 }
 
-export const MAIN_SWITCH_NAME = "Allow AI actions";
-export const HIGH_SWITCH_NAME = "High-risk actions";
-export const moduleName = (module: string): string => (MODULE_LABELS[module] ?? module).replace(/\s*\(.*\)$/, "");
+export { HIGH_SWITCH_NAME, MAIN_SWITCH_NAME, moduleName };
 
 // Every module with a label, not only those with a switch today: the switch history still names a module whose
 // actions have since been closed, such as the roles switch an admin turned on or off before roles was closed.
