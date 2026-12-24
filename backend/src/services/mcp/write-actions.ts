@@ -24,6 +24,7 @@ import {
   keepChildren,
   missingWholeRecordFields,
   readFieldAt,
+  actionWording,
   CHILD_LISTS,
   neverDeleteRefusal,
   NEVER_DELETE_REASON,
@@ -521,14 +522,17 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   const body = kept.body;
   const missingFields = missingWholeRecordFields(entry, body, record);
   if (missingFields) return refuse(missingFields, 400, targetName);
-  const lines: string[] = [];
+  const said = actionWording(entry, target.params, body, record);
+  // A route that takes no id has no target to name, so the card does not repeat the module as if it were one.
+  const targetWords = `${entityLabel(entry)}${paramNames(entry.path).length ? ` ${target.label}${recordName(record, target.label)}` : ""}`;
+  const lines: string[] = [...said.lines];
   let before: UnknownRecord | null = null;
   let after: UnknownRecord | "deleted";
   if (entry.kind === "delete") {
     // What is deleted is the whole record; a field too long to show is named with its length (it is not a value being set).
     before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, previousValue]) => [key, unshowable(key, previousValue) ? `(${display(previousValue).length} characters, deleted with the record)` : previousValue])) : null;
     after = "deleted";
-    lines.push(`Delete ${entityLabel(entry)} ${target.label}${recordName(record, target.label)}: it will be gone for good.`);
+    lines.push(`Delete ${targetWords}: it will be gone for good.`);
   } else if (entry.kind === "create") {
     after = body;
     // A new row can still move a field of the record it hangs on (a comment that resolves its ticket): that field's real before is shown.
@@ -554,7 +558,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
       after[key] = fieldValue;
       lines.push(`${key}: ${record ? display(previousValue) : "(not readable before)"} → ${display(fieldValue)}`);
     }
-    if (entry.kind === "update" && Object.keys(body).length && !lines.length) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
+    if (entry.kind === "update" && Object.keys(body).length && !shownFields.size) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
     // An action's new values come from the route's own rule, so the card names the record as it stands for the person to judge it against.
     if (entry.kind === "action" && record) {
       for (const watched of entry.read?.watch ?? []) {
@@ -562,21 +566,21 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
         if (nowValue !== undefined && !shownFields.has(watched)) lines.push(`${watched} (now): ${display(nowValue)}`);
       }
     }
-    if (entry.kind === "action") lines.unshift(`${(entry.verb ?? entry.id).replace(/^./, (first) => first.toUpperCase())} ${entityLabel(entry)} ${target.label}${recordName(record, target.label)}.`);
+    if (entry.kind === "action") lines.unshift(`${said.verb.replace(/^./, (first) => first.toUpperCase())} ${targetWords}.`);
   }
   const shownValues: [string, unknown][] = [...Object.entries(body), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
   for (const [key, fieldValue] of shownValues) {
     const tooBig = unshowable(key, fieldValue);
     if (tooBig) return refuse(`Not proposed: ${tooBig}`, 400, targetName);
   }
-  const warnings = [...(extras.warnings ?? [])];
-  if (entry.openWorld) warnings.push("This sends something outside the hub (email or another service).");
+  const warnings = [...(extras.warnings ?? []), ...said.warnings];
+  if (entry.openWorld) warnings.push("This reaches a service outside the hub.");
   if (entry.tier === "high") {
     warnings.push(`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${APPROVAL_TTL_MS / 3_600_000} hours.`);
   }
   const summary = [
     `${entry.summary} As ${deps.userName}.`,
-    `Action: ${entry.id} (${entry.tier} risk). Target: ${entityLabel(entry)} ${target.label}${recordName(record, target.label)}.`,
+    `Action: ${entry.id} (${entry.tier} risk). Target: ${targetWords}.`,
     ...(extras.lines ?? []),
     ...lines,
   ].join("\n");

@@ -61,7 +61,7 @@ const COMMENT_READ: ReadSpec = { path: "/api/v1/dev/tickets/:code", key: "events
 // A comment is a new row on the ticket, so only the status it may move is a field of the ticket it is read from.
 const COMMENT_ADD_READ: ReadSpec = { ...TICKET_READ, watch: [], notOnRecord: ["body", "visibility"] };
 // routes/sys/meetings/meetings-shared.ts publicMeeting(): the video sits under video.type / video.url.
-const MEETING_KEYS = ["id", "title", "start", "end", "roomId", "organizer", "attendees", "notes", "video.type", "video.url", "reminders", "status"] as const;
+const MEETING_KEYS = ["id", "title", "start", "end", "roomId", "organizer", "attendees", "notes", "video.type", "video.url", "reminders", "status", "seriesId"] as const;
 const MEETING_READ: ReadSpec = { path: "/api/v1/meetings/meetings/:id", key: "meeting", watch: ["status", "start", "end", "roomId"], recordKeys: MEETING_KEYS, notOnRecord: ["scope"] };
 const listRead = (path: string, key: string, recordKeys: readonly string[], param = "id", field = "id"): ReadSpec => ({ path, key, listBy: { field, param }, recordKeys });
 // Each list below is the GET route's own projection: a drizzle select answers with the schema's property names.
@@ -231,7 +231,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("roles_delete", "DELETE", "/api/v1/dev/admin/roles/:key", "roles", "Delete a role (not Admin or Developer).", NEVER_DELETE_REASON),
 
   // System health.
-  { id: "health_check_now", method: "POST", path: "/api/v1/dev/health/check-now", module: "health", tier: "normal", summary: "Run the health checks of every system now.", needs: HEALTH_EDIT, entity: "health_target", kind: "action", verb: "check now" },
+  { id: "health_check_now", method: "POST", path: "/api/v1/dev/health/check-now", module: "health", tier: "normal", summary: "Call every switched-on system from outside to check it now (and drop check results older than a week, as the hourly check does).", needs: HEALTH_EDIT, entity: "health_target", kind: "action", verb: "check now", openWorld: true },
   { id: "health_target_create", method: "POST", path: "/api/v1/dev/health/targets", module: "health", tier: "normal", summary: "Add a system for the hub to check.", needs: HEALTH_EDIT, entity: "health_target", kind: "create", body: HEALTH_TARGET_BODY },
   { id: "health_target_update", method: "PATCH", path: "/api/v1/dev/health/targets/:id", module: "health", tier: "normal", summary: "Change a checked system's name, URLs, order or on/off.", needs: HEALTH_EDIT, entity: "health_target", kind: "update", read: listRead("/api/v1/dev/health", "targets", HEALTH_TARGET_KEYS), body: HEALTH_TARGET_BODY },
   excluded("health_target_delete", "DELETE", "/api/v1/dev/health/targets/:id", "health", "Stop checking a system and drop its results.", NEVER_DELETE_REASON),
@@ -414,6 +414,38 @@ export function neverDeleteRefusal(method: string, path: string, body?: unknown)
   const deleteFlag = deleteFlagIn(body);
   if (deleteFlag) return `Not done: ${NEVER_DELETE_REASON} (${deleteFlag} in the changes).`;
   return null;
+}
+
+// What an action really reaches, in plain words: the verb the card opens with, a line naming the rows it touches
+// beyond the one in the target, and what it cannot take back. One place, beside the routes each of these calls.
+export function actionWording(
+  entry: CatalogEntry,
+  params: Readonly<Record<string, string>>,
+  body: Readonly<Record<string, unknown>>,
+  record: Readonly<Record<string, unknown>> | null,
+): { verb: string; lines: string[]; warnings: string[] } {
+  const lines: string[] = [];
+  const warnings: string[] = [];
+  let verb = entry.verb ?? entry.id;
+  // routes/sys/meetings/bookings.ts: /:act is start or end, and ending moves the end time to now and locks the meeting.
+  if (entry.id === "meetings_start_end") {
+    verb = params.act === "end" ? "end" : "start";
+    if (params.act === "end") warnings.push("Ending it frees the room and moves the meeting's end to now. It cannot be started again afterwards.");
+  }
+  // The same route changes (or cancels) every later meeting in the series, and ignores the scope when there is no series.
+  if (entry.id === "meetings_update" || entry.id === "meetings_cancel") {
+    if (body.scope === "following") {
+      lines.push(record?.seriesId ? "This meeting and every later meeting in its series, not this one alone." : "This meeting only: it is not part of a repeating series, so the route ignores the following scope.");
+    }
+  }
+  // services/meetings/meeting-mail.ts queues an invite, a change or a cancellation to the people in the meeting.
+  if (entry.id === "meetings_create" || entry.id === "meetings_update" || entry.id === "meetings_cancel") {
+    warnings.push("The people in the meeting are emailed. An invite, a change or a cancellation that has gone out cannot be called back.");
+  }
+  // Both routes mark every unread notification of the person's read; neither takes one id.
+  if (entry.id === "notifications_read" && body.id === undefined) lines.push("Every unread notification of mine, not one.");
+  if (entry.id === "meetings_notifications_read") lines.push("Every unread meeting notification of mine, not one.");
+  return { verb, lines, warnings };
 }
 
 // Reads a record's field, walking a dotted path ("video.type") the way the GET route nests it.

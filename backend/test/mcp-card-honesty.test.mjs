@@ -217,3 +217,79 @@ test("rooms_update: closures kept for the person show no change on the card", as
   assert.equal(outcome.ok, true, JSON.stringify(outcome));
   assert.deepEqual(hub.rooms.get(1).closures, [{ id: 1, from: "2026-12-25", to: "2026-12-25", reason: "ZZTEST holiday" }]);
 });
+
+test("meetings_start_end: the card says start or end in words, and that ending cannot be undone", async () => {
+  const hub = fakeHub(["it", "meeting_rooms"]);
+  const ending = await proposeChange(deps(memStore(), hub), "meetings_start_end", { id: "40", act: "end" }, {});
+  assert.equal(ending.ok, true, JSON.stringify(ending));
+  assert.match(ending.summary, /^End meeting /m, ending.summary);
+  assert.ok(ending.warnings.some((warning) => /cannot be started again/.test(warning)), JSON.stringify(ending.warnings));
+  const starting = await proposeChange(deps(memStore(), hub), "meetings_start_end", { id: "40", act: "start" }, {});
+  assert.equal(starting.ok, true, JSON.stringify(starting));
+  assert.match(starting.summary, /^Start meeting /m, starting.summary);
+  assert.ok(!starting.warnings.some((warning) => /cannot be started again/.test(warning)), JSON.stringify(starting.warnings));
+});
+
+test("meetings_update: the following scope says it reaches the later meetings in the series", async () => {
+  const hub = fakeHub(["it", "meeting_rooms"]);
+  const series = await proposeChange(deps(memStore(), hub), "meetings_update", "42", { scope: "following", notes: "ZZTEST moved" });
+  assert.equal(series.ok, true, JSON.stringify(series));
+  assert.match(series.summary, /every later meeting in its series/, series.summary);
+  const single = await proposeChange(deps(memStore(), hub), "meetings_update", "40", { scope: "following", notes: "ZZTEST moved" });
+  assert.equal(single.ok, true, JSON.stringify(single));
+  assert.match(single.summary, /not part of a repeating series/, single.summary);
+});
+
+test("notifications_read: the card says all of them when no id is given", async () => {
+  const hub = fakeHub(["it", "notifications"]);
+  const all = await proposeChange(deps(memStore(), hub), "notifications_read", "me", {});
+  assert.equal(all.ok, true, JSON.stringify(all));
+  assert.match(all.summary, /Every unread notification of mine, not one\./, all.summary);
+  const one = await proposeChange(deps(memStore(), hub), "notifications_read", "me", { id: 12 });
+  assert.equal(one.ok, true, JSON.stringify(one));
+  assert.ok(!/Every unread notification/.test(one.summary), one.summary);
+});
+
+test("meetings_notifications_read: the card says every meeting notification, not one", async () => {
+  const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "meeting_rooms"])), "meetings_notifications_read", "me", {});
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  assert.match(proposal.summary, /Every unread meeting notification of mine, not one\./, proposal.summary);
+});
+
+test("health_check_now: calling every system from outside is warned about as leaving the hub", async () => {
+  const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "health_edit"])), "health_check_now", "all", {});
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  assert.ok(proposal.warnings.some((warning) => /outside the hub/.test(warning)), JSON.stringify(proposal.warnings));
+});
+
+test("an invite or email that has gone out is never promised back", async () => {
+  const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "meeting_rooms"])), "meetings_update", "40", { notes: "ZZTEST new notes" });
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  assert.ok(proposal.warnings.some((warning) => /cannot be called back/.test(warning)), JSON.stringify(proposal.warnings));
+  // A health check reaches outside the hub but emails nobody, so it is never warned about as if it did.
+  const check = await proposeChange(deps(memStore(), fakeHub(["it", "health_edit"])), "health_check_now", "all", {});
+  assert.equal(check.ok, true, JSON.stringify(check));
+  assert.ok(!check.warnings.some((warning) => /email|invite/.test(warning)), JSON.stringify(check.warnings));
+});
+
+test("a route with no target of its own does not repeat its module as if it were one", async () => {
+  const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "notifications"])), "notifications_read", "me", {});
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  assert.ok(!/notification notifications/.test(proposal.summary), proposal.summary);
+  assert.match(proposal.summary, /Target: notification\./, proposal.summary);
+});
+
+test("ratchet: an action that reaches rows beyond the one it names says so on the card", async () => {
+  const quiet = [];
+  for (const [actionId, target, changes] of [
+    ["notifications_read", "me", {}],
+    ["meetings_notifications_read", "me", {}],
+    ["meetings_update", "42", { scope: "following", notes: "ZZTEST" }],
+    ["meetings_cancel", "42", { scope: "following" }],
+  ]) {
+    const store = memStore(switchesOn({ high: true }));
+    const proposal = await proposeChange(deps(store, fakeHub(["it", "notifications", "meeting_rooms"])), actionId, target, changes);
+    if (proposal.ok && !/(Every unread|every later meeting)/.test(proposal.summary)) quiet.push(actionId);
+  }
+  assert.deepEqual(quiet, [], "these reach more rows than the card names");
+});
