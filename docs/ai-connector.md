@@ -248,7 +248,7 @@ Admin > **Group report** (`/group-report`, for holders of **Manage roles**).
 | The Conts | `{period: "month", month}`, and again with `company: "Dream Crafter"` |
 | HRIS | `{period: "YYYY-MM"}` (every company the login can see) |
 
-The result is one HTML report: a **group summary first** (revenue, gross profit, net profit, net cash flow, AR, AP and headcount, each compared with the previous month), then one section per company. Headcount is not added up across systems. A system that isn't connected, or answers "no access", says so plainly. Definitions are printed at the bottom.
+The result is one HTML report: a **group summary first** (revenue, gross profit, net profit, net cash flow, AR, AP and headcount, each compared with the previous month), then one section per company. Only revenue from the books is added up (Hookka, Houzs, 2990s); The Conts and Dream Crafter show theirs with its basis. Headcount is not added up across systems. A system that isn't connected, or answers "no access", says so plainly. Definitions are printed at the bottom.
 
 **Schedule.** On the 1st of each month from 09:00 Malaysia time, last month's report is built and emailed to the admin(s) who connected the systems. Each month is claimed once; a failed build is retried on the next tick. "Build report now" (any month up to the current one) saves a copy without emailing. Reports are rows in `group_reports`, with the HTML in R2 at `group-reports/<id>.html`, viewable on the page in a sandbox with no scripts.
 
