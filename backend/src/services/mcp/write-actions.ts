@@ -2,12 +2,10 @@
 // to the hub's own route AS the person, so the route's need(...) and record checks run again. The catalog (write-catalog.ts) says
 // which routes exist and how risky they are. The fence (arm / take) lives here, next to the code it guards.
 import type { McpDb } from "./db";
-import { slotPicksSql, slotStepsSql, slotValues, type Slot } from "./store.ts";
 import type { AuditActor } from "../audit/audit-core.ts";
 
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
 import { cleanTicketCode } from "./ticket-code.ts";
-import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
 import {
   catalogEntry,
   checkChanges,
@@ -25,6 +23,7 @@ import {
   keepChildren,
   missingWholeRecordFields,
   readFieldAt,
+  describeField,
   describeReach,
   CHILD_LISTS,
   neverDeleteRefusal,
@@ -37,6 +36,10 @@ import {
   type Tier,
   type WriteSwitches,
 } from "./write-catalog.ts";
+import { describeClash, findValueProblem } from "./write-values.ts";
+import { describeInvoiceEffects } from "./invoice-effects.ts";
+import { describeTakeover, loadCardWords, readMoment } from "./card-words.ts";
+import { canReporterSeeTicket } from "../walk-in-reporter.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
 // A high-risk proposal waits this long for the person's Approve in the hub, then lapses and never runs.
@@ -46,29 +49,6 @@ export const MAX_SHOWN_VALUE = 4000;
 export const APPROVALS_PAGE = "/ai-connector#approvals";
 export const MAIN_SWITCH = "actions_enabled";
 export const SWITCH_KEYS: readonly string[] = [MAIN_SWITCH, HIGH_SWITCH, ...WRITE_MODULES.map(moduleSwitchKey)];
-
-// The one daily rule for confirmed writes, per person per Malaysia day; high-risk ones also count toward the total.
-export const WRITE_LIMITS = { normal: 30, high: 10 } as const;
-
-function dailyLimitRefusal(tier: Tier, confirmed: { total: number; high: number }): string | null {
-  if (confirmed.total >= WRITE_LIMITS.normal) return `You have reached today's limit of ${WRITE_LIMITS.normal} AI actions. Do it in the hub instead, or try again tomorrow.`;
-  if (tier === "high" && confirmed.high >= WRITE_LIMITS.high) return `You have reached today's limit of ${WRITE_LIMITS.high} high-risk AI actions. Do it in the hub instead, or try again tomorrow.`;
-  return null;
-}
-
-// The day's write slots for one confirm, taken in the same statement that claims the proposal (claimSql): one of the
-// 30, then for high risk one of its own 10. claimSql checks every slot has room before it takes any, so a refusal
-// at either cap uses up neither.
-export function writeSlots(userId: number, tier: Tier, nowMs: number): { key: string; limit: number; ttlMs: number }[] {
-  const day = new Date(nowMs + MALAYSIA_UTC_OFFSET_MS).toISOString().slice(0, 10);
-  const total = { key: `write:u${userId}:day:${day}`, limit: WRITE_LIMITS.normal, ttlMs: 2 * 86_400_000 };
-  return tier === "high" ? [total, { key: `write-high:u${userId}:day:${day}`, limit: WRITE_LIMITS.high, ttlMs: 2 * 86_400_000 }] : [total];
-}
-
-function writeSlotRefusal(tier: Tier, fullIndex: number): string | null {
-  if (fullIndex < 0) return null;
-  return tier === "high" && fullIndex === 1 ? dailyLimitRefusal("high", { total: 0, high: WRITE_LIMITS.high }) : dailyLimitRefusal("normal", { total: WRITE_LIMITS.normal, high: 0 });
-}
 
 export const MCP_ACTION_HEADER = "x-hub-mcp-action";
 
@@ -98,7 +78,7 @@ type PendingRow = { kind: string; tier: Tier; payload: UnknownRecord; summary: s
 // Who may claim a proposal: the connector (normal tier, same token, never one waiting for approval) or the person in
 // the hub's own screen (high tier, only once it waits for approval).
 type ClaimMode = { by: "connector"; tokenId: string } | { by: "app" };
-export type ClaimResult = { ok: true; row: PendingRow } | { ok: false; reason: "gone" } | { ok: false; reason: "limit"; fullSlot: number };
+export type ClaimResult = { ok: true; row: PendingRow } | { ok: false; reason: "gone" };
 
 // A high-risk proposal as the approval screen shows it.
 export type ApprovalRow = {
@@ -117,42 +97,35 @@ export type ApprovalRow = {
   redirectUris: string;
 };
 
+// How a proposal ended, for the person and connection that made it.
+export type ProposalEnd = { kind: string; tier: Tier; isUsed: boolean; isCancelled: boolean; isExpired: boolean; wasWaiting: boolean; resultStatus: number | null; resultText: string };
+
 export interface ActionStore {
   switches(): Promise<WriteSwitches>;
   create(action: { id: string; tokenId: string; userId: number; kind: string; tier: Tier; payload: UnknownRecord; summary: string; expiresAt: string }): Promise<void>;
   peek(id: string, tokenId: string, userId: number, nowIso: string): Promise<PendingRow | null>;
+  readEnd(id: string, tokenId: string, userId: number, nowIso: string): Promise<ProposalEnd | null>;
   // A high-risk proposal the connector confirmed: now it waits (until untilIso) for the person's click in the hub.
   markAwaiting(id: string, tokenId: string, userId: number, nowIso: string, untilIso: string): Promise<boolean>;
   peekAwaiting(id: string, userId: number, nowIso: string): Promise<PendingRow | null>;
-  // ONE statement: the proposal is claimed and the day's slots taken together, or neither (writeSlots order).
-  claim(id: string, userId: number, mode: ClaimMode, nowIso: string, slots: Slot[]): Promise<ClaimResult>;
+  // Single use: a proposal is claimed once.
+  claim(id: string, userId: number, mode: ClaimMode, nowIso: string): Promise<ClaimResult>;
   awaiting(userId: number, sinceIso: string): Promise<ApprovalRow[]>;
   reject(id: string, userId: number, nowIso: string): Promise<PendingRow | null>;
-  finish(id: string, status: number, note: string): Promise<void>;
+  finish(id: string, status: number, resultText: string): Promise<void>;
   cancel(id: string, tokenId: string, userId: number, nowIso: string): Promise<boolean>;
 }
 
 const CLAIM_COLUMNS = ["kind", "tier", "payload_json", "summary", "first_confirmed_at"];
 
-// The claim and the daily slots in one statement: the proposal row is locked first (FOR UPDATE), each slot is taken only
-// if the step before it succeeded, and the row is marked used only if the last slot was taken. Two confirms at once:
-// the second waits on the lock, then finds the row used and takes no slot.
-export function claimSql(mode: ClaimMode, slotCount: number): string {
+const MAX_RESULT_TEXT = 1000;
+
+const LIVE = "used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?";
+
+// One UPDATE is the whole claim: two confirms at once wait on the row, and the second finds it used.
+export function claimSql(mode: ClaimMode): string {
   const claimerFilter = mode.by === "connector" ? "token_id = ? AND tier = 'normal' AND first_confirmed_at IS NULL" : "tier = 'high' AND first_confirmed_at IS NOT NULL";
-  const last = slotCount ? `s${slotCount - 1}` : "target";
-  // over_cap reads every counter before any is taken: one full counter stops them all (all or nothing). The
-  // per-counter WHERE n < limit still holds the cap when two claims race for the last slot.
-  const capCheck = slotCount
-    ? [
-        `over_cap AS (SELECT caps.i FROM (VALUES ${Array.from({ length: slotCount }, (_unused, index) => `(${index}, ?::text, ?::int)`).join(", ")}) AS caps(i, key, lim)
-      JOIN mcp_counters ON mcp_counters.key = caps.key AND mcp_counters.n >= caps.lim)`,
-        "room AS (SELECT id FROM target WHERE NOT EXISTS (SELECT 1 FROM over_cap))",
-      ]
-    : [];
-  return `WITH target AS (
-      SELECT id FROM mcp_pending_actions WHERE id = ? AND user_id = ? AND ${claimerFilter} AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ? FOR UPDATE),
-    ${[...capCheck, ...slotStepsSql(slotCount, slotCount ? "room" : "target"), `claimed AS (UPDATE mcp_pending_actions SET used_at = ? WHERE id IN (SELECT id FROM target) AND EXISTS (SELECT 1 FROM ${last}) RETURNING ${CLAIM_COLUMNS.join(", ")})`].join(",\n    ")}
-    SELECT (SELECT COUNT(*) FROM target) AS found${slotCount ? `, (SELECT MIN(i) FROM over_cap) AS over_cap, ${slotPicksSql(slotCount)}` : ""}, ${CLAIM_COLUMNS.map((column) => `(SELECT ${column} FROM claimed) AS ${column}`).join(", ")}`;
+  return `UPDATE mcp_pending_actions SET used_at = ? WHERE id = ? AND user_id = ? AND ${claimerFilter} AND ${LIVE} RETURNING ${CLAIM_COLUMNS.join(", ")}`;
 }
 
 const parsePayload = (raw: unknown): UnknownRecord => {
@@ -165,8 +138,6 @@ const parsePayload = (raw: unknown): UnknownRecord => {
 const readTier = (value: unknown): Tier => (value === "high" ? "high" : "normal");
 const isoOrNull = (value: unknown): string | null => (value === null || value === undefined ? null : value instanceof Date ? value.toISOString() : String(value));
 const readPendingRow = (row: UnknownRecord): PendingRow => ({ kind: asText(row.kind), tier: readTier(row.tier), payload: parsePayload(row.payload_json), summary: asText(row.summary), firstConfirmedAt: isoOrNull(row.first_confirmed_at) });
-
-const LIVE = "used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?";
 
 // A missing table reads as "switched off".
 export function mcpActionStore(db: McpDb): ActionStore {
@@ -197,6 +168,23 @@ export function mcpActionStore(db: McpDb): ActionStore {
         .first<UnknownRecord>();
       return pendingRow ? readPendingRow(pendingRow) : null;
     },
+    async readEnd(id, tokenId, userId, nowIso) {
+      const endedRow = await db
+        .prepare("SELECT kind, tier, used_at, cancelled_at, first_confirmed_at, expires_at <= ? AS is_expired, result_status, result_note FROM mcp_pending_actions WHERE id = ? AND token_id = ? AND user_id = ?")
+        .bind(nowIso, id, tokenId, userId)
+        .first<UnknownRecord>();
+      if (!endedRow) return null;
+      return {
+        kind: asText(endedRow.kind),
+        tier: readTier(endedRow.tier),
+        isUsed: endedRow.used_at !== null,
+        isCancelled: endedRow.cancelled_at !== null,
+        isExpired: endedRow.is_expired === true,
+        wasWaiting: endedRow.first_confirmed_at !== null,
+        resultStatus: endedRow.result_status === null ? null : Number(endedRow.result_status),
+        resultText: asText(endedRow.result_note),
+      };
+    },
     async markAwaiting(id, tokenId, userId, nowIso, untilIso) {
       const updateResult = await db
         .prepare(`UPDATE mcp_pending_actions SET first_confirmed_at = ?, expires_at = ? WHERE id = ? AND token_id = ? AND user_id = ? AND tier = 'high' AND first_confirmed_at IS NULL AND ${LIVE}`)
@@ -211,15 +199,9 @@ export function mcpActionStore(db: McpDb): ActionStore {
         .first<UnknownRecord>();
       return pendingRow ? readPendingRow(pendingRow) : null;
     },
-    async claim(id, userId, mode, nowIso, slots) {
-      const caps = slots.flatMap((slot) => [slot.key, slot.limit]);
-      const values = [id, userId, ...(mode.by === "connector" ? [mode.tokenId] : []), nowIso, ...caps, ...slotValues(slots, Date.parse(nowIso)), nowIso];
-      const claimRow = await db.prepare(claimSql(mode, slots.length)).bind(...values).first<UnknownRecord>();
-      if (!claimRow || Number(claimRow.found) === 0) return { ok: false, reason: "gone" };
-      const overCap = claimRow.over_cap === null || claimRow.over_cap === undefined ? -1 : Number(claimRow.over_cap);
-      const fullSlot = overCap >= 0 ? overCap : slots.findIndex((_slot, index) => claimRow[`s${index}`] === null || claimRow[`s${index}`] === undefined);
-      if (fullSlot >= 0) return { ok: false, reason: "limit", fullSlot };
-      return claimRow.kind === null || claimRow.kind === undefined ? { ok: false, reason: "gone" } : { ok: true, row: readPendingRow(claimRow) };
+    async claim(id, userId, mode, nowIso) {
+      const claimRow = await db.prepare(claimSql(mode)).bind(nowIso, id, userId, ...(mode.by === "connector" ? [mode.tokenId] : []), nowIso).first<UnknownRecord>();
+      return claimRow ? { ok: true, row: readPendingRow(claimRow) } : { ok: false, reason: "gone" };
     },
     async awaiting(userId, sinceIso) {
       const approvalRows = await db
@@ -260,10 +242,10 @@ export function mcpActionStore(db: McpDb): ActionStore {
         .first<UnknownRecord>();
       return rejectedRow ? readPendingRow(rejectedRow) : null;
     },
-    async finish(id, status, note) {
-      // Keep the outcome; drop the payload (comment / description text) once it ran.
+    async finish(id, status, resultText) {
+      // Keep what the person was told, for when they say yes again; drop the payload (comment / description text) once it ran.
       try {
-        await db.prepare("UPDATE mcp_pending_actions SET result_status = ?, result_note = ?, payload_json = '{}' WHERE id = ?").bind(status, note.slice(0, 300), id).run();
+        await db.prepare("UPDATE mcp_pending_actions SET used_at = COALESCE(used_at, now()), result_status = ?, result_note = ?, payload_json = '{}' WHERE id = ?").bind(status, resultText.slice(0, MAX_RESULT_TEXT), id).run();
       } catch (error) {
         console.warn("[mcp] finish action failed:", error instanceof Error ? error.message : String(error));
       }
@@ -348,11 +330,6 @@ export async function setActionSwitches(db: McpDb, request: SwitchRequest, nowIs
 
 export const clip = (text: string, maxLength: number) => (text.length > maxLength ? text.slice(0, maxLength - 1) + "…" : text);
 
-export function myDayStartIso(nowMs: number): string {
-  const malaysiaTime = new Date(nowMs + MALAYSIA_UTC_OFFSET_MS);
-  return new Date(Date.UTC(malaysiaTime.getUTCFullYear(), malaysiaTime.getUTCMonth(), malaysiaTime.getUTCDate()) - MALAYSIA_UTC_OFFSET_MS).toISOString();
-}
-
 function newActionId(): string {
   const randomBytes = new Uint8Array(12);
   crypto.getRandomValues(randomBytes);
@@ -386,6 +363,7 @@ const readErrorText = (body: unknown, status: number): string => {
 };
 
 export function readRefusal(reply: Reply, what: string): string {
+  if (reply.status >= 500) return `The hub could not read the ${what} just now.`;
   if (reply.status === 401 || reply.status === 403) return `Not available to your role: you do not have permission for ${what} in the hub.`;
   if (reply.status === 404) return `No ${what} found. Check the code or id with search.`;
   return `The hub answered: ${readErrorText(reply.body, reply.status)}`;
@@ -412,7 +390,7 @@ function unshowable(key: string, fieldValue: unknown): string | null {
 }
 // A record keeps a switch as 0 / 1 while the body sends true / false, and those mean the same thing.
 const asComparable = (fieldValue: unknown): unknown => (fieldValue === true ? 1 : fieldValue === false ? 0 : (fieldValue ?? null));
-const isSameValue = (left: unknown, right: unknown) => JSON.stringify(asComparable(left)) === JSON.stringify(asComparable(right));
+const isSameValue = (left: unknown, right: unknown) => (readMoment(left) !== null && readMoment(left) === readMoment(right)) || JSON.stringify(asComparable(left)) === JSON.stringify(asComparable(right));
 
 
 type Target = { params: Record<string, string>; label: string };
@@ -474,6 +452,18 @@ function seenFields(entry: CatalogEntry, record: UnknownRecord, body: UnknownRec
   return Object.fromEntries([...fields].filter((key) => readFieldAt(record, key) !== undefined).map((key) => [key, readFieldAt(record, key)]));
 }
 
+// Only the reporter's own app shows them a ticket, and a ticket logged in the hub or imported belongs to no reporter there.
+function warnAboutReporter(entry: CatalogEntry, body: UnknownRecord, record: UnknownRecord | null): string[] {
+  if (entry.id === "tickets_create") return ["The reporter cannot see this ticket or its replies in their own system. Tell them yourself."];
+  const isPublicReply = entry.id === "tickets_comment_add" && body.visibility === "public";
+  const movesStatus = ["tickets_comment_add", "tickets_update"].includes(entry.id) && body.status !== undefined && body.status !== record?.status;
+  if (!isPublicReply && !movesStatus) return [];
+  const what = [isPublicReply ? "this reply" : "", movesStatus ? "the new status" : ""].filter(Boolean).join(" or ");
+  if (canReporterSeeTicket(record?.reporterExternalId)) return [`Public: the reporter sees ${what.replace(" or ", " and ")} in their system.`];
+  const waiting = movesStatus && body.status === "waiting_reporter" ? " Waiting Reporter will wait for an answer they do not know about." : "";
+  return [`The reporter cannot see ${what} in their own system: this ticket is not linked to their account there. Contact them directly.${waiting}`];
+}
+
 const RECORD_NAME_FIELDS = ["code", "title", "name", "nickname", "vendor", "username", "invoiceNo", "body"];
 // What to call the record beside its id, skipping a name that only repeats the id the card already shows.
 const recordName = (record: UnknownRecord | null, label: string): string => {
@@ -505,7 +495,7 @@ export type ProposeOutcome =
   | { ok: true; confirmationId: string; action: string; tier: Tier; target: string; summary: string; before: UnknownRecord | null; after: UnknownRecord | "deleted"; warnings: string[]; expiresInMinutes: number; approval: "chat" | "in_app" }
   | { ok: false; text: string; status: number; target: string };
 
-type ProposeExtras = { lines?: string[]; warnings?: string[] };
+type ProposeExtras = { lines?: string[] };
 
 // Generic, catalog-driven; writes NO business data (only the proposal row, which lapses after ACTION_TTL_MS).
 export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarget: unknown, changes: unknown, extras: ProposeExtras = {}): Promise<ProposeOutcome> {
@@ -538,7 +528,13 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   const body = kept.body;
   const missingFields = missingWholeRecordFields(entry, body, record);
   if (missingFields) return refuse(missingFields, 400, targetName);
+  const valueProblem = await findValueProblem(entry, target.params, body, record, deps.read, deps.userId);
+  if (valueProblem) return refuse(`Not proposed: ${valueProblem}`, 400, targetName);
   const reach = describeReach(entry, target.params, body, record);
+  const effects = await describeInvoiceEffects(entry, target.params, body, deps.read);
+  if (!effects.ok) return refuse("Not proposed: the hub could not read the linked charge just now, so the card could not say what else would change. Try again in a minute.", effects.status, targetName);
+  const words = await loadCardWords(entry, body, record, deps.read);
+  const showField = (key: string, fieldValue: unknown): string => (fieldValue === undefined ? "(none)" : (words.show(key, fieldValue) ?? display(fieldValue)));
   const targetWords = nameTarget(entry, recordIds(entry, target.params), record);
   const lines: string[] = [...reach.lines];
   let before: UnknownRecord | null = null;
@@ -554,11 +550,12 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     for (const [key, fieldValue] of Object.entries(body)) {
       const previousValue = readFieldAt(record, readBodyFieldName(entry, key));
       if (previousValue === undefined) {
-        lines.push(`${key}: (none) → ${display(fieldValue)}`);
+        lines.push(`${words.labelOf(key)}: (none) → ${showField(key, fieldValue)}`);
         continue;
       }
+      if (isSameValue(previousValue, fieldValue)) continue;
       before = { ...(before ?? {}), [key]: previousValue };
-      lines.push(`${key}: ${display(previousValue)} → ${display(fieldValue)}`);
+      lines.push(`${words.labelOf(key)}: ${showField(key, previousValue)} → ${showField(key, fieldValue)}`);
     }
   } else {
     before = {};
@@ -571,24 +568,25 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
       shownFields.add(field);
       before[key] = previousValue ?? null;
       after[key] = fieldValue;
-      lines.push(`${key}: ${record ? display(previousValue) : "(not readable before)"} → ${display(fieldValue)}`);
+      lines.push(`${words.labelOf(key)}: ${record ? showField(key, previousValue) : "(not readable before)"} → ${showField(key, fieldValue)}`);
     }
     if (entry.kind === "update" && Object.keys(body).length && !shownFields.size) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
     // An action's new values come from the route's own rule, so the card names the record as it stands for the person to judge it against.
     if (entry.kind === "action" && record) {
       for (const watched of entry.read?.watch ?? []) {
         const nowValue = readFieldAt(record, watched);
-        if (nowValue !== undefined && !shownFields.has(watched)) lines.push(`${watched} (now): ${display(nowValue)}`);
+        if (nowValue !== undefined && !shownFields.has(watched)) lines.push(`${words.labelOf(watched)} (now): ${showField(watched, nowValue)}`);
       }
     }
     if (entry.kind === "action") lines.unshift(`${reach.verb.replace(/^./, (first) => first.toUpperCase())} ${targetWords}.`);
   }
-  const shownValues: [string, unknown][] = [...Object.entries(body), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
+  // A value the change leaves as it is has no line on the card, so its length does not matter.
+  const shownValues: [string, unknown][] = [...Object.entries(after === "deleted" ? body : after), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
   for (const [key, fieldValue] of shownValues) {
     const tooBig = unshowable(key, fieldValue);
     if (tooBig) return refuse(`Not proposed: ${tooBig}`, 400, targetName);
   }
-  const warnings = [...(extras.warnings ?? []), ...reach.warnings];
+  const warnings = [...reach.warnings, ...warnAboutReporter(entry, body, record)];
   if (entry.openWorld) warnings.push("This reaches a service outside the hub.");
   if (entry.tier === "high") {
     warnings.push(`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${APPROVAL_TTL_MS / 3_600_000} hours.`);
@@ -598,6 +596,8 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     `Action: ${entry.id} (${entry.tier} risk). Target: ${targetWords}.`,
     ...(extras.lines ?? []),
     ...lines,
+    ...effects.lines,
+    ...describeTakeover(body, record, words),
   ].join("\n");
 
   const confirmationId = newActionId();
@@ -612,7 +612,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     kind: entry.id,
     tier: storableTier(entry),
     // before / after ride along whole, for the approval screen.
-    payload: { path, params: target.params, label: target.label, body, before, after, ...(seen ? { seen } : {}) },
+    payload: { path, params: target.params, label: target.label, body, before, after, ...(effects.lines.length ? { effects: effects.lines } : {}), ...(seen ? { seen } : {}) },
     summary,
     expiresAt: new Date(now + ACTION_TTL_MS).toISOString(),
   });
@@ -633,16 +633,47 @@ export function redactDeep(node: unknown, depth = 0): unknown {
 
 export const redactedReply = (body: unknown): UnknownRecord => asRecord(redactDeep(asRecord(body)));
 
+const UNKNOWN_OUTCOME = "It is not known whether this was saved.";
+// Sent to the hub, then an error or no answer: some of it may be there. 501 means the hub never started.
+export const isUnknownOutcome = (status: number): boolean => status >= 500 && status !== 501;
+// A failed Meet link leaves nothing in the hub to open and check.
+const mayBeSaved = (entry: CatalogEntry, status: number): boolean => entry.id !== "meetings_meet_link" && isUnknownOutcome(status);
+const describeUnknown = (targetName: string): string => `${UNKNOWN_OUTCOME} Open the ${targetName} in the hub and check before trying again.`;
+
 function describeWrite(entry: CatalogEntry, entryParams: Readonly<Record<string, string>>, reply: Reply): { ok: boolean; text: string } {
   const ids = recordIds(entry, entryParams);
   if (reply.status >= 200 && reply.status < 300) {
     const created = asRecord(reply.body);
     const createdName = asText(created.code ?? created.id ?? asRecord(created[entry.entity]).id);
-    return { ok: true, text: `Done: ${entry.id} on ${nameTarget(entry, entry.kind === "create" && createdName ? createdName : ids, null)}.` };
+    // The link is kept in the answer, so a second yes still gives it.
+    const link = entry.id === "meetings_meet_link" ? ` Link: ${asText(created.url)}` : "";
+    return { ok: true, text: `Done: ${entry.id} on ${nameTarget(entry, entry.kind === "create" && createdName ? createdName : ids, null)}.${link}` };
   }
   if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the hub refused: ${readErrorText(reply.body, reply.status)}` };
   if (reply.status === 404) return { ok: false, text: `Not done - ${nameTarget(entry, ids, null)} was not found.` };
+  if (reply.status === 501) return { ok: false, text: "Not done - this is not set up in the hub yet." };
+  if (mayBeSaved(entry, reply.status)) return { ok: false, text: describeUnknown(nameTarget(entry, ids, null)) };
+  if (reply.status >= 500) return { ok: false, text: "Not done - Google Meet did not give a link. Try again, or paste a link of your own." };
+  const clash = describeClash(reply.body);
+  if (clash) return { ok: false, text: `Not done - ${clash}` };
   return { ok: false, text: `Not done - the hub answered: ${readErrorText(reply.body, reply.status)}` };
+}
+
+// What a yes, or a cancel, on a proposal that is no longer open is told. Nothing runs a second time. A proposal that
+// belongs to someone else gets the same answer as one that does not exist.
+async function describeEnd(deps: ActionDeps, confirmationId: string, target: string, nowIso: string): Promise<Outcome> {
+  const answer = (text: string, status: number, details?: UnknownRecord): Outcome => ({ ok: status < 300, text, status, target, ...(details ? { details } : {}) });
+  const end = await deps.store.readEnd(confirmationId, deps.tokenId, deps.userId, nowIso);
+  if (!end) return answer("The IT Hub has no such confirmation from you in this AI app. Nothing was done.", 404);
+  const action = `This action (${end.kind})`;
+  if (end.isCancelled) return answer(end.wasWaiting ? `${action} was cancelled or rejected before it was approved. Nothing was changed.` : `${action} was cancelled. Nothing was changed.`, 409);
+  if (end.isUsed) {
+    if (end.resultStatus === null) return answer(`${action} was already started and its result is not in yet. Check the record in the hub before trying again.`, 409);
+    if (end.resultStatus < 300) return answer(`${action} was already carried out and was not done again. The result was: ${end.resultText}`, 200, { alreadyDone: true });
+    return answer(`${action} was already tried and was not tried again. The result was: ${end.resultText}`, 409);
+  }
+  if (end.isExpired) return answer(`${action} was not done: it lapsed after ${end.wasWaiting ? `${APPROVAL_TTL_MS / 3_600_000} hours without an approval` : `${ACTION_TTL_MS / 60_000} minutes`}. Nothing was changed. Propose it again if the person still wants it.`, 410);
+  return answer(`${action} could not be sent just now. Nothing was changed. Propose it again.`, 404);
 }
 
 export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
@@ -652,33 +683,25 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
   if (!ACTION_ID.test(confirmationId)) return fail("Give the confirmationId from propose_change or a propose_… tool.", 400);
   const now = nowMsOf(deps);
   const nowIso = new Date(now).toISOString();
-  const gone = "That confirmation is unknown, already used, cancelled, expired (10 minutes) or not yours. Propose it again.";
+  // A refusal here ends the proposal, so a second yes hears the same reason.
+  const refuse = async (text: string, status: number): Promise<Outcome> => {
+    await deps.store.finish(confirmationId, status, text);
+    return fail(text, status);
+  };
   const pending = await deps.store.peek(confirmationId, deps.tokenId, deps.userId, nowIso);
   if (!pending) {
     const switches = await deps.store.switches();
-    return fail(switches.main ? gone : 'AI actions are switched off. An admin must turn on "Allow AI actions" on the AI Connector page.', switches.main ? 404 : 403);
+    return switches.main ? describeEnd(deps, confirmationId, target, nowIso) : fail('AI actions are switched off. An admin must turn on "Allow AI actions" on the AI Connector page.', 403);
   }
   const entry = catalogEntry(pending.kind);
-  if (!entry || entry.tier === "excluded") {
-    await deps.store.finish(confirmationId, 400, "not in the write catalog");
-    return fail("Not done - that action is not in the AI connector's write catalog.", 400);
-  }
+  if (!entry || entry.tier === "excluded") return refuse("Not done - that action is not in the AI connector's write catalog.", 400);
   // A proposal made before the rule, or a row changed in the database, is refused again here.
   const neverDelete = isDeleteEntry(entry) ? `Not done: ${NEVER_DELETE_REASON}.` : neverDeleteRefusal(entry.method, asText(pending.payload.path), pending.payload.body);
-  if (neverDelete) {
-    await deps.store.finish(confirmationId, 403, "never delete");
-    return fail(neverDelete, 403);
-  }
+  if (neverDelete) return refuse(neverDelete, 403);
   const neverRoles = neverRolesRefusal(asText(pending.payload.path), pending.payload.body);
-  if (neverRoles) {
-    await deps.store.finish(confirmationId, 403, "never roles");
-    return fail(neverRoles, 403);
-  }
+  if (neverRoles) return refuse(neverRoles, 403);
   const outdated = outdatedRefusal(entry, pending);
-  if (outdated) {
-    await deps.store.finish(confirmationId, 400, "no longer offered");
-    return fail(outdated, 400);
-  }
+  if (outdated) return refuse(outdated, 400);
   const label = asText(pending.payload.label);
   target = `${entry.id}:${label}`;
   const switchOff = switchRefusal(entry, await deps.store.switches());
@@ -691,7 +714,7 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
     const until = new Date(now + APPROVAL_TTL_MS).toISOString();
     if (!pending.firstConfirmedAt) {
       // Lost to a cancel, an expiry or a second confirm in the same instant: say so, never "go and approve it".
-      if (!(await deps.store.markAwaiting(confirmationId, deps.tokenId, deps.userId, nowIso, until))) return fail(gone, 404);
+      if (!(await deps.store.markAwaiting(confirmationId, deps.tokenId, deps.userId, nowIso, until))) return describeEnd(deps, confirmationId, target, nowIso);
       await deps.audit({
         entity: entry.entity,
         entityId: label,
@@ -710,9 +733,8 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
     };
   }
 
-  // The daily limit is checked only inside the claim (claimSql): one atomic step, no separate count first.
-  const claimed = await claimWithLimit(deps, confirmationId, entry, { by: "connector", tokenId: deps.tokenId }, now);
-  if (!claimed.ok) return fail(claimed.reason === "gone" ? gone : claimed.text, claimed.status);
+  const claimed = await claimProposal(deps, confirmationId, { by: "connector", tokenId: deps.tokenId }, now);
+  if (!claimed.ok) return claimed.reason === "gone" ? describeEnd(deps, confirmationId, target, nowIso) : fail(claimed.text, claimed.status);
   return runClaimed(deps, confirmationId, entry, claimed.row, now, `AI connector: ${entry.id}, confirmation ${confirmationId}`);
 }
 
@@ -722,21 +744,25 @@ function outdatedRefusal(entry: CatalogEntry, pending: PendingRow): string | nul
   return checked.ok ? null : `Not done: the AI connector no longer offers this change, so do it in the hub. ${checked.message}`;
 }
 
-async function claimWithLimit(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, mode: ClaimMode, now: number): Promise<{ ok: true; row: PendingRow } | { ok: false; reason: "gone" | "limit" | "down"; text: string; status: number }> {
-  let claim: ClaimResult;
+async function claimProposal(deps: ActionDeps, confirmationId: string, mode: ClaimMode, now: number): Promise<{ ok: true; row: PendingRow } | { ok: false; reason: "gone" | "down"; text: string; status: number }> {
   try {
-    claim = await deps.store.claim(confirmationId, deps.userId, mode, new Date(now).toISOString(), writeSlots(deps.userId, storableTier(entry), now));
+    const claim = await deps.store.claim(confirmationId, deps.userId, mode, new Date(now).toISOString());
+    return claim.ok ? claim : { ok: false, reason: "gone", text: "", status: 404 };
   } catch (error) {
-    console.error("[mcp] claim / write limiter failed:", error);
-    return { ok: false, reason: "down", text: "Not done - the AI connector could not check today's action limit just now. Try again in a minute.", status: 503 };
+    console.error("[mcp] claim failed:", error);
+    return { ok: false, reason: "down", text: "Not done - the AI connector could not reach its records just now. Try again in a minute.", status: 503 };
   }
-  if (claim.ok) return claim;
-  if (claim.reason === "gone") return { ok: false, reason: "gone", text: "", status: 404 };
-  return { ok: false, reason: "limit", text: writeSlotRefusal(storableTier(entry), claim.fullSlot) ?? "Daily limit reached.", status: 429 };
 }
 
-// The one call, for a proposal already claimed (by the connector, or by the person's Approve in the hub).
+// Runs a proposal already claimed (by the connector, or by the person's Approve in the hub) and keeps what it answered.
 async function runClaimed(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, claimed: PendingRow, now: number, note: string): Promise<Outcome> {
+  const outcome = await carryOut(deps, confirmationId, entry, claimed, now, note);
+  await deps.store.finish(confirmationId, outcome.status, outcome.text);
+  return outcome;
+}
+
+// The one call.
+async function carryOut(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, claimed: PendingRow, now: number, note: string): Promise<Outcome> {
   const label = asText(claimed.payload.label);
   const target = `${entry.id}:${label}`;
   const fail = (text: string, status: number): Outcome => ({ ok: false, text, status, target });
@@ -744,7 +770,6 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
   const body = asRecord(claimed.payload.body);
   const path = fillPath(entry, params);
   if (!path || path !== asText(claimed.payload.path) || !checkChanges(entry, body).ok) {
-    await deps.store.finish(confirmationId, 400, "blocked by the write fence");
     return fail("Not done - the request was blocked by the AI connector's write fence.", 400);
   }
 
@@ -754,22 +779,26 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
   if (entry.read && (entry.kind !== "create" || Object.keys(seenAtProposal).length > 0)) {
     const fresh = await readRecord(deps, entry, targetOf);
     if (!fresh.ok) {
-      await deps.store.finish(confirmationId, fresh.status, "re-read refused");
-      return fail(`Not done - ${fresh.text}`, fresh.status);
+      // Nothing was sent yet, so a server error here must not be kept as "not known if it was saved".
+      return fail(`Not done - ${fresh.text}`, isUnknownOutcome(fresh.status) ? 424 : fresh.status);
     }
     const onFileNow = await childrenOnFile(deps, entry, params, fresh.record);
     const keptNow = keepChildren(entry.id, body, onFileNow);
     if (!keptNow.ok || !isSameValue(keptNow.body, body)) {
-      await deps.store.finish(confirmationId, 403, "never delete");
       return fail(keptNow.ok ? `Not done: ${NEVER_DELETE_REASON} (rows were added since the proposal; propose it again).` : keptNow.refusal, 403);
     }
     const freshRecord = hangChildren(entry, fresh.record, onFileNow);
     before = freshRecord ? seenFields(entry, freshRecord, body) : null;
     const changed = Object.keys(seenAtProposal).filter((key) => !isSameValue(seenAtProposal[key], readFieldAt(freshRecord, key)));
     if (changed.length) {
-      await deps.store.finish(confirmationId, 409, `changed since proposal: ${changed.join(", ")}`);
       return fail(`Not done - ${entityLabel(entry)} ${label} was changed by someone since the summary was shown (${changed.join(", ")}). Look at it again and propose the change again.`, 409);
     }
+  }
+
+  if (Array.isArray(claimed.payload.effects)) {
+    const effectsNow = await describeInvoiceEffects(entry, params, body, deps.read);
+    if (!effectsNow.ok) return fail("Not done - the hub could not read the linked charge just now. Nothing was changed. Propose it again.", 424);
+    if (!isSameValue(effectsNow.lines, claimed.payload.effects)) return fail("Not done - the linked charge was changed by someone since the summary was shown. Look at it again and propose the change again.", 409);
   }
 
   let writeReply: Reply;
@@ -780,14 +809,18 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
   }
   const written = describeWrite(entry, params, writeReply);
   if (!written.ok) {
-    await deps.store.finish(confirmationId, writeReply.status, written.text);
+    if (mayBeSaved(entry, writeReply.status)) {
+      console.error(`[mcp] ${entry.id} ended with ${writeReply.status}:`, readErrorText(writeReply.body, writeReply.status).slice(0, 500));
+      await deps.audit({ entity: entry.entity, entityId: label, action: "ai_outcome_unknown", before: null, after: { actionId: entry.id, confirmationId, responseStatus: writeReply.status }, note: `AI connector sent ${entry.id}; it is not known whether it was saved` });
+    }
     return { ok: false, text: written.text, status: writeReply.status, target };
   }
 
   let after: UnknownRecord | "deleted" = "deleted";
   if (entry.kind === "create") after = redactedReply(writeReply.body);
   else if (entry.kind !== "delete" && entry.read) {
-    const reread = await readRecord(deps, entry, targetOf);
+    // It is saved by now, so a failed read here must not turn the answer into anything else.
+    const reread = await readRecord(deps, entry, targetOf).catch(() => ({ ok: false as const }));
     after = reread.ok && reread.record ? seenFields(entry, reread.record, body) : redactedReply(writeReply.body);
   } else if (entry.kind !== "delete") after = { ...body, reply: redactedReply(writeReply.body) };
   // A create's audit row names the record the route made, not "new"; without an id in the reply, the status says what the route answered.
@@ -803,7 +836,6 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
     after: after === "deleted" ? { deleted: true, ...trail } : { ...after, ...trail },
     note,
   });
-  await deps.store.finish(confirmationId, writeReply.status, "done");
   return { ok: true, text: written.text, status: writeReply.status, target, details: { action: entry.id, tier: entry.tier, before, after, routeReply: redactedReply(writeReply.body) } };
 }
 
@@ -828,7 +860,7 @@ export async function approveAction(deps: ActionDeps, raw: unknown): Promise<Out
   const switchOff = switchRefusal(entry, await deps.store.switches());
   if (switchOff) return fail(switchOff, 403);
   if (!holdsNeeds(deps.perms, entry.needs)) return fail(`You no longer have the permission ${entry.id} needs.`, 403);
-  const claimed = await claimWithLimit(deps, confirmationId, entry, { by: "app" }, now);
+  const claimed = await claimProposal(deps, confirmationId, { by: "app" }, now);
   if (!claimed.ok) return fail(claimed.reason === "gone" ? gone : claimed.text, claimed.status);
   const label = asText(claimed.row.payload.label);
   await deps.audit({ entity: entry.entity, entityId: label, action: "ai_approved", before: null, after: { actionId: entry.id, confirmationId }, note: `Approved in the hub by ${deps.userName}` });
@@ -868,10 +900,10 @@ export async function cancelAction(deps: ActionDeps, raw: unknown): Promise<Outc
   const confirmationId = asText(raw).trim();
   const target = `cancel:${confirmationId.slice(0, 40)}`;
   if (!ACTION_ID.test(confirmationId)) return { ok: false, text: "Give the confirmationId from propose_change or a propose_… tool.", status: 400, target };
-  const done = await deps.store.cancel(confirmationId, deps.tokenId, deps.userId, new Date(nowMsOf(deps)).toISOString());
-  return done
-    ? { ok: true, text: "Cancelled. Nothing was changed.", status: 200, target }
-    : { ok: false, text: "Nothing to cancel: that confirmation is unknown, already used or cancelled, or not yours.", status: 404, target };
+  const nowIso = new Date(nowMsOf(deps)).toISOString();
+  if (await deps.store.cancel(confirmationId, deps.tokenId, deps.userId, nowIso)) return { ok: true, text: "Cancelled. Nothing was changed.", status: 200, target };
+  const end = await describeEnd(deps, confirmationId, target, nowIso);
+  return { ok: false, text: `Nothing to cancel. ${end.text}`, status: end.ok ? 409 : end.status, target };
 }
 
 export const canActAtAll = (perms: readonly string[], switches: WriteSwitches): boolean => WRITE_CATALOG.some((entry) => mayAct(entry, perms, switches));
@@ -890,7 +922,7 @@ export function listWriteActions(perms: readonly string[], switches: WriteSwitch
     what: entry.summary,
     method: entry.method,
     target: paramNames(entry.path),
-    fields: Object.fromEntries(Object.entries(entry.body ?? {}).map(([key, spec]) => [key, `${spec.type}${spec.options ? ` (${spec.options.join(" | ")})` : ""}${spec.required ? ", required" : ""}${spec.nullable ? ", may be null" : ""}`])),
+    fields: Object.fromEntries(Object.entries(entry.body ?? {}).map(([key, spec]) => [key, describeField(spec)])),
     ...(wrapperFor[entry.id] ? { tool: wrapperFor[entry.id] } : {}),
   }));
   const switchedOff = modules
@@ -903,6 +935,6 @@ export function listWriteActions(perms: readonly string[], switches: WriteSwitch
     switchedOff,
     notPermitted: notPermitted.slice(0, 60),
     how: "Use a propose_… tool when one fits, otherwise propose_change {action_id, target, changes}. Nothing changes until the person says yes and you call confirm_action. A high-risk action is never carried out from the chat: after confirm_action it waits for the person's Approve in the hub.",
-    limits: { perDay: WRITE_LIMITS.normal, highRiskPerDay: WRITE_LIMITS.high, confirmMinutes: ACTION_TTL_MS / 60_000 },
+    limits: { perDay: "no limit", confirmMinutes: ACTION_TTL_MS / 60_000 },
   };
 }

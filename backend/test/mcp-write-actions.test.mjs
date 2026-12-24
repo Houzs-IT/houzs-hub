@@ -13,10 +13,8 @@ import {
   confirmAction,
   isAllowlisted,
   listWriteActions,
-  myDayStartIso,
   proposeChange,
   takeConfirmedAction,
-  WRITE_LIMITS,
 } from "../src/services/mcp/write-actions.ts";
 import { resolvePerson } from "../src/services/mcp/ticket-filters.ts";
 import { runWrapper, TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, WRAPPER_ENTRY, WRAPPER_FOR_ACTION } from "../src/services/mcp/write-wrappers.ts";
@@ -52,13 +50,13 @@ test("normal: propose writes nothing and answers before → after with a confirm
   assert.deepEqual(proposal.before, { status: "open", assignee_id: null });
   assert.deepEqual(proposal.after, { status: "in_progress", assignee_id: 7 });
   assert.match(proposal.summary, /status: open → in_progress/);
-  assert.match(proposal.summary, /assignee_id: \(empty\) → 7/);
+  assert.match(proposal.summary, /Assignee: nobody → /);
   assert.equal(hub.writes.length, 0, "nothing written");
   assert.equal(store.rows.size, 1, "only the proposal row");
   assert.equal(hub.tickets.get("ZZ-0042").status, "open");
   assert.equal([...store.rows.values()][0].expiresAt, new Date(NOW + 10 * 60_000).toISOString());
 
-  const create = await proposeChange(deps(store, hub), "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST VPN down" });
+  const create = await proposeChange(deps(store, hub), "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST VPN down", reporter_name: "ZZTEST Reporter" });
   assert.equal(create.before, null);
   assert.match(create.summary, /title: \(none\) → ZZTEST VPN down/);
   const unchanged = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { status: "open" });
@@ -70,7 +68,7 @@ test("normal: propose writes nothing and answers before → after with a confirm
   assert.match((await proposeChange(deps(store, hub), "nope", "x", {})).text, /Unknown action/);
 });
 
-test("normal: confirm runs ONE call through the hub's route; the same id again is refused", async () => {
+test("normal: confirm runs ONE call through the hub's route; the same id again gets the first result", async () => {
   const store = memStore();
   const hub = fakeHub();
   const d = deps(store, hub);
@@ -80,8 +78,8 @@ test("normal: confirm runs ONE call through the hub's route; the same id again i
   assert.deepEqual(hub.writes, [{ method: "PATCH", path: "/api/v1/dev/tickets/ZZ-0042", body: { status: "in_progress", assignee_id: 7 } }]);
   assert.deepEqual(first.details.after, { status: "in_progress", assigneeId: 7, priority: "medium" });
   const second = await confirmAction(d, proposal.confirmationId);
-  assert.equal(second.ok, false);
-  assert.equal(second.status, 404);
+  assert.equal(second.ok, true);
+  assert.ok(second.text.includes(first.text), second.text);
   assert.equal(hub.writes.length, 1, "single use");
   assert.deepEqual([...store.rows.values()][0].payload, {}, "payload dropped once run");
 });
@@ -126,7 +124,7 @@ test("normal: a person without the permission is refused, and the route's own ch
 
   // Permission removed in the hub after the proposal: the route refuses the write.
   const later = fakeHub();
-  const q = await proposeChange(deps(store, later), "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST" });
+  const q = await proposeChange(deps(store, later), "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST", reporter_name: "ZZTEST Reporter" });
   later.perms = [];
   const outcome = await confirmAction(deps(store, later, { perms: ["it"] }), q.confirmationId);
   assert.equal(outcome.status, 403);
@@ -251,7 +249,7 @@ test("audit: a confirmed create names the new record from the route's reply, els
   const store = memStore();
   const hub = fakeHub();
   const d = deps(store, hub);
-  const ticket = await proposeChange(d, "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST VPN down" });
+  const ticket = await proposeChange(d, "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST VPN down", reporter_name: "ZZTEST Reporter" });
   await confirmAction(d, ticket.confirmationId);
   assert.equal(d.audits[0].entityId, "ZZ-0043");
   assert.equal(d.audits[0].after.responseStatus, 201);
@@ -264,7 +262,7 @@ test("audit: a confirmed create names the new record from the route's reply, els
   assert.equal(withId.audits[0].after.createdId, "501");
 
   const noId = deps(store, hub, { write: async () => ({ status: 202, body: { ok: true } }) });
-  const booking = await proposeChange(noId, "meetings_create", undefined, { title: "ZZTEST sync", start: "2026-12-14T10:00:00+08:00", end: "2026-12-14T11:00:00+08:00" });
+  const booking = await proposeChange(noId, "meetings_create", undefined, { title: "ZZTEST sync", start: "2036-12-15T10:00:00+08:00", end: "2036-12-15T11:00:00+08:00", videoUrl: "https://meet.example/zztest" });
   await confirmAction(noId, booking.confirmationId);
   assert.equal(noId.audits[0].entityId, "new");
   assert.equal(noId.audits[0].after.responseStatus, 202);
@@ -277,44 +275,7 @@ test("audit: a confirmed create names the new record from the route's reply, els
   assert.equal(createdIdOf(null), null);
 });
 
-test("daily limit: the one rule refuses past 30 a day, and past 10 high-risk", async () => {
-  const store = memStore(switchesOn({ high: true }));
-  const hub = fakeHub(["it", "delete_tickets"]);
-  const day = "2026-11-27";
-  store.counters.set(`write-high:u7:day:${day}`, WRITE_LIMITS.high);
-  store.counters.set(`write:u7:day:${day}`, WRITE_LIMITS.high);
-  const high = await proposeChange(deps(store, hub), "meetings_cancel", "40", {});
-  await confirmAction(deps(store, hub), high.confirmationId);
-  const refusedHigh = await approveAction(deps(store, hub, { tokenId: "" }), high.confirmationId);
-  assert.equal(refusedHigh.status, 429);
-  assert.match(refusedHigh.text, new RegExp(`limit of ${WRITE_LIMITS.high} high-risk`));
-  assert.equal(store.counters.get(`write:u7:day:${day}`), WRITE_LIMITS.high, "a refused high-risk action takes none of the 30");
-  assert.equal(store.counters.get(`write-high:u7:day:${day}`), WRITE_LIMITS.high);
-  assert.equal(store.rows.get(high.confirmationId).usedAt, null, "refused by the limit: not claimed either");
-  const normal = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "low" });
-  assert.equal((await confirmAction(deps(store, hub), normal.confirmationId)).ok, true, "normal actions still run");
-
-  store.counters.set(`write:u7:day:${day}`, WRITE_LIMITS.normal);
-  const over = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "high" });
-  const refused = await confirmAction(deps(store, hub), over.confirmationId);
-  assert.equal(refused.status, 429);
-  assert.match(refused.text, new RegExp(`limit of ${WRITE_LIMITS.normal} AI actions`));
-  assert.equal(hub.writes.length, 1);
-  assert.equal(myDayStartIso(NOW), "2026-11-26T16:00:00.000Z");
-});
-
-test("daily limit: two confirms racing for the last slot cannot both run (claim and limit are one step)", async () => {
-  const store = memStore();
-  const hub = fakeHub();
-  store.counters.set("write:u7:day:2026-11-27", WRITE_LIMITS.normal - 1);
-  const first = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "low" });
-  const second = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { status: "in_progress" });
-  const outcomes = await Promise.all([confirmAction(deps(store, hub), first.confirmationId), confirmAction(deps(store, hub), second.confirmationId)]);
-  assert.deepEqual(outcomes.map((outcome) => outcome.status).sort(), [200, 429]);
-  assert.equal(hub.writes.length, 1);
-});
-
-test("daily limit: a limiter error refuses the write (fail closed)", async () => {
+test("claim: a database error refuses the write (fail closed)", async () => {
   const store = memStore();
   const hub = fakeHub();
   store.claim = async () => {
@@ -325,34 +286,6 @@ test("daily limit: a limiter error refuses the write (fail closed)", async () =>
   assert.equal(outcome.status, 503);
   assert.doesNotMatch(outcome.text, /connection reset/);
   assert.equal(hub.writes.length, 0);
-});
-
-test("claim + daily limit are ONE SQL statement (row locked, slots chained, row marked used only if every slot was taken)", async () => {
-  const { claimSql } = await import("../src/services/mcp/write-actions.ts");
-  const sql = claimSql({ by: "connector", tokenId: "t" }, 1);
-  assert.equal((sql.match(/^\s*WITH /gm) ?? []).length, 1);
-  assert.match(sql, /FOR UPDATE\)/);
-  assert.match(sql, /over_cap AS \(SELECT caps\.i FROM \(VALUES \(0, \?::text, \?::int\)\)/, "every counter is checked before any is taken");
-  assert.match(sql, /room AS \(SELECT id FROM target WHERE NOT EXISTS \(SELECT 1 FROM over_cap\)\)/);
-  assert.match(sql, /INSERT INTO mcp_counters [\s\S]*WHERE EXISTS \(SELECT 1 FROM room\)/);
-  assert.match(sql, /UPDATE mcp_pending_actions SET used_at = \? WHERE id IN \(SELECT id FROM target\) AND EXISTS \(SELECT 1 FROM s0\)/);
-  assert.match(claimSql({ by: "app" }, 2), /tier = 'high' AND first_confirmed_at IS NOT NULL/);
-  assert.match(sql, /token_id = \? AND tier = 'normal' AND first_confirmed_at IS NULL/, "the connector can never claim a high-risk action");
-});
-
-test("review: a high-risk approval refused at the 30-a-day cap uses up none of its 10 high-risk slots", async () => {
-  const store = memStore(switchesOn({ high: true }));
-  const hub = fakeHub(["it", "delete_tickets"]);
-  const day = "2026-11-27";
-  store.counters.set(`write:u7:day:${day}`, WRITE_LIMITS.normal);
-  const high = await proposeChange(deps(store, hub), "meetings_cancel", "40", {});
-  await confirmAction(deps(store, hub), high.confirmationId);
-  const refused = await approveAction(deps(store, hub, { tokenId: "" }), high.confirmationId);
-  assert.equal(refused.status, 429);
-  assert.match(refused.text, new RegExp(`limit of ${WRITE_LIMITS.normal} AI actions`));
-  assert.equal(store.counters.get(`write-high:u7:day:${day}`) ?? 0, 0);
-  const { writeSlots } = await import("../src/services/mcp/write-actions.ts");
-  assert.deepEqual(writeSlots(7, "high", NOW).map((slot) => slot.key.split(":")[0]), ["write", "write-high"], "the total slot first");
 });
 
 test("review: if the proposal cannot be marked waiting, the reply says propose again, not go and approve", async () => {
@@ -452,12 +385,27 @@ test("switches turned off after the proposal refuse the confirm; cancel drops it
   assert.match(refused.text, /mcp\.write\.tickets/);
   store.sw.modules.tickets = true;
   assert.equal((await cancelAction(deps(store, hub), proposal.confirmationId)).ok, true);
-  assert.equal((await confirmAction(deps(store, hub), proposal.confirmationId)).status, 404);
+  assert.match((await confirmAction(deps(store, hub), proposal.confirmationId)).text, /was cancelled. Nothing was changed/);
   assert.equal((await cancelAction(deps(store, hub), proposal.confirmationId)).ok, false);
   assert.equal((await confirmAction(deps(store, hub), "nonsense")).status, 400);
   store.sw.main = false;
   assert.match((await confirmAction(deps(store, hub), "mcpa_" + "a".repeat(24))).text, /Allow AI actions/);
   assert.equal(hub.writes.length, 0);
+});
+
+test("a yes that ends in a server error never repeats what the route said", async () => {
+  for (const status of [500, 501, 502, 503]) {
+    const secret = 'relation "tickets" does not exist';
+    for (const broken of [{ write: async () => ({ status, body: { error: secret } }) }, { read: async () => ({ status, body: { error: secret } }) }]) {
+      const store = memStore();
+      const hub = fakeHub();
+      const proposal = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { status: "closed" });
+      const outcome = await confirmAction(deps(store, hub, broken), proposal.confirmationId);
+      assert.equal(outcome.ok, false);
+      assert.doesNotMatch(outcome.text, /relation/);
+      assert.equal(/not known whether/.test(outcome.text), Boolean(broken.write) && status !== 501, outcome.text);
+    }
+  }
 });
 
 test("wrappers: thin calls into propose_change with the screen's fields", async () => {
@@ -483,7 +431,7 @@ test("wrappers: thin calls into propose_change with the screen's fields", async 
   await bad("propose_ticket", { system: "OLD", title: "x" }, /No system called "OLD"/);
   await bad("propose_ticket", { system: "ZZ", title: "" }, /title/);
   await bad("propose_ticket_comment", { code: "ZZ-9999", body: "x" }, /No ticket ZZ-9999/);
-  await bad("propose_ticket_update", { code: "ZZ-0042" }, /status and \/ or an assignee/);
+  await bad("propose_ticket_update", { code: "ZZ-0042" }, /Say what to change/);
   await bad("propose_ticket_update", { code: "ZZ-0042", assignee: "Ben" }, /matches 2 people/);
   await bad("propose_ticket_priority", { code: "ZZ-0042", priority: "urgent" }, /Priority/);
   await bad("propose_meeting_start_end", { id: 40, act: "pause" }, /start or end/);
@@ -609,4 +557,20 @@ test("P4: 60 s per person + permissions + arguments; dropped after a write", () 
   assert.equal(cache.get(cacheKey, 1), null);
   for (let i = 0; i < 5; i++) cache.set(`9|x|${i}`, i, 0);
   assert.ok(cache.get("9|x|4", 1) === 4);
+});
+
+test("a Meet link: a second yes still gives it, and a failure never says to check a meeting", async () => {
+  const url = "https://meet.google.com/zzz-test-zzz";
+  const confirmWith = async (reply) => {
+    const store = memStore();
+    const actionDeps = deps(store, fakeHub(), { write: async () => reply });
+    const proposal = await proposeChange(actionDeps, "meetings_meet_link", undefined, {});
+    assert.equal(proposal.ok, true, proposal.text);
+    return [await confirmAction(actionDeps, proposal.confirmationId), await confirmAction(actionDeps, proposal.confirmationId)];
+  };
+  for (const outcome of await confirmWith({ status: 200, body: { url } })) assert.ok(outcome.text.includes(url), outcome.text);
+  for (const outcome of await confirmWith({ status: 502, body: { error: "zztest" } })) {
+    assert.match(outcome.text, /Not done - Google Meet did not give a link/);
+    assert.doesNotMatch(outcome.text, /not known|Open the/);
+  }
 });

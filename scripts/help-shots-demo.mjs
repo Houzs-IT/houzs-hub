@@ -164,7 +164,7 @@ const CONNECTOR_URL = "https://hub.example.invalid/api/mcp";
 const OVERVIEW = {
   connectorUrl: CONNECTOR_URL,
   stats: { connectedPeople: 1, callsToday: 4, refusedToday: 0, waiting: 1 },
-  limits: { perMinute: 30, perDay: 1000, exportRows: 5000, exportLinkMinutes: 15 },
+  limits: { perMinute: 60, exportRows: 5000, exportLinkMinutes: 15 },
   requests: [{ userId: 3, name: "Demo Support", position: "Developer", id: "req-demo", reason: "", createdAt: iso(2) }],
   connected: [{ userId: 2, name: "Demo Developer", position: "Developer", tokenId: "tok-demo", app: "Claude", connectedAt: iso(48), lastUsedAt: iso(1) }],
   allowed: [{ userId: 2, name: "Demo Developer", position: "Developer", approvedAt: iso(50) }],
@@ -173,13 +173,11 @@ const OVERVIEW = {
   staff: [{ userId: 3, name: "Demo Support", position: "Developer" }],
   actions: {
     enabled: true,
-    perDay: 30,
-    perDayHigh: 10,
     confirmMinutes: 10,
     list: [
-      { key: "mcp.write.tickets", label: "Tickets", name: "Tickets", changes: "Log tickets, comment, pick up, change status, priority, type or assignee, reorder the Board, delete tickets and comments.", needs: "IT tickets; some actions: IT tickets + Delete tickets", isHighRisk: false, enabled: true },
+      { key: "mcp.write.tickets", label: "Tickets", name: "Tickets", changes: "Log tickets, comment, pick up, change status, priority, type or assignee, reorder the Board.", needs: "IT tickets", isHighRisk: false, enabled: true },
       { key: "mcp.write.meetings", label: "Meetings", name: "Meetings", changes: "Book, change, start, end and cancel meetings, Meet links and guest booking links.", needs: "signed in only (the record's own rules still apply)", isHighRisk: false, enabled: false },
-      { key: "mcp.write.high", label: "High-risk actions", name: "High-risk actions", changes: "Deletes, cancels, money, users and roles, sign-in settings. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses).", needs: "the same as the action's module, whose switch must be on too", isHighRisk: true, enabled: false },
+      { key: "mcp.write.high", label: "High-risk actions", name: "High-risk actions", changes: "High risk: system billing, cancelling a meeting, and changing a user's display name. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses).", needs: "the same as the action's module, whose switch must be on too", isHighRisk: true, enabled: false },
     ],
   },
 };

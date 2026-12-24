@@ -425,20 +425,20 @@ export const HELP_SHOTS: Record<string, Shot> = {
    ],
    "Turn all on": [
     349,
-    310,
-    106,
+    290,
+    104,
     36
    ],
    "Turn all off": [
-    463,
-    310,
-    107,
+    461,
+    290,
+    106,
     36
    ],
    "AI write actions": [
     293,
-    391,
-    655,
+    371,
+    657,
     24
    ]
   }

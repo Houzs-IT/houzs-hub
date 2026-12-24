@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Hono } from "hono";
+import { findFreePort } from "./support/free-port.mjs";
 import EmbeddedPostgres from "embedded-postgres";
 import postgres from "postgres";
 
@@ -30,7 +31,7 @@ describe("PATCH /api/v1/sys/tickets/:code against a real database", () => {
     const { TICKET_PRIORITIES, TICKET_TYPES } = await import("../src/db/schema.ts");
 
     databaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "zztest-sys-edit-"));
-    const port = 55000 + Math.floor(Math.random() * 4000);
+    const port = await findFreePort();
     database = new EmbeddedPostgres({ databaseDir, port, user: "postgres", password: "postgres", persistent: false, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {} });
     await database.initialise();
     await database.start();

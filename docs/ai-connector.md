@@ -120,8 +120,8 @@ The AI can do exactly three things, each through an existing portal route:
 | Tool | Calls | Sends | Admin switch |
 | --- | --- | --- | --- |
 | `propose_ticket {system, title, description?, priority?, type?, reporterName?}` | `POST /api/v1/dev/tickets` (the New ticket dialog) | `system_code, title, description, type, priority, reporter_name` (reporter defaults to the person) | `action_ticket` |
-| `propose_ticket_comment {code, body, visibility?}` | `POST /api/v1/dev/tickets/:code/comments` | `body, visibility`. **Internal by default**; a public comment (the reporter sees it) is flagged in the summary. No files, no status change | `action_ticket_comment` |
-| `propose_ticket_update {code, status?, assignee?}` | `PATCH /api/v1/dev/tickets/:code` | `assignee_id` (me / none / name / id) and/or `status` (including `closed`). Never priority, type or module | `action_ticket_update` |
+| `propose_ticket_comment {code, body, visibility?, status?, assignee?, priority?, type?, module?}` | `POST /api/v1/dev/tickets/:code/comments` | `body, visibility`. **Internal by default**; a public comment (the reporter sees it) is flagged in the summary. The ticket changes sent with it are saved in the same transaction. No files | `action_ticket_comment` |
+| `propose_ticket_update {code, status?, assignee?, priority?, type?, module?}` | `PATCH /api/v1/dev/tickets/:code` | `assignee_id` (me / none / name / id) and/or `status` (including `closed`), `priority`, `type`, `module`: any of them in one card | `action_ticket_update` |
 
 All three need the **IT tickets** permission, checked by the route itself.
 
@@ -129,8 +129,11 @@ All three need the **IT tickets** permission, checked by the route itself.
 
 1. **Propose.** `propose_*` checks the input and stores **one** pending action (single use, valid 10 minutes, tied to the same token and person). Nothing else is written.
 2. **Show.** The AI shows the person a summary.
-3. **Confirm.** `confirm_action` then checks, in order: the main switch, the daily cap (30 confirmed actions per person per Malaysia day), the action's own switch, a single-use claim on the pending action (`UPDATE ... RETURNING`), a stale check (updates only), and the write fence. Then it makes **one** in-process call to the hub's own route, as the person.
+   Values are checked here too, before the person is asked (`services/mcp/write-catalog.ts` for each field, `services/mcp/write-values.ts` for the room, person, system or charge it names): a value the hub would refuse or quietly drop is refused with the reason.
+3. **Confirm.** `confirm_action` then checks, in order: the main switch, the action's own switch, a single-use claim on the pending action (`UPDATE ... RETURNING`), a stale check (updates only), and the write fence. Then it makes **one** in-process call to the hub's own route, as the person.
 4. `cancel_action` drops a pending action.
+5. **Again.** A second yes from the same person in the same AI app runs nothing: it gets the stored answer of the first (done, refused, not known, cancelled or lapsed). Anyone else gets the same reply as for a confirmation that does not exist.
+6. **Not known.** If the hub answers with an error after the change was sent, the reply says it is not known whether it was saved and to check the record first. The audit log keeps an `ai_outcome_unknown` row.
 
 ### The write fence
 
@@ -142,7 +145,7 @@ All three need the **IT tickets** permission, checked by the route itself.
 
 ### Switches
 
-AI Connector page, top cards (layout: [ai-connector-page-spec.md](ai-connector-page-spec.md)): "Allow AI actions" (the main switch, `actions_enabled`), then "AI write actions" with one switch per module and the high-risk switch. **All are off until an admin turns them on.** A missing row or unreadable table counts as off. Only holders of **Manage users** can change them (`POST /api/v1/ai-connector/admin/actions {key, enabled}`); a connector token can never reach that route. **Turn all on** / **Turn all off** beside the main switch (`POST /api/v1/ai-connector/admin/actions/all {enabled, expected}`) sets the main switch, every module switch and the high-risk switch. `expected` is the list of switches the confirm dialog showed; if the switches the server would change differ, it changes nothing and answers `409`, and the page reloads and asks again. Same permission, same refusal of connector tokens; it is excluded from the write catalog. For both routes, each switch that changes gets an `ai_action_switch` row in the Audit trail (who, before, after), written in the **same SQL statement** as the switch, so a failed audit write leaves the switches unchanged. Switches already in place write nothing. Missing switch rows are first seeded as off (which they already mean) so the statement can lock them. Every write under `/api/v1/ai-connector/admin/` must come from the hub's own page (`Sec-Fetch-Site: same-origin`, or else an `Origin` equal to the hub's). The person's yes, their own permissions, Approve for high-risk actions and the daily limits stay as they are. "Change history" on the same page reads those rows, newest first (`GET /api/v1/ai-connector/admin/switch-history?page=`, 25 a page, same permission, connector tokens refused).
+AI Connector page, top cards (layout: [ai-connector-page-spec.md](ai-connector-page-spec.md)): "Allow AI actions" (the main switch, `actions_enabled`), then "AI write actions" with one switch per module and the high-risk switch. **All are off until an admin turns them on.** A missing row or unreadable table counts as off. Only holders of **Manage users** can change them (`POST /api/v1/ai-connector/admin/actions {key, enabled}`); a connector token can never reach that route. **Turn all on** / **Turn all off** beside the main switch (`POST /api/v1/ai-connector/admin/actions/all {enabled, expected}`) sets the main switch, every module switch and the high-risk switch. `expected` is the list of switches the confirm dialog showed; if the switches the server would change differ, it changes nothing and answers `409`, and the page reloads and asks again. Same permission, same refusal of connector tokens; it is excluded from the write catalog. For both routes, each switch that changes gets an `ai_action_switch` row in the Audit trail (who, before, after), written in the **same SQL statement** as the switch, so a failed audit write leaves the switches unchanged. Switches already in place write nothing. Missing switch rows are first seeded as off (which they already mean) so the statement can lock them. Every write under `/api/v1/ai-connector/admin/` must come from the hub's own page (`Sec-Fetch-Site: same-origin`, or else an `Origin` equal to the hub's). The person's yes, their own permissions, and Approve for high-risk actions stay as they are. There is no daily limit on confirmed actions; the per-minute limit below still counts every tool call. "Change history" on the same page reads those rows, newest first (`GET /api/v1/ai-connector/admin/switch-history?page=`, 25 a page, same permission, connector tokens refused).
 
 Write tools only appear in the AI app while the main switch and their own switch are on and the person has `it`. A switched-off action answers "... is switched off by your admin".
 
@@ -194,7 +197,7 @@ The tests fail when a boxed label no longer exists in `frontend/src`, a box goes
 
 ## Limits, caching and speed
 
-**Rate limit:** 60 tool calls a minute and 3,000 a day per person (owner 2026-12-12), counted from `mcp_calls`. Over the limit, the call returns a normal answer marked `isError` ("Too many requests, wait a minute" / "Daily limit reached"). Refused calls are logged but not counted. `initialize`, `tools/list` and prompts are not counted. The admin leak check reads through `readEndpoint`, so it is never limited.
+**Rate limit:** 60 tool calls a minute per person and no daily limit, counted in `mcp_counters`. Over the limit, the call returns a normal answer marked `isError` ("Too many requests - wait a minute"). Refused calls are logged but not counted. `initialize`, `tools/list` and prompts are not counted. The admin leak check reads through `readEndpoint`, so it is never limited.
 
 **Cache:** 60 seconds per isolate, keyed by person + permissions + tool + arguments, for `ticket_summary`, `tickets_today`, `tickets_overdue`, `ticket_digest`, `data_gaps` and `daily_brief`. Logged as `cached`. A person's cache is cleared when they confirm an action.
 
@@ -216,7 +219,7 @@ Set up on the AI Connector page, under "Emails from the AI Connector". Needs `RE
 - A ticket that has just gone past SLA.
 - A system failing its health check (only for people with `health_view`).
 
-**Built as the person, not a service account.** `routes/mcp/brief.ts` gives the person a short-lived connector token of their own (client `mcpc_morning_brief`, hidden from the connected-apps list) and revokes it afterwards. The tools run through `runToolAs` in `routes/mcp/connector/`, so the same permission checks apply as for a question from Claude. Alert reads are quiet: no `mcp_calls` row and no use of the daily limit, but hidden tools are still refused.
+**Built as the person, not a service account.** `routes/mcp/brief.ts` gives the person a short-lived connector token of their own (client `mcpc_morning_brief`, hidden from the connected-apps list) and revokes it afterwards. The tools run through `runToolAs` in `routes/mcp/connector/`, so the same permission checks apply as for a question from Claude. Alert reads are quiet: no `mcp_calls` row and no slot of the per-minute limit, but hidden tools are still refused.
 
 **Each alert is sent at most once a day.** `mcp_proactive_keys` (person + key + Malaysia day) is claimed before sending. The brief uses a key too, so it is never sent twice.
 
@@ -280,6 +283,8 @@ The result is one HTML report: a **group summary first** (revenue, gross profit,
 | `026_mcp_proactive_group_report.sql` | `mcp_brief_subscriptions`, `mcp_proactive_keys`, `mcp_proactive_sends`, `group_report_connections`, `group_report_pending`, `group_reports` |
 
 All have row level security on with no policies.
+
+**Drills** (`test/mcp-drill-*.test.mjs`): every action the connector may propose, run through the real app on a throwaway Postgres: said yes twice, cancelled, expired, someone else's yes, switched off, permission taken away, record gone or changed, every field left out or odd, and each ticket, meeting and room state compared with doing the same by hand. A new action needs a drill in `test/support/mcp-drill-specs.mjs`, or the first test fails.
 
 **Tests** (`npm --prefix backend test`, Node 22.18+, also run in CI): `mcp-quick`, `mcp-daily-tools`, `mcp-period-tools`, `mcp-write-actions` (write actions and visibility), `mcp-proactive` (briefs, alerts, debounce, email escaping, encryption, report builder, schedule, MCP client), `mcp-howto` and `mcp-show-me`, all in `backend/test/`. They use an in-memory store and a fake hub that refuses exactly as the real routes do. No real system's MCP is called.
 

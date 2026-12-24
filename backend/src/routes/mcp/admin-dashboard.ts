@@ -15,7 +15,7 @@ import {
 import { isMcpAdmin, mcpAppRoutes, readEndpoint } from "./connector";
 import { NO_GUIDE_NOTE } from "../../services/mcp/howto";
 import { EXPORT_ROW_CAP, RATE_LIMITS } from "../../services/mcp/daily-tools";
-import { ACTION_TTL_MS, mcpActionStore, setActionSwitches, SWITCH_KEYS, WRITE_LIMITS } from "../../services/mcp/write-actions";
+import { ACTION_TTL_MS, mcpActionStore, setActionSwitches, SWITCH_KEYS } from "../../services/mcp/write-actions";
 import { actorOf, clientIp, markAudited } from "../../services/audit";
 import { HIGH_SWITCH, MODULE_CHANGES, MODULE_LABELS, moduleSwitchKey, WRITE_CATALOG, WRITE_MODULES } from "../../services/mcp/write-catalog";
 import { connectorUrl, denyUnlessAdmin, denyUnlessSwitchAdmin, HIGH_SWITCH_NAME, iso, moduleName, moduleNeedsText, num, readText, sameOriginWrites, type HonoEnv } from "./admin-shared";
@@ -105,8 +105,6 @@ async function actionsState(db: ReturnType<typeof mcpDbOf>) {
   const actionSwitches = await mcpActionStore(db).switches();
   return {
     enabled: actionSwitches.main,
-    perDay: WRITE_LIMITS.normal,
-    perDayHigh: WRITE_LIMITS.high,
     confirmMinutes: ACTION_TTL_MS / 60_000,
     list: [
       ...WRITE_MODULES.map((module) => ({
@@ -155,8 +153,8 @@ dashboard.post("/admin/actions", async (c) => {
 });
 
 // Every switch on the page (main, each module, high-risk) in one statement, and only if the switches it would change
-// are exactly the ones the admin was shown (expected). The person's yes, their own permissions, Approve for high-risk
-// actions and the daily limits are untouched.
+// are exactly the ones the admin was shown (expected). The person's yes, their own permissions and Approve for
+// high-risk actions are untouched.
 dashboard.post("/admin/actions/all", async (c) => {
   const denied = denyUnlessSwitchAdmin(c);
   if (denied) return denied;

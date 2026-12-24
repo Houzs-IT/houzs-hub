@@ -172,11 +172,14 @@ test("the card names the record, not the id it already shows twice", async () =>
   assert.ok(!/ZZ-0042 "ZZ-0042"/.test(proposal.summary), proposal.summary);
 });
 
+// The route replaces the whole invoice, so every field is sent.
+const INVOICE_SETTINGS = { invoiceNo: "ZZTEST-8", vendor: "ZZTEST vendor", invoiceDate: "2026-12-01", currency: "USD", total: 150, billTo: "", periodFrom: null, periodTo: null, chargeId: null, statementLineId: null };
+
 test("billing_invoice_update: the card reads the invoice's own lines, not (none)", async () => {
   const hub = fakeHub(["it", "billing_edit"]);
   const store = memStore(switchesOn({ high: true }));
-  const lines = [{ description: "ZZTEST seat", projectRef: "", amount: 100, kind: "line" }, { description: "ZZTEST extra seat", projectRef: "", amount: 50, kind: "line" }];
-  const proposal = await proposeChange(deps(store, hub), "billing_invoice_update", "8", { notes: "ZZTEST note", lines });
+  const lines = [{ description: "ZZTEST seat", projectRef: "", amount: 100, kind: "charge" }, { description: "ZZTEST extra seat", projectRef: "", amount: 50, kind: "charge" }];
+  const proposal = await proposeChange(deps(store, hub), "billing_invoice_update", "8", { ...INVOICE_SETTINGS, notes: "ZZTEST note", lines });
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
   assert.ok(!/lines: \(none\)/.test(proposal.summary), proposal.summary);
   assert.match(proposal.summary, /ZZTEST seat/, proposal.summary);
@@ -186,12 +189,12 @@ test("billing_invoice_update: the card reads the invoice's own lines, not (none)
 test("billing_invoice_update: a line changed by someone else since the summary is refused", async () => {
   const hub = fakeHub(["it", "billing_edit"]);
   const store = memStore(switchesOn({ high: true }));
-  const lines = [{ description: "ZZTEST seat", projectRef: "", amount: 100, kind: "line" }, { description: "ZZTEST extra seat", projectRef: "", amount: 50, kind: "line" }];
+  const lines = [{ description: "ZZTEST seat", projectRef: "", amount: 100, kind: "charge" }, { description: "ZZTEST extra seat", projectRef: "", amount: 50, kind: "charge" }];
   const asPerson = deps(store, hub);
-  const proposal = await proposeChange(asPerson, "billing_invoice_update", "8", { notes: "ZZTEST note", lines });
+  const proposal = await proposeChange(asPerson, "billing_invoice_update", "8", { ...INVOICE_SETTINGS, notes: "ZZTEST note", lines });
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
   await confirmAction(asPerson, proposal.confirmationId);
-  hub.invoiceLines = [{ id: 3, invoiceId: 8, description: "ZZTEST seat", projectRef: "", amount: 250, kind: "line" }];
+  hub.invoiceLines = [{ id: 3, invoiceId: 8, description: "ZZTEST seat", projectRef: "", amount: 250, kind: "charge" }];
   const outcome = await approveAction(deps(store, hub, { tokenId: "", audits: asPerson.audits, audit: asPerson.audit }), proposal.confirmationId);
   assert.equal(outcome.ok, false, JSON.stringify(outcome));
   assert.equal(outcome.status, 409, outcome.text);

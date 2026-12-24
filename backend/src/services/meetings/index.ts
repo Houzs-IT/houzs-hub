@@ -273,6 +273,7 @@ export function seriesStarts(start: number, repeat: string, untilIso: string | n
     if (repeat !== "weekdays" || (dayOfWeek > 0 && dayOfWeek < 6)) starts.push(occurrenceStart);
     occurrenceStart += repeat === "weekly" ? 7 * DAY : DAY;
   }
+  if (!starts.length) throw new MeetingInputError("The repeat ends before the first meeting. Pick a later end date.");
   if (starts.length > 120) throw new MeetingInputError("A repeat can create at most 120 meetings. Pick an earlier end date.");
   return starts;
 }

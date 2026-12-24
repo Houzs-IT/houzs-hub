@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { findFreePort } from "./free-port.mjs";
 import EmbeddedPostgres from "embedded-postgres";
 import { sign } from "hono/jwt";
 import postgres from "postgres";
@@ -13,6 +14,7 @@ import { PERMISSIONS } from "../../src/services/perms.ts";
 
 const MIGRATIONS = new URL("../../src/db/migrations/", import.meta.url);
 const SESSION_SECRET = "zztest-session-secret";
+const SYSTEM_KEY = "zztest-system-key";
 const ORIGIN = "https://support.example";
 const HOUR_FROM_NOW = new Date(Date.now() + 3_600_000).toISOString();
 const ALL_PERMS = PERMISSIONS.map((permission) => permission.key).join(",");
@@ -35,7 +37,7 @@ const BUSINESS_TABLES = [
 
 export async function startLiveHub() {
   const databaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "zztest-live-hub-"));
-  const port = 55000 + Math.floor(Math.random() * 8000);
+  const port = await findFreePort();
   const database = new EmbeddedPostgres({
     databaseDir, port, user: "postgres", password: "postgres", persistent: false, onLog: () => {},
     initdbFlags: ["--encoding=UTF8", "--locale=C"], postgresFlags: ["-c", "fsync=off", "-c", "max_connections=300"],
@@ -57,8 +59,9 @@ export async function startLiveHub() {
     return Response.json({ ok: true });
   };
 
+  const storedFiles = [];
   const liveRoom = { idFromName: () => "zztest", get: () => ({ fetch: async () => new Response("ok"), broadcast: async () => {} }) };
-  const env = { HYPERDRIVE: { connectionString: `${url}?idle_timeout=1` }, SESSION_SECRET, LIVE: liveRoom, FILES: { put: async () => null, get: async () => null, delete: async () => null } };
+  const env = { HYPERDRIVE: { connectionString: `${url}?idle_timeout=1` }, SESSION_SECRET, LIVE: liveRoom, FILES: { put: async (key) => void storedFiles.push(key), get: async () => null, delete: async () => null } };
   const cookies = {};
   const tokens = {};
   for (const [key, [id, name, perms]] of Object.entries(PEOPLE)) {
@@ -69,7 +72,7 @@ export async function startLiveHub() {
     await sql`INSERT INTO mcp_tokens (id, user_id, client_id, access_hash, access_expires_at, refresh_hash, refresh_expires_at) VALUES (${`tok-${key}`}, ${id}, 'zztest', ${accessHash}, ${HOUR_FROM_NOW}, ${`r-${key}`}, ${HOUR_FROM_NOW})`;
     cookies[key] = `hub_session=${await sign({ sub: id, exp: Math.floor(Date.now() / 1000) + 3600 }, SESSION_SECRET, "HS256")}`;
   }
-  await sql`INSERT INTO systems (code, name) VALUES ('ZZ', 'ZZTEST System')`;
+  await sql`INSERT INTO systems (code, name, api_key_hash) VALUES ('ZZ', 'ZZTEST System', ${createHash("sha256").update(SYSTEM_KEY).digest("hex")})`;
   await sql`INSERT INTO ticket_sequences (system_code, next_n) VALUES ('ZZ', 5000)`;
 
   const request = async (target, init) => {
@@ -90,6 +93,7 @@ export async function startLiveHub() {
   const hub = {
     sql,
     outsideCalls,
+    storedFiles,
     async setSwitch(key, isOn) {
       await sql`INSERT INTO mcp_settings (key, enabled) VALUES (${key}, ${isOn ? 1 : 0}) ON CONFLICT (key) DO UPDATE SET enabled = EXCLUDED.enabled`;
     },
@@ -115,7 +119,10 @@ export async function startLiveHub() {
     cancel: (person, id) => hub.callTool(person, "cancel_action", { confirmationId: id }),
     // The person's own click or form in the hub's screens.
     byHand: (person, method, target, body) =>
-      request(target, { method, headers: { cookie: cookies[person], origin: ORIGIN, "sec-fetch-site": "same-origin", ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
+      request(target, { method, headers: { cookie: cookies[person], origin: ORIGIN, "sec-fetch-site": "same-origin", ...(body === undefined || body instanceof FormData ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }) }),
+    // The reporter's own app, which calls with its system's key. makeTicket's tickets belong to the reporter "zztest".
+    asReporter: (method, target, body) =>
+      request(target, { method, headers: { authorization: `Bearer ${SYSTEM_KEY}`, "x-reporter-id": "zztest", "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
     approve: (person, id) => hub.byHand(person, "POST", `/api/v1/ai-connector/approvals/${id}/approve`, {}),
     async fingerprint() {
       const parts = BUSINESS_TABLES.map((table) => `SELECT '${table}' AS name, md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS sum FROM ${table} t`);

@@ -10,8 +10,6 @@ import {
   myDay,
   myDayRange,
   pickColumns,
-  RATE_LIMITS,
-  rateLimitMessage,
   summariseMeetingsDay,
   summariseMyTickets,
   summariseTicketList,
@@ -148,14 +146,6 @@ test("export helpers: columns, date range, file name", () => {
   assert.ok(!inCreatedRange(row, "2026-11-27", ""));
   assert.ok(!inCreatedRange(row, "", "2026-11-25"));
   assert.equal(exportFileName("tickets", "2026-11-26"), "hub-tickets-2026-11-26.xlsx");
-});
-
-test("rate limit: 60 a minute, 3,000 a day", () => {
-  assert.deepEqual(RATE_LIMITS, { perMinute: 60, perDay: 3000 });
-  assert.equal(rateLimitMessage({ minute: 59, day: 2999 }), null);
-  assert.match(rateLimitMessage({ minute: 60, day: 100 }), /Too many requests - wait a minute/);
-  assert.match(rateLimitMessage({ minute: 0, day: 3000 }), /Daily limit reached: 3000/);
-  assert.match(rateLimitMessage({ minute: 60, day: 3000 }), /Daily limit reached/);
 });
 
 test("daily-brief prompt", () => {

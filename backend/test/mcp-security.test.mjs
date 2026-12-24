@@ -46,14 +46,14 @@ test("security 10: the limiter is one atomic statement (INSERT ... ON CONFLICT D
   assert.match(sql, /WHERE EXISTS \(SELECT 1 FROM s0\)/, "the second counter moves only if the first one did");
   assert.doesNotMatch(sql, /SELECT COUNT/);
   const fakeDb = (row) => ({ prepare: () => ({ bind() { return this; }, first: async () => row, run: async () => ({ count: 0 }) }) });
-  assert.equal(await takeSlots(fakeDb({ s0: 3, s1: 9 }), callSlots(7)), -1);
-  assert.equal(await takeSlots(fakeDb({ s0: null, s1: null }), callSlots(7)), 0);
-  assert.equal(await takeSlots(fakeDb({ s0: 5, s1: null }), callSlots(7)), 1);
-  const [minute, day] = callSlots(7, Date.parse("2026-12-13T17:30:00Z"));
-  assert.equal(day.key, "call:u7:day:2026-12-14", "Malaysia day");
-  assert.equal(minute.limit, RATE_LIMITS.perMinute);
+  assert.equal(await takeSlots(fakeDb({ s0: 3 }), callSlots(7)), -1);
+  assert.equal(await takeSlots(fakeDb({ s0: null }), callSlots(7)), 0);
+  const slots = callSlots(7);
+  assert.equal(slots.length, 1, "per minute only, no daily counter");
+  assert.match(slots[0].key, /^call:u7:min:\d+$/);
+  assert.equal(slots[0].limit, 60);
+  assert.deepEqual(RATE_LIMITS, { perMinute: 60 });
   assert.match(slotRefusal(0), /wait a minute/);
-  assert.match(slotRefusal(1), /Daily limit reached/);
   assert.equal(slotRefusal(-1), null);
 });
 
@@ -99,7 +99,7 @@ test("security 10 + 13: a 5xx answer is generic text; the detail goes to the ser
   const source = tools();
   assert.doesNotMatch(source, /text\(`Failed: \$\{error/, "no raw exception text in a reply");
   assert.match(source, /if \(response\.status >= 500\) \{[\s\S]{0,200}message: GENERIC_FAILURE/, "a route's 5xx is not passed through");
-  assert.match(source, /result: markQuoted\(name, publicFailure\(outcome\.result, outcome\.status, \[LIMITER_DOWN\]\)\)/, "every tool reply goes through it");
+  assert.match(source, /result: markQuoted\(name, publicFailure\(outcome\.result, outcome\.status, \[LIMITER_DOWN, \.\.\.\(name === "confirm_action" \? \[firstText\(outcome\.result\)\] : \[\]\)\]\)\)/, "every tool reply goes through it");
 });
 
 test("security 12: OAuth clients may only return to claude.ai, claude.com or chatgpt.com over https", () => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Empty, Section, hub, when } from "./connector-kit";
 
-type ApprovalState = "waiting" | "expired" | "approved" | "failed" | "rejected";
+type ApprovalState = "waiting" | "expired" | "approved" | "failed" | "unknown" | "rejected";
 type Approval = {
   id: string;
   action: string;
@@ -18,7 +18,7 @@ type Approval = {
   result: string;
 };
 
-const STATE_LABEL: Record<ApprovalState, string> = { waiting: "Waiting for you", expired: "Lapsed, not done", approved: "Approved and done", failed: "Approved, but the hub refused it", rejected: "Rejected, not done" };
+const STATE_LABEL: Record<ApprovalState, string> = { waiting: "Waiting for you", expired: "Lapsed, not done", approved: "Approved and done", failed: "Approved, but the hub refused it", unknown: "Approved, but not known if it was saved", rejected: "Rejected, not done" };
 
 // Every value whole: the connector refuses a proposal it cannot show in full.
 function Values({ label, values }: { label: string; values: unknown }) {
