@@ -99,7 +99,7 @@ test("security 10 + 13: a 5xx answer is generic text; the detail goes to the ser
   const source = tools();
   assert.doesNotMatch(source, /text\(`Failed: \$\{error/, "no raw exception text in a reply");
   assert.match(source, /if \(response\.status >= 500\) \{[\s\S]{0,200}message: GENERIC_FAILURE/, "a route's 5xx is not passed through");
-  assert.match(source, /result: markQuoted\(name, publicFailure\(outcome\.result, outcome\.status, \[LIMITER_DOWN\]\)\)/, "every tool reply goes through it");
+  assert.match(source, /result: markQuoted\(name, publicFailure\(outcome\.result, outcome\.status, \[LIMITER_DOWN, \.\.\.\(name === "confirm_action" \? \[firstText\(outcome\.result\)\] : \[\]\)\]\)\)/, "every tool reply goes through it");
 });
 
 test("security 12: OAuth clients may only return to claude.ai, claude.com or chatgpt.com over https", () => {

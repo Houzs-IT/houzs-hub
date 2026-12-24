@@ -392,6 +392,21 @@ test("switches turned off after the proposal refuse the confirm; cancel drops it
   assert.equal(hub.writes.length, 0);
 });
 
+test("a yes that ends in a server error never repeats what the route said", async () => {
+  for (const status of [500, 501, 502, 503]) {
+    const secret = 'relation "tickets" does not exist';
+    for (const broken of [{ write: async () => ({ status, body: { error: secret } }) }, { read: async () => ({ status, body: { error: secret } }) }]) {
+      const store = memStore();
+      const hub = fakeHub();
+      const proposal = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { status: "closed" });
+      const outcome = await confirmAction(deps(store, hub, broken), proposal.confirmationId);
+      assert.equal(outcome.ok, false);
+      assert.doesNotMatch(outcome.text, /relation/);
+      assert.equal(/not known whether/.test(outcome.text), Boolean(broken.write) && status !== 501, outcome.text);
+    }
+  }
+});
+
 test("wrappers: thin calls into propose_change with the screen's fields", async () => {
   const store = memStore();
   const hub = fakeHub();
