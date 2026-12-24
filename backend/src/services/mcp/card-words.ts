@@ -28,11 +28,12 @@ function showMoment(value: unknown): CardValue {
 }
 
 // Two rows with the same name are told apart by what is added in brackets, and by their key when that is the same too.
-function nameFrom(rows: readonly UnknownRecord[], key: string, tellApart: (row: UnknownRecord) => Sentence, missing: (id: string) => Sentence): ShowValue {
+function nameFrom(rows: readonly UnknownRecord[], key: string, tellApart: (row: UnknownRecord) => Sentence, missing: (id: ReturnType<typeof own> | string) => Sentence): ShowValue {
   const isSame = (left: Sentence, right: Sentence) => JSON.stringify(left) === JSON.stringify(right);
   return (id) => {
     const row = rows.find((candidate) => asText(candidate[key]) === asText(id));
-    if (!row) return missing(asText(id));
+    // A plain number is only a number; any other key is shown as typed.
+    if (!row) return missing(/^\d+$/.test(asText(id)) ? own(asText(id)) : asText(id));
     const name = asText(row.name);
     const namesakes = rows.filter((candidate) => candidate !== row && asText(candidate.name) === name);
     if (!namesakes.length) return say`${name}`;
@@ -77,5 +78,5 @@ export function describeTakeover(body: UnknownRecord, record: UnknownRecord | nu
   const isTaken = record && !isEmpty(record.assigneeId) && !isEmpty(body.assignee_id) && record.assigneeId !== body.assignee_id;
   if (!isTaken) return [];
   const holder = words.show("assignee_id", record.assigneeId);
-  return [say`This takes the ticket from ${holder && "said" in holder ? holder.said : say`hub user ${asText(record.assigneeId)}`}.`];
+  return [say`This takes the ticket from ${holder && "said" in holder ? holder.said : say`hub user ${own(String(Number(record.assigneeId)))}`}.`];
 }

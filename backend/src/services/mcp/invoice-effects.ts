@@ -9,6 +9,7 @@ export type InvoiceEffects = { ok: true; lines: Sentence[] } | { ok: false; stat
 
 // Stored to the cent, rounded the way the route does it.
 const roundAsSaved = (amount: unknown): number => Number(Number(amount).toFixed(2));
+const showDay = (day: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(asText(day)) ? own(asText(day)) : asText(day));
 const CURRENCY = /^[A-Z]{3}$/;
 function showMoney(amount: unknown, currency: unknown): Sentence {
   if (amount === null || amount === undefined || amount === "") return say`(empty)`;
@@ -42,13 +43,13 @@ export async function describeInvoiceEffects(entry: CatalogEntry, params: Readon
   const lines: Sentence[] = [];
   const invoiceId = params.id ? Number(params.id) : Number.MAX_SAFE_INTEGER;
   if (isNewest(asRecordList(billing.invoices), Number(charge.id), invoiceId, asText(body.invoiceDate))) {
-    lines.push(say`Also changes the charge ${name}, because this is its newest invoice: amount ${showMoney(charge.amount, charge.currency)} → ${showMoney(body.total, body.currency)}, checked on ${asText(charge.checkedOn) || own("(empty)")} → ${asText(body.invoiceDate)}.`);
+    lines.push(say`Also changes the charge ${name}, because this is its newest invoice: amount ${showMoney(charge.amount, charge.currency)} → ${showMoney(body.total, body.currency)}, checked on ${charge.checkedOn ? showDay(charge.checkedOn) : own("(empty)")} → ${showDay(body.invoiceDate)}.`);
   } else {
     lines.push(say`The amount of the charge ${name} stays ${showMoney(charge.amount, charge.currency)}: a newer invoice is on file for it.`);
   }
   const statementLine = asRecordList(billing.lines).find((line) => body.statementLineId !== null && Number(line.id) === Number(body.statementLineId));
   if (statementLine && asText(charge.registerId) && statementLine.registerId !== charge.registerId) {
-    lines.push(say`Also matches the card statement line of ${asText(statementLine.txnDate)}, ${asText(statementLine.description)}, ${showMoney(statementLine.amountMyr, "MYR")} to that charge${asText(statementLine.registerId) ? say`, instead of ${asText(statementLine.registerId)}` : say``}.`);
+    lines.push(say`Also matches the card statement line of ${showDay(statementLine.txnDate)}, ${asText(statementLine.description)}, ${showMoney(statementLine.amountMyr, "MYR")} to that charge${asText(statementLine.registerId) ? say`, instead of ${asText(statementLine.registerId)}` : say``}.`);
   }
   const knownRefs = new Set(asRecordList(billing.projectRefs).map((projectRef) => asText(projectRef.ref)));
   const newRefs = [...new Set(asRecordList(body.lines).map((line) => asText(line.projectRef).trim()).filter((ref) => ref && !knownRefs.has(ref)))];

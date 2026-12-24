@@ -351,7 +351,7 @@ export function readConflict(err: unknown): ConflictReply | null {
 }
 
 // The hub sends this in place of the title of a meeting you are not in.
-const TAKEN_SLOT_TITLE = "Booked";
+export const TAKEN_SLOT_TITLE = "Booked";
 
 export function busySentences(conflict: Conflict, people: Map<string, Person>): string[] {
   return conflict.people.map((busyPerson) => `${personName(busyPerson.key, people)} is ${busyPerson.meeting.title === TAKEN_SLOT_TITLE ? "busy" : `in ${busyPerson.meeting.title}`} from ${fmtTime(busyPerson.meeting.start)} to ${fmtTime(busyPerson.meeting.end)}.`);

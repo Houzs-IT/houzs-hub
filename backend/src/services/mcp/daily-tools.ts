@@ -165,8 +165,9 @@ const briefMeeting = (meeting: UnknownRecord, roomNames?: ReadonlyMap<number, st
   roomId: meeting.roomId ?? null,
   ...(roomNames && meeting.roomId ? { room: nameRoom(meeting, roomNames) } : {}),
   organizer: asText(meeting.organizer) || null,
-  attendees: Array.isArray(meeting.attendees) ? (meeting.attendees as unknown[]).length : 0,
-  video: asRecord(meeting.video).url ? "yes" : "no",
+  ...(meeting.detailsHidden
+    ? { details: "only for people in the meeting" }
+    : { attendees: Array.isArray(meeting.attendees) ? (meeting.attendees as unknown[]).length : 0, video: asRecord(meeting.video).url ? "yes" : "no" }),
 });
 
 const onDay = (meeting: UnknownRecord, range: { from: string; to: string }) => asText(meeting.start) < range.to && asText(meeting.end) > range.from;

@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SysApp } from "../../../types";
-import { getDb } from "../../../db/client";
+import { getDb, type DB } from "../../../db/client";
 import { MEETING_LIMITS, effStatus, history, isEnded, forViewer, inMeetingSql, mayReadMeetingContent, rows, seriesStarts, type MeetingRow } from "../../../services/meetings";
 import { cancelMeeting } from "../../../services/meetings/cancel-meeting";
 import { fillMeetLink } from "../../../services/meetings/google-meet";
@@ -18,6 +18,15 @@ const auditedMeeting = (meeting: MeetingWithPeople | null) => {
   return { ...kept, status: meeting.status, startedAt, endedAt };
 };
 
+// Who each email went to: a colleague by name, since their address is theirs; an outside guest by the address typed in.
+async function nameRecipients<T extends { to: string[] }>(db: DB, emails: T[]): Promise<T[]> {
+  const addresses = [...new Set(emails.flatMap((email) => email.to))];
+  if (!addresses.length) return emails;
+  const known = await rows<{ email: string; name: string }>(db, sql`SELECT lower(email) AS email, name FROM meeting_people WHERE lower(email) IN ${addresses.map((address) => address.toLowerCase())}`);
+  const nameOf = new Map(known.map((person) => [person.email, person.name]));
+  return emails.map((email) => ({ ...email, to: email.to.map((address) => nameOf.get(address.toLowerCase()) ?? address) }));
+}
+
 router.get("/meetings/:id{[0-9]+}", async (c) => {
   const db = getDb(c.env);
   const loaded = await loadMeetingFor(c, db, Number(c.req.param("id")), maySee);
@@ -32,10 +41,10 @@ router.get("/meetings/:id{[0-9]+}", async (c) => {
       ])
     : [[], []];
   const emails = mayChange(meeting, actor)
-    ? (await rows<{ kind: string; to_emails: string[]; sent_at: Date | null; attempts: number; last_error: string | null }>(
+    ? await nameRecipients(db, (await rows<{ kind: string; to_emails: string[]; sent_at: Date | null; attempts: number; last_error: string | null }>(
         db,
         sql`SELECT kind, to_emails, sent_at, attempts, last_error FROM meeting_mail WHERE meeting_id = ${meeting.id} ORDER BY id`,
-      )).map((e) => ({ kind: e.kind, to: e.to_emails, sentAt: e.sent_at ? new Date(e.sent_at).toISOString() : null, attempts: e.attempts, error: e.last_error }))
+      )).map((e) => ({ kind: e.kind, to: e.to_emails, sentAt: e.sent_at ? new Date(e.sent_at).toISOString() : null, attempts: e.attempts, error: e.last_error })))
     : undefined;
   return c.json({ meeting: { ...forViewer(publicMeeting(meeting, Date.now()), inside), emails }, history: historyRows.map((h) => ({ at: h.at.toISOString(), who: h.who, text: h.text })), files });
 });
