@@ -41,10 +41,10 @@ test("never roles: the roles register's own actions are excluded with the owner'
   assert.equal(WRITE_MODULES.includes("roles"), false, "roles has no switch of its own any more");
 });
 
-test("never roles: users_update offers the display name and on / off only, and names the permission the route needs", () => {
+test("never roles: users_update offers the display name only, and names the permission the route needs", () => {
   const entry = catalogEntry("users_update");
-  assert.deepEqual(Object.keys(entry.body ?? {}), ["name", "active"], "roles is left out");
-  // The route refuses a name or on / off change unless the person holds users, so the card may not promise roles alone.
+  assert.deepEqual(Object.keys(entry.body ?? {}), ["name"], "roles is left out");
+  // The route refuses a name change unless the person holds users, so the card may not promise roles alone.
   assert.deepEqual(entry.needs, [["users"]]);
   assert.doesNotMatch(entry.summary, /\broles?\b(?!.*in the hub only)/i, "the summary may not offer a role change");
   const refused = checkChanges(entry, { roles: ["admin"] });
@@ -64,7 +64,7 @@ test("never roles: no switch and no tier re-enables a role change", () => {
   }
   const listed = listWriteActions(ALL_PERMS, ALL_ON, undefined, {});
   assert.deepEqual(listed.actions.map((action) => action.action_id).filter((id) => /^roles_/.test(id)), []);
-  assert.equal(listed.actions.some((action) => action.action_id === "users_update"), true, "the name and on / off change stays");
+  assert.equal(listed.actions.some((action) => action.action_id === "users_update"), true, "the display name change stays");
 });
 
 test("never roles: the run-time refusal catches the roles path and a role field anywhere in the changes", () => {
@@ -184,5 +184,5 @@ test("never roles: nothing the hub tells people offers a role change", () => {
   for (const [name, text] of Object.entries(texts)) {
     assert.doesNotMatch(text, /high[- ]risk[^".\n]*\broles\b/i, `${name} still offers a role change as a high-risk action`);
   }
-  assert.match(texts["services/mcp/howto/guides-hub.ts"], /Roles and permissions, passwords, sign-in/, "the guide's never list names roles first");
+  assert.match(texts["services/mcp/howto/guides-hub.ts"], /Roles and permissions, switching an account on or off, passwords, sign-in/, "the guide's never list names roles first");
 });

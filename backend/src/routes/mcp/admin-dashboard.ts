@@ -121,9 +121,9 @@ async function actionsState(db: ReturnType<typeof mcpDbOf>) {
       })),
       {
         key: HIGH_SWITCH,
-        label: "High-risk actions (system billing, cancelling a meeting, and switching a user account on or off)",
+        label: "High-risk actions (system billing, cancelling a meeting, and changing a user's display name)",
         name: HIGH_SWITCH_NAME,
-        changes: "High risk: system billing, cancelling a meeting, and switching a user account on or off. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses).",
+        changes: "High risk: system billing, cancelling a meeting, and changing a user's display name. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses).",
         needs: "the same as the action's module, whose switch must be on too",
         isHighRisk: true,
         hint: "Needs its module switch too. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses).",
