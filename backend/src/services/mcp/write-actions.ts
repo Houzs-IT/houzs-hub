@@ -2,11 +2,9 @@
 // to the hub's own route AS the person, so the route's need(...) and record checks run again. The catalog (write-catalog.ts) says
 // which routes exist and how risky they are. The fence (arm / take) lives here, next to the code it guards.
 import type { McpDb } from "./db";
-import { slotPicksSql, slotStepsSql, slotValues, type Slot } from "./store.ts";
 import type { AuditActor } from "../audit/audit-core.ts";
 
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
-import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
 import {
   catalogEntry,
   checkChanges,
@@ -46,29 +44,6 @@ export const APPROVALS_PAGE = "/ai-connector#approvals";
 export const MAIN_SWITCH = "actions_enabled";
 export const SWITCH_KEYS: readonly string[] = [MAIN_SWITCH, HIGH_SWITCH, ...WRITE_MODULES.map(moduleSwitchKey)];
 
-// The one daily rule for confirmed writes, per person per Malaysia day; high-risk ones also count toward the total.
-export const WRITE_LIMITS = { normal: 30, high: 10 } as const;
-
-function dailyLimitRefusal(tier: Tier, confirmed: { total: number; high: number }): string | null {
-  if (confirmed.total >= WRITE_LIMITS.normal) return `You have reached today's limit of ${WRITE_LIMITS.normal} AI actions. Do it in the hub instead, or try again tomorrow.`;
-  if (tier === "high" && confirmed.high >= WRITE_LIMITS.high) return `You have reached today's limit of ${WRITE_LIMITS.high} high-risk AI actions. Do it in the hub instead, or try again tomorrow.`;
-  return null;
-}
-
-// The day's write slots for one confirm, taken in the same statement that claims the proposal (claimSql): one of the
-// 30, then for high risk one of its own 10. claimSql checks every slot has room before it takes any, so a refusal
-// at either cap uses up neither.
-export function writeSlots(userId: number, tier: Tier, nowMs: number): { key: string; limit: number; ttlMs: number }[] {
-  const day = new Date(nowMs + MALAYSIA_UTC_OFFSET_MS).toISOString().slice(0, 10);
-  const total = { key: `write:u${userId}:day:${day}`, limit: WRITE_LIMITS.normal, ttlMs: 2 * 86_400_000 };
-  return tier === "high" ? [total, { key: `write-high:u${userId}:day:${day}`, limit: WRITE_LIMITS.high, ttlMs: 2 * 86_400_000 }] : [total];
-}
-
-function writeSlotRefusal(tier: Tier, fullIndex: number): string | null {
-  if (fullIndex < 0) return null;
-  return tier === "high" && fullIndex === 1 ? dailyLimitRefusal("high", { total: 0, high: WRITE_LIMITS.high }) : dailyLimitRefusal("normal", { total: WRITE_LIMITS.normal, high: 0 });
-}
-
 export const MCP_ACTION_HEADER = "x-hub-mcp-action";
 
 export function isAllowlisted(method: string, path: string): boolean {
@@ -97,7 +72,7 @@ type PendingRow = { kind: string; tier: Tier; payload: UnknownRecord; summary: s
 // Who may claim a proposal: the connector (normal tier, same token, never one waiting for approval) or the person in
 // the hub's own screen (high tier, only once it waits for approval).
 type ClaimMode = { by: "connector"; tokenId: string } | { by: "app" };
-export type ClaimResult = { ok: true; row: PendingRow } | { ok: false; reason: "gone" } | { ok: false; reason: "limit"; fullSlot: number };
+export type ClaimResult = { ok: true; row: PendingRow } | { ok: false; reason: "gone" };
 
 // A high-risk proposal as the approval screen shows it.
 export type ApprovalRow = {
@@ -123,8 +98,8 @@ export interface ActionStore {
   // A high-risk proposal the connector confirmed: now it waits (until untilIso) for the person's click in the hub.
   markAwaiting(id: string, tokenId: string, userId: number, nowIso: string, untilIso: string): Promise<boolean>;
   peekAwaiting(id: string, userId: number, nowIso: string): Promise<PendingRow | null>;
-  // ONE statement: the proposal is claimed and the day's slots taken together, or neither (writeSlots order).
-  claim(id: string, userId: number, mode: ClaimMode, nowIso: string, slots: Slot[]): Promise<ClaimResult>;
+  // Single use: a proposal is claimed once.
+  claim(id: string, userId: number, mode: ClaimMode, nowIso: string): Promise<ClaimResult>;
   awaiting(userId: number, sinceIso: string): Promise<ApprovalRow[]>;
   reject(id: string, userId: number, nowIso: string): Promise<PendingRow | null>;
   finish(id: string, status: number, note: string): Promise<void>;
@@ -133,25 +108,12 @@ export interface ActionStore {
 
 const CLAIM_COLUMNS = ["kind", "tier", "payload_json", "summary", "first_confirmed_at"];
 
-// The claim and the daily slots in one statement: the proposal row is locked first (FOR UPDATE), each slot is taken only
-// if the step before it succeeded, and the row is marked used only if the last slot was taken. Two confirms at once:
-// the second waits on the lock, then finds the row used and takes no slot.
-export function claimSql(mode: ClaimMode, slotCount: number): string {
+const LIVE = "used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?";
+
+// One UPDATE is the whole claim: two confirms at once wait on the row, and the second finds it used.
+export function claimSql(mode: ClaimMode): string {
   const claimerFilter = mode.by === "connector" ? "token_id = ? AND tier = 'normal' AND first_confirmed_at IS NULL" : "tier = 'high' AND first_confirmed_at IS NOT NULL";
-  const last = slotCount ? `s${slotCount - 1}` : "target";
-  // over_cap reads every counter before any is taken: one full counter stops them all (all or nothing). The
-  // per-counter WHERE n < limit still holds the cap when two claims race for the last slot.
-  const capCheck = slotCount
-    ? [
-        `over_cap AS (SELECT caps.i FROM (VALUES ${Array.from({ length: slotCount }, (_unused, index) => `(${index}, ?::text, ?::int)`).join(", ")}) AS caps(i, key, lim)
-      JOIN mcp_counters ON mcp_counters.key = caps.key AND mcp_counters.n >= caps.lim)`,
-        "room AS (SELECT id FROM target WHERE NOT EXISTS (SELECT 1 FROM over_cap))",
-      ]
-    : [];
-  return `WITH target AS (
-      SELECT id FROM mcp_pending_actions WHERE id = ? AND user_id = ? AND ${claimerFilter} AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ? FOR UPDATE),
-    ${[...capCheck, ...slotStepsSql(slotCount, slotCount ? "room" : "target"), `claimed AS (UPDATE mcp_pending_actions SET used_at = ? WHERE id IN (SELECT id FROM target) AND EXISTS (SELECT 1 FROM ${last}) RETURNING ${CLAIM_COLUMNS.join(", ")})`].join(",\n    ")}
-    SELECT (SELECT COUNT(*) FROM target) AS found${slotCount ? `, (SELECT MIN(i) FROM over_cap) AS over_cap, ${slotPicksSql(slotCount)}` : ""}, ${CLAIM_COLUMNS.map((column) => `(SELECT ${column} FROM claimed) AS ${column}`).join(", ")}`;
+  return `UPDATE mcp_pending_actions SET used_at = ? WHERE id = ? AND user_id = ? AND ${claimerFilter} AND ${LIVE} RETURNING kind, tier, payload_json, summary, first_confirmed_at`;
 }
 
 const parsePayload = (raw: unknown): UnknownRecord => {
@@ -164,8 +126,6 @@ const parsePayload = (raw: unknown): UnknownRecord => {
 const readTier = (value: unknown): Tier => (value === "high" ? "high" : "normal");
 const isoOrNull = (value: unknown): string | null => (value === null || value === undefined ? null : value instanceof Date ? value.toISOString() : String(value));
 const readPendingRow = (row: UnknownRecord): PendingRow => ({ kind: asText(row.kind), tier: readTier(row.tier), payload: parsePayload(row.payload_json), summary: asText(row.summary), firstConfirmedAt: isoOrNull(row.first_confirmed_at) });
-
-const LIVE = "used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?";
 
 // A missing table reads as "switched off".
 export function mcpActionStore(db: McpDb): ActionStore {
@@ -210,15 +170,9 @@ export function mcpActionStore(db: McpDb): ActionStore {
         .first<UnknownRecord>();
       return pendingRow ? readPendingRow(pendingRow) : null;
     },
-    async claim(id, userId, mode, nowIso, slots) {
-      const caps = slots.flatMap((slot) => [slot.key, slot.limit]);
-      const values = [id, userId, ...(mode.by === "connector" ? [mode.tokenId] : []), nowIso, ...caps, ...slotValues(slots, Date.parse(nowIso)), nowIso];
-      const claimRow = await db.prepare(claimSql(mode, slots.length)).bind(...values).first<UnknownRecord>();
-      if (!claimRow || Number(claimRow.found) === 0) return { ok: false, reason: "gone" };
-      const overCap = claimRow.over_cap === null || claimRow.over_cap === undefined ? -1 : Number(claimRow.over_cap);
-      const fullSlot = overCap >= 0 ? overCap : slots.findIndex((_slot, index) => claimRow[`s${index}`] === null || claimRow[`s${index}`] === undefined);
-      if (fullSlot >= 0) return { ok: false, reason: "limit", fullSlot };
-      return claimRow.kind === null || claimRow.kind === undefined ? { ok: false, reason: "gone" } : { ok: true, row: readPendingRow(claimRow) };
+    async claim(id, userId, mode, nowIso) {
+      const claimRow = await db.prepare(claimSql(mode)).bind(nowIso, id, userId, ...(mode.by === "connector" ? [mode.tokenId] : []), nowIso).first<UnknownRecord>();
+      return claimRow ? { ok: true, row: readPendingRow(claimRow) } : { ok: false, reason: "gone" };
     },
     async awaiting(userId, sinceIso) {
       const approvalRows = await db
@@ -346,11 +300,6 @@ export async function setActionSwitches(db: McpDb, request: SwitchRequest, nowIs
 }
 
 export const clip = (text: string, maxLength: number) => (text.length > maxLength ? text.slice(0, maxLength - 1) + "…" : text);
-
-export function myDayStartIso(nowMs: number): string {
-  const malaysiaTime = new Date(nowMs + MALAYSIA_UTC_OFFSET_MS);
-  return new Date(Date.UTC(malaysiaTime.getUTCFullYear(), malaysiaTime.getUTCMonth(), malaysiaTime.getUTCDate()) - MALAYSIA_UTC_OFFSET_MS).toISOString();
-}
 
 function newActionId(): string {
   const randomBytes = new Uint8Array(12);
@@ -708,8 +657,7 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
     };
   }
 
-  // The daily limit is checked only inside the claim (claimSql): one atomic step, no separate count first.
-  const claimed = await claimWithLimit(deps, confirmationId, entry, { by: "connector", tokenId: deps.tokenId }, now);
+  const claimed = await claimProposal(deps, confirmationId, { by: "connector", tokenId: deps.tokenId }, now);
   if (!claimed.ok) return fail(claimed.reason === "gone" ? gone : claimed.text, claimed.status);
   return runClaimed(deps, confirmationId, entry, claimed.row, now, `AI connector: ${entry.id}, confirmation ${confirmationId}`);
 }
@@ -720,17 +668,14 @@ function outdatedRefusal(entry: CatalogEntry, pending: PendingRow): string | nul
   return checked.ok ? null : `Not done: the AI connector no longer offers this change, so do it in the hub. ${checked.message}`;
 }
 
-async function claimWithLimit(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, mode: ClaimMode, now: number): Promise<{ ok: true; row: PendingRow } | { ok: false; reason: "gone" | "limit" | "down"; text: string; status: number }> {
-  let claim: ClaimResult;
+async function claimProposal(deps: ActionDeps, confirmationId: string, mode: ClaimMode, now: number): Promise<{ ok: true; row: PendingRow } | { ok: false; reason: "gone" | "down"; text: string; status: number }> {
   try {
-    claim = await deps.store.claim(confirmationId, deps.userId, mode, new Date(now).toISOString(), writeSlots(deps.userId, storableTier(entry), now));
+    const claim = await deps.store.claim(confirmationId, deps.userId, mode, new Date(now).toISOString());
+    return claim.ok ? claim : { ok: false, reason: "gone", text: "", status: 404 };
   } catch (error) {
-    console.error("[mcp] claim / write limiter failed:", error);
-    return { ok: false, reason: "down", text: "Not done - the AI connector could not check today's action limit just now. Try again in a minute.", status: 503 };
+    console.error("[mcp] claim failed:", error);
+    return { ok: false, reason: "down", text: "Not done - the AI connector could not reach its records just now. Try again in a minute.", status: 503 };
   }
-  if (claim.ok) return claim;
-  if (claim.reason === "gone") return { ok: false, reason: "gone", text: "", status: 404 };
-  return { ok: false, reason: "limit", text: writeSlotRefusal(storableTier(entry), claim.fullSlot) ?? "Daily limit reached.", status: 429 };
 }
 
 // The one call, for a proposal already claimed (by the connector, or by the person's Approve in the hub).
@@ -826,7 +771,7 @@ export async function approveAction(deps: ActionDeps, raw: unknown): Promise<Out
   const switchOff = switchRefusal(entry, await deps.store.switches());
   if (switchOff) return fail(switchOff, 403);
   if (!holdsNeeds(deps.perms, entry.needs)) return fail(`You no longer have the permission ${entry.id} needs.`, 403);
-  const claimed = await claimWithLimit(deps, confirmationId, entry, { by: "app" }, now);
+  const claimed = await claimProposal(deps, confirmationId, { by: "app" }, now);
   if (!claimed.ok) return fail(claimed.reason === "gone" ? gone : claimed.text, claimed.status);
   const label = asText(claimed.row.payload.label);
   await deps.audit({ entity: entry.entity, entityId: label, action: "ai_approved", before: null, after: { actionId: entry.id, confirmationId }, note: `Approved in the hub by ${deps.userName}` });
@@ -901,6 +846,6 @@ export function listWriteActions(perms: readonly string[], switches: WriteSwitch
     switchedOff,
     notPermitted: notPermitted.slice(0, 60),
     how: "Use a propose_… tool when one fits, otherwise propose_change {action_id, target, changes}. Nothing changes until the person says yes and you call confirm_action. A high-risk action is never carried out from the chat: after confirm_action it waits for the person's Approve in the hub.",
-    limits: { perDay: WRITE_LIMITS.normal, highRiskPerDay: WRITE_LIMITS.high, confirmMinutes: ACTION_TTL_MS / 60_000 },
+    limits: { perDay: "no limit", confirmMinutes: ACTION_TTL_MS / 60_000 },
   };
 }

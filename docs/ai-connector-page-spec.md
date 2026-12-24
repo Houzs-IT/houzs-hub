@@ -8,7 +8,7 @@ Every system (IT Support, HRIS, Connect, The Conts, Dream Crafter, Houzs, 2990, 
 3. **"AI actions waiting for your approval"**: the existing in-app approval list, where the person clicks Approve or Reject.
 4. **Change history**: the switch change log (who, when, switch, before → after), newest first.
 
-Keep everything the page already shows (daily limits, usage and so on), but place it below these four sections or inside the matching card. Don't drop existing functions.
+Keep everything the page already shows (lookup limits, usage and so on), but place it below these four sections or inside the matching card. Don't drop existing functions.
 
 ## "Turn all on" / "Turn all off" rules
 - "Turn all on" first opens a confirm dialog listing exactly the switches it will turn on (only those currently off, with the names shown on the page, including the master and high-risk switches). It also carries a short note: high-risk actions still need Approve on this page, and every action still uses the person's own permissions. "Turn all off" also opens a confirm dialog listing what it turns off.
@@ -16,7 +16,7 @@ Keep everything the page already shows (daily limits, usage and so on), but plac
 - The client sends `expected`, the exact keys the dialog listed. If the server would change a different set, it changes nothing and returns 409; the page reloads and shows the dialog again.
 - Only people who may change a single switch may use it, with the same permission check as the single switch. Connector tokens (MCP bearer) can never call it. Exclude the route from the write catalog so the AI can't propose it, and refuse write requests from other origins (Sec-Fetch-Site same-origin, or an Origin that matches the app's own origin).
 - Every switch that actually changes writes one audit row (who, before, after) **in the same statement or transaction** as the switch change. If the audit write fails, nothing changes. A switch that is already in place writes no row. The single-switch route gets the same audit-in-the-same-transaction behaviour.
-- Nothing else changes: the high tier still needs in-app Approve, permissions stay each person's own, and the daily limits are unchanged.
+- Nothing else changes: the high tier still needs in-app Approve, and permissions stay each person's own.
 
 ## Reference implementation
 IT Support (Houzs-IT/houzs-hub): PR #139 (Turn all on / off) and the page layout PR that added this file, both on `main`. Paths are from the root of https://github.com/Houzs-IT/houzs-hub. Backend:
@@ -68,7 +68,7 @@ The overview reply (`GET /admin/overview` -> `actions`) gives each switch row th
 never writes module text itself:
 
 ```
-actions: { enabled, perDay, perDayHigh, confirmMinutes,
+actions: { enabled, confirmMinutes,
   list: [{ key, label, name, changes, needs, isHighRisk, hint, enabled }] }
 ```
 
@@ -95,7 +95,7 @@ The history table scrolls sideways inside its card (`overflow-x-auto`, `min-w-[5
 | Where | Text |
 | --- | --- |
 | Card 1 title | Allow AI actions |
-| Card 1 sub | The main switch. While it is off, the AI can only look things up. Off by default. Each change is shown to the person first (before and after) and needs their yes; one confirmation does one change, valid {confirmMinutes} minutes. At most {perDay} confirmed actions per person a day, {perDayHigh} of them high-risk. Every action is in the lookups list and in the Audit trail as AI Connector. |
+| Card 1 sub | The main switch. While it is off, the AI can only look things up. Off by default. Each change is shown to the person first (before and after) and needs their yes; one confirmation does one change, valid {confirmMinutes} minutes. No daily limit. Every action is in the lookups list and in the Audit trail as AI Connector. |
 | Buttons | Turn all on / Turn all off |
 | Card 2 title | AI write actions |
 | Card 2 sub | One switch per module. Each action still needs the person's own permission, like the same button in the hub. |
@@ -104,7 +104,7 @@ The history table scrolls sideways inside its card (`overflow-x-auto`, `min-w-[5
 | High-risk row title and badge | High-risk actions, badge "High risk" |
 | High-risk row text | High risk: system billing, cancelling a meeting, and changing a user's display name. Never done from the chat: the person approves each one on their AI Connector page (24 hours, then it lapses). |
 | High-risk row permission | Needs permission: the same as the action's module, whose switch must be on too |
-| Turn all on dialog | Title "Turn all AI actions on?", then "This turns on:" and the list, then "High-risk actions still need Approve on this page. Every action still uses the person's own permissions, needs their yes, and counts toward the daily limits." Buttons "Cancel" / "Turn all on" |
+| Turn all on dialog | Title "Turn all AI actions on?", then "This turns on:" and the list, then "High-risk actions still need Approve on this page. Every action still uses the person's own permissions and needs their yes." Buttons "Cancel" / "Turn all on" |
 | Turn all off dialog | Title "Turn all AI actions off?", then "This turns off:" and the list, then "The AI can then only look things up." Buttons "Cancel" / "Turn all off" |
 | Name of the main switch in the dialog lists and history | Allow AI actions |
 | Dialog out of date (409) | The switches changed since you opened this. Check the list again. |

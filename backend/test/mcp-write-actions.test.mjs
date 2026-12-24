@@ -13,10 +13,8 @@ import {
   confirmAction,
   isAllowlisted,
   listWriteActions,
-  myDayStartIso,
   proposeChange,
   takeConfirmedAction,
-  WRITE_LIMITS,
 } from "../src/services/mcp/write-actions.ts";
 import { resolveAssignee, runWrapper, TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, WRAPPER_ENTRY, WRAPPER_FOR_ACTION } from "../src/services/mcp/write-wrappers.ts";
 import { HIGH_SWITCH, WRITE_MODULES } from "../src/services/mcp/write-catalog.ts";
@@ -276,44 +274,7 @@ test("audit: a confirmed create names the new record from the route's reply, els
   assert.equal(createdIdOf(null), null);
 });
 
-test("daily limit: the one rule refuses past 30 a day, and past 10 high-risk", async () => {
-  const store = memStore(switchesOn({ high: true }));
-  const hub = fakeHub(["it", "delete_tickets"]);
-  const day = "2026-11-27";
-  store.counters.set(`write-high:u7:day:${day}`, WRITE_LIMITS.high);
-  store.counters.set(`write:u7:day:${day}`, WRITE_LIMITS.high);
-  const high = await proposeChange(deps(store, hub), "meetings_cancel", "40", {});
-  await confirmAction(deps(store, hub), high.confirmationId);
-  const refusedHigh = await approveAction(deps(store, hub, { tokenId: "" }), high.confirmationId);
-  assert.equal(refusedHigh.status, 429);
-  assert.match(refusedHigh.text, new RegExp(`limit of ${WRITE_LIMITS.high} high-risk`));
-  assert.equal(store.counters.get(`write:u7:day:${day}`), WRITE_LIMITS.high, "a refused high-risk action takes none of the 30");
-  assert.equal(store.counters.get(`write-high:u7:day:${day}`), WRITE_LIMITS.high);
-  assert.equal(store.rows.get(high.confirmationId).usedAt, null, "refused by the limit: not claimed either");
-  const normal = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "low" });
-  assert.equal((await confirmAction(deps(store, hub), normal.confirmationId)).ok, true, "normal actions still run");
-
-  store.counters.set(`write:u7:day:${day}`, WRITE_LIMITS.normal);
-  const over = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "high" });
-  const refused = await confirmAction(deps(store, hub), over.confirmationId);
-  assert.equal(refused.status, 429);
-  assert.match(refused.text, new RegExp(`limit of ${WRITE_LIMITS.normal} AI actions`));
-  assert.equal(hub.writes.length, 1);
-  assert.equal(myDayStartIso(NOW), "2026-11-26T16:00:00.000Z");
-});
-
-test("daily limit: two confirms racing for the last slot cannot both run (claim and limit are one step)", async () => {
-  const store = memStore();
-  const hub = fakeHub();
-  store.counters.set("write:u7:day:2026-11-27", WRITE_LIMITS.normal - 1);
-  const first = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { priority: "low" });
-  const second = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { status: "in_progress" });
-  const outcomes = await Promise.all([confirmAction(deps(store, hub), first.confirmationId), confirmAction(deps(store, hub), second.confirmationId)]);
-  assert.deepEqual(outcomes.map((outcome) => outcome.status).sort(), [200, 429]);
-  assert.equal(hub.writes.length, 1);
-});
-
-test("daily limit: a limiter error refuses the write (fail closed)", async () => {
+test("claim: a database error refuses the write (fail closed)", async () => {
   const store = memStore();
   const hub = fakeHub();
   store.claim = async () => {
@@ -324,34 +285,6 @@ test("daily limit: a limiter error refuses the write (fail closed)", async () =>
   assert.equal(outcome.status, 503);
   assert.doesNotMatch(outcome.text, /connection reset/);
   assert.equal(hub.writes.length, 0);
-});
-
-test("claim + daily limit are ONE SQL statement (row locked, slots chained, row marked used only if every slot was taken)", async () => {
-  const { claimSql } = await import("../src/services/mcp/write-actions.ts");
-  const sql = claimSql({ by: "connector", tokenId: "t" }, 1);
-  assert.equal((sql.match(/^\s*WITH /gm) ?? []).length, 1);
-  assert.match(sql, /FOR UPDATE\)/);
-  assert.match(sql, /over_cap AS \(SELECT caps\.i FROM \(VALUES \(0, \?::text, \?::int\)\)/, "every counter is checked before any is taken");
-  assert.match(sql, /room AS \(SELECT id FROM target WHERE NOT EXISTS \(SELECT 1 FROM over_cap\)\)/);
-  assert.match(sql, /INSERT INTO mcp_counters [\s\S]*WHERE EXISTS \(SELECT 1 FROM room\)/);
-  assert.match(sql, /UPDATE mcp_pending_actions SET used_at = \? WHERE id IN \(SELECT id FROM target\) AND EXISTS \(SELECT 1 FROM s0\)/);
-  assert.match(claimSql({ by: "app" }, 2), /tier = 'high' AND first_confirmed_at IS NOT NULL/);
-  assert.match(sql, /token_id = \? AND tier = 'normal' AND first_confirmed_at IS NULL/, "the connector can never claim a high-risk action");
-});
-
-test("review: a high-risk approval refused at the 30-a-day cap uses up none of its 10 high-risk slots", async () => {
-  const store = memStore(switchesOn({ high: true }));
-  const hub = fakeHub(["it", "delete_tickets"]);
-  const day = "2026-11-27";
-  store.counters.set(`write:u7:day:${day}`, WRITE_LIMITS.normal);
-  const high = await proposeChange(deps(store, hub), "meetings_cancel", "40", {});
-  await confirmAction(deps(store, hub), high.confirmationId);
-  const refused = await approveAction(deps(store, hub, { tokenId: "" }), high.confirmationId);
-  assert.equal(refused.status, 429);
-  assert.match(refused.text, new RegExp(`limit of ${WRITE_LIMITS.normal} AI actions`));
-  assert.equal(store.counters.get(`write-high:u7:day:${day}`) ?? 0, 0);
-  const { writeSlots } = await import("../src/services/mcp/write-actions.ts");
-  assert.deepEqual(writeSlots(7, "high", NOW).map((slot) => slot.key.split(":")[0]), ["write", "write-high"], "the total slot first");
 });
 
 test("review: if the proposal cannot be marked waiting, the reply says propose again, not go and approve", async () => {
