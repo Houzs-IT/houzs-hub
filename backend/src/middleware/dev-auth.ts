@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, lt } from "drizzle-orm";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
@@ -21,22 +21,40 @@ function secret(env: Env) {
   return env.SESSION_SECRET;
 }
 
-// ponytail: stateless signed cookie, so one stolen session cannot be revoked on
-// its own before it expires. Setting users.active = 0 cuts all of that
-// user's sessions. Add a sessions table if per-session revoke is needed.
-export async function startSession(c: Context<{ Bindings: Env }>, userId: number) {
+// A session ends early when the user signs out (its jti goes into revoked_sessions), when their password is
+// changed or reset (users.session_version goes up) or when they are switched off (active = 0).
+export async function startSession<E extends { Bindings: Env }>(c: Context<E>, userId: number, sessionVersion: number) {
   const exp = Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400;
-  const token = await sign({ sub: userId, exp }, secret(c.env), "HS256");
+  const token = await sign({ sub: userId, exp, sv: sessionVersion, jti: crypto.randomUUID() }, secret(c.env), "HS256");
   setCookie(c, COOKIE, token, { httpOnly: true, secure: true, sameSite: "Lax", path: "/", maxAge: SESSION_DAYS * 86400 });
 }
 
 export const ACCOUNT_DISABLED = "Your account has been disabled. Ask an IT admin to turn it back on.";
 
-export async function sessionUserId<E extends { Bindings: Env }>(c: Context<E>): Promise<number | null> {
+export type SessionClaims = { userId: number; version: number; jti: string | null; expiresAt: number };
+
+export async function readSession<E extends { Bindings: Env }>(c: Context<E>): Promise<SessionClaims | null> {
   const token = getCookie(c, COOKIE);
   const payload = token ? await verify(token, secret(c.env), "HS256").catch(() => null) : null;
   const id = Number(payload?.sub);
-  return Number.isInteger(id) ? id : null;
+  if (!payload || !Number.isInteger(id)) return null;
+  // A cookie from before session versions carries none and counts as version 0, the column's starting value.
+  const version = Number.isInteger(payload.sv) ? Number(payload.sv) : 0;
+  const jti = typeof payload.jti === "string" ? payload.jti : null;
+  return { userId: id, version, jti, expiresAt: Number(payload.exp) };
+}
+
+export async function isSessionRevoked(db: DB, jti: string | null): Promise<boolean> {
+  if (!jti) return false;
+  const [revoked] = await db.select({ jti: schema.revokedSessions.jti }).from(schema.revokedSessions).where(eq(schema.revokedSessions.jti, jti)).limit(1);
+  return Boolean(revoked);
+}
+
+export async function revokeSession(db: DB, session: SessionClaims): Promise<void> {
+  if (!session.jti) return;
+  const expiresAt = new Date((Number.isFinite(session.expiresAt) ? session.expiresAt : Date.now() / 1000 + SESSION_DAYS * 86400) * 1000).toISOString();
+  await db.insert(schema.revokedSessions).values({ jti: session.jti, expiresAt }).onConflictDoNothing();
+  await db.delete(schema.revokedSessions).where(lt(schema.revokedSessions.expiresAt, new Date().toISOString()));
 }
 
 export function endSession(c: Context) {
@@ -110,12 +128,12 @@ export const devAuth = createMiddleware<DevApp>(async (c, next) => {
     return;
   }
 
-  const id = await sessionUserId(c);
-  if (id === null) return c.json({ error: "Not signed in" }, 401);
+  const session = await readSession(c);
+  if (session === null) return c.json({ error: "Not signed in" }, 401);
 
   const db = getDb(c.env);
-  const user = await loadUser(db, id);
-  if (!user) return c.json({ error: "Not signed in" }, 401);
+  const user = await loadUser(db, session.userId);
+  if (!user || user.sessionVersion !== session.version || (await isSessionRevoked(db, session.jti))) return c.json({ error: "Not signed in" }, 401);
   if (!user.active) return c.json({ error: ACCOUNT_DISABLED, code: "account_disabled" }, 401);
   // With a handed-out password, only reading who you are and setting your own password are allowed.
   const path = c.req.path;

@@ -1,7 +1,7 @@
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { schema } from "../../../db/client";
-import { need } from "../../../middleware/dev-auth";
+import { need, startSession } from "../../../middleware/dev-auth";
 import { MIN_PASSWORD, hashPassword, verifyPassword } from "../../../services/crypto";
 import { InputError, TooLargeError, streamAttachment } from "../../../services/tickets";
 import type { DevApp } from "../../../types";
@@ -94,10 +94,13 @@ dev.post("/me/password", async (c) => {
   if (next.length < MIN_PASSWORD || next.length > 200) {
     return c.json({ error: `The new password needs at least ${MIN_PASSWORD} characters` }, 400);
   }
-  await c.get("db")
+  // Every other signed-in browser is signed out; this one gets a fresh session.
+  const [changed] = await c.get("db")
     .update(schema.users)
-    .set({ passwordHash: await hashPassword(next), mustChangePassword: 0 })
-    .where(eq(schema.users.id, me.id));
+    .set({ passwordHash: await hashPassword(next), mustChangePassword: 0, sessionVersion: sql`${schema.users.sessionVersion} + 1` })
+    .where(eq(schema.users.id, me.id))
+    .returning({ sessionVersion: schema.users.sessionVersion });
+  if (changed && !c.get("viaMcp")) await startSession(c, me.id, changed.sessionVersion);
   await audit(c, { entity: "user", entityId: me.id, action: "password_change", after: { password: "changed", mustChangePassword: 0 }, note: isFirstPassword ? "First password after a reset" : null });
   return c.json({ ok: true });
 });

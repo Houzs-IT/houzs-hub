@@ -1,9 +1,10 @@
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb, schema } from "../../db/client";
-import { ACCOUNT_DISABLED, endSession, sessionUserId, startSession } from "../../middleware/dev-auth";
+import { ACCOUNT_DISABLED, endSession, readSession, revokeSession, startSession } from "../../middleware/dev-auth";
 import { auditAs, clientIp, staffActor, type AuditActor } from "../../services/audit";
 import { DUMMY_HASH, EMAIL_RE, USERNAME_RE, verifyPassword } from "../../services/crypto";
+import { LOGIN_LIMITS, countLoginFailure, isLoginIpBlocked, requestIp } from "../../services/rate-limit";
 import type { Env } from "../../types";
 
 const MAX_FAILS = 5;
@@ -36,6 +37,12 @@ auth.post("/login", async (c) => {
   const now = new Date();
   const signIn = (action: string, note: string | null = null) =>
     auditAs(db, signInActor(user, login), { entity: "user", entityId: user ? user.id : `login:${typedLogin(login)}`, action, note, ip: clientIp(c) });
+  // Per network as well as per account, so one address cannot try a few passwords on every account.
+  const ip = requestIp(c);
+  if (await isLoginIpBlocked(db, ip, now.getTime())) {
+    await signIn("sign_in_failed", "Too many failed sign-ins from this address");
+    return c.json({ error: `Too many failed sign-ins from this network. Try again in ${LOGIN_LIMITS.windowMs / 60_000} minutes.` }, 429);
+  }
   if (user?.lockedUntil && user.lockedUntil > now.toISOString()) {
     await signIn("sign_in_failed", "Account locked");
     return c.json({ error: `Too many failed attempts. Try again after ${LOCK_MINUTES} minutes.` }, 429);
@@ -48,6 +55,7 @@ auth.post("/login", async (c) => {
     return c.json({ error: ACCOUNT_DISABLED, code: "account_disabled" }, 403);
   }
   if (!user || !user.passwordHash || !user.active || !ok) {
+    await countLoginFailure(db, ip, now.getTime());
     if (user) {
       const fails = user.failedLogins + 1;
       const locked = fails >= MAX_FAILS ? new Date(now.getTime() + LOCK_MINUTES * 60_000).toISOString() : null;
@@ -64,16 +72,17 @@ auth.post("/login", async (c) => {
   }
 
   await db.update(usersTable).set({ failedLogins: 0, lockedUntil: null, lastSeenAt: now.toISOString() }).where(eq(usersTable.id, user.id));
-  await startSession(c, user.id);
+  await startSession(c, user.id, user.sessionVersion);
   await signIn("sign_in");
   return c.json({ ok: true });
 });
 
 auth.post("/logout", async (c) => {
-  const userId = await sessionUserId(c);
-  if (userId !== null) {
+  const session = await readSession(c);
+  if (session !== null) {
     const db = getDb(c.env);
-    const [user] = await db.select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+    await revokeSession(db, session);
+    const [user] = await db.select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(eq(schema.users.id, session.userId)).limit(1);
     if (user) await auditAs(db, signInActor(user, ""), { entity: "user", entityId: user.id, action: "sign_out", ip: clientIp(c) });
   }
   endSession(c);

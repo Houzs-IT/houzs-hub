@@ -4,6 +4,7 @@ import { schema } from "../../db/client";
 import type { DevApp, Env, SysApp } from "../../types";
 import { meetingsCore } from "../sys/meetings";
 import { auditRequests, STAFF_VIA_HEADER } from "../../services/audit";
+import { GUEST_IP_HEADER, requestIp } from "../../services/rate-limit";
 
 // Person, company, department and room-manager flag come from the session; browser-sent headers are dropped.
 
@@ -81,5 +82,5 @@ export const publicMeetings = new Hono<{ Bindings: Env }>();
 publicMeetings.all("*", async (c) => {
   const path = c.req.path.replace(/^\/api\/v1\/public\/meetings/, "") || "/";
   if (!/^\/(links|bookings)\//.test(path)) return c.json({ error: "Not found" }, 404);
-  return forward(c, `/public${path}`, { "X-Reporter-Id": "guest" });
+  return forward(c, `/public${path}`, { "X-Reporter-Id": "guest", [GUEST_IP_HEADER]: requestIp(c) });
 });
