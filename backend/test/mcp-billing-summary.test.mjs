@@ -82,11 +82,16 @@ describe("billing_summary through the connector", () => {
   });
 
   test("a month with no statement is unknown, not zero", async () => {
-    assert.match((await ask({ month: "2026-01" })).noStatement, /not known/);
+    const january = await ask({ month: "2026-01" });
+    assert.match(january.noStatement, /2026-01 or 2025-12, .*not known/);
+    assert.deepEqual([january.total.paidRM, january.total.paidBeforeRM], [null, null]);
+    const february = await ask({ month: "2026-02" });
+    assert.match(february.noStatement, /line for 2026-01,/);
+    assert.deepEqual([february.total.paidRM, february.total.paidBeforeRM, systemIn(february, "HC").paidBeforeRM], [107, null, null]);
   });
 
   test("a month or system it cannot read is refused", async () => {
-    for (const [args, words] of [[{ month: "March" }, /YYYY-MM/], [{ month: "2026-13" }, /YYYY-MM/], [{ month: "2999-01" }, /not started/], [{ system: "Houzs" }, /More than one system/], [{ system: "SAP" }, /No system is called/]]) {
+    for (const [args, words] of [[{ month: "March" }, /YYYY-MM/], [{ month: "2026-13" }, /YYYY-MM/], [{ month: "2999-01" }, /not started/], [{ system: "Houzs" }, /More than one system/], [{ system: "SAP" }, /No system is called/], [{ system: "constructor" }, /No system is called/]]) {
       const reply = await hub.callTool("admin", "billing_summary", args);
       assert.equal(reply.ok, false);
       assert.match(reply.text, words);
@@ -97,6 +102,19 @@ describe("billing_summary through the connector", () => {
     const reply = await hub.callTool("none", "billing_summary", {});
     assert.equal(reply.ok, false);
     assert.doesNotMatch(reply.text, /ZZTEST|743/);
+  });
+
+  test("last month's usage is shared by last month's own log", () => {
+    const usage = (month, workspaceId, usd) => ({ vendor: "V", month, workspaceId, usd, currency: "USD" });
+    const reply = {
+      charges: [{ id: 1, registerId: "R", vendor: "V", splits: [], splitByUsage: 1, amount: null, currency: "USD", billed: "usage", status: "confirmed" }],
+      systems: [{ code: "HC", name: "Houzs ERP" }, { code: "HK", name: "Hookka" }],
+      workspaces: [{ vendor: "V", workspaceId: "a", systemCode: "HC" }, { vendor: "V", workspaceId: "b", systemCode: "HK" }],
+      usage: [usage("2026-03", "a", 1), usage("2026-03", "b", 3), usage("2026-02", "a", 1), usage("2026-02", "b", 1)],
+      lines: [{ id: 1, txnDate: "2026-03-05", registerId: "R", amountMyr: 100 }, { id: 2, txnDate: "2026-02-05", registerId: "R", amountMyr: 100 }],
+    };
+    const { systems } = summariseBilling(reply, { month: "2026-03", system: "" }, "2026-06-01").body;
+    assert.deepEqual(systems.map((system) => [system.code, system.paidRM, system.paidBeforeRM]), [["HK", 75, 50], ["HC", 25, 50]]);
   });
 
   test("a month still running is compared with the same days before", async () => {
