@@ -113,6 +113,7 @@ The AI app shows these as suggested questions (`prompts/list`). A prompt only sh
 | What did our systems cost last month? | `billing_summary {month: "last_month"}` |
 | What do I need to look at today? | `daily_brief` |
 | Export tickets to Excel | `export_excel {list: "tickets", ...}` |
+| Export vendor invoices, charges or account owners to Excel | `export_excel {list: "invoices", from?, to?}`, `{list: "charges"}`, `{list: "accounts"}` (needs that page's own permission) |
 | What have recent IT tickets been about? | `ticket_digest {period: "week"}` |
 | Where does ticket HC-0042 stand, and who has it? | `fetch {id: "HC-0042"}` |
 | Which domains / licences / SSL expire soon? | Not available (no expiry dates stored) |

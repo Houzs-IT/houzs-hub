@@ -36,7 +36,7 @@ ANSWER FAST - use a quick answer first; each is ONE call and already summarised:
 - What do I need to look at today (my tickets, unassigned high priority, my meetings, unread notifications): daily_brief.
 - Open tickets filtered by status / priority / system / type / assignee / age: open_tickets. Tickets assigned to me: my_tickets.
 - Today's meetings and room bookings: meetings_today {date?}. Which meeting room is free, and when: free_rooms {date?, from?, to?, seats?}.
-- A ticket list as an Excel file: export_excel {list: "tickets", filters...} returns the .xlsx file itself.
+- A list as an Excel file: export_excel {list: "tickets", filters...}, or list "invoices" {from?, to?}, "charges" or "accounts" (System billing), returns the .xlsx file itself.
 - Systems down or slow right now, since when, problems the systems report: health_summary.
 - Overdue (past SLA, the Reports page's rule) and urgent tickets nobody is assigned to, by system and assignee: tickets_overdue {system?}.
 - What the recent tickets are about, short, grouped by system (subject, summary, latest comment): ticket_digest {period?, system?}.
