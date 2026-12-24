@@ -3,6 +3,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { startLiveHub } from "./support/mcp-live-hub.mjs";
+import { readRoomNames, summariseFreeRooms } from "../src/services/mcp/daily-tools.ts";
 import { describeRoomDay } from "../src/services/meetings/room-day.ts";
 
 const DATE = new Date(Date.now() + 8 * 3_600_000 + 7 * 86_400_000).toISOString().slice(0, 10);
@@ -15,6 +16,20 @@ test("today starts from now, on the next quarter of an hour", () => {
   assert.deepEqual(freeFrom("13:05"), [Date.parse(at("13:15"))]);
   assert.deepEqual(freeFrom("07:00"), [Date.parse(at("09:00"))]);
   assert.deepEqual(freeFrom("18:01"), []);
+});
+
+test("round the clock: the day ends at midnight, and the day after the last one allowed is not free", () => {
+  const room = { id: 1, name: "ZZTEST", location: "", floor: "", seats: 4, equipment: [], open_days: EVERY_DAY, open_from: 0, open_to: 24, buffer_min: 0, max_hours: 0, advance_days: 2, active: true, closures: [] };
+  const dayFrom = (daysAhead) => describeRoomDay(room, [], DATE, Date.parse(at("09:00")) - daysAhead * 86_400_000);
+  assert.equal(dayFrom(2).freeTimes.length, 1);
+  assert.match(dayFrom(3).closedReason, /at most 2 days ahead/);
+  const reply = { rooms: [{ ...dayFrom(2), id: 1 }] };
+  assert.deepEqual(summariseFreeRooms(reply, { date: DATE, from: "", to: "", seats: 0 }).free[0].freeTimes, ["00:00-24:00"]);
+});
+
+test("two rooms with one name are counted apart", () => {
+  const names = readRoomNames({ names: [{ id: 4, name: "Room 1" }, { id: 9, name: "Room 1" }, { id: 5, name: "Hall" }] });
+  assert.deepEqual([...names.values()], ["Room 1 (room 4)", "Room 1 (room 9)", "Hall"]);
 });
 
 describe("free rooms through the connector", () => {
@@ -36,6 +51,7 @@ describe("free rooms through the connector", () => {
     await addRoom("Far", { advance: 2 });
     await addRoom("Off", { active: false });
     await addRoom("Short", { maxHours: 1 });
+    await addRoom("Shut", { days: EVERY_DAY.filter((day) => day !== new Date(`${DATE}T00:00:00Z`).getUTCDay()) });
     await hub.sql`INSERT INTO meeting_room_closures (room_id, from_date, to_date, reason) VALUES (${ids.Closed}, ${DATE}, ${DATE}, 'ZZTEST painting')`;
     await book("Boardroom", "10:00", "11:00");
     await book("Boardroom", "14:00", "15:30");
@@ -57,6 +73,9 @@ describe("free rooms through the connector", () => {
     assert.deepEqual(roomIn(day.free, "Small").freeTimes, ["09:00-18:00"]);
     assert.match(roomIn(day.notFree, "Closed").reason, /closed .*ZZTEST painting/);
     assert.match(roomIn(day.notFree, "Far").reason, /at most 2 days ahead/);
+    assert.match(roomIn(day.notFree, "Shut").reason, /does not open on that day/);
+    assert.equal(roomIn(day.free, "Short").longestBookingHours, 1);
+    assert.equal(roomIn(day.free, "Small").longestBookingHours, undefined);
     assert.equal(roomIn([...day.free, ...day.notFree], "Off"), undefined);
   });
 
@@ -88,6 +107,7 @@ describe("free rooms through the connector", () => {
       assert.equal((await hub.callTool("none", "free_rooms", { date: DATE, ...wrong })).ok, false, JSON.stringify(wrong));
     }
     assert.equal((await hub.byHand("it", "GET", `/api/v1/meetings/rooms/free?date=${DATE}&start=${DATE}T10:00&end=${DATE}T11:00`)).status, 400);
+    for (const date of ["2027-13-45", "2027-02-31"]) assert.equal((await hub.byHand("it", "GET", `/api/v1/meetings/rooms/free?date=${date}`)).status, 400, date);
   });
 
   test("meetings_today names the rooms", async () => {
