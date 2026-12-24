@@ -52,6 +52,19 @@ describe("triage in one card", () => {
     assert.deepEqual([assignee_id, module], [null, null]);
   });
 
+  test("an internal comment says which of its changes the reporter still sees, and they do see those", async () => {
+    const ticket = await makeTicket(hub.sql);
+    const card = await propose("propose_ticket_comment", { code: ticket.code, body: "ZZTEST secret note", assignee: "Ben Lim", priority: "high" });
+    assert.match(card.warnings.join(" "), /reporter sees who has the ticket and the new priority in their system/);
+    assert.equal((await hub.confirm("it", card.confirmationId)).ok, true);
+    const page = JSON.stringify((await hub.asReporter("GET", `/api/v1/sys/tickets/${ticket.code}`)).body);
+    assert.match(page, /ZZTEST Ben Lim/);
+    assert.match(page, /"priority":"high"/);
+    assert.doesNotMatch(page, /secret note/);
+    const quiet = await propose("propose_ticket_comment", { code: ticket.code, body: "ZZTEST another", priority: "high", module: "Printing" });
+    assert.doesNotMatch(JSON.stringify(quiet), /reporter sees/);
+  });
+
   test("the card is refused, and nothing is saved, when a colleague took the ticket in between", async () => {
     const ticket = await makeTicket(hub.sql);
     const card = await propose("propose_ticket_comment", { code: ticket.code, body: "ZZTEST mine", assignee: "me" });

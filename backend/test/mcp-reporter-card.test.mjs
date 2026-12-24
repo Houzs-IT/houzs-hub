@@ -68,7 +68,7 @@ describe("a card never promises a reply the reporter cannot see", () => {
 
   test("nothing is said about the reporter when nothing public changes", async () => {
     for (const code of [walkInCode, (await makeTicket(hub.sql)).code]) {
-      for (const [tool, args] of [["propose_ticket_comment", { code, body: "ZZTEST note" }], ["propose_ticket_priority", { code, priority: "high" }]]) {
+      for (const [tool, args] of [["propose_ticket_comment", { code, body: "ZZTEST note" }], ["propose_ticket_update", { code, module: "Printing" }]]) {
         assert.deepEqual((await readCard(tool, args)).value.warnings, []);
       }
     }
