@@ -5,7 +5,7 @@ import { isMcpAdmin } from "./connector";
 import { PERMISSIONS } from "../../services/perms";
 import { MCP_TOKEN_PREFIX } from "../../services/mcp/store";
 import { MAIN_SWITCH } from "../../services/mcp/write-actions";
-import { HIGH_SWITCH, MODULE_LABELS, moduleSwitchKey, WRITE_CATALOG, WRITE_MODULES } from "../../services/mcp/write-catalog";
+import { HIGH_SWITCH, MODULE_LABELS, moduleSwitchKey, WRITE_CATALOG } from "../../services/mcp/write-catalog";
 
 export type HonoEnv = DevApp;
 
@@ -42,10 +42,12 @@ export const MAIN_SWITCH_NAME = "Allow AI actions";
 export const HIGH_SWITCH_NAME = "High-risk actions";
 export const moduleName = (module: string): string => (MODULE_LABELS[module] ?? module).replace(/\s*\(.*\)$/, "");
 
+// Every module with a label, not only those with a switch today: the switch history still names a module whose
+// actions have since been closed, such as the roles switch an admin turned on or off before roles was closed.
 const SWITCH_NAMES: Record<string, string> = Object.fromEntries([
   [MAIN_SWITCH, MAIN_SWITCH_NAME],
   [HIGH_SWITCH, HIGH_SWITCH_NAME],
-  ...WRITE_MODULES.map((module) => [moduleSwitchKey(module), moduleName(module)]),
+  ...Object.keys(MODULE_LABELS).map((module) => [moduleSwitchKey(module), moduleName(module)]),
 ]);
 export const switchName = (key: string): string => SWITCH_NAMES[key] ?? key;
 

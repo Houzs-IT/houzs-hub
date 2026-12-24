@@ -68,7 +68,6 @@ const listRead = (path: string, key: string, recordKeys: readonly string[], para
 const HEALTH_TARGET_KEYS = ["id", "name", "systemCode", "checkUrl", "pageUrl", "sort", "active"] as const;
 const ACCOUNT_KEYS = ["id", "name", "companies", "vendor", "mainOwner", "control", "itAccess", "status", "billsTo", "registerIds", "nextStep"] as const;
 const USER_KEYS = ["id", "email", "username", "name", "permAllow", "permDeny", "active", "lockedUntil", "roles"] as const;
-const ROLE_KEYS = ["key", "name", "permissions", "users", "builtIn"] as const;
 const LINE_KEYS = ["id", "txnDate", "card", "description", "registerId", "amountMyr", "notes", "checkedByHand"] as const;
 const CHARGE_KEYS = ["id", "registerId", "accountId", "company", "system", "systemCode", "projectRef", "module", "splitByUsage", "vendor", "serviceType", "usedFor", "plan", "amount", "currency", "billed", "card", "status", "checkedOn", "keyName", "notes", "splits"] as const;
 const CARD_KEYS = ["id", "nickname", "bank", "holder", "company", "statementDay", "notes", "last4"] as const;
@@ -189,6 +188,12 @@ const CRON = "Cron tick: in-process with this isolate's secret only.";
 // or tier turns it back on: the entries are excluded and neverDeleteRefusal refuses them again at propose and confirm.
 export const NEVER_DELETE_REASON = "delete is never offered through the AI connector";
 
+// The owner's rule, his answer on 2026-12-24 in his own words: close changing role permissions. So the AI connector
+// never changes who may do what, neither a user's roles nor a role's own permissions. Same shape as the delete rule:
+// the role entries are excluded, no switch turns them back on, and roles is left out of users_update's body, which
+// checkChanges then refuses at propose and again at confirm, a proposal that was already waiting included.
+export const NEVER_ROLES_REASON = "the AI connector never changes roles or permissions (the owner closed this on 2026-12-24)";
+
 type ExcludedArgs = [id: string, method: WriteMethod, path: string, module: string, summary: string, reason: string];
 const excluded = (...[id, method, path, module, summary, reason]: ExcludedArgs): CatalogEntry => ({ id, method, path, module, tier: "excluded", summary, needs: null, entity: module, kind: "action", reason });
 
@@ -218,16 +223,17 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("account_password", "POST", "/api/v1/dev/me/password", "account", "Change my password.", "Password: passwords never pass through the AI connector."),
   excluded("account_presence", "POST", "/api/v1/dev/presence", "account", "Open-tab heartbeat (who is viewing which page).", "Internal heartbeat sent by open browser tabs every minute."),
 
-  // Users and roles: all high (users, roles, permissions, access).
+  // Users: high, an account and who may sign in. Roles and permissions themselves are closed, see NEVER_ROLES_REASON.
   excluded("users_create", "POST", "/api/v1/dev/admin/users", "users", "Add a hub user with roles.", "Its reply is the new account's first password, and passwords never pass through the AI connector. New sign-in accounts are made in the hub only."),
-  { id: "users_update", method: "PATCH", path: "/api/v1/dev/admin/users/:id", module: "users", tier: "high", summary: "Change a user's name, roles, or switch the account on or off.", needs: [["users"], ["roles"]], entity: "user", kind: "update", read: listRead("/api/v1/dev/admin/users", "users", USER_KEYS),
-    body: { name: text(60), roles: listOf(20), active: bool } },
+  // roles is left out on purpose, and so the route keeps the account's roles as they are: it writes only the fields it
+  // is given. The per-user permission overrides (permAllow, permDeny) and the sign-in email are route fields this body
+  // has never offered. Only the users permission is named, because the route refuses a name or on/off change without it.
+  { id: "users_update", method: "PATCH", path: "/api/v1/dev/admin/users/:id", module: "users", tier: "high", summary: "Change a user's display name, or switch the account on or off (roles and permissions are changed in the hub only).", needs: [["users"]], entity: "user", kind: "update", read: listRead("/api/v1/dev/admin/users", "users", USER_KEYS),
+    body: { name: text(60), active: bool } },
   excluded("users_reset_password", "POST", "/api/v1/dev/admin/users/:id/reset-password", "users", "Hand a user a new random password.", "Its only output is a new password, and passwords never pass through the AI connector."),
   excluded("users_delete", "DELETE", "/api/v1/dev/admin/users/:id", "users", "Delete a user account (their tickets become unassigned).", NEVER_DELETE_REASON),
-  { id: "roles_create", method: "POST", path: "/api/v1/dev/admin/roles", module: "roles", tier: "high", summary: "Create a role with permissions.", needs: [["roles"]], entity: "role", kind: "create",
-    body: { name: text(60, { required: true }), permissions: listOf(30) } },
-  { id: "roles_update", method: "PATCH", path: "/api/v1/dev/admin/roles/:key", module: "roles", tier: "high", summary: "Rename a role or change its permissions.", needs: [["roles"]], entity: "role", kind: "update", read: listRead("/api/v1/dev/admin/roles", "roles", ROLE_KEYS, "key", "key"),
-    body: { name: text(60), permissions: listOf(30) } },
+  excluded("roles_create", "POST", "/api/v1/dev/admin/roles", "roles", "Create a role with permissions.", NEVER_ROLES_REASON),
+  excluded("roles_update", "PATCH", "/api/v1/dev/admin/roles/:key", "roles", "Rename a role or change its permissions.", NEVER_ROLES_REASON),
   excluded("roles_delete", "DELETE", "/api/v1/dev/admin/roles/:key", "roles", "Delete a role (not Admin or Developer).", NEVER_DELETE_REASON),
 
   // System health.
@@ -341,7 +347,8 @@ export const MODULE_LABELS: Record<string, string> = {
   tickets: "Tickets (create, comment, assign, status, priority, pick up)",
   notifications: "Ticket notifications (mark read)",
   account: "My account (display name, sign-in email)",
-  users: "Users (change name and roles, switch on or off)",
+  users: "Users (change display name, switch on or off)",
+  // Roles has no switch of its own any more, but a past switch change still names it on the switch history page.
   roles: "Roles and permissions",
   health: "System health (checks and checked systems)",
   accounts: "Account ownership register",
@@ -355,8 +362,7 @@ export const MODULE_CHANGES: Record<string, string> = {
   tickets: "Log tickets, comment, pick up, change status, priority, type or assignee, reorder the Board.",
   notifications: "Mark ticket notifications as read.",
   account: "Change the person's own display name.",
-  users: "Change a user's name, roles or on / off.",
-  roles: "Create and rename roles and change their permissions.",
+  users: "Change a user's display name or switch the account on or off.",
   health: "Run health checks and add or change checked systems.",
   accounts: "Add and change accounts in the Account ownership register.",
   billing: "Charges, payment cards, statement lines, vendor invoices and cost settings.",
@@ -396,6 +402,42 @@ function deleteFlagIn(node: unknown, depth = 0): string | null {
     const found = deleteFlagIn(fieldValue, depth + 1);
     if (found) return found;
   }
+  return null;
+}
+
+// Body keys that set who may do what: { roles: [...] }, { permissions: [...] }, { permAllow: "tickets" }.
+const ROLE_FIELD_KEY = /^(roles?|role_?keys?|perms?|permissions?|perm_?(allow|deny))$/i;
+// A path whose own segment is the roles register.
+const ROLE_PATH = /(^|\/)roles?(\/|$)/i;
+
+function findRoleFieldIn(node: unknown, depth = 0): string | null {
+  if (depth > 8 || node === null || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const element of node) {
+      const found = findRoleFieldIn(element, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  for (const [key, fieldValue] of Object.entries(node as Record<string, unknown>)) {
+    if (ROLE_FIELD_KEY.test(key)) return key;
+    const found = findRoleFieldIn(fieldValue, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+// True for any entry that writes roles or permissions, whatever its tier says.
+export function isRolesEntry(entry: CatalogEntry): boolean {
+  if (ROLE_PATH.test(entry.path)) return true;
+  return Object.keys(entry.body ?? {}).some((key) => ROLE_FIELD_KEY.test(key));
+}
+
+// The run-time refusal: by the roles register in the path, or by a role or permission field in the body.
+export function neverRolesRefusal(path: string, body?: unknown): string | null {
+  if (ROLE_PATH.test(path)) return `Not done: ${NEVER_ROLES_REASON} (the roles register is changed in the hub only).`;
+  const field = findRoleFieldIn(body);
+  if (field) return `Not done: ${NEVER_ROLES_REASON} (${field} in the changes).`;
   return null;
 }
 
@@ -519,6 +561,7 @@ export function missingWholeRecordFields(entry: CatalogEntry, body: Readonly<Rec
 // The plain refusal naming the switch an admin must turn on, or null when every switch the entry needs is on.
 export function switchRefusal(entry: CatalogEntry, switches: WriteSwitches): string | null {
   if (isDeleteEntry(entry)) return `${entry.id} is never available through the AI connector: ${NEVER_DELETE_REASON}.`;
+  if (isRolesEntry(entry)) return `${entry.id} is never available through the AI connector: ${NEVER_ROLES_REASON}.`;
   if (entry.tier === "excluded") return `${entry.id} is never available through the AI connector: ${entry.reason ?? "excluded"}`;
   if (!switches.main) return 'AI actions are switched off. An admin must turn on "Allow AI actions" on the AI Connector page.';
   if (!switches.modules[entry.module]) return `AI actions on ${MODULE_LABELS[entry.module] ?? entry.module} are switched off. An admin must turn on "${moduleSwitchKey(entry.module)}" on the AI Connector page.`;
@@ -566,11 +609,11 @@ export function fillReadPath(read: ReadSpec, params: Record<string, string>): st
   return hasUnsafeValue ? null : filled;
 }
 
-// The fence: a method + path an action may write, only when its entry is not excluded and never a delete.
+// The fence: a method + path an action may write, only when its entry is not excluded, never a delete and never roles.
 export function writableEntryFor(method: string, path: string): CatalogEntry | null {
-  if (hasPercent(path) || neverDeleteRefusal(method, path)) return null;
+  if (hasPercent(path) || neverDeleteRefusal(method, path) || neverRolesRefusal(path)) return null;
   const upper = method.toUpperCase();
-  return WRITE_CATALOG.find((entry) => entry.tier !== "excluded" && !isDeleteEntry(entry) && entry.method === upper && pathRegex(entry).test(path)) ?? null;
+  return WRITE_CATALOG.find((entry) => entry.tier !== "excluded" && !isDeleteEntry(entry) && !isRolesEntry(entry) && entry.method === upper && pathRegex(entry).test(path)) ?? null;
 }
 
 export function catalogEntryFor(method: string, path: string): CatalogEntry | null {
