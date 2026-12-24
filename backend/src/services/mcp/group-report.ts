@@ -6,7 +6,7 @@ import { escapeHtml } from "./html.ts";
 import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
 
 export type CompanyCall = { company: string; args: (month: string) => UnknownRecord; shape: Shape };
-export type GroupSystem = { key: string; name: string; mcpUrl: string; calls: CompanyCall[] };
+export type GroupSystem = { key: string; name: string; mcpUrl: string; calls: CompanyCall[]; isOff?: boolean };
 export type Shape = "hookka" | "houzs" | "conts" | "dream_crafter" | "hris";
 
 // company_report args differ per system: Hookka and Conts {period: "month", month}, Houzs and HRIS {period: "YYYY-MM"}.
@@ -30,8 +30,18 @@ export const GROUP_SYSTEMS: GroupSystem[] = [
       { company: "Dream Crafter", shape: "dream_crafter", args: (yearMonth) => ({ period: "month", month: yearMonth, company: "Dream Crafter" }) },
     ],
   },
-  { key: "hris", name: "HRIS", mcpUrl: "https://api.hris.houzscentury.com/mcp", calls: [{ company: "People (HRIS, every company)", shape: "hris", args: (yearMonth) => ({ period: yearMonth }) }] },
+  // HRMS refuses this connection for now. Take isOff away once it accepts it: nothing else needs to change.
+  { key: "hris", name: "HRIS", isOff: true, mcpUrl: "https://api.hrms.houzscentury.com/mcp", calls: [{ company: "People (HRIS, every company)", shape: "hris", args: (yearMonth) => ({ period: yearMonth }) }] },
 ];
+
+// A sign-in belongs to the address it was made at. After a system moves, the old one is never sent to the new address.
+export function movedRefusal(system: GroupSystem, signedInAt: string): string | null {
+  if (URL.canParse(signedInAt) && new URL(signedInAt).origin === new URL(system.mcpUrl).origin) return null;
+  return `${system.name} has moved to a new address. Click Reconnect and sign in there once.`;
+}
+
+export const OFF_NOTE = "Not part of the group report for now. Nothing to do here.";
+export const systemsInReport = (): GroupSystem[] => GROUP_SYSTEMS.filter((system) => !system.isOff);
 
 export const systemByKey = (key: string): GroupSystem | undefined => GROUP_SYSTEMS.find((system) => system.key === key);
 
@@ -95,7 +105,7 @@ export const DEFINITIONS: Record<MetricKey, string> = {
   cash: "Net cash flow for the month (operating + investing + financing), where the system keeps a cash flow.",
   receivables: "What customers owe today (the AR ageing at the time of the report; no month-before figure).",
   payables: "What we owe suppliers today (the AP ageing at the time of the report; no month-before figure).",
-  headcount: "People at the end of the month: Hookka active workers; HRIS staff across every company it holds (not added to Hookka's, the two may overlap).",
+  headcount: "People at the end of the month: Hookka active workers; when HRIS is connected, its staff across every company it holds (not added to Hookka's, the two may overlap).",
 };
 
 export type Extra = { label: string; value: string };
@@ -227,12 +237,13 @@ export type GroupReport = {
   totals: Record<MetricKey, Metric & { companies: number }>;
   companies: CompanySection[];
   systems: { key: string; name: string; status: "connected" | "not_connected" | "partial" | "error" }[];
+  leftOut: string[];
 };
 
 export function buildGroupReport(month: string, outcomes: Record<string, Record<string, Outcome>>, builtAt: string): GroupReport {
   const companies: CompanySection[] = [];
   const systems: GroupReport["systems"] = [];
-  for (const system of GROUP_SYSTEMS) {
+  for (const system of systemsInReport()) {
     const systemOutcomes = outcomes[system.key];
     const states: string[] = [];
     for (const call of system.calls) {
@@ -267,7 +278,7 @@ export function buildGroupReport(month: string, outcomes: Record<string, Record<
     const previous = have.length && have.every((metric) => metric.previous !== null) ? round2(have.reduce((sum, metric) => sum + (metric.previous ?? 0), 0)) : null;
     totals[key] = { value, previous, companies: have.length };
   }
-  return { month, previousMonth: shiftMonth(month, -1), builtAt, totals, companies, systems };
+  return { month, previousMonth: shiftMonth(month, -1), builtAt, totals, companies, systems, leftOut: GROUP_SYSTEMS.filter((system) => system.isOff).map((system) => system.name) };
 }
 
 const round2 = (amount: number) => Math.round(amount * 100) / 100;
@@ -310,6 +321,8 @@ function describeRevenueTotal(report: GroupReport): string {
   const leftOut = report.companies.filter((company) => company.data && describeRevenue("revenue", company.data)).map((company) => company.company);
   return `${BOOKS} only${leftOut.length ? `, without ${leftOut.join(" and ")}` : ""}`;
 }
+
+const leftOutLine = (report: GroupReport): string => `Not connected, so not in this report: ${report.leftOut.join(", ")}.`;
 
 export function renderReportHtml(report: GroupReport, options: { hubUrl: string }): string {
   const head = METRICS.map((metric) => `<th style="${TH}">${escapeValue(metric.label)}</th>`).join("");
@@ -354,6 +367,7 @@ export function renderReportHtml(report: GroupReport, options: { hubUrl: string 
 </div>
 <div style="background:#fff;border:1px solid #D0D7DE;border-radius:10px;padding:0 14px 14px;margin-top:12px">${sections}</div>
 <div style="margin-top:12px;color:#57606A;font-size:12px"><p style="margin:0 0 4px"><strong>Definitions</strong> (revenue differs by company, as said here):</p><ul style="margin:0;padding-left:18px;line-height:1.5">${defs}</ul>
+${report.leftOut.length ? `<p style="margin:8px 0 0">${escapeValue(leftOutLine(report))}</p>` : ""}
 <p style="margin:8px 0 0">- means the system does not report that figure, or not to this login. <a href="${escapeValue(options.hubUrl)}/group-report" style="color:#0969DA">Open the group report in IT Hub</a>.</p></div>
 </div></body></html>`;
 }
@@ -366,6 +380,7 @@ export function renderReportText(report: GroupReport, options: { hubUrl: string 
     else for (const metric of METRICS) if (company.data.metrics[metric.key].value !== null) lines.push(`  ${labelMetric(metric, company.data)}: ${fmt(metric.key, company.data.metrics[metric.key].value)} ${vsPrevious(metric.key, company.data.metrics[metric.key])}`.trimEnd());
     lines.push("");
   }
+  if (report.leftOut.length) lines.push(leftOutLine(report), "");
   lines.push(`Open it in IT Hub: ${options.hubUrl}/group-report`);
   return lines.join("\n");
 }

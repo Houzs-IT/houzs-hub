@@ -27,12 +27,16 @@ test("B1: files, notes and history only for the people in the meeting", () => {
   assert.equal(mayReadMeetingContent, inMeeting, "the same rule the page uses for adding files");
 });
 
-test("B1: someone outside sees the slot without its notes", () => {
-  const pub = { id: 1, title: "Disciplinary hearing", notes: "Confidential: see attached warning letter" };
+test("B1: someone outside sees the slot and who booked it, nothing else", () => {
+  const pub = {
+    id: 1, title: "Disciplinary hearing", notes: "Confidential: see attached warning letter", roomId: 3, start: "s", end: "e", organizer: "HOOKKA:hr1",
+    attendees: ["HOOKKA:staff9"], video: { type: "meet", url: "https://meet.zztest.example/x" }, guest: { name: "ZZTEST Guest", phone: "1" }, guestEmails: ["g@zztest.example"], reminders: [{ min: 15 }], linkId: 4,
+  };
   assert.equal(forViewer(pub, true).notes, pub.notes);
   const out = forViewer(pub, false);
   assert.equal(out.notes, null);
-  assert.equal(out.title, pub.title, "the slot itself is unchanged");
+  assert.doesNotMatch(JSON.stringify(out), /Disciplinary|warning|staff9|meet\.zztest|ZZTEST Guest|g@zztest/);
+  assert.deepEqual([out.id, out.roomId, out.start, out.end, out.organizer], [1, 3, "s", "e", "HOOKKA:hr1"], "the slot itself is unchanged");
   assert.equal(pub.notes, "Confidential: see attached warning letter", "the original is not mutated");
 });
 
