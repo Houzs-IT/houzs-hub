@@ -1,5 +1,6 @@
 // Whether the values in a proposal can work in the hub, asked before the person is: does the room, person, system or
 // charge exist, and do the values fit each other. The hub's own route still decides when the action is carried out.
+import { seriesStarts } from "../meetings/index.ts";
 import { readFieldAt, type CatalogEntry } from "./write-catalog.ts";
 
 type Values = Record<string, unknown>;
@@ -24,13 +25,18 @@ const listMissing = (wanted: readonly unknown[], rows: readonly Values[], field:
   return wanted.filter((value) => !known.has(String(value)));
 };
 
-async function findTicketProblem(entry: CatalogEntry, body: Values, read: Read): Promise<string | null> {
+async function findTicketProblem(entry: CatalogEntry, body: Values, record: Values | null, read: Read, userId: number): Promise<string | null> {
+  if (entry.id === "tickets_pickup" && record) {
+    if (isSet(record.assigneeId) && record.assigneeId !== userId) return "someone else has already picked this ticket up.";
+    if (record.status === "closed" || record.status === "rejected") return `this ticket is ${record.status}, so it cannot be picked up.`;
+  }
   if (isSet(body.system_code)) {
     const reply = await readLists(read, "/api/v1/dev/systems", "systems");
     const active = asRows(reply?.systems).filter((system) => system.active);
     if (reply && listMissing([body.system_code], active, "code").length) return `there is no active system ${String(body.system_code)}. Systems: ${active.map((system) => String(system.code)).join(", ")}.`;
   }
-  if (isSet(body.assignee_id)) {
+  // Someone who has left stays on a ticket they already had.
+  if (isSet(body.assignee_id) && body.assignee_id !== record?.assigneeId) {
     const reply = await readLists(read, "/api/v1/dev/users", "users");
     if (reply && listMissing([body.assignee_id], asRows(reply.users), "id").length) return `no active hub user has the id ${String(body.assignee_id)}.`;
   }
@@ -92,12 +98,25 @@ async function findBillingProblem(entry: CatalogEntry, params: Readonly<Record<s
 function findTimeProblem(body: Values, record: Values | null): string | null {
   const [start, end] = [body.start ?? record?.start, body.end ?? record?.end].map((time) => Date.parse(String(time)));
   if (end <= start) return "the meeting must end after it starts.";
-  return end - start > 24 * HOUR ? "a meeting can be at most one day long." : null;
+  if (end - start > 24 * HOUR) return "a meeting can be at most one day long.";
+  const isMoved = !record || start !== Date.parse(String(record.start)) || end !== Date.parse(String(record.end));
+  return isMoved && end <= Date.now() ? "that time has passed. Pick a later one." : null;
+}
+
+function findRepeatProblem(body: Values): string | null {
+  const repeat = String(body.repeat ?? "none");
+  if (repeat === "none") return isSet(body.repeatUntil) ? "repeatUntil needs repeat: say how often the meeting repeats." : null;
+  try {
+    seriesStarts(Date.parse(String(body.start)), repeat, isSet(body.repeatUntil) ? String(body.repeatUntil) : null);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
 }
 
 async function findMeetingProblem(entry: CatalogEntry, body: Values, record: Values | null, read: Read): Promise<string | null> {
   const isBooking = entry.id === "meetings_create" || entry.id === "meetings_update";
-  const timeProblem = isBooking ? findTimeProblem(body, record) : null;
+  const timeProblem = isBooking ? (findTimeProblem(body, record) ?? findRepeatProblem(body)) : null;
   if (timeProblem) return timeProblem;
   if (entry.entity === "meeting_link" && Number(body.to ?? 24) <= Number(body.from ?? 0)) return "the link's hours must end after they start.";
 
@@ -128,10 +147,10 @@ const findRoomProblem = (body: Values): string | null => {
 };
 
 // The plain reason a proposal could never work, or null.
-export async function findValueProblem(entry: CatalogEntry, params: Readonly<Record<string, string>>, body: Values, record: Values | null, read: Read): Promise<string | null> {
+export async function findValueProblem(entry: CatalogEntry, params: Readonly<Record<string, string>>, body: Values, record: Values | null, read: Read, userId: number): Promise<string | null> {
   switch (entry.module) {
     case "tickets":
-      return findTicketProblem(entry, body, read);
+      return findTicketProblem(entry, body, record, read, userId);
     case "health":
       return findHealthProblem(body, read);
     case "billing":

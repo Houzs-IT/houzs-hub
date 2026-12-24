@@ -487,7 +487,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   const body = kept.body;
   const missingFields = missingWholeRecordFields(entry, body, record);
   if (missingFields) return refuse(missingFields, 400, targetName);
-  const valueProblem = await findValueProblem(entry, target.params, body, record, deps.read);
+  const valueProblem = await findValueProblem(entry, target.params, body, record, deps.read, deps.userId);
   if (valueProblem) return refuse(`Not proposed: ${valueProblem}`, 400, targetName);
   const reach = describeReach(entry, target.params, body, record);
   const targetWords = nameTarget(entry, recordIds(entry, target.params), record);
@@ -534,7 +534,8 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     }
     if (entry.kind === "action") lines.unshift(`${reach.verb.replace(/^./, (first) => first.toUpperCase())} ${targetWords}.`);
   }
-  const shownValues: [string, unknown][] = [...Object.entries(body), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
+  // A value the change leaves as it is has no line on the card, so its length does not matter.
+  const shownValues: [string, unknown][] = [...Object.entries(after === "deleted" ? body : after), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
   for (const [key, fieldValue] of shownValues) {
     const tooBig = unshowable(key, fieldValue);
     if (tooBig) return refuse(`Not proposed: ${tooBig}`, 400, targetName);

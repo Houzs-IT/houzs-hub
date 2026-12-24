@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, inArray, ilike, isNotNull, isNull, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { Hono, type Context } from "hono";
-import { schema, type DB } from "../../../db/client";
+import { schema, type DB, type DbOrTransaction } from "../../../db/client";
 import {
   TICKET_PRIORITIES,
   TICKET_STATUSES,
@@ -377,9 +377,8 @@ type Changes = {
 };
 
 // Status and assignee changes are public timeline events; priority, type and module stay internal.
-// ponytail: the events insert and the ticket update are two statements without a
-// transaction; wrap them in db.transaction if a half-applied change is ever seen.
-async function applyChanges(c: Context<DevApp>, db: DB, ticket: Ticket, actor: User, changes: Changes, at: string) {
+// Call it inside a transaction, and log the entries it answers with once that has been saved.
+async function applyChanges(db: DbOrTransaction, ticket: Ticket, actor: User, changes: Changes, at: string): Promise<AuditEntry[]> {
   const patch: Partial<Ticket> = {};
   const auditEntries: AuditEntry[] = [];
   const auditChange = (action: string, before: Record<string, unknown>, after: Record<string, unknown>) =>
@@ -441,7 +440,7 @@ async function applyChanges(c: Context<DevApp>, db: DB, ticket: Ticket, actor: U
     patch.updatedAt = at;
     await db.update(ticketsTable).set(patch).where(eq(ticketsTable.id, ticket.id));
   }
-  if (auditEntries.length) await auditMany(c, auditEntries, db);
+  return auditEntries;
 }
 
 function parseChanges(fields: Record<string, string | undefined>): Changes {
@@ -470,20 +469,16 @@ tickets.post("/tickets/:code/pickup", async (c) => {
     return c.json({ error: "Ticket is closed" }, 409);
   }
   // Two people picking it up at once both read it as free above, so the claim itself decides who gets it.
-  const [claimed] = await db
-    .update(ticketsTable)
-    .set({ assigneeId: me.id })
-    .where(and(eq(ticketsTable.id, ticket.id), or(isNull(ticketsTable.assigneeId), eq(ticketsTable.assigneeId, me.id))))
-    .returning({ id: ticketsTable.id });
-  if (!claimed) return c.json({ error: "Already picked up by someone else" }, 409);
-  await applyChanges(
-    c,
-    db,
-    ticket,
-    me,
-    { assigneeId: me.id, status: ticket.status === "open" ? "in_progress" : undefined },
-    nowIso(),
-  );
+  const auditEntries = await db.transaction(async (tx) => {
+    const [claimed] = await tx
+      .update(ticketsTable)
+      .set({ assigneeId: me.id })
+      .where(and(eq(ticketsTable.id, ticket.id), or(isNull(ticketsTable.assigneeId), eq(ticketsTable.assigneeId, me.id))))
+      .returning({ id: ticketsTable.id });
+    return claimed ? applyChanges(tx, ticket, me, { assigneeId: me.id, status: ticket.status === "open" ? "in_progress" : undefined }, nowIso()) : null;
+  });
+  if (!auditEntries) return c.json({ error: "Already picked up by someone else" }, 409);
+  if (auditEntries.length) await auditMany(c, auditEntries, db);
   return c.json({ ok: true });
 });
 
@@ -494,7 +489,8 @@ tickets.patch("/tickets/:code", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(body)) fields[key] = value === null ? "null" : String(value);
-  await applyChanges(c, db, ticket, c.get("user"), parseChanges(fields), nowIso());
+  const auditEntries = await db.transaction((tx) => applyChanges(tx, ticket, c.get("user"), parseChanges(fields), nowIso()));
+  if (auditEntries.length) await auditMany(c, auditEntries, db);
   return c.json({ ok: true });
 });
 
@@ -570,7 +566,8 @@ tickets.post("/tickets/:code/comments", async (c) => {
   const changes = parseChanges({ status: fields.status });
   if (changes.status) {
     const fresh = (await findTicket(db, ticket.code))!;
-    await applyChanges(c, db, fresh, me, changes, at);
+    const auditEntries = await db.transaction((tx) => applyChanges(tx, fresh, me, changes, at));
+    if (auditEntries.length) await auditMany(c, auditEntries, db);
   }
   return c.json({ ok: true, event_id: commentEvent.id }, 201);
 });

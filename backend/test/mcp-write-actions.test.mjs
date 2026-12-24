@@ -261,7 +261,7 @@ test("audit: a confirmed create names the new record from the route's reply, els
   assert.equal(withId.audits[0].after.createdId, "501");
 
   const noId = deps(store, hub, { write: async () => ({ status: 202, body: { ok: true } }) });
-  const booking = await proposeChange(noId, "meetings_create", undefined, { title: "ZZTEST sync", start: "2026-12-14T10:00:00+08:00", end: "2026-12-14T11:00:00+08:00", videoUrl: "https://meet.example/zztest" });
+  const booking = await proposeChange(noId, "meetings_create", undefined, { title: "ZZTEST sync", start: "2036-12-15T10:00:00+08:00", end: "2036-12-15T11:00:00+08:00", videoUrl: "https://meet.example/zztest" });
   await confirmAction(noId, booking.confirmationId);
   assert.equal(noId.audits[0].entityId, "new");
   assert.equal(noId.audits[0].after.responseStatus, 202);

@@ -143,6 +143,69 @@ describe("drills: what state the record is in", () => {
     assert.doesNotMatch(outcome.text, /ZZTEST meeting/, "someone else's meeting title stays out");
   });
 
+  // Both pick-ups are held at the ticket until each has read it as free, so the race happens every time.
+  test("two pick-ups that both saw the ticket free: one gets it", async () => {
+    const ticket = await makeTicket(hub.sql);
+    let picked;
+    await hub.sql.begin(async (tx) => {
+      await tx`SELECT id FROM tickets WHERE id = ${ticket.id} FOR UPDATE`;
+      picked = Promise.all(["it", "other"].map((person) => hub.byHand(person, "POST", `/api/v1/dev/tickets/${ticket.code}/pickup`, {})));
+      for (let waiting = 0; waiting < 2; ) [{ waiting }] = await hub.sql`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE wait_event_type = 'Lock'`;
+    });
+    assert.deepEqual((await picked).map((reply) => reply.status).sort(), [200, 409]);
+  });
+
+  test("a pick-up that fails halfway leaves the ticket free, and the next try works", async () => {
+    const ticket = await makeTicket(hub.sql);
+    const atStart = await ticketRow(ticket.code);
+    await hub.sql.unsafe(`CREATE FUNCTION zztest_fail() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'zztest'; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER zztest_fail BEFORE INSERT ON ticket_events FOR EACH ROW EXECUTE FUNCTION zztest_fail()`);
+    const failed = await hub.byHand("it", "POST", `/api/v1/dev/tickets/${ticket.code}/pickup`, {});
+    await hub.sql.unsafe("DROP TRIGGER zztest_fail ON ticket_events; DROP FUNCTION zztest_fail()");
+    assert.equal(failed.status, 500);
+    assert.deepEqual(await ticketRow(ticket.code), atStart);
+    assert.equal((await hub.byHand("it", "POST", `/api/v1/dev/tickets/${ticket.code}/pickup`, {})).status, 200);
+    const pickedUp = await ticketRow(ticket.code);
+    assert.deepEqual([pickedUp.assignee_id, pickedUp.never_picked, pickedUp.events], [PEOPLE.it[0], false, 2]);
+  });
+
+  const refusedAtAsk = async (actionId, target, changes, reason) => {
+    const proposal = await hub.propose("it", actionId, target, changes);
+    assert.equal(proposal.ok, false, proposal.text);
+    assert.match(proposal.text, reason);
+  };
+  test("what the hub would refuse is refused before the person is asked", async () => {
+    await refusedAtAsk("tickets_pickup", (await makeTicket(hub.sql, { assigneeId: PEOPLE.other[0] })).code, undefined, /someone else has already picked/);
+    await refusedAtAsk("tickets_pickup", (await makeTicket(hub.sql, { status: "closed" })).code, undefined, /is closed/);
+    const booking = { title: "ZZTEST", ...slot(9, 10, 11), videoType: "link", videoUrl: "https://meet.example/zztest" };
+    await refusedAtAsk("meetings_create", undefined, { ...booking, ...slot(-3, 10, 11) }, /that time has passed/);
+    await refusedAtAsk("meetings_create", undefined, { ...booking, repeat: "daily", repeatUntil: "2020-01-01" }, /ends before the first meeting/);
+    await refusedAtAsk("meetings_create", undefined, { ...booking, repeatUntil: meetingTime(20).slice(0, 10) }, /repeatUntil needs repeat/);
+    const byHand = await hub.byHand("it", "POST", "/api/v1/meetings/meetings", { ...booking, repeat: "daily", repeatUntil: "2020-01-01" });
+    assert.equal(byHand.status, 400);
+  });
+
+  test("what the hub accepts is not refused", async () => {
+    await hub.sql`UPDATE users SET active = 0 WHERE id = ${PEOPLE.benOng[0]}`;
+    const ticket = await makeTicket(hub.sql, { assigneeId: PEOPLE.benOng[0] });
+    const sameAssignee = await throughConnector("it", "tickets_update", ticket.code, { status: "resolved", assignee_id: PEOPLE.benOng[0] });
+    await hub.sql`UPDATE users SET active = 1 WHERE id = ${PEOPLE.benOng[0]}`;
+    assert.equal(sameAssignee.ok, true, sameAssignee.text);
+    const closure = await throughConnector("admin", "rooms_create", undefined, { name: "ZZTEST one day", seats: 4, closures: [{ from: "2026-12-31", to: "", reason: "" }] });
+    assert.equal(closure.ok, true, closure.text);
+    const invoice = { invoiceNo: "ZZTEST-LONG", invoiceDate: "2026-12-02", vendor: "ZZTEST vendor", currency: "USD", total: 60, billTo: "", notes: "", periodFrom: null, periodTo: null, statementLineId: null, chargeId: null, lines: Array.from({ length: 60 }, (_line, i) => ({ description: `ZZTEST usage of project number ${i} for the month`, projectRef: `zztest-${i}`, amount: 1, kind: "charge" })) };
+    const made = await hub.byHand("admin", "POST", "/api/v1/dev/billing/invoices", invoice);
+    const { lines: _lines, ...header } = invoice;
+    const noted = await throughConnector("admin", "billing_invoice_update", String(made.body.id ?? made.body.invoice?.id), { ...header, notes: "ZZTEST paid" });
+    assert.equal(noted.ok, true, noted.text);
+  });
+
+  test("a changed display name is read back new, not as it was remembered", async () => {
+    const proposal = await hub.propose("it", "account_update", undefined, { name: "ZZTEST Bobby" });
+    const outcome = await hub.confirm("it", proposal.value.confirmationId);
+    assert.equal(outcome.value?.after?.name, "ZZTEST Bobby", outcome.text);
+  });
+
   test("two people say yes at the same moment: one room booking, one pick-up", async () => {
     for (let round = 0; round < 5; round++) {
       const room = await makeRoom(hub.sql);

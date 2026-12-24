@@ -21,6 +21,8 @@ export type FieldSpec = {
   least?: number;
   most?: number;
   filled?: boolean;
+  // A date the hub fills in itself when it is sent blank.
+  blank?: boolean;
   pattern?: RegExp;
   example?: string;
   each?: FieldSpec;
@@ -71,6 +73,7 @@ export const HUB_LISTS = {
   meetingRepeat: ["none", "daily", "weekdays", "weekly", "monthly"],
   reminderChannel: ["erp", "email", "wa"],
 } as const;
+const HEALTH_ADDRESS = { pattern: /^(https:\/\/\S+)?$/, example: "an address starting with https://, without spaces" } as const;
 const HTTPS_ADDRESS = { pattern: /^(https:\/\/.+)?$/i, example: "an address starting with https://" } as const;
 const MONEY_LIMIT = 1_000_000_000;
 
@@ -107,16 +110,16 @@ const LINK_KEYS = ["id", "code", "name", "rooms", "length", "days", "from", "to"
 
 const CHARGE_BODY = {
   vendor: text(200, { filled: true }),
-  registerId: text(),
-  company: text(),
-  system: text(),
-  serviceType: text(),
-  usedFor: text(),
-  plan: text(),
-  card: text(),
-  keyName: text(),
-  projectRef: text(),
-  module: text(),
+  registerId: text(1000),
+  company: text(1000),
+  system: text(1000),
+  serviceType: text(1000),
+  usedFor: text(1000),
+  plan: text(1000),
+  card: text(1000),
+  keyName: text(1000),
+  projectRef: text(1000),
+  module: text(1000),
   notes: text(1000),
   amount: numberField({ nullable: true, least: 0, most: MONEY_LIMIT }),
   currency: oneOf(["USD", "MYR"]),
@@ -128,8 +131,8 @@ const CHARGE_BODY = {
   splits: rowsOf(20, { systemCode: oneOf(HUB_LISTS.billingSystem, { required: true }), percent: numberField({ required: true, least: 0.01, most: 100 }) }),
   accountId: integerField({ nullable: true }),
 };
-const LINE_BODY = { txnDate: date(), amountMyr: numberField({ least: -MONEY_LIMIT, most: MONEY_LIMIT }), checkedByHand: bool, card: text(), description: text(), registerId: text(), notes: text(1000) };
-const CARD_BODY = { nickname: text(60, { filled: true }), bank: text(), holder: text(), company: text(), notes: text(1000), last4: text(4, { pattern: /^(\d{4})?$/, example: "exactly the last 4 digits" }), statementDay: integerField({ nullable: true, least: 1, most: 31 }) };
+const LINE_BODY = { txnDate: date(), amountMyr: numberField({ least: -MONEY_LIMIT, most: MONEY_LIMIT }), checkedByHand: bool, card: text(1000), description: text(1000), registerId: text(1000), notes: text(1000) };
+const CARD_BODY = { nickname: text(60, { filled: true }), bank: text(1000), holder: text(1000), company: text(1000), notes: text(1000), last4: text(4, { pattern: /^(\d{4})?$/, example: "exactly the last 4 digits" }), statementDay: integerField({ nullable: true, least: 1, most: 31 }) };
 const INVOICE_BODY = {
   invoiceNo: text(100, { filled: true }),
   invoiceDate: date(),
@@ -153,21 +156,21 @@ const INVOICE_BODY = {
 };
 const ACCOUNT_BODY = {
   name: text(200, { filled: true }),
-  companies: text(),
-  vendor: text(),
-  mainOwner: text(),
-  control: text(),
-  itAccess: text(),
-  billsTo: text(),
-  registerIds: text(),
-  nextStep: text(),
+  companies: text(1000),
+  vendor: text(1000),
+  mainOwner: text(1000),
+  control: text(1000),
+  itAccess: text(1000),
+  billsTo: text(1000),
+  registerIds: text(1000),
+  nextStep: text(1000),
   status: oneOf(HUB_LISTS.accountStatus),
 };
 const HEALTH_TARGET_BODY = {
   name: text(80, { filled: true }),
-  checkUrl: text(500, { filled: true, ...HTTPS_ADDRESS }),
-  pageUrl: text(500, HTTPS_ADDRESS),
-  systemCode: text(20, { pattern: /^\S+$|^$/, example: "a system code" }),
+  checkUrl: text(500, { filled: true, ...HEALTH_ADDRESS }),
+  pageUrl: text(500, HEALTH_ADDRESS),
+  systemCode: text(20, { nullable: true, pattern: /^\S+$|^$/, example: "a system code" }),
   active: bool,
   sort: integerField({ least: 0, most: 999 }),
 };
@@ -175,7 +178,7 @@ const HEALTH_TARGET_BODY = {
 const MEETING_FIELDS = {
   title: text(200, { filled: true }),
   roomId: integerField({ nullable: true }),
-  attendees: listOf(100, text(100, { filled: true })),
+  attendees: listOf(200, text(100, { filled: true })),
   // publicMeeting() nests the video, so the before comes from video.type / video.url.
   videoType: oneOf(HUB_LISTS.meetingVideo, { field: "video.type" }),
   videoUrl: text(500, { field: "video.url", ...HTTPS_ADDRESS }),
@@ -209,7 +212,7 @@ const ROOM_BODY = {
   openFrom: integerField({ field: "open_from", least: 0, most: 23 }),
   openTo: integerField({ field: "open_to", least: 1, most: 24 }),
   // The rows as the hub shows them carry their ids, which the route ignores.
-  closures: rowsOf(100, { id: integerField(), from: date({ required: true }), to: date(), reason: text(120) }),
+  closures: rowsOf(100, { id: integerField(), from: date({ required: true }), to: date({ blank: true }), reason: text(120) }),
   color: text(7, { pattern: /^#[0-9a-fA-F]{6}$/, example: "a color like #0b8043" }),
   bufferMin: integerField({ field: "buffer_min", least: 0, most: 120 }),
   maxHours: integerField({ field: "max_hours", least: 0, most: 24 }),
@@ -225,7 +228,7 @@ const ROOM_READ: ReadSpec = {
   recordKeys: ["id", "name", "location", "address", "floor", "seats", "equipment", "open_days", "open_from", "open_to", "color", "buffer_min", "max_hours", "advance_days", "active", "closures"],
 };
 const LINK_BODY = {
-  name: text(80),
+  name: text(80, { filled: true }),
   rooms: listOf(50, integerField()),
   hosts: listOf(20, text(100, { filled: true })),
   days: listOf(7, WEEKDAY),
@@ -233,7 +236,7 @@ const LINK_BODY = {
   from: integerField({ least: 0, most: 23 }),
   to: integerField({ least: 1, most: 24 }),
   audience: oneOf(["anyone", "staff"]),
-  until: date(),
+  until: date({ nullable: true }),
 };
 // A create the hub refuses without these fields.
 const requireFields = (body: Readonly<Record<string, FieldSpec>>, ...names: string[]): Record<string, FieldSpec> =>
@@ -744,6 +747,7 @@ function fieldProblem(key: string, spec: FieldSpec, fieldValue: unknown): string
     case "bool":
       return typeof fieldValue === "boolean" ? null : `${key} must be true or false.`;
     case "date":
+      if (spec.blank && fieldValue === "") return null;
       return typeof fieldValue === "string" && ISO_DATE.test(fieldValue) && isRealDay(fieldValue) ? null : `${key} must be a real date, YYYY-MM-DD.`;
     case "datetime":
       return typeof fieldValue === "string" && ISO_TIME.test(fieldValue) && isRealDay(fieldValue.slice(0, 10)) && !Number.isNaN(Date.parse(fieldValue))
