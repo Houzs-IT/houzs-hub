@@ -22,6 +22,7 @@ import {
   switchRefusal,
   isDeleteEntry,
   keepChildren,
+  missingWholeRecordFields,
   CHILD_LISTS,
   neverDeleteRefusal,
   NEVER_DELETE_REASON,
@@ -405,7 +406,19 @@ function unshowable(key: string, fieldValue: unknown): string | null {
   if (shown.length > MAX_SHOWN_VALUE) return `${key} is ${shown.length} characters, more than the ${MAX_SHOWN_VALUE} that can be shown whole for confirmation. Make this change in the hub instead.`;
   return null;
 }
-const isSameValue = (left: unknown, right: unknown) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+// A record keeps a switch as 0 / 1 while the body sends true / false, and those mean the same thing.
+const asComparable = (fieldValue: unknown): unknown => (fieldValue === true ? 1 : fieldValue === false ? 0 : (fieldValue ?? null));
+const isSameValue = (left: unknown, right: unknown) => JSON.stringify(asComparable(left)) === JSON.stringify(asComparable(right));
+
+// Reads a record's field, walking a dotted path ("video.type") the way the GET route nests it.
+function valueAt(record: UnknownRecord | null, path: string): unknown {
+  let here: unknown = record;
+  for (const step of path.split(".")) {
+    if (!here || typeof here !== "object" || Array.isArray(here)) return undefined;
+    here = (here as UnknownRecord)[step];
+  }
+  return here;
+}
 
 type Target = { params: Record<string, string>; label: string };
 
@@ -447,16 +460,18 @@ async function readRecord(deps: ActionDeps, entry: CatalogEntry, target: Target)
 const readBodyFieldName = (entry: CatalogEntry, key: string): string => entry.body?.[key]?.field ?? key;
 
 // What the stale check compares: the fields being changed plus the entry's watch list; a delete with no watch list compares the record.
+// A create only ever compares the record's own fields its body touches (a comment's status), never the whole row.
 function seenFields(entry: CatalogEntry, record: UnknownRecord, body: UnknownRecord): UnknownRecord {
-  const fields = new Set<string>([...Object.keys(body).map((key) => readBodyFieldName(entry, key)), ...(entry.read?.watch ?? [])]);
-  if (fields.size === 0 || (entry.kind === "delete" && !entry.read?.watch)) for (const key of Object.keys(record)) if (!NOISE.has(key)) fields.add(key);
-  return Object.fromEntries([...fields].filter((key) => key in record).map((key) => [key, record[key]]));
+  const fields = new Set<string>([...Object.keys(body).map((key) => readBodyFieldName(entry, key)), ...(entry.kind === "create" ? [] : (entry.read?.watch ?? []))]);
+  if (entry.kind !== "create" && (fields.size === 0 || (entry.kind === "delete" && !entry.read?.watch))) for (const key of Object.keys(record)) if (!NOISE.has(key)) fields.add(key);
+  return Object.fromEntries([...fields].filter((key) => valueAt(record, key) !== undefined).map((key) => [key, valueAt(record, key)]));
 }
 
 const RECORD_NAME_FIELDS = ["code", "title", "name", "nickname", "vendor", "username", "invoiceNo", "body"];
-const recordName = (record: UnknownRecord | null): string => {
+// What to call the record beside its id, skipping a name that only repeats the id the card already shows.
+const recordName = (record: UnknownRecord | null, label: string): string => {
   if (!record) return "";
-  const key = RECORD_NAME_FIELDS.find((name) => typeof record[name] === "string" && record[name]);
+  const key = RECORD_NAME_FIELDS.find((name) => typeof record[name] === "string" && record[name] && asText(record[name]) !== label);
   // A long name is left out rather than cut; the values below are always whole.
   return key && asText(record[key]).length <= 200 ? ` "${asText(record[key])}"` : "";
 };
@@ -502,6 +517,8 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   const kept = keepChildren(entry.id, checked.body, await childrenOnFile(deps, entry, target.params, record));
   if (!kept.ok) return refuse(kept.refusal, 403, targetName);
   const body = kept.body;
+  const missingFields = missingWholeRecordFields(entry, body, record);
+  if (missingFields) return refuse(missingFields, 400, targetName);
   const lines: string[] = [];
   let before: UnknownRecord | null = null;
   let after: UnknownRecord | "deleted";
@@ -509,22 +526,41 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     // What is deleted is the whole record; a field too long to show is named with its length (it is not a value being set).
     before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, previousValue]) => [key, unshowable(key, previousValue) ? `(${display(previousValue).length} characters, deleted with the record)` : previousValue])) : null;
     after = "deleted";
-    lines.push(`Delete ${entityLabel(entry)} ${target.label}${recordName(record)}: it will be gone for good.`);
+    lines.push(`Delete ${entityLabel(entry)} ${target.label}${recordName(record, target.label)}: it will be gone for good.`);
   } else if (entry.kind === "create") {
     after = body;
-    for (const [key, fieldValue] of Object.entries(body)) lines.push(`${key}: (none) → ${display(fieldValue)}`);
+    // A new row can still move a field of the record it hangs on (a comment that resolves its ticket): that field's real before is shown.
+    for (const [key, fieldValue] of Object.entries(body)) {
+      const previousValue = valueAt(record, readBodyFieldName(entry, key));
+      if (previousValue === undefined) {
+        lines.push(`${key}: (none) → ${display(fieldValue)}`);
+        continue;
+      }
+      before = { ...(before ?? {}), [key]: previousValue };
+      lines.push(`${key}: ${display(previousValue)} → ${display(fieldValue)}`);
+    }
   } else {
     before = {};
     after = {};
+    const shownFields = new Set<string>();
     for (const [key, fieldValue] of Object.entries(body)) {
-      const previousValue = record ? record[readBodyFieldName(entry, key)] : undefined;
+      const field = readBodyFieldName(entry, key);
+      const previousValue = record ? valueAt(record, field) : undefined;
       if (record && isSameValue(previousValue, fieldValue)) continue;
+      shownFields.add(field);
       before[key] = previousValue ?? null;
       after[key] = fieldValue;
       lines.push(`${key}: ${record ? display(previousValue) : "(not readable before)"} → ${display(fieldValue)}`);
     }
     if (entry.kind === "update" && Object.keys(body).length && !lines.length) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
-    if (entry.kind === "action") lines.unshift(`${(entry.verb ?? entry.id).replace(/^./, (first) => first.toUpperCase())} ${entityLabel(entry)} ${target.label}${recordName(record)}.`);
+    // An action's new values come from the route's own rule, so the card names the record as it stands for the person to judge it against.
+    if (entry.kind === "action" && record) {
+      for (const watched of entry.read?.watch ?? []) {
+        const nowValue = valueAt(record, watched);
+        if (nowValue !== undefined && !shownFields.has(watched)) lines.push(`${watched} (now): ${display(nowValue)}`);
+      }
+    }
+    if (entry.kind === "action") lines.unshift(`${(entry.verb ?? entry.id).replace(/^./, (first) => first.toUpperCase())} ${entityLabel(entry)} ${target.label}${recordName(record, target.label)}.`);
   }
   const shownValues: [string, unknown][] = [...Object.entries(body), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
   for (const [key, fieldValue] of shownValues) {
@@ -538,13 +574,16 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   }
   const summary = [
     `${entry.summary} As ${deps.userName}.`,
-    `Action: ${entry.id} (${entry.tier} risk). Target: ${entityLabel(entry)} ${target.label}${recordName(record)}.`,
+    `Action: ${entry.id} (${entry.tier} risk). Target: ${entityLabel(entry)} ${target.label}${recordName(record, target.label)}.`,
     ...(extras.lines ?? []),
     ...lines,
   ].join("\n");
 
   const confirmationId = newActionId();
   const now = nowMsOf(deps);
+  // What the record looked like, to refuse the write if someone else moved any of it before the person said yes.
+  const seenNow = record ? seenFields(entry, record, body) : null;
+  const seen = seenNow && Object.keys(seenNow).length ? seenNow : null;
   await deps.store.create({
     id: confirmationId,
     tokenId: deps.tokenId,
@@ -552,7 +591,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     kind: entry.id,
     tier: storableTier(entry),
     // before / after ride along whole, for the approval screen.
-    payload: { path, params: target.params, label: target.label, body, before, after, ...(record && entry.kind !== "create" ? { seen: seenFields(entry, record, body) } : {}) },
+    payload: { path, params: target.params, label: target.label, body, before, after, ...(seen ? { seen } : {}) },
     summary,
     expiresAt: new Date(now + ACTION_TTL_MS).toISOString(),
   });
@@ -673,7 +712,8 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
 
   const targetOf: Target = { params, label };
   let before: UnknownRecord | null = null;
-  if (entry.read && entry.kind !== "create") {
+  const seenAtProposal = asRecord(claimed.payload.seen);
+  if (entry.read && (entry.kind !== "create" || Object.keys(seenAtProposal).length > 0)) {
     const fresh = await readRecord(deps, entry, targetOf);
     if (!fresh.ok) {
       await deps.store.finish(confirmationId, fresh.status, "re-read refused");
@@ -684,9 +724,8 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
       await deps.store.finish(confirmationId, 403, "never delete");
       return fail(keptNow.ok ? `Not done: ${NEVER_DELETE_REASON} (rows were added since the proposal; propose it again).` : keptNow.refusal, 403);
     }
-    const seen = asRecord(claimed.payload.seen);
     before = fresh.record ? seenFields(entry, fresh.record, body) : null;
-    const changed = Object.keys(seen).filter((key) => !isSameValue(seen[key], fresh.record?.[key]));
+    const changed = Object.keys(seenAtProposal).filter((key) => !isSameValue(seenAtProposal[key], valueAt(fresh.record, key)));
     if (changed.length) {
       await deps.store.finish(confirmationId, 409, `changed since proposal: ${changed.join(", ")}`);
       return fail(`Not done - ${entityLabel(entry)} ${label} was changed by someone since the summary was shown (${changed.join(", ")}). Look at it again and propose the change again.`, 409);
