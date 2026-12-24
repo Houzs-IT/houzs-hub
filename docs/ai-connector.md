@@ -233,11 +233,13 @@ Admin > **Group report** (`/group-report`, for holders of **Manage roles**).
 | Hookka | `https://erp.hookka.com/api/mcp` |
 | Houzs | `https://erp.houzscentury.com/api/mcp` |
 | The Conts | `https://erp.theconts.com/api/mcp` |
-| HRIS | `https://api.hris.houzscentury.com/mcp` |
+| HRIS | `https://api.hrms.houzscentury.com/mcp` |
 
 "Connect" runs that system's normal OAuth sign-in (`services/mcp/client.ts`), registering as "Houzs IT Hub group report", and returns to `/api/v1/group-report/callback`. So every figure comes through **the admin's own sign-in and permissions in that system**. The hub never reads another system's database.
 
 **Tokens** are encrypted (AES-GCM) with `GROUP_REPORT_KEY` (`services/mcp/group-crypto.ts`), refreshed when under a minute is left or on a 401, and never logged or sent to the browser.
+
+**When a system moves.** A sign-in belongs to the address it was made at. If a system's address in `GROUP_SYSTEMS` changes, the hub never sends the old sign-in to the new address: the page shows "Needs attention" with a line asking to reconnect, and the report says the same for that system until an admin clicks **Reconnect**.
 
 **Building the report.** The hub calls `company_report` on each connected system for the month:
 
