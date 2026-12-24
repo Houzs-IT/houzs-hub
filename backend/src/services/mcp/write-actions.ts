@@ -40,6 +40,7 @@ import { describeClash, findValueProblem } from "./write-values.ts";
 import { describeInvoiceEffects } from "./invoice-effects.ts";
 import { describeTakeover, loadCardWords, readMoment } from "./card-words.ts";
 import { canReporterSeeTicket } from "../walk-in-reporter.ts";
+import { markLines, showName, showValue } from "./card-text.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
 // A high-risk proposal waits this long for the person's Approve in the hub, then lapses and never runs.
@@ -372,12 +373,6 @@ export function readRefusal(reply: Reply, what: string): string {
 // Columns that change on every touch (a view, the Board order) and say nothing about the record itself.
 const NOISE = new Set(["updatedAt", "updated_at", "updatedBy", "updated_by", "lastSeenAt", "viewingPage", "reporterSeenAt", "lastPublicActivityAt", "lastPublicActor", "boardRank", "attachments", "emails"]);
 
-const display = (fieldValue: unknown): string => {
-  if (fieldValue === undefined) return "(none)";
-  if (fieldValue === null || fieldValue === "") return "(empty)";
-  return typeof fieldValue === "string" ? fieldValue : JSON.stringify(fieldValue);
-};
-
 const BINARY = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/;
 
 // Why a value cannot be shown whole, or null. Nothing in a summary or on the approval screen is ever cut short.
@@ -479,7 +474,7 @@ const recordName = (record: UnknownRecord | null, label: string): string => {
   if (!record) return "";
   const key = RECORD_NAME_FIELDS.find((name) => typeof record[name] === "string" && record[name] && asText(record[name]) !== label);
   // A long name is left out rather than cut; the values below are always whole.
-  return key && asText(record[key]).length <= 200 ? ` "${asText(record[key])}"` : "";
+  return key && asText(record[key]).length <= 200 ? ` "${showName(asText(record[key]))}"` : "";
 };
 
 // The child rows on file for an entry in CHILD_LISTS (invoice lines are a separate list in the billing read).
@@ -543,14 +538,14 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   const effects = await describeInvoiceEffects(entry, target.params, body, deps.read);
   if (!effects.ok) return refuse("Not proposed: the hub could not read the linked charge just now, so the card could not say what else would change. Try again in a minute.", effects.status, targetName);
   const words = await loadCardWords(entry, body, record, deps.read);
-  const showField = (key: string, fieldValue: unknown): string => (fieldValue === undefined ? "(none)" : (words.show(key, fieldValue) ?? display(fieldValue)));
+  const showField = (key: string, fieldValue: unknown): string => (fieldValue === undefined ? "(none)" : (words.show(key, fieldValue) ?? showValue(fieldValue)));
   const targetWords = nameTarget(entry, recordIds(entry, target.params), record);
-  const lines: string[] = [...reach.lines];
+  const lines: string[] = reach.lines.map(markLines);
   let before: UnknownRecord | null = null;
   let after: UnknownRecord | "deleted";
   if (entry.kind === "delete") {
     // What is deleted is the whole record; a field too long to show is named with its length (it is not a value being set).
-    before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, previousValue]) => [key, unshowable(key, previousValue) ? `(${display(previousValue).length} characters, deleted with the record)` : previousValue])) : null;
+    before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, previousValue]) => [key, unshowable(key, previousValue) ? `(${showValue(previousValue).length} characters, deleted with the record)` : previousValue])) : null;
     after = "deleted";
     lines.push(`Delete ${targetWords}: it will be gone for good.`);
   } else if (entry.kind === "create") {
@@ -595,15 +590,15 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     const tooBig = unshowable(key, fieldValue);
     if (tooBig) return refuse(`Not proposed: ${tooBig}`, 400, targetName);
   }
-  const warnings = [...reach.warnings, ...warnAboutReporter(entry, body, record)];
+  const warnings = [...reach.warnings, ...warnAboutReporter(entry, body, record)].map(markLines);
   if (entry.openWorld) warnings.push("This reaches a service outside the hub.");
   if (entry.tier === "high") {
     warnings.push(`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${APPROVAL_TTL_MS / 3_600_000} hours.`);
   }
   const summary = [
-    `${entry.summary} As ${deps.userName}.`,
+    `${entry.summary} As ${showName(deps.userName)}.`,
     `Action: ${entry.id} (${entry.tier} risk). Target: ${targetWords}.`,
-    ...(extras.lines ?? []),
+    ...(extras.lines ?? []).map(markLines),
     ...lines,
     ...effects.lines,
     ...describeTakeover(body, record, words),
@@ -621,7 +616,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     kind: entry.id,
     tier: storableTier(entry),
     // before / after ride along whole, for the approval screen.
-    payload: { path, params: target.params, label: target.label, body, before, after, ...(effects.lines.length ? { effects: effects.lines } : {}), ...(seen ? { seen } : {}) },
+    payload: { cardFormat: CARD_FORMAT, path, params: target.params, label: target.label, body, before, after, ...(effects.lines.length ? { effects: effects.lines } : {}), ...(seen ? { seen } : {}) },
     summary,
     expiresAt: new Date(now + ACTION_TTL_MS).toISOString(),
   });
@@ -748,9 +743,13 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
 }
 
 // A proposal stored before its action was narrowed is refused before it is claimed or logged as approved.
+// Raised when the card's own rules change: a proposal shown under older rules is proposed again, never approved.
+export const CARD_FORMAT = 2;
+
 function outdatedRefusal(entry: CatalogEntry, pending: PendingRow): string | null {
   const checked = checkChanges(entry, asRecord(pending.payload.body));
-  return checked.ok ? null : `Not done: the AI connector no longer offers this change, so do it in the hub. ${checked.message}`;
+  if (!checked.ok) return `Not done: the AI connector no longer offers this change, so do it in the hub. ${checked.message}`;
+  return pending.payload.cardFormat === CARD_FORMAT ? null : "Not done: this was prepared before the approval card changed. Ask the AI app to propose it again.";
 }
 
 async function claimProposal(deps: ActionDeps, confirmationId: string, mode: ClaimMode, now: number): Promise<{ ok: true; row: PendingRow } | { ok: false; reason: "gone" | "down"; text: string; status: number }> {

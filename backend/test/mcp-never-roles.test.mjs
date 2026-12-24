@@ -12,7 +12,7 @@ import {
   WRITE_CATALOG,
   WRITE_MODULES,
 } from "../src/services/mcp/write-catalog.ts";
-import { approveAction, confirmAction, listWriteActions, proposeChange } from "../src/services/mcp/write-actions.ts";
+import { approveAction, CARD_FORMAT, confirmAction, listWriteActions, proposeChange } from "../src/services/mcp/write-actions.ts";
 
 // The owner's rule, his answer on 2026-12-24: close changing role permissions. The AI connector never changes who may
 // do what, neither a user's roles nor a role's own permissions. No switch or tier turns it back on, and a proposal
@@ -161,7 +161,7 @@ test("never roles: a proposal carrying roles is refused at confirm and at approv
 
 test("never roles: approving a display name change still writes, and sends no roles", async () => {
   const writes = [];
-  const row = { kind: "users_update", tier: "high", payload: { path: "/api/v1/dev/admin/users/9", params: { id: "9" }, label: "9", body: { name: "ZZTEST Bobby" }, seen: { name: "ZZTEST Bob" } }, summary: "x", firstConfirmedAt: "2026-12-24T01:59:00Z" };
+  const row = { kind: "users_update", tier: "high", payload: { cardFormat: CARD_FORMAT, path: "/api/v1/dev/admin/users/9", params: { id: "9" }, label: "9", body: { name: "ZZTEST Bobby" }, seen: { name: "ZZTEST Bob" } }, summary: "x", firstConfirmedAt: "2026-12-24T01:59:00Z" };
   const approved = await approveAction(makeDeps(makeStore(row, []), writes), "mcpa_0123456789abcdef01234567");
   assert.equal(approved.ok, true, approved.text);
   assert.deepEqual(writes.map((req) => req.body), [{ name: "ZZTEST Bobby" }]);

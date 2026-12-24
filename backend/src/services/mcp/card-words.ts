@@ -1,6 +1,7 @@
 // How a card prints a value a person cannot read as stored: staff and room numbers become names, and meeting times are
 // shown in Malaysia time. The proposal itself keeps the stored values.
 import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
+import { showName, showValue } from "./card-text.ts";
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
 import type { CatalogEntry } from "./write-catalog.ts";
 
@@ -21,21 +22,29 @@ const DAY_FORMAT = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "nu
 const HOUR_FORMAT = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 function showMoment(value: unknown): string {
   const time = readMoment(value);
-  if (time === null) return asText(value);
+  if (time === null) return showValue(value);
   const local = new Date(time + MALAYSIA_UTC_OFFSET_MS);
   return `${DAY_FORMAT.format(local)}, ${(time % 60_000 ? SECOND_FORMAT : HOUR_FORMAT).format(local)} (Malaysia time)`;
+}
+
+const OWN_WORDS = ["nobody", "no room", "every room"];
+// A name with a comma or brackets, or that is one of the card's own words, stands in quotes: it could pass for two names,
+// for the note after a name, or for a blank.
+function quoteName(typed: string): string {
+  const name = showName(typed);
+  return /[,()]/.test(name) || OWN_WORDS.includes(name.trim().toLowerCase()) ? `"${name}"` : name;
 }
 
 // Two rows with the same name are told apart by what is added in brackets, and by their key when that is the same too.
 function nameFrom(rows: readonly UnknownRecord[], key: string, tellApart: (row: UnknownRecord) => string, missing: (id: string) => string): ShowValue {
   return (id) => {
     const row = rows.find((candidate) => asText(candidate[key]) === asText(id));
-    if (!row) return missing(asText(id));
+    if (!row) return missing(showName(asText(id)));
     const name = asText(row.name);
     const namesakes = rows.filter((candidate) => candidate !== row && asText(candidate.name) === name);
-    if (!namesakes.length) return name;
+    if (!namesakes.length) return quoteName(name);
     const isTold = namesakes.every((namesake) => tellApart(namesake) !== tellApart(row));
-    return `${name} (${isTold ? tellApart(row) : [...new Set([tellApart(row), asText(row[key])])].join(", ")})`;
+    return `${quoteName(name)} (${(isTold ? [tellApart(row)] : [...new Set([tellApart(row), asText(row[key])])]).map(showName).join(", ")})`;
   };
 }
 
@@ -72,5 +81,5 @@ export async function loadCardWords(entry: CatalogEntry, body: UnknownRecord, re
 
 export function describeTakeover(body: UnknownRecord, record: UnknownRecord | null, words: CardWords): string[] {
   const isTaken = record && !isEmpty(record.assigneeId) && !isEmpty(body.assignee_id) && record.assigneeId !== body.assignee_id;
-  return isTaken ? [`This takes the ticket from ${words.show("assignee_id", record.assigneeId) ?? `hub user ${asText(record.assigneeId)}`}.`] : [];
+  return isTaken ? [`This takes the ticket from ${words.show("assignee_id", record.assigneeId) ?? `hub user ${showName(asText(record.assigneeId))}`}.`] : [];
 }

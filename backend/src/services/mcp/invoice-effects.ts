@@ -1,20 +1,24 @@
 // Saving an invoice that is linked to a charge also changes that charge (routes/billing/invoices.ts applyLinks). The card
 // says so, and the same lines are worked out again before the save: if they differ, someone changed the charge since.
+import { showName } from "./card-text.ts";
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
 import type { CatalogEntry } from "./write-catalog.ts";
 
 type Read = (path: string) => Promise<{ status: number; body: unknown }>;
 export type InvoiceEffects = { ok: true; lines: string[] } | { ok: false; status: number };
 
+// Everything here was typed by someone, and stands on lines of the card's own.
+const showText = (value: unknown): string => showName(asText(value));
+
 // Stored to the cent, rounded the way the route does it.
 const roundAsSaved = (amount: unknown): number => Number(Number(amount).toFixed(2));
 const showMoney = (amount: unknown, currency: unknown): string =>
   amount === null || amount === undefined || amount === ""
     ? "(empty)"
-    : `${currency === "MYR" ? "RM" : asText(currency)} ${roundAsSaved(amount).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    : `${currency === "MYR" ? "RM" : showText(currency)} ${roundAsSaved(amount).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 // Two charges may share a vendor, a service and even a sheet ID, so the charge's own number is always there.
 const describeCharge = (charge: UnknownRecord): string =>
-  `${[charge.vendor, charge.serviceType || charge.plan].map(asText).filter(Boolean).join(" ")} (${[charge.registerId, `no. ${asText(charge.id)}`].map(asText).filter(Boolean).join(", ")})`.trim();
+  `${[charge.vendor, charge.serviceType || charge.plan].map(showText).filter(Boolean).join(" ")} (${[charge.registerId, `no. ${asText(charge.id)}`].map(showText).filter(Boolean).join(", ")})`.trim();
 
 // The route takes the newest by date, then by id; a new invoice always has the highest id.
 function isNewest(invoices: readonly UnknownRecord[], chargeId: number, invoiceId: number, invoiceDate: string): boolean {
@@ -35,16 +39,16 @@ export async function describeInvoiceEffects(entry: CatalogEntry, params: Readon
   const lines: string[] = [];
   const invoiceId = params.id ? Number(params.id) : Number.MAX_SAFE_INTEGER;
   if (isNewest(asRecordList(billing.invoices), Number(charge.id), invoiceId, asText(body.invoiceDate))) {
-    lines.push(`Also changes the charge ${name}, because this is its newest invoice: amount ${showMoney(charge.amount, charge.currency)} → ${showMoney(body.total, body.currency)}, checked on ${asText(charge.checkedOn) || "(empty)"} → ${asText(body.invoiceDate)}.`);
+    lines.push(`Also changes the charge ${name}, because this is its newest invoice: amount ${showMoney(charge.amount, charge.currency)} → ${showMoney(body.total, body.currency)}, checked on ${showText(charge.checkedOn) || "(empty)"} → ${showText(body.invoiceDate)}.`);
   } else {
     lines.push(`The amount of the charge ${name} stays ${showMoney(charge.amount, charge.currency)}: a newer invoice is on file for it.`);
   }
   const statementLine = asRecordList(billing.lines).find((line) => body.statementLineId !== null && Number(line.id) === Number(body.statementLineId));
   if (statementLine && asText(charge.registerId) && statementLine.registerId !== charge.registerId) {
-    lines.push(`Also matches the card statement line of ${asText(statementLine.txnDate)}, ${asText(statementLine.description)}, ${showMoney(statementLine.amountMyr, "MYR")} to that charge${asText(statementLine.registerId) ? `, instead of ${asText(statementLine.registerId)}` : ""}.`);
+    lines.push(`Also matches the card statement line of ${showText(statementLine.txnDate)}, ${showText(statementLine.description)}, ${showMoney(statementLine.amountMyr, "MYR")} to that charge${asText(statementLine.registerId) ? `, instead of ${showText(statementLine.registerId)}` : ""}.`);
   }
   const knownRefs = new Set(asRecordList(billing.projectRefs).map((projectRef) => asText(projectRef.ref)));
   const newRefs = [...new Set(asRecordList(body.lines).map((line) => asText(line.projectRef).trim()).filter((ref) => ref && !knownRefs.has(ref)))];
-  if (newRefs.length) lines.push(`Also adds the project ${newRefs.length === 1 ? "ID" : "IDs"} ${newRefs.join(", ")} under that charge.`);
+  if (newRefs.length) lines.push(`Also adds the project ${newRefs.length === 1 ? "ID" : "IDs"} ${newRefs.map(showText).join(", ")} under that charge.`);
   return { ok: true, lines };
 }
