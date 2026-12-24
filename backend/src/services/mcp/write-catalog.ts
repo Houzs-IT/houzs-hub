@@ -1,6 +1,7 @@
 // Every non-GET route of the hub, one entry each: the single source of truth for what the AI connector may write.
 // A test loads the assembled app and fails when a registered write route has no entry here (test/mcp-write-catalog.test.mjs).
-// No runtime imports, so the fence in dev-auth.ts and the tests can load it as is.
+// Imports card-text.ts alone, which imports nothing, so the fence in dev-auth.ts and the tests can load it as is.
+import { own, say, type Sentence } from "./card-text.ts";
 
 export type Tier = "normal" | "high" | "excluded";
 export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
@@ -528,15 +529,15 @@ export function describeReach(
   params: Readonly<Record<string, string>>,
   body: Readonly<Record<string, unknown>>,
   record: Readonly<Record<string, unknown>> | null,
-): { verb: string; lines: string[]; warnings: string[] } {
-  const lines: string[] = [];
-  const warnings: string[] = [];
+): { verb: string; lines: Sentence[]; warnings: Sentence[] } {
+  const lines: Sentence[] = [];
+  const warnings: Sentence[] = [];
   let verb = entry.verb ?? entry.id;
   // routes/sys/meetings/bookings.ts:128 starts it; the else branch ends it and bookings.ts:127 then refuses to start it again.
   // The new end is max(start + 5 minutes, min(end, now)), so a meeting ended in its first five minutes keeps the room that long.
   if (entry.id === "meetings_start_end") {
     verb = params.act === "end" ? "end" : "start";
-    if (params.act === "end") warnings.push("Ending it closes the meeting and frees the room from now, except in its first five minutes, which the room keeps. It cannot be started again afterwards.");
+    if (params.act === "end") warnings.push(say`Ending it closes the meeting and frees the room from now, except in its first five minutes, which the room keeps. It cannot be started again afterwards.`);
   }
   // bookings.ts:91 and :115 take every later meeting in the series, and ignore the scope when the meeting is in none.
   // save-meeting.ts:92 skips a later one whose room or people are busy by then.
@@ -544,23 +545,24 @@ export function describeReach(
     if (body.scope === "following") {
       lines.push(
         record?.seriesId
-          ? `This meeting and every later meeting in its series, not this one alone${entry.id === "meetings_update" ? " (a later one whose room or people are busy by then is left as it is)" : ""}.`
-          : "This meeting only: it is not part of a repeating series, so the route ignores the following scope.",
+          ? say`This meeting and every later meeting in its series, not this one alone${own(entry.id === "meetings_update" ? " (a later one whose room or people are busy by then is left as it is)" : "")}.`
+          : say`This meeting only: it is not part of a repeating series, so the route ignores the following scope.`,
       );
     }
   }
   // bookings.ts:58 turns repeat and repeatUntil into one meeting per occurrence, and save-meeting.ts:33 skips the ones that clash.
-  if (entry.id === "meetings_create" && body.repeat && body.repeat !== "none") {
-    lines.push(`One meeting for every ${String(body.repeat)} occurrence up to ${String(body.repeatUntil ?? "the repeat end date")}, not one meeting (an occurrence whose room or people are busy is skipped).`);
+  const repeat = HUB_LISTS.meetingRepeat.find((choice) => choice === body.repeat);
+  if (entry.id === "meetings_create" && repeat && repeat !== "none") {
+    lines.push(say`One meeting for every ${own(repeat)} occurrence up to ${body.repeatUntil ? String(body.repeatUntil) : own("the repeat end date")}, not one meeting (an occurrence whose room or people are busy is skipped).`);
   }
   // save-meeting.ts:141 mails people newly invited, and the rest only when the time, the room or the video link moved;
   // cancel-meeting.ts mails the others. So the card states the rule, never a promise that an email will go out.
-  if (entry.id === "meetings_create") warnings.push("Anyone invited is emailed an invite. An invite that has gone out cannot be called back.");
-  if (entry.id === "meetings_update") warnings.push("Anyone newly invited is emailed, and so is everyone else if this changes the time, the room or the video link. An email that has gone out cannot be called back.");
-  if (entry.id === "meetings_cancel") warnings.push("Anyone else in the meeting is emailed the cancellation. An email that has gone out cannot be called back.");
+  if (entry.id === "meetings_create") warnings.push(say`Anyone invited is emailed an invite. An invite that has gone out cannot be called back.`);
+  if (entry.id === "meetings_update") warnings.push(say`Anyone newly invited is emailed, and so is everyone else if this changes the time, the room or the video link. An email that has gone out cannot be called back.`);
+  if (entry.id === "meetings_cancel") warnings.push(say`Anyone else in the meeting is emailed the cancellation. An email that has gone out cannot be called back.`);
   // Both routes mark every unread notification of the person's read; neither takes one id.
-  if (entry.id === "notifications_read" && body.id === undefined) lines.push("Every unread notification of mine, not one.");
-  if (entry.id === "meetings_notifications_read") lines.push("Every unread meeting notification of mine, not one.");
+  if (entry.id === "notifications_read" && body.id === undefined) lines.push(say`Every unread notification of mine, not one.`);
+  if (entry.id === "meetings_notifications_read") lines.push(say`Every unread meeting notification of mine, not one.`);
   return { verb, lines, warnings };
 }
 

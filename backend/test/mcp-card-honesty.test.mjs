@@ -292,7 +292,7 @@ test("meetings_create: a repeating booking says it makes one meeting per occurre
   const body = { title: "ZZTEST weekly sync", start: "2027-01-04T02:00:00.000Z", end: "2027-01-04T03:00:00.000Z", roomId: 1, repeat: "weekly", repeatUntil: "2027-06-30" };
   const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "meeting_rooms"])), "meetings_create", "new", body);
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.match(proposal.summary, /One meeting for every weekly occurrence up to 2027-06-30, not one meeting/, proposal.summary);
+  assert.match(proposal.summary, /One meeting for every weekly occurrence up to "2027-06-30", not one meeting/, proposal.summary);
 });
 
 // Driven off the catalogue, so a new action that carries one of these fields cannot stay silent about its reach.

@@ -122,7 +122,7 @@ export type MeetingRow = {
   guest_emails: string[];
 };
 
-export type Busy = { id: number; title: string; start: number; end: number; room_id: number | null; organizer: string; people: string[] };
+export type Busy = { id: number; title: string; start: number; end: number; room_id: number | null; organizer: string; booked_by: string; people: string[] };
 
 // scheduled -> live -> ended by the clock, unless someone pressed Start or End first.
 export function effStatus(meeting: { status: string; starts_at: Date; ends_at: Date }, now: number): string {
@@ -177,7 +177,7 @@ function roomRules(room: Room, start: number, end: number, now: number): string[
 export async function busyBetween(db: Exec, from: number, to: number, now: number): Promise<Busy[]> {
   const meetingRows = await rows<MeetingRow>(
     db,
-    sql`SELECT id, title, starts_at, ends_at, room_id, organizer, status FROM meetings
+    sql`SELECT id, title, starts_at, ends_at, room_id, organizer, booked_by, status FROM meetings
         WHERE ${NOT_CANCELLED} AND starts_at < ${new Date(to).toISOString()}::timestamptz AND ends_at > ${new Date(from).toISOString()}::timestamptz`,
   );
   const live = meetingRows.filter((meeting) => !isEnded(meeting, now));
@@ -193,6 +193,7 @@ export async function busyBetween(db: Exec, from: number, to: number, now: numbe
     end: meeting.ends_at.getTime(),
     room_id: meeting.room_id,
     organizer: meeting.organizer,
+    booked_by: meeting.booked_by,
     people: [meeting.organizer, ...attendees.filter((attendee) => attendee.meeting_id === meeting.id).map((attendee) => attendee.person_key)],
   }));
 }
@@ -200,7 +201,7 @@ export async function busyBetween(db: Exec, from: number, to: number, now: numbe
 export type Draft = { id: number | null; start: number; end: number; roomId: number | null; people: string[] };
 export type Conflict = {
   room: { id: number; title: string; start: number; end: number; organizer: string } | null;
-  people: { key: string; meeting: { id: number; title: string; start: number; end: number } }[];
+  people: { key: string; meeting: { id: number | null; title: string; start: number; end: number } }[];
   rules: string[];
 };
 
@@ -239,10 +240,28 @@ export const meetingVisibleSql = (key: string): SQL =>
 export const inMeetingSql = (key: string): SQL =>
   sql`(m.organizer = ${key} OR m.booked_by = ${key} OR EXISTS (SELECT 1 FROM meeting_attendees a WHERE a.meeting_id = m.id AND a.person_key = ${key}))`;
 
-// A meeting as someone outside it sees it on the room calendar: the slot, not its notes.
-export function forViewer<T extends { notes: string | null }>(publicMeeting: T, inside: boolean): T {
-  return inside ? publicMeeting : { ...publicMeeting, notes: null };
+type MeetingDetails = { title: string; notes: string | null; attendees: string[]; video: { type: string; url: string }; guest: unknown; guestEmails: string[]; reminders: unknown; linkId: unknown };
+
+export const TAKEN_SLOT_TITLE = "Booked";
+
+// A meeting as someone outside it sees it on the room calendar: when the room is taken and who booked it, nothing else.
+export function forViewer<T extends MeetingDetails>(publicMeeting: T, inside: boolean): T & { detailsHidden?: true } {
+  return inside ? publicMeeting : { ...publicMeeting, detailsHidden: true, title: TAKEN_SLOT_TITLE, notes: null, attendees: [], video: { type: "none", url: "" }, guest: null, guestEmails: [], reminders: [], linkId: null };
 }
+
+// A clash says when someone is busy; what they are busy with, and which meeting it is, is only for people in that meeting.
+export function hideClashTitles(conflict: Conflict, busy: readonly Busy[], actor: string): Conflict {
+  const isInside = (id: number | null) => busy.some((slot) => slot.id === id && inMeeting(slot, actor));
+  return {
+    ...conflict,
+    room: conflict.room && (isInside(conflict.room.id) ? conflict.room : { ...conflict.room, title: TAKEN_SLOT_TITLE }),
+    people: conflict.people.map((person) => (isInside(person.meeting.id) ? person : { ...person, meeting: { ...person.meeting, id: null, title: TAKEN_SLOT_TITLE } })),
+  };
+}
+
+// When each of these people is busy, and nothing about why: what a colleague needs to find a common time.
+export const busyTimes = (busy: readonly Busy[], people: readonly string[]): { key: string; start: string; end: string }[] =>
+  people.flatMap((key) => busy.filter((slot) => slot.people.includes(key)).map((slot) => ({ key, start: new Date(slot.start).toISOString(), end: new Date(slot.end).toISOString() })));
 
 export const hasConflict = (conflict: Conflict) => Boolean(conflict.room || conflict.people.length || conflict.rules.length);
 

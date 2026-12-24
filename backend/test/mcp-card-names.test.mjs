@@ -28,7 +28,7 @@ describe("a card a person can read", () => {
     for (const [tool, args] of [["propose_ticket_update", { code, assignee: "Ben Ong" }], ["propose_change", change("tickets_update", code, { assignee_id: 906 })]]) {
       const { summary, confirmationId } = await readCard("it", tool, args);
       assert.match(summary, /Assignee: ZZTEST Ben Lim → ZZTEST Ben Ong/);
-      assert.match(summary, /This takes the ticket from ZZTEST Ben Lim\./);
+      assert.match(summary, /This takes the ticket from "ZZTEST Ben Lim"\./);
       assert.doesNotMatch(summary, /90[56]/);
       const [row] = await hub.sql`SELECT payload_json FROM mcp_pending_actions WHERE id = ${confirmationId}`;
       assert.equal(JSON.parse(row.payload_json).body.assignee_id, 906, "the stored change keeps the id");
