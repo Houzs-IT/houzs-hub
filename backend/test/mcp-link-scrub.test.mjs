@@ -232,7 +232,7 @@ test("plain-text passcodes: digit groups, quotes, no colon, dash, next line, mor
 test("export_excel: cells and the sheet name go through the reply scrub before the .xlsx is built", () => {
   const rows = scrubExportRows([{ code: "HC-1", title: "Zoom https://zoom.us/j/1?pwd=AbCd", notes: "Meeting ID: 1 Passcode: 987654", amount: 1.5, price: "1.50" }]);
   assert.deepEqual(rows, [{ code: "HC-1", title: "Zoom https://zoom.us/j/1", notes: `Meeting ID: 1 Passcode: ${VALUE_WITHHELD}`, amount: 1.5, price: "1.50" }]);
-  assert.match(src("../src/routes/mcp/connector/tools.ts"), /buildXlsx\(scrubReplyText\("Tickets"\), columns, scrubExportRows\(rows\)\)/);
+  assert.match(src("../src/routes/mcp/connector/tools.ts"), /buildXlsx\(scrubReplyText\(exported\.title\), columns, scrubExportRows\(rows\)\)/);
 });
 
 test("memory: a text file at the cap, of each hostile shape, goes through filePart and the reply within a 60 MB heap", () => {

@@ -9,7 +9,8 @@ export const TOOL_NEEDS: Record<string, string[][] | null> = {
   tickets_today: [["it"]],
   open_tickets: [["it"]],
   my_tickets: [["it"]],
-  export_excel: [["it"]],
+  // Each list is read through its own page's route, which checks that page's permission.
+  export_excel: [["it"], ["billing_view"], ["billing_edit"], ["accounts_view"], ["accounts_edit"]],
   search: [["it"]],
   fetch: [["it"]],
   get_document: [["it"]],

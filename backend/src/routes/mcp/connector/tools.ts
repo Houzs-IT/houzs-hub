@@ -4,7 +4,8 @@ import { type McpDb } from "../../../services/mcp/db";
 import type { DevUser } from "../../../types";
 import { borrowDb, forgetVerified, lendDb, markApprovedAction, markFileRead, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
 import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchReply, ticketSearchResults } from "../../../services/mcp/quick";
-import { buildDailyBrief, DAILY_BRIEF_PROMPT, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OLD_TICKET_DAYS, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, readRoomNames, summariseFreeRooms, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
+import { buildDailyBrief, DAILY_BRIEF_PROMPT, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OLD_TICKET_DAYS, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, readRoomNames, summariseFreeRooms, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, myDayRange, type BriefPart, type ExportColumn } from "../../../services/mcp/daily-tools";
+import { BILLING_LISTS, readListRows, refuseListFilters } from "../../../services/mcp/billing-lists";
 import { BILLING_SUMMARY_TOOL, runBillingSummary } from "../../../services/mcp/billing-summary";
 import { ROUND4_TOOLS, runRound4Tool, ticketPeriod, type Span } from "../../../services/mcp/period-tools";
 import { isBlank, readDirectQuery, readSystemFilter, readTicketFilters, readWholeNumber } from "../../../services/mcp/ticket-filters";
@@ -141,19 +142,19 @@ export const TOOLS = [
   {
     name: "export_excel",
     title: "Export a list to Excel",
-    description: `Build an .xlsx of a hub list as this person sees it and return the file itself in the reply (no link), the row count and whether it was cut at ${EXPORT_ROW_CAP} rows. Lists: "tickets" (filters: status, priority, system, type, assignee, q, from/to on the created date). "fields" picks columns (keys or headers). A file over 10 MB comes in parts: call again with part=2..N.`,
+    description: `Build an .xlsx of a hub list as this person sees it and return the file itself in the reply (no link), the row count and whether it was cut at ${EXPORT_ROW_CAP} rows. Lists: "tickets" (filters: status, priority, system, type, assignee, q, from/to on the created date), "invoices" (vendor bills; from/to on the invoice date), "charges" (what each system pays for) and "accounts" (who owns each account). "fields" picks columns (keys or headers). A file over 10 MB comes in parts: call again with part=2..N.`,
     inputSchema: {
       type: "object",
       properties: {
-        list: { type: "string", enum: ["tickets"], description: "Which list" },
+        list: { type: "string", enum: ["tickets", ...Object.keys(BILLING_LISTS)], description: "Which list" },
         status: { type: "string", description: "Comma list, default all statuses" },
         priority: { type: "string", description: "Comma list: high, medium, low" },
         system: { type: "string", description: "System code or name, or a comma list" },
         type: { type: "string", description: "bug or development" },
         assignee: { type: "string", description: "me, none (unassigned), a person's name or user id, or a comma list" },
         q: { type: "string", description: "Words from the code, title, reporter, description or comments" },
-        from: { type: "string", description: "Created on or after YYYY-MM-DD" },
-        to: { type: "string", description: "Created on or before YYYY-MM-DD" },
+        from: { type: "string", description: "Created, or for invoices dated, on or after YYYY-MM-DD" },
+        to: { type: "string", description: "Created, or for invoices dated, on or before YYYY-MM-DD" },
         fields: { type: "array", items: { type: "string" }, description: "Columns to keep, e.g. [\"code\",\"title\",\"status\"]" },
         part: { type: "number", description: "Which part of a file over 10 MB, 1..N. Default 1." },
       },
@@ -471,6 +472,34 @@ function proposed(proposal: ProposeOutcome): Outcome {
   return { result: text(JSON.stringify({ ...shown, next: NEXT_STEP })), status: 200, note: `proposed ${proposal.tier}`, target };
 }
 
+type ExportRows = { rows: Record<string, unknown>[]; columns: ExportColumn[]; title: string; filters: Record<string, unknown>; filtersUsed: Record<string, unknown>; truncated: boolean; removed: Set<string>; target: string } | { problem: Outcome };
+type Days = { from: string; to: string };
+
+async function readTicketRows(c: Context<HonoEnv>, token: string, userId: number, args: Record<string, unknown>, { from, to }: Days): Promise<ExportRows> {
+  const asked = await readTicketFilters({ ...args, status: isBlank(args.status) ? "all" : args.status }, (path: string) => readValue(c, token, path, undefined), userId);
+  if ("error" in asked) return { problem: { result: text(asked.error, true), status: asked.status ?? 400, note: "", target: "export:tickets" } };
+  const filters = { ...asked.query, q: cleanQ(args.q) };
+  const target = `export:tickets:${qsOf({ ...filters, from, to })}`.slice(0, 480);
+  // Newest first: once a page ends before "from", the rest is older still.
+  const listRead = await readWholeList(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "desc", page_size: 200 }), (pageRows) => {
+    const oldest = pageRows[pageRows.length - 1];
+    return oldest !== undefined && !inCreatedRange(oldest as Record<string, unknown>, from, "");
+  });
+  if (!listRead.ok) return { problem: failed(listRead, target) };
+  const listed = (listRead.value ?? {}) as Record<string, unknown>;
+  const rows = (Array.isArray(listed.tickets) ? (listed.tickets as Record<string, unknown>[]) : []).filter((ticket) => inCreatedRange(ticket, from, to));
+  return { rows, columns: TICKET_EXPORT_COLUMNS, title: "Tickets", filters, filtersUsed: { ...asked.filtersUsed, q: filters.q }, truncated: listRead.truncated === true, removed: listRead.removed, target };
+}
+
+async function readBillingRows(c: Context<HonoEnv>, token: string, listName: string, { from, to }: Days): Promise<ExportRows> {
+  const { path, title, columns } = BILLING_LISTS[listName];
+  const target = `export:${listName}${from || to ? `:${from}..${to}` : ""}`;
+  const listRead = await readValue(c, token, path, undefined);
+  if (!listRead.ok) return { problem: failed(listRead, target) };
+  const rows = readListRows(listName, listRead.value, from, to);
+  return { rows: rows.slice(0, EXPORT_ROW_CAP), columns, title, filters: {}, filtersUsed: {}, truncated: rows.length > EXPORT_ROW_CAP, removed: new Set(), target };
+}
+
 export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<Outcome> {
   const ok = (body: unknown, target: string): Outcome => ({ result: text(JSON.stringify(body)), status: 200, note: "", target });
   const refuseBuild = (message: string, target = "", status = 400): Outcome => ({ result: text(message, true), status, note: "", target });
@@ -586,37 +615,29 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     }
     case "export_excel": {
       const listName = String(args.list ?? "");
-      if (listName !== "tickets") return refuseBuild('Unknown list. Lists you can export: "tickets".', `export:${listName.slice(0, 40)}`);
+      const target = `export:${listName.slice(0, 40)}`;
+      const isTickets = listName === "tickets";
+      if (!isTickets && !Object.hasOwn(BILLING_LISTS, listName)) return refuseBuild(`Unknown list. Lists you can export: tickets, ${Object.keys(BILLING_LISTS).join(", ")}.`, target);
+      const filterProblem = isTickets ? null : refuseListFilters(listName, args);
+      if (filterProblem) return refuseBuild(filterProblem, target);
       const from = String(args.from ?? "").trim();
       const to = String(args.to ?? "").trim();
-      if ((from && !isRealDate(from)) || (to && !isRealDate(to))) return refuseBuild("Give from and to as YYYY-MM-DD.", "export:tickets");
-      if (from && to && from > to) return refuseBuild("from must be on or before to.", "export:tickets");
+      if ((from && !isRealDate(from)) || (to && !isRealDate(to))) return refuseBuild("Give from and to as YYYY-MM-DD.", target);
+      if (from && to && from > to) return refuseBuild("from must be on or before to.", target);
       const partNumber = partArg(args.part);
-      if (partNumber === null) return refuseBuild("part is a whole number from 1.", "export:tickets");
-      const asked = await readTicketFilters({ ...args, status: isBlank(args.status) ? "all" : args.status }, readList, id.user.id);
-      if ("error" in asked) return refuseBuild(asked.error, "export:tickets", asked.status);
-      const filters = { ...asked.query, q: cleanQ(args.q) };
-      const target = `export:tickets:${qsOf({ ...filters, from, to })}`.slice(0, 480);
-      // Newest first: once a page ends before "from", the rest is older still.
-      const listRead = await readWholeList(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "desc", page_size: 200 }), (pageRows) => {
-        const oldest = pageRows[pageRows.length - 1];
-        return oldest !== undefined && !inCreatedRange(oldest as Record<string, unknown>, from, "");
-      });
-      if (!listRead.ok) return failed(listRead, target);
-      const removed = listRead.removed;
-      const listed = (listRead.value ?? {}) as Record<string, unknown>;
-      const rows = (Array.isArray(listed.tickets) ? (listed.tickets as Record<string, unknown>[]) : []).filter((ticket) => inCreatedRange(ticket, from, to));
-      const truncated = listRead.truncated === true;
-      const columns = pickColumns(TICKET_EXPORT_COLUMNS, args.fields);
-      const notFound = unknownFields(TICKET_EXPORT_COLUMNS, args.fields);
-      const fileName = exportFileName("tickets", myToday());
-      const bytes = await buildXlsx(scrubReplyText("Tickets"), columns, scrubExportRows(rows));
-      const exportArgs = JSON.stringify(dropEmpty({ list: "tickets", ...filters, from, to, fields: Array.isArray(args.fields) ? args.fields : undefined }));
-      const sent = await filePart({ bytes, fileName, mimeType: XLSX_TYPE, uriKind: "export", uriId: "tickets", part: partNumber, callFor: (next) => `export_excel ${exportArgs.slice(0, -1)},"part":${next}}` });
-      if (!sent.ok) return { result: text(sent.message, true), status: sent.status, note: `${bytes.length} bytes`, target };
+      if (partNumber === null) return refuseBuild("part is a whole number from 1.", target);
+      const exported = isTickets ? await readTicketRows(c, token, id.user.id, args, { from, to }) : await readBillingRows(c, token, listName, { from, to });
+      if ("problem" in exported) return exported.problem;
+      const { rows, truncated, removed } = exported;
+      const columns = pickColumns(exported.columns, args.fields);
+      const notFound = unknownFields(exported.columns, args.fields);
+      const bytes = await buildXlsx(scrubReplyText(exported.title), columns, scrubExportRows(rows));
+      const exportArgs = JSON.stringify(dropEmpty({ list: listName, ...exported.filters, from, to, fields: Array.isArray(args.fields) ? args.fields : undefined }));
+      const sent = await filePart({ bytes, fileName: exportFileName(listName, myToday()), mimeType: XLSX_TYPE, uriKind: "export", uriId: listName, part: partNumber, callFor: (next) => `export_excel ${exportArgs.slice(0, -1)},"part":${next}}` });
+      if (!sent.ok) return { result: text(sent.message, true), status: sent.status, note: `${bytes.length} bytes`, target: exported.target };
       const summary = {
         ...sent.meta,
-        filtersUsed: dropEmpty({ ...asked.filtersUsed, q: filters.q, from, to }),
+        filtersUsed: dropEmpty({ ...exported.filtersUsed, from, to }),
         rows: rows.length,
         truncated,
         ...(truncated ? { note: `Cut at ${EXPORT_ROW_CAP} rows - narrow the filters or the date range for the rest.` } : {}),
@@ -624,12 +645,12 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
         ...(notFound.length
           ? {
               fieldsNotFound: notFound,
-              fieldsNote: `Not in the export (no such field): ${notFound.join(", ")}. ${columns.length === TICKET_EXPORT_COLUMNS.length && notFound.length === (args.fields as unknown[]).length ? "None of the requested fields matched, so every column is included. " : ""}Fields that exist: ${TICKET_EXPORT_COLUMNS.map((col) => col.key).join(", ")}.`,
+              fieldsNote: `Not in the export (no such field): ${notFound.join(", ")}. ${columns.length === exported.columns.length && notFound.length === (args.fields as unknown[]).length ? "None of the requested fields matched, so every column is included. " : ""}Fields that exist: ${exported.columns.map((col) => col.key).join(", ")}.`,
             }
           : {}),
         ...(removed.size ? { credentialFieldsRemoved: [...removed] } : {}),
       };
-      return { result: { content: [{ type: "text", text: JSON.stringify(summary) }, sent.item] }, status: 200, note: `${rows.length} rows${truncated ? ", truncated" : ""}, ${sent.note}`, target };
+      return { result: { content: [{ type: "text", text: JSON.stringify(summary) }, sent.item] }, status: 200, note: `${rows.length} rows${truncated ? ", truncated" : ""}, ${sent.note}`, target: exported.target };
     }
     case "health_summary": {
       const healthRead = await readValue(c, token, "/api/v1/dev/health", undefined);

@@ -112,7 +112,7 @@ export async function startLiveHub() {
       } catch {
         value = null;
       }
-      return { ok: Boolean(body?.result) && !body.result.isError, text, value };
+      return { ok: Boolean(body?.result) && !body.result.isError, text, value, parts: body?.result?.content ?? [] };
     },
     propose: (person, actionId, target, changes) => hub.callTool(person, "propose_change", { action_id: actionId, ...(target === undefined ? {} : { target }), changes: changes ?? {} }),
     confirm: (person, id) => hub.callTool(person, "confirm_action", { confirmationId: id }),
