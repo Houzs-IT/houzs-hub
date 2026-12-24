@@ -40,7 +40,7 @@ import { describeClash, findValueProblem } from "./write-values.ts";
 import { describeInvoiceEffects } from "./invoice-effects.ts";
 import { describeTakeover, loadCardWords, readMoment } from "./card-words.ts";
 import { canReporterSeeTicket } from "../walk-in-reporter.ts";
-import { markLines, showName, showValue } from "./card-text.ts";
+import { own, readCardValue, renderCardText, renderSentence, say, showValue, type CardRow, type CardValue, type Sentence } from "./card-text.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
 // A high-risk proposal waits this long for the person's Approve in the hub, then lapses and never runs.
@@ -417,7 +417,9 @@ const recordIds = (entry: CatalogEntry, params: Readonly<Record<string, string>>
     .filter(Boolean)
     .join("/");
 
-const nameTarget = (entry: CatalogEntry, ids: string, record: UnknownRecord | null): string => `${entityLabel(entry)}${ids ? ` ${ids}${recordName(record, ids)}` : ""}`;
+// An id of plain characters reads as the hub's own word; any other is shown as typed.
+const showIds = (ids: string) => (/^[\w./-]+$/.test(ids) ? own(ids) : ids);
+const nameTarget = (entry: CatalogEntry, ids: string, record: UnknownRecord | null): Sentence => (ids ? say`${own(entityLabel(entry))} ${showIds(ids)}${recordName(record, ids)}` : say`${own(entityLabel(entry))}`);
 const nowMsOf = (deps: ActionDeps): number => deps.now?.() ?? Date.now();
 const storableTier = (entry: CatalogEntry): "high" | "normal" => (entry.tier === "high" ? "high" : "normal");
 
@@ -449,8 +451,8 @@ function seenFields(entry: CatalogEntry, record: UnknownRecord, body: UnknownRec
 
 const LIST_FORMAT = new Intl.ListFormat("en-GB");
 // Only the reporter's own app shows them a ticket, and a ticket logged in the hub or imported belongs to no reporter there.
-function warnAboutReporter(entry: CatalogEntry, body: UnknownRecord, record: UnknownRecord | null): string[] {
-  if (entry.id === "tickets_create") return ["The reporter cannot see this ticket or its replies in their own system. Tell them yourself."];
+function warnAboutReporter(entry: CatalogEntry, body: UnknownRecord, record: UnknownRecord | null): Sentence[] {
+  if (entry.id === "tickets_create") return [say`The reporter cannot see this ticket or its replies in their own system. Tell them yourself.`];
   const isPublicReply = entry.id === "tickets_comment_add" && body.visibility === "public";
   const isTicketMove = ["tickets_comment_add", "tickets_update"].includes(entry.id);
   const moves = (field: string, recordField = field) => isTicketMove && body[field] !== undefined && body[field] !== record?.[recordField];
@@ -460,21 +462,21 @@ function warnAboutReporter(entry: CatalogEntry, body: UnknownRecord, record: Unk
   if (canReporterSeeTicket(record?.reporterExternalId)) {
     // An internal comment stays hidden, but these show on the reporter's own page of the ticket.
     const seen = [isPublicReply && "this reply", (movesStatus || startsWork) && "the new status", (entry.id === "tickets_pickup" || moves("assignee_id", "assigneeId")) && "who has the ticket", moves("priority") && "the new priority", moves("type") && "the new type"].filter((part) => typeof part === "string");
-    return seen.length ? [`Public: the reporter sees ${LIST_FORMAT.format(seen)} in their system.`] : [];
+    return seen.length ? [say`Public: the reporter sees ${own(LIST_FORMAT.format(seen))} in their system.`] : [];
   }
   if (!isPublicReply && !movesStatus) return [];
   const what = [isPublicReply ? "this reply" : "", movesStatus ? "the new status" : ""].filter(Boolean).join(" or ");
   const waiting = movesStatus && body.status === "waiting_reporter" ? " Waiting Reporter will wait for an answer they do not know about." : "";
-  return [`The reporter cannot see ${what} in their own system: this ticket is not linked to their account there. Contact them directly.${waiting}`];
+  return [say`The reporter cannot see ${own(what)} in their own system: this ticket is not linked to their account there. Contact them directly.${own(waiting)}`];
 }
 
 const RECORD_NAME_FIELDS = ["code", "title", "name", "nickname", "vendor", "username", "invoiceNo", "body"];
 // What to call the record beside its id, skipping a name that only repeats the id the card already shows.
-const recordName = (record: UnknownRecord | null, label: string): string => {
-  if (!record) return "";
+const recordName = (record: UnknownRecord | null, label: string): Sentence => {
+  if (!record) return say``;
   const key = RECORD_NAME_FIELDS.find((name) => typeof record[name] === "string" && record[name] && asText(record[name]) !== label);
   // A long name is left out rather than cut; the values below are always whole.
-  return key && asText(record[key]).length <= 200 ? ` "${showName(asText(record[key]))}"` : "";
+  return key && asText(record[key]).length <= 200 ? say` ${asText(record[key])}` : say``;
 };
 
 // The child rows on file for an entry in CHILD_LISTS (invoice lines are a separate list in the billing read).
@@ -499,7 +501,7 @@ export type ProposeOutcome =
   | { ok: true; confirmationId: string; action: string; tier: Tier; target: string; summary: string; before: UnknownRecord | null; after: UnknownRecord | "deleted"; warnings: string[]; expiresInMinutes: number; approval: "chat" | "in_app" }
   | { ok: false; text: string; status: number; target: string };
 
-type ProposeExtras = { lines?: string[] };
+type ProposeExtras = { lines?: Sentence[] };
 
 // Generic, catalog-driven; writes NO business data (only the proposal row, which lapses after ACTION_TTL_MS).
 export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarget: unknown, changes: unknown, extras: ProposeExtras = {}): Promise<ProposeOutcome> {
@@ -538,28 +540,28 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   const effects = await describeInvoiceEffects(entry, target.params, body, deps.read);
   if (!effects.ok) return refuse("Not proposed: the hub could not read the linked charge just now, so the card could not say what else would change. Try again in a minute.", effects.status, targetName);
   const words = await loadCardWords(entry, body, record, deps.read);
-  const showField = (key: string, fieldValue: unknown): string => (fieldValue === undefined ? "(none)" : (words.show(key, fieldValue) ?? showValue(fieldValue)));
+  const valueOf = (key: string, fieldValue: unknown): CardValue => (fieldValue === undefined ? undefined : words.show(key, fieldValue)) ?? readCardValue(fieldValue);
   const targetWords = nameTarget(entry, recordIds(entry, target.params), record);
-  const lines: string[] = reach.lines.map(markLines);
+  const rows: CardRow[] = reach.lines.map((note) => ({ note }));
   let before: UnknownRecord | null = null;
   let after: UnknownRecord | "deleted";
   if (entry.kind === "delete") {
     // What is deleted is the whole record; a field too long to show is named with its length (it is not a value being set).
     before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, previousValue]) => [key, unshowable(key, previousValue) ? `(${showValue(previousValue).length} characters, deleted with the record)` : previousValue])) : null;
     after = "deleted";
-    lines.push(`Delete ${targetWords}: it will be gone for good.`);
+    rows.push({ note: say`Delete ${targetWords}: it will be gone for good.` });
   } else if (entry.kind === "create") {
     after = body;
     // A new row can still move a field of the record it hangs on (a comment that resolves its ticket): that field's real before is shown.
     for (const [key, fieldValue] of Object.entries(body)) {
       const previousValue = readFieldAt(record, readBodyFieldName(entry, key));
       if (previousValue === undefined) {
-        lines.push(`${words.labelOf(key)}: (none) → ${showField(key, fieldValue)}`);
+        rows.push({ label: words.labelOf(key), before: readCardValue(undefined), after: valueOf(key, fieldValue) });
         continue;
       }
       if (isSameValue(previousValue, fieldValue)) continue;
       before = { ...(before ?? {}), [key]: previousValue };
-      lines.push(`${words.labelOf(key)}: ${showField(key, previousValue)} → ${showField(key, fieldValue)}`);
+      rows.push({ label: words.labelOf(key), before: valueOf(key, previousValue), after: valueOf(key, fieldValue) });
     }
   } else {
     before = {};
@@ -572,17 +574,17 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
       shownFields.add(field);
       before[key] = previousValue ?? null;
       after[key] = fieldValue;
-      lines.push(`${words.labelOf(key)}: ${record ? showField(key, previousValue) : "(not readable before)"} → ${showField(key, fieldValue)}`);
+      rows.push({ label: words.labelOf(key), before: record ? valueOf(key, previousValue) : { blank: "not readable before" }, after: valueOf(key, fieldValue) });
     }
     if (entry.kind === "update" && Object.keys(body).length && !shownFields.size) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
     // An action's new values come from the route's own rule, so the card names the record as it stands for the person to judge it against.
     if (entry.kind === "action" && record) {
       for (const watched of entry.read?.watch ?? []) {
         const nowValue = readFieldAt(record, watched);
-        if (nowValue !== undefined && !shownFields.has(watched)) lines.push(`${words.labelOf(watched)} (now): ${showField(watched, nowValue)}`);
+        if (nowValue !== undefined && !shownFields.has(watched)) rows.push({ label: words.labelOf(watched), now: valueOf(watched, nowValue) });
       }
     }
-    if (entry.kind === "action") lines.unshift(`${reach.verb.replace(/^./, (first) => first.toUpperCase())} ${targetWords}.`);
+    if (entry.kind === "action") rows.unshift({ note: say`${own(reach.verb.replace(/^./, (first) => first.toUpperCase()))} ${targetWords}.` });
   }
   // A value the change leaves as it is has no line on the card, so its length does not matter.
   const shownValues: [string, unknown][] = [...Object.entries(after === "deleted" ? body : after), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
@@ -590,19 +592,19 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     const tooBig = unshowable(key, fieldValue);
     if (tooBig) return refuse(`Not proposed: ${tooBig}`, 400, targetName);
   }
-  const warnings = [...reach.warnings, ...warnAboutReporter(entry, body, record)].map(markLines);
-  if (entry.openWorld) warnings.push("This reaches a service outside the hub.");
+  const warnings: Sentence[] = [...reach.warnings, ...warnAboutReporter(entry, body, record)];
+  if (entry.openWorld) warnings.push(say`This reaches a service outside the hub.`);
   if (entry.tier === "high") {
-    warnings.push(`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${APPROVAL_TTL_MS / 3_600_000} hours.`);
+    warnings.push(say`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${own(String(APPROVAL_TTL_MS / 3_600_000))} hours.`);
   }
-  const summary = [
-    `${entry.summary} As ${showName(deps.userName)}.`,
-    `Action: ${entry.id} (${entry.tier} risk). Target: ${targetWords}.`,
-    ...(extras.lines ?? []).map(markLines),
-    ...lines,
-    ...effects.lines,
-    ...describeTakeover(body, record, words),
-  ].join("\n");
+  const card: CardRow[] = [
+    { note: say`${own(entry.summary)} As ${deps.userName}.` },
+    { note: say`Action: ${own(entry.id)} (${own(entry.tier)} risk). Target: ${targetWords}.` },
+    ...(extras.lines ?? []).map((note) => ({ note })),
+    ...rows,
+    ...[...effects.lines, ...describeTakeover(body, record, words)].map((note) => ({ note })),
+  ];
+  const summary = renderCardText(card);
 
   const confirmationId = newActionId();
   const now = nowMsOf(deps);
@@ -616,11 +618,11 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     kind: entry.id,
     tier: storableTier(entry),
     // before / after ride along whole, for the approval screen.
-    payload: { cardFormat: CARD_FORMAT, path, params: target.params, label: target.label, body, before, after, ...(effects.lines.length ? { effects: effects.lines } : {}), ...(seen ? { seen } : {}) },
+    payload: { cardFormat: CARD_FORMAT, card, warnings, path, params: target.params, label: target.label, body, before, after, ...(effects.lines.length ? { effects: effects.lines } : {}), ...(seen ? { seen } : {}) },
     summary,
     expiresAt: new Date(now + ACTION_TTL_MS).toISOString(),
   });
-  return { ok: true, confirmationId, action: entry.id, tier: entry.tier, target: targetName, summary, before, after, warnings, expiresInMinutes: ACTION_TTL_MS / 60_000, approval: entry.tier === "high" ? "in_app" : "chat" };
+  return { ok: true, confirmationId, action: entry.id, tier: entry.tier, target: targetName, summary, before, after, warnings: warnings.map(renderSentence), expiresInMinutes: ACTION_TTL_MS / 60_000, approval: entry.tier === "high" ? "in_app" : "chat" };
 }
 
 const SECRET_FIELD = /password|secret|token|api_?key/i;
@@ -651,12 +653,12 @@ function describeWrite(entry: CatalogEntry, entryParams: Readonly<Record<string,
     const createdName = asText(created.code ?? created.id ?? asRecord(created[entry.entity]).id);
     // The link is kept in the answer, so a second yes still gives it.
     const link = entry.id === "meetings_meet_link" ? ` Link: ${asText(created.url)}` : "";
-    return { ok: true, text: `Done: ${entry.id} on ${nameTarget(entry, entry.kind === "create" && createdName ? createdName : ids, null)}.${link}` };
+    return { ok: true, text: `Done: ${entry.id} on ${renderSentence(nameTarget(entry, entry.kind === "create" && createdName ? createdName : ids, null))}.${link}` };
   }
   if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the hub refused: ${readErrorText(reply.body, reply.status)}` };
-  if (reply.status === 404) return { ok: false, text: `Not done - ${nameTarget(entry, ids, null)} was not found.` };
+  if (reply.status === 404) return { ok: false, text: `Not done - ${renderSentence(nameTarget(entry, ids, null))} was not found.` };
   if (reply.status === 501) return { ok: false, text: "Not done - this is not set up in the hub yet." };
-  if (mayBeSaved(entry, reply.status)) return { ok: false, text: describeUnknown(nameTarget(entry, ids, null)) };
+  if (mayBeSaved(entry, reply.status)) return { ok: false, text: describeUnknown(renderSentence(nameTarget(entry, ids, null))) };
   if (reply.status >= 500) return { ok: false, text: "Not done - Google Meet did not give a link. Try again, or paste a link of your own." };
   const clash = describeClash(reply.body);
   if (clash) return { ok: false, text: `Not done - ${clash}` };

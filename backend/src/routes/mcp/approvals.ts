@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { mcpDbOf } from "../../services/mcp/db";
 import { appLabel } from "../../services/mcp/store";
 import { aiConnectorActor, APPROVAL_TTL_MS, approveAction, isUnknownOutcome, mcpActionStore, rejectAction, type ActionDeps, type ApprovalRow } from "../../services/mcp/write-actions";
-import { showJson, showName } from "../../services/mcp/card-text";
+import { showName } from "../../services/mcp/card-text";
 import { catalogEntry } from "../../services/mcp/write-catalog";
 import { auditAs } from "../../services/audit";
 import { innerAsPerson } from "./connector/tools";
@@ -57,10 +57,10 @@ app.get("/", async (c) => {
         action: row.kind,
         what: entry?.summary ?? row.kind,
         target: showName(String(row.payload.label ?? "")),
-        // Shown whole: proposals with a value too long to show were refused when proposed.
         summary: row.summary,
-        before: state === "waiting" || state === "expired" ? showJson(row.payload.before) : null,
-        after: state === "waiting" || state === "expired" ? showJson(row.payload.after) : null,
+        // Every value whole: a proposal with one too long to show was refused when it was proposed.
+        card: Array.isArray(row.payload.card) ? row.payload.card : null,
+        warnings: Array.isArray(row.payload.warnings) ? row.payload.warnings : [],
         app: showName(appLabel(row.clientName, row.redirectUris)),
         proposedAt: row.proposedAt,
         waitingSince: row.waitingSince,
