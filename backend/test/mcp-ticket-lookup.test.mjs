@@ -86,6 +86,11 @@ describe("ticket lookups through the connector", () => {
     await hub.sql`INSERT INTO tickets (code, system_code, type, priority, status, title, description, reporter_external_id, reporter_name, last_public_activity_at, last_public_actor, created_at, updated_at)
       SELECT 'ZZ-' || number, system_code, type, priority, status, 'ZZTEST other', '', reporter_external_id, reporter_name, last_public_activity_at, last_public_actor, created_at, updated_at FROM tickets, generate_series(4200, 4212) AS number WHERE id = ${id}`;
     assert.deepEqual((await hub.callTool("it", "search", { query: "zz-42" })).value.alsoMentioning.results.map((ticket) => ticket.id), ["ZZ-0700"]);
+    // More than one read holds: the count is a floor, and says so.
+    await hub.sql`INSERT INTO tickets (code, system_code, type, priority, status, title, description, reporter_external_id, reporter_name, last_public_activity_at, last_public_actor, created_at, updated_at)
+      SELECT 'ZZ-' || number, system_code, type, priority, status, 'ZZTEST form zz-42 again', '', reporter_external_id, reporter_name, last_public_activity_at, last_public_actor, created_at, updated_at FROM tickets, generate_series(8000, 8119) AS number WHERE id = ${id}`;
+    assert.match((await hub.callTool("it", "search", { query: "zz-42" })).value.alsoMentioning.more, /^At least \d+ more/);
+    await hub.sql`DELETE FROM tickets WHERE code LIKE 'ZZ-80__' OR code LIKE 'ZZ-81__'`;
     await hub.sql`DELETE FROM tickets WHERE code LIKE 'ZZ-42__'`;
   });
 
