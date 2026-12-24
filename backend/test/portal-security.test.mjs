@@ -256,10 +256,23 @@ test("a reset password goes to the person's own mailbox and never back to whoeve
   assert.equal(user.must_change_password, 1);
 });
 
-test("when no mail can go out, the password is shown once so nobody is locked out", async () => {
+test("a mail that fails changes nothing and shows no password", async () => {
   const boss = await signIn("zzboss");
-  const refused = await resetWithMail(boss, ids.zzreset, 500);
-  assert.match(refused.reply.password, /\S{8,}/);
+  const readUser = async () => (await sql`SELECT password_hash, session_version FROM users WHERE id = ${ids.zzreset}`)[0];
+  const before = await readUser();
+  for (const mailStatus of [429, 500]) {
+    const refused = await resetWithMail(boss, ids.zzreset, mailStatus);
+    assert.equal(refused.status, 502);
+    assert.deepEqual(Object.keys(refused.reply), ["error"]);
+    assert.ok(!refused.reply.error.includes(/Temporary password: (\S+)/.exec(refused.mails[0].text)[1]));
+  }
+  assert.deepEqual(await readUser(), before, "the old password still works");
+});
+
+test("when no mail can ever go out, the password is shown once so nobody is locked out", async () => {
+  const boss = await signIn("zzboss");
+  const noService = await call(`/api/v1/dev/admin/users/${ids.zzreset}/reset-password`, { method: "POST", cookie: boss, headers: SAME_ORIGIN });
+  assert.match((await noService.json()).password, /\S{8,}/);
   await sql`UPDATE users SET email = NULL WHERE id = ${ids.zzreset}`;
   const noAddress = await resetWithMail(boss, ids.zzreset, 200);
   assert.equal(noAddress.mails.length, 0);
@@ -273,6 +286,8 @@ test("the old address is told when an admin changes or removes it, and the histo
   assert.deepEqual((await saveUser({ name: "ZZTEST zzreset" })).mails, [], "a name change tells nobody");
   const moved = await saveUser({ email: "zznew@zztest.example" });
   assert.deepEqual([moved.status, moved.mails.map((mail) => mail.to)], [200, [["zzold@zztest.example"]]]);
+  const [change] = await sql`SELECT after FROM audit_log WHERE entity = 'user' AND entity_id = ${String(ids.zzreset)} AND action = 'update' ORDER BY id DESC LIMIT 1`;
+  assert.equal(change.after.oldAddressNotice, "sent");
   await resetWithMail(boss, ids.zzreset, 200);
   assert.deepEqual((await saveUser({ email: null })).mails.map((mail) => mail.to), [["zznew@zztest.example"]]);
   await resetWithMail(boss, ids.zzreset, 200);
