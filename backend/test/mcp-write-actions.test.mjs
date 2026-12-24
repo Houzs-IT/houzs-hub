@@ -18,7 +18,7 @@ import {
 } from "../src/services/mcp/write-actions.ts";
 import { resolvePerson } from "../src/services/mcp/ticket-filters.ts";
 import { runWrapper, TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, WRAPPER_ENTRY, WRAPPER_FOR_ACTION } from "../src/services/mcp/write-wrappers.ts";
-import { HIGH_SWITCH, WRITE_MODULES } from "../src/services/mcp/write-catalog.ts";
+import { WRITE_MODULES } from "../src/services/mcp/write-catalog.ts";
 import { recordAudit } from "../src/services/audit/audit-core.ts";
 import { AnswerCache, PROMPT_TOOLS, ROLE_PROMPTS, rolePromptText, TOOL_NEEDS, toolAllowed, withHubLinks } from "../src/services/mcp/visibility.ts";
 import { deps, fakeHub, memStore, NOW, O, OFF, switchesOn } from "./support/mcp-action-harness.mjs";
@@ -34,7 +34,7 @@ test("switch off: propose_change refuses with the switch an admin must turn on",
   const offModule = await proposeChange(deps(memStore(switchesOn({ modules: ["meetings"] })), hub), "tickets_update", "ZZ-0042", { status: "closed" });
   assert.match(offModule.text, /turn on "Tickets"/);
   const offHigh = await proposeChange(deps(memStore(switchesOn()), hub), "meetings_cancel", "40", {});
-  assert.match(offHigh.text, new RegExp(`"${HIGH_SWITCH.replace(/\./g, "\\.")}"`));
+  assert.match(offHigh.text, /turn on "High-risk actions"/);
   const excluded = await proposeChange(deps(memStore(switchesOn({ high: true })), hub), "account_password", undefined, {});
   assert.match(excluded.text, /never available through the AI connector/);
   assert.equal(hub.writes.length, 0);
