@@ -200,6 +200,10 @@ function fakeHub(perms = ["it"]) {
       });
       return { status: 200, body: { ok: true, futureBookings: 0 } };
     }
+    if (req.path === "/api/v1/dev/notifications/read" || req.path === "/api/v1/meetings/notifications/read") {
+      hub.writes.push(req);
+      return { status: 200, body: { ok: true } };
+    }
     const invoicePatch = req.method === "PATCH" && req.path.match(/^\/api\/v1\/dev\/billing\/invoices\/(\d+)$/);
     if (invoicePatch) {
       const invoice = hub.invoices.get(Number(invoicePatch[1]));
