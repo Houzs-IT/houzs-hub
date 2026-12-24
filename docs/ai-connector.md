@@ -33,7 +33,7 @@ It also sends **morning brief emails** and **urgent alerts**, builds a **group m
 - Ticket tools need **IT tickets** (`it`).
 - `health_summary` needs `health_view` or `health_edit`.
 - `data_gaps` needs any of `it`, billing view/edit, or accounts view/edit.
-- `daily_brief`, `meetings_today`, `whoami`, `list_modules`, `list_endpoints`, `erp_get` and the help tools are for everyone (their parts refuse on their own).
+- `daily_brief`, `meetings_today`, `free_rooms`, `whoami`, `list_modules`, `list_endpoints`, `erp_get` and the help tools are for everyone (their parts refuse on their own).
 
 A hidden tool called directly answers "You do not have access to this in the hub (... needs the "IT tickets" permission)".
 
@@ -52,7 +52,8 @@ Ordered fastest first. "Reads" is the hub endpoint the tool calls as the person,
 | `tickets_today {system?, olderThanDays?}` | `/dev/tickets/report?range=this` | Opened and resolved today, by system and category, with titles; still open; urgent; how many are past SLA; open longer than `olderThanDays` (default 3; `overdueDays` is the old name and still works) |
 | `open_tickets {status?, priority?, system?, type?, assignee?, olderThanDays?}` | `/dev/tickets` (oldest first, 200) | Counts by status / priority / system / age / assignee, and the 10 oldest |
 | `my_tickets` | `/dev/tickets?assignee=me&status=active` | My active tickets, most urgent first |
-| `meetings_today {date?}` | `/meetings/mine` + `/meetings/calendar` | My meetings that day, and every room booking |
+| `meetings_today {date?}` | `/meetings/mine` + `/meetings/calendar` | My meetings that day, and every room booking with the room's name |
+| `free_rooms {date?, from?, to?, seats?}` | `/meetings/rooms/free` | The rooms that can be booked that day and when, or at one exact time, and why the others cannot |
 | `daily_brief` | My tickets, unassigned high-priority tickets, `/meetings/mine`, unread `/dev/notifications` | Everything that is mine today |
 | `export_excel {list: "tickets", status?, priority?, system?, type?, assignee?, q?, from?, to?, fields?, part?}` | `/dev/tickets`, 200 at a time | The `.xlsx` file itself in the reply (no link). Up to 5,000 rows (`truncated` says if there were more) |
 | `get_document {number, attachments?}` | `/dev/tickets/:code`, as the person | The ticket and its conversation, and a list of its attachments (name, type, size, fileId); no file bytes |
@@ -91,7 +92,7 @@ The AI app shows these as suggested questions (`prompts/list`). A prompt only sh
 
 ### Structured output and links
 
-- The ten summary tools (`ticket_summary`, `tickets_today`, `daily_brief`, `open_tickets`, `my_tickets`, `meetings_today`, `health_summary`, `tickets_overdue`, `ticket_digest`, `data_gaps`) also return `structuredContent` (the same JSON as the text) and declare an `outputSchema`.
+- The eleven summary tools (`ticket_summary`, `tickets_today`, `daily_brief`, `open_tickets`, `my_tickets`, `meetings_today`, `free_rooms`, `health_summary`, `tickets_overdue`, `ticket_digest`, `data_gaps`) also return `structuredContent` (the same JSON as the text) and declare an `outputSchema`.
 - Every summary answer has a `hubLink` to its portal page, and every row with a ticket `code` gets a `url` to `/tickets/:code`.
 
 ### Common questions and the tool that answers them
@@ -101,6 +102,7 @@ The AI app shows these as suggested questions (`prompts/list`). A prompt only sh
 | What problems came in today, and from which system? | `tickets_today` |
 | Which tickets are overdue or urgent? Which are mine? | `tickets_overdue`, `tickets_today`, `open_tickets {olderThanDays}`, `my_tickets` |
 | What meetings or room bookings are there today? | `meetings_today` |
+| Which meeting room is free? | `free_rooms` |
 | What do I need to look at today? | `daily_brief` |
 | Export tickets to Excel | `export_excel {list: "tickets", ...}` |
 | What have recent IT tickets been about? | `ticket_digest {period: "week"}` |

@@ -157,12 +157,13 @@ const hhmm = (iso: unknown): string => {
   return Number.isFinite(instantMs) ? new Date(instantMs + MY_MS).toISOString().slice(11, 16) : "";
 };
 
-const briefMeeting = (meeting: UnknownRecord) => ({
+const briefMeeting = (meeting: UnknownRecord, roomNames?: ReadonlyMap<number, string>) => ({
   id: num(meeting.id),
   title: asText(meeting.title).slice(0, 120),
   time: `${hhmm(meeting.start)}-${hhmm(meeting.end)}`,
   status: asText(meeting.status),
   roomId: meeting.roomId ?? null,
+  ...(roomNames && meeting.roomId ? { room: nameRoom(meeting, roomNames) } : {}),
   organizer: asText(meeting.organizer) || null,
   attendees: Array.isArray(meeting.attendees) ? (meeting.attendees as unknown[]).length : 0,
   video: asRecord(meeting.video).url ? "yes" : "no",
@@ -170,8 +171,29 @@ const briefMeeting = (meeting: UnknownRecord) => ({
 
 const onDay = (meeting: UnknownRecord, range: { from: string; to: string }) => asText(meeting.start) < range.to && asText(meeting.end) > range.from;
 
-// /meetings/mine returns meetings from a day ago on, /calendar everything visible that day; neither carries room names, so rooms show by id.
-export function summariseMeetingsDay(mine: unknown, calendar: unknown, day: string) {
+const nameRoom = (meeting: UnknownRecord, roomNames: ReadonlyMap<number, string>): string => roomNames.get(num(meeting.roomId)) ?? `room ${asText(meeting.roomId)}`;
+export const readRoomNames = (reply: unknown): Map<number, string> => new Map(asRecordList(asRecord(reply).names).map((room) => [num(room.id), asText(room.name)]));
+
+export function summariseFreeRooms(reply: unknown, asked: { date: string; from: string; to: string; seats: number }) {
+  const rooms = asRecordList(asRecord(reply).rooms);
+  const showTimes = (room: UnknownRecord) => asRecordList(room.freeTimes).map((free) => `${hhmm(free.start)}-${hhmm(free.end)}`);
+  const describeRoom = (room: UnknownRecord) => ({ roomId: num(room.id), room: asText(room.name), place: [room.location, room.floor].map(asText).filter(Boolean).join(", "), seats: num(room.seats), equipment: room.equipment ?? [], freeTimes: showTimes(room) });
+  const isAvailable = (room: UnknownRecord) => (asked.from ? asRecord(room.asked).isFree === true : asRecordList(room.freeTimes).length > 0);
+  const reasonOf = (room: UnknownRecord) => asText(asRecord(room.asked).reason) || asText(room.closedReason) || "No free time left that day.";
+  const free = rooms.filter(isAvailable);
+  return {
+    day: asked.date,
+    ...(asked.from ? { time: `${asked.from}-${asked.to}` } : {}),
+    ...(asked.seats ? { seatsNeeded: asked.seats } : {}),
+    freeRooms: free.length,
+    free: free.map((room) => ({ ...describeRoom(room), ...(asRecord(room.asked).isOutsideHours ? { note: "Outside the room's opening hours." } : {}) })),
+    notFree: rooms.filter((room) => !isAvailable(room)).map((room) => ({ ...describeRoom(room), reason: reasonOf(room) })),
+    note: `Times are Malaysia time.${rooms.length ? "" : asked.seats ? " No room has that many seats." : " The hub has no open meeting room."}`,
+  };
+}
+
+// /meetings/mine returns meetings from a day ago on, /calendar everything visible that day; the names come from /rooms/free.
+export function summariseMeetingsDay(mine: unknown, calendar: unknown, day: string, roomNames: ReadonlyMap<number, string> = new Map()) {
   const dayRange = myDayRange(day);
   const ownMeetings = asRecordList(asRecord(mine).meetings).filter((meeting) => onDay(meeting, dayRange)).sort((a, b) => cmp(asText(a.start), asText(b.start)));
   const rooms = asRecordList(asRecord(calendar).meetings)
@@ -180,11 +202,11 @@ export function summariseMeetingsDay(mine: unknown, calendar: unknown, day: stri
   return {
     day,
     myMeetings: ownMeetings.length,
-    mine: ownMeetings.slice(0, 20).map(briefMeeting),
+    mine: ownMeetings.slice(0, 20).map((meeting) => briefMeeting(meeting, roomNames)),
     roomBookings: rooms.length,
-    roomBookingsByRoom: tally(rooms, (meeting) => `room ${asText(meeting.roomId)}`),
-    rooms: rooms.slice(0, 30).map(briefMeeting),
-    note: "Times are Malaysia time. Rooms show by id (room names are on the Meetings page).",
+    roomBookingsByRoom: tally(rooms, (meeting) => nameRoom(meeting, roomNames)),
+    rooms: rooms.slice(0, 30).map((meeting) => briefMeeting(meeting, roomNames)),
+    note: "Times are Malaysia time. For the rooms that are free, use free_rooms.",
   };
 }
 
@@ -216,7 +238,7 @@ export function buildDailyBrief(
       const dayMeetings = asRecordList(asRecord(answer).meetings)
         .filter((meeting) => onDay(meeting, dayRange))
         .sort((a, b) => cmp(asText(a.start), asText(b.start)));
-      return { count: dayMeetings.length, top: dayMeetings.slice(0, 5).map(briefMeeting) };
+      return { count: dayMeetings.length, top: dayMeetings.slice(0, 5).map((meeting) => briefMeeting(meeting)) };
     }),
     unreadNotifications: section(parts.notifications, (answer) => {
       const rows = asRecordList(asRecord(answer).notifications);

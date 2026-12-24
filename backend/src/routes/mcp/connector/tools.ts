@@ -4,7 +4,7 @@ import { type McpDb } from "../../../services/mcp/db";
 import type { DevUser } from "../../../types";
 import { borrowDb, lendDb, markApprovedAction, markFileRead, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
 import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchReply, ticketSearchResults } from "../../../services/mcp/quick";
-import { buildDailyBrief, DAILY_BRIEF_PROMPT, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OLD_TICKET_DAYS, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
+import { buildDailyBrief, DAILY_BRIEF_PROMPT, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OLD_TICKET_DAYS, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, readRoomNames, summariseFreeRooms, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
 import { PERIODS, ROUND4_TOOLS, runRound4Tool, ticketPeriod, type Span } from "../../../services/mcp/period-tools";
 import { isBlank, readDirectQuery, readSystemFilter, readTicketFilters, readWholeNumber } from "../../../services/mcp/ticket-filters";
 import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
@@ -117,6 +117,22 @@ export const TOOLS = [
     title: "Meetings today (quick answer)",
     description: "This person's meetings on a day and every meeting-room booking that day (times in Malaysia time). Default: today.",
     inputSchema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD. Default: today." } }, additionalProperties: false },
+    annotations: RO,
+  },
+  {
+    name: "free_rooms",
+    title: "Free meeting rooms (quick answer)",
+    description: "Which meeting rooms are free on a day, and when; or at one exact time. Follows opening hours, closed days and the gap a room keeps between bookings. Default: the rest of today.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        date: { type: "string", description: "YYYY-MM-DD. Default: today." },
+        from: { type: "string", description: "Start time as HH:MM, 24-hour, Malaysia time. Give it with to." },
+        to: { type: "string", description: "End time as HH:MM, 24-hour, Malaysia time." },
+        seats: { type: "number", description: "How many people must fit" },
+      },
+      additionalProperties: false,
+    },
     annotations: RO,
   },
   {
@@ -517,19 +533,32 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const day = askedDate || myToday();
       const range = myDayRange(day);
       const target = `meetings:${day}`;
-      const [mine, calendar] = await Promise.all([
+      const [mine, calendar, rooms] = await Promise.all([
         readValue(c, token, "/api/v1/meetings/mine", undefined),
         readValue(c, token, "/api/v1/meetings/calendar", { from: range.from, to: range.to }),
+        readValue(c, token, "/api/v1/meetings/rooms/free", { date: day }),
       ]);
       if (!mine.ok && !calendar.ok) return failed(mine, target);
       return ok(
         {
-          ...summariseMeetingsDay(mine.ok ? mine.value : null, calendar.ok ? calendar.value : null, day),
+          ...summariseMeetingsDay(mine.ok ? mine.value : null, calendar.ok ? calendar.value : null, day, readRoomNames(rooms.ok ? rooms.value : null)),
           ...(mine.ok ? {} : { myMeetingsUnavailable: mine.message }),
           ...(calendar.ok ? {} : { roomBookingsUnavailable: calendar.message }),
         },
         target,
       );
+    }
+    case "free_rooms": {
+      const date = String(args.date ?? "").trim() || myToday();
+      if (!isRealDate(date)) return refuseBuild("Give the date as YYYY-MM-DD, or leave it out for today.", name);
+      const [from, to] = [args.from, args.to].map((clock) => String(clock ?? "").trim().replace(/^(\d):/, "0$1:"));
+      const isClock = (clock: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(clock);
+      if ((from || to) && (!isClock(from) || !isClock(to) || to <= from)) return refuseBuild("Give from and to together as HH:MM, 24-hour, Malaysia time, with to after from (e.g. 14:00 and 15:00).", name);
+      const seats = readWholeNumber("seats", args.seats, 0, 500);
+      if (typeof seats !== "number") return refuseBuild(seats.error, name);
+      const target = `free_rooms:${date}${from ? `:${from}-${to}` : ""}`;
+      const reply = await readValue(c, token, "/api/v1/meetings/rooms/free", dropEmpty({ date, start: from && `${date}T${from}:00+08:00`, end: to && `${date}T${to}:00+08:00`, seats: seats || "" }));
+      return reply.ok ? ok(summariseFreeRooms(reply.value, { date, from, to, seats }), target) : failed(reply, target);
     }
     case "daily_brief": {
       const day = myToday();
