@@ -57,6 +57,7 @@ app.get("/", async (c) => {
         summary: row.summary,
         // Every value whole: a proposal with one too long to show was refused when it was proposed.
         card: Array.isArray(row.payload.card) ? row.payload.card : null,
+        warnings: Array.isArray(row.payload.warnings) ? row.payload.warnings : [],
         app: showName(appLabel(row.clientName, row.redirectUris)),
         proposedAt: row.proposedAt,
         waitingSince: row.waitingSince,

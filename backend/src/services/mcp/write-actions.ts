@@ -36,7 +36,7 @@ import {
   type Tier,
   type WriteSwitches,
 } from "./write-catalog.ts";
-import { markLines, readCardValue, readTyped, renderCardText, renderSentence, say, showValue, type CardRow, type Sentence } from "./card-text.ts";
+import { own, readCardValue, renderCardText, renderSentence, say, showValue, type CardRow, type Sentence } from "./card-text.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
 // A high-risk proposal waits this long for the person's Approve in the hub, then lapses and never runs.
@@ -437,7 +437,9 @@ const recordIds = (entry: CatalogEntry, params: Readonly<Record<string, string>>
     .filter(Boolean)
     .join("/");
 
-const nameTarget = (entry: CatalogEntry, ids: string, record: UnknownRecord | null): Sentence => (ids ? say`${entityLabel(entry)} ${ids}${recordName(record, ids)}` : [entityLabel(entry)]);
+// An id of plain characters reads as the hub's own word; any other is shown as typed.
+const showIds = (ids: string) => (/^[\w./-]+$/.test(ids) ? own(ids) : ids);
+const nameTarget = (entry: CatalogEntry, ids: string, record: UnknownRecord | null): Sentence => (ids ? say`${own(entityLabel(entry))} ${showIds(ids)}${recordName(record, ids)}` : say`${own(entityLabel(entry))}`);
 const nowMsOf = (deps: ActionDeps): number => deps.now?.() ?? Date.now();
 const storableTier = (entry: CatalogEntry): "high" | "normal" => (entry.tier === "high" ? "high" : "normal");
 
@@ -470,10 +472,10 @@ function seenFields(entry: CatalogEntry, record: UnknownRecord, body: UnknownRec
 const RECORD_NAME_FIELDS = ["code", "title", "name", "nickname", "vendor", "username", "invoiceNo", "body"];
 // What to call the record beside its id, skipping a name that only repeats the id the card already shows.
 const recordName = (record: UnknownRecord | null, label: string): Sentence => {
-  if (!record) return [];
+  if (!record) return say``;
   const key = RECORD_NAME_FIELDS.find((name) => typeof record[name] === "string" && record[name] && asText(record[name]) !== label);
   // A long name is left out rather than cut; the values below are always whole.
-  return key && asText(record[key]).length <= 200 ? say` ${readTyped(asText(record[key]))}` : [];
+  return key && asText(record[key]).length <= 200 ? say` ${asText(record[key])}` : say``;
 };
 
 // The child rows on file for an entry in CHILD_LISTS (invoice lines are a separate list in the billing read).
@@ -498,7 +500,7 @@ export type ProposeOutcome =
   | { ok: true; confirmationId: string; action: string; tier: Tier; target: string; summary: string; before: UnknownRecord | null; after: UnknownRecord | "deleted"; warnings: string[]; expiresInMinutes: number; approval: "chat" | "in_app" }
   | { ok: false; text: string; status: number; target: string };
 
-type ProposeExtras = { lines?: Sentence[]; warnings?: string[] };
+type ProposeExtras = { lines?: Sentence[]; warnings?: Sentence[] };
 
 // Generic, catalog-driven; writes NO business data (only the proposal row, which lapses after ACTION_TTL_MS).
 export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarget: unknown, changes: unknown, extras: ProposeExtras = {}): Promise<ProposeOutcome> {
@@ -533,7 +535,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   if (missingFields) return refuse(missingFields, 400, targetName);
   const reach = describeReach(entry, target.params, body, record);
   const targetWords = nameTarget(entry, recordIds(entry, target.params), record);
-  const rows: CardRow[] = reach.lines.map((line) => ({ note: [line] }));
+  const rows: CardRow[] = reach.lines.map((note) => ({ note }));
   let before: UnknownRecord | null = null;
   let after: UnknownRecord | "deleted";
   if (entry.kind === "delete") {
@@ -574,21 +576,21 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
         if (nowValue !== undefined && !shownFields.has(watched)) rows.push({ label: watched, now: readCardValue(nowValue) });
       }
     }
-    if (entry.kind === "action") rows.unshift({ note: say`${reach.verb.replace(/^./, (first) => first.toUpperCase())} ${targetWords}.` });
+    if (entry.kind === "action") rows.unshift({ note: say`${own(reach.verb.replace(/^./, (first) => first.toUpperCase()))} ${targetWords}.` });
   }
   const shownValues: [string, unknown][] = [...Object.entries(body), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
   for (const [key, fieldValue] of shownValues) {
     const tooBig = unshowable(key, fieldValue);
     if (tooBig) return refuse(`Not proposed: ${tooBig}`, 400, targetName);
   }
-  const warnings = [...(extras.warnings ?? []), ...reach.warnings].map(markLines);
-  if (entry.openWorld) warnings.push("This reaches a service outside the hub.");
+  const warnings: Sentence[] = [...(extras.warnings ?? []), ...reach.warnings];
+  if (entry.openWorld) warnings.push(say`This reaches a service outside the hub.`);
   if (entry.tier === "high") {
-    warnings.push(`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${APPROVAL_TTL_MS / 3_600_000} hours.`);
+    warnings.push(say`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${own(String(APPROVAL_TTL_MS / 3_600_000))} hours.`);
   }
   const card: CardRow[] = [
-    { note: say`${entry.summary} As ${readTyped(deps.userName)}.` },
-    { note: say`Action: ${entry.id} (${entry.tier} risk). Target: ${targetWords}.` },
+    { note: say`${own(entry.summary)} As ${deps.userName}.` },
+    { note: say`Action: ${own(entry.id)} (${own(entry.tier)} risk). Target: ${targetWords}.` },
     ...(extras.lines ?? []).map((note) => ({ note })),
     ...rows,
   ];
@@ -606,11 +608,11 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     kind: entry.id,
     tier: storableTier(entry),
     // before / after ride along whole, for the approval screen.
-    payload: { cardFormat: CARD_FORMAT, card, path, params: target.params, label: target.label, body, before, after, ...(seen ? { seen } : {}) },
+    payload: { cardFormat: CARD_FORMAT, card, warnings, path, params: target.params, label: target.label, body, before, after, ...(seen ? { seen } : {}) },
     summary,
     expiresAt: new Date(now + ACTION_TTL_MS).toISOString(),
   });
-  return { ok: true, confirmationId, action: entry.id, tier: entry.tier, target: targetName, summary, before, after, warnings, expiresInMinutes: ACTION_TTL_MS / 60_000, approval: entry.tier === "high" ? "in_app" : "chat" };
+  return { ok: true, confirmationId, action: entry.id, tier: entry.tier, target: targetName, summary, before, after, warnings: warnings.map(renderSentence), expiresInMinutes: ACTION_TTL_MS / 60_000, approval: entry.tier === "high" ? "in_app" : "chat" };
 }
 
 const SECRET_FIELD = /password|secret|token|api_?key/i;

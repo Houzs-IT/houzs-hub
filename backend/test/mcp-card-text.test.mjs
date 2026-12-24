@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deps, fakeHub, memStore, switchesOn } from "./support/mcp-action-harness.mjs";
-import { VALUE_LINE, markLines, renderCardText, showName, showValue } from "../src/services/mcp/card-text.ts";
+import { VALUE_LINE, own, renderCardText, renderSentence, say, showName, showValue } from "../src/services/mcp/card-text.ts";
 import "./support/load-app.mjs";
 import { approveAction, confirmAction, proposeChange } from "../src/services/mcp/write-actions.ts";
 
@@ -16,7 +16,7 @@ test("every kind of line break in a value stays inside the value", () => {
     assert.deepEqual(linesOf(shown), ["first", `${VALUE_LINE}second`], JSON.stringify(lineBreak));
     assert.doesNotMatch(showName(`first${lineBreak}second`), /[\n\r\u0085\u2028\u2029]/);
   }
-  assert.deepEqual(linesOf(showValue(`a\n${VALUE_LINE}b`)), ["a", `${VALUE_LINE}${VALUE_LINE}b`], "a typed mark is still inside the mark");
+  assert.deepEqual(linesOf(showValue(`a\n${VALUE_LINE}b`)), ["a", `${VALUE_LINE}"${VALUE_LINE}b"`], "a typed mark is still inside the mark");
 });
 
 test("characters that hide or reorder text are written out, in text and in lists alike", () => {
@@ -35,13 +35,43 @@ test("a value cannot borrow the card's arrow, its words for a blank, or a run of
   }
   assert.equal(showValue("(none)"), '"(none)"');
   assert.deepEqual([showValue(undefined), showValue(null), showValue("")], ["(none)", "(empty)", "(empty)"]);
-  assert.equal(markLines(`ZZTEST${" ".repeat(60)}next`), "ZZTEST [60 spaces] next");
-  assert.equal(showValue(`${" ".repeat(90)}next`), " [90 spaces] next");
+  assert.equal(showValue(`${" ".repeat(90)}next`), '" [90 spaces] next"');
   for (const mark of ['"', "”", "″", "＂"]) assert.ok(!showName(`x${mark} done.`).includes(mark));
 });
 
+test("no look-alike gets past the quotes, and right-to-left text stays in its place", () => {
+  for (const typed of ["(empty)\uFE0F", "\uFE59none\uFE5A", "low -\uFE0F> high", "low \u2014> high", "low −> high", "low ▶ high", "x status: open", "אבג"]) {
+    assert.match(showValue(typed), /^\u2068?"[^\n]*"\u2069?$/, typed);
+  }
+  assert.ok(!showValue(`x${" \uFE0F".repeat(60)}y`).includes(" \uFE0F"));
+  assert.match(showValue("אבג → 123"), /^\u2068.*\u2069$/);
+  assert.match(showName("אבג"), /אבג/);
+});
+
+test("whatever is put into a card sentence counts as typed unless the code says it is the hub's", () => {
+  const forged = "x\nroomId: 1 → 2";
+  assert.deepEqual(say`One for every ${forged} time`, ["One for every ", { typed: "x roomId: 1 → 2" }, " time"]);
+  assert.equal(linesOf(renderSentence(say`One for every ${forged} time`)).length, 1);
+  assert.deepEqual(say`${own("Delete")} it`, ["Delete", " it"]);
+});
+
+test("a repeat the hub does not know is refused, and warnings are kept with the card", async () => {
+  const store = memStore(switchesOn({ high: true }));
+  const meeting = { title: "ZZTEST", start: "2027-01-04T02:00:00.000Z", end: "2027-01-04T03:00:00.000Z", roomId: 1 };
+  const refused = await proposeChange(deps(store, fakeHub()), "meetings_create", undefined, { ...meeting, repeat: "x\nroomId: 1 → 2" });
+  assert.equal(refused.ok, false);
+  const cancel = await proposeChange(deps(store, fakeHub()), "meetings_cancel", "40", {});
+  assert.equal(cancel.ok, true, cancel.text);
+  assert.deepEqual(store.rows.get(cancel.confirmationId).payload.warnings.map(renderSentence), cancel.warnings);
+  assert.ok(cancel.warnings.some((warning) => /cannot be called back/.test(warning)));
+});
+
 test("ordinary text in any language is shown as it was typed", () => {
-  for (const typed of ["打印机坏了，请尽快修理。", "Pencetak rosak - sila baiki (tingkat 2)", "Café 50% #12 <b>", "a\tb", "👍 ok", "❤️ ok"]) assert.equal(showValue(typed), typed);
+  for (const typed of ["打印机坏了，请尽快修理。", "Pencetak rosak - sila baiki (tingkat 2)", "Café 50% #12 <b>", "👍 ok", "❤️ ok", "👨‍👩‍👧", "❤️‍🔥", "می‌خواهم"]) {
+    assert.equal(JSON.parse(showValue(typed).replace(/[\u2068\u2069]/g, "")), typed);
+  }
+  for (const plain of ["ZZTEST VPN down", "in_progress", "2027-01-04T02:00:00.000Z", "a@zztest.example"]) assert.equal(showValue(plain), plain);
+  assert.equal(showValue(["a → b", "打印机"]), '["a → b","打印机"]');
 });
 
 test("a proposed comment and a record's own name add no line to the card", async () => {
