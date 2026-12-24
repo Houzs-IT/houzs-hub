@@ -10,7 +10,7 @@ import { Hono } from "hono";
 import { sign } from "hono/jwt";
 import EmbeddedPostgres from "embedded-postgres";
 import postgres from "postgres";
-import { GROUP_SYSTEMS, movedRefusal, systemByKey } from "../src/services/mcp/group-report.ts";
+import { GROUP_SYSTEMS, movedRefusal, OFF_NOTE, systemByKey } from "../src/services/mcp/group-report.ts";
 import { seal } from "../src/services/mcp/group-crypto.ts";
 import { MCP_INNER_HEADER, mcpInnerSecret } from "../src/services/mcp/inner.ts";
 
@@ -48,7 +48,9 @@ describe("group report after the HR system moved", () => {
   let asked;
   const realFetch = globalThis.fetch;
 
+  // HR is left out of the report for now; these keep the connection code working for the day it is let in.
   before(async () => {
+    systemByKey("hris").isOff = false;
     const { default: groupReport } = await import("../src/routes/mcp/group-report.ts");
     databaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "zztest-group-report-"));
     const port = 55000 + Math.floor(Math.random() * 4000);
@@ -80,6 +82,7 @@ describe("group report after the HR system moved", () => {
   });
 
   after(async () => {
+    systemByKey("hris").isOff = true;
     globalThis.fetch = realFetch;
     await sql?.end();
     await database?.stop();
@@ -159,6 +162,42 @@ describe("group report after the HR system moved", () => {
       mock.timers.reset();
     }
     assert.deepEqual([...new Set(asked)], [HOOKKA]);
+  });
+
+  describe("while HR is left out", () => {
+    before(() => { systemByKey("hris").isOff = true; });
+    after(() => { systemByKey("hris").isOff = false; });
+
+    test("the page shows HR as not connected, with no error and no way to connect", async () => {
+      await connect("hris", OLD_HR);
+      const hr = (await send("")).systems.find((system) => system.key === "hris");
+      assert.deepEqual([hr.connected, hr.lastError, hr.offNote], [false, null, OFF_NOTE]);
+      const reply = await app.request("/report/connect/hris", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: "{}" }, env);
+      assert.equal(reply.status, 409);
+      assert.deepEqual(asked, []);
+    });
+
+    test("a built report and the monthly one leave HR out: no error, no zero, one plain line", async () => {
+      const saved = [];
+      env.FILES.put = async (_key, html) => { saved.push(html); };
+      await connect("hris", NEW_HR);
+      await connect("hookka", HOOKKA);
+      const built = await send("/build", { month: "2026-11" });
+      assert.deepEqual(built.systems.map((system) => system.key), ["hookka", "houzs", "conts"]);
+      mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-01-01T02:00:00Z") });
+      try {
+        const reply = await app.request("/report/tick", { method: "POST", headers: { [MCP_INNER_HEADER]: mcpInnerSecret() } }, env, { waitUntil: () => {}, passThroughOnException: () => {} });
+        assert.equal((await reply.json()).ok, true);
+      } finally {
+        mock.timers.reset();
+      }
+      assert.ok(asked.length && asked.every((address) => address.startsWith(new URL(HOOKKA).origin)), "HR was not asked");
+      assert.equal(saved.length, 2);
+      for (const html of saved) {
+        assert.match(html, /Not connected, so not in this report: HRIS\./);
+        assert.doesNotMatch(html, /People \(HRIS|HRIS did not answer|HRIS is not connected/);
+      }
+    });
   });
 
   test("another path at the same address is still the same system", () => {
