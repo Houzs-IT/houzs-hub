@@ -109,6 +109,7 @@ The AI app shows these as suggested questions (`prompts/list`). A prompt only sh
 | Which tickets are overdue or urgent? Which are mine? | `tickets_overdue`, `tickets_today`, `open_tickets {olderThanDays}`, `my_tickets` |
 | What meetings or room bookings are there today? | `meetings_today` |
 | Which meeting room is free? | `free_rooms` |
+| Book a room with people, by their names | `propose_meeting_booking {title, start, end, room, attendees}`: a name that fits several is asked back |
 | Has my request been approved? | `my_ai_approvals` |
 | What did our systems cost last month? | `billing_summary {month: "last_month"}` |
 | What do I need to look at today? | `daily_brief` |

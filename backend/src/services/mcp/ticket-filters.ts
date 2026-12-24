@@ -90,7 +90,13 @@ function hasWordsInOrder(name: string, typed: string): boolean {
   return typedWords.length > 0 && nameWords.some((_word, start) => typedWords.every((word, offset) => nameWords[start + offset] === word));
 }
 
-// Whole words only: "Ali" is never Khalid. A match inside a word is offered back as a question.
+// Whole words only: "Ali" is never Khalid. The exact name wins over a longer one holding it.
+export function matchesByName(records: UnknownRecord[], typed: string): UnknownRecord[] {
+  const exact = records.filter((record) => asText(record.name).toLowerCase() === typed.toLowerCase());
+  return exact.length ? exact : records.filter((record) => hasWordsInOrder(asText(record.name), typed));
+}
+
+// A match inside a word is offered back as a question.
 export function resolvePerson(raw: unknown, people: UnknownRecord[], meId: number): PersonMatch | Refused {
   const typed = asText(raw).replace(/\s+/g, " ").trim();
   const lowered = typed.toLowerCase();
@@ -103,8 +109,7 @@ export function resolvePerson(raw: unknown, people: UnknownRecord[], meId: numbe
     const person = people.find((candidate) => Number(candidate.id) === Number(typed));
     return person ? { id: Number(person.id), name: asText(person.name) } : { error: `No active hub user with id ${typed}.` };
   }
-  const exact = people.filter((person) => asText(person.name).toLowerCase() === lowered);
-  const matches = exact.length ? exact : people.filter((person) => hasWordsInOrder(asText(person.name), typed));
+  const matches = matchesByName(people, typed);
   if (matches.length === 1) return { id: Number(matches[0].id), name: asText(matches[0].name) };
   if (matches.length > 1) return { error: `${quoteShort(typed)} matches ${matches.length} people: ${listPeople(matches)}. Ask which one, then give the id.` };
   const near = lowered ? people.filter((person) => asText(person.name).toLowerCase().includes(lowered)) : [];
