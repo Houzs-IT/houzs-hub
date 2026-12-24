@@ -89,6 +89,7 @@ function fakeHub(perms = ["it"]) {
     meetings: new Map([
       [40, { id: 40, title: "ZZTEST standup", organizer: "7", company: "Houzs IT", status: "scheduled", start: "2026-11-28T02:00:00.000Z", end: "2026-11-28T03:00:00.000Z", roomId: 1, video: { type: "meet", url: "https://meet.example/zztest" }, notes: "ZZTEST notes", attendees: [] }],
       [41, { id: 41, title: "ZZTEST other team", organizer: "9", company: "Houzs IT", status: "scheduled", start: "2026-11-28T04:00:00.000Z", end: "2026-11-28T05:00:00.000Z", roomId: 2 }],
+      [42, { id: 42, title: "ZZTEST weekly", organizer: "7", company: "Houzs IT", status: "scheduled", start: "2026-11-28T08:00:00.000Z", end: "2026-11-28T09:00:00.000Z", roomId: 1, seriesId: "zztest-series", attendees: [] }],
       [50, { id: 50, title: "ZZTEST other company", organizer: "99", company: "ZZTEST Other Sdn Bhd", status: "scheduled", start: "2026-11-28T06:00:00.000Z", end: "2026-11-28T07:00:00.000Z", roomId: 3 }],
     ]),
     rooms: new Map([
@@ -198,6 +199,10 @@ function fakeHub(perms = ["it"]) {
         closures: (Array.isArray(req.body.closures) ? req.body.closures : []).map((closure, index) => ({ id: index + 1, from: closure.from, to: closure.to, reason: String(closure.reason ?? "") })),
       });
       return { status: 200, body: { ok: true, futureBookings: 0 } };
+    }
+    if (req.path === "/api/v1/dev/notifications/read" || req.path === "/api/v1/meetings/notifications/read") {
+      hub.writes.push(req);
+      return { status: 200, body: { ok: true } };
     }
     const invoicePatch = req.method === "PATCH" && req.path.match(/^\/api\/v1\/dev\/billing\/invoices\/(\d+)$/);
     if (invoicePatch) {

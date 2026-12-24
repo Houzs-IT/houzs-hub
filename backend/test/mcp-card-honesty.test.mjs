@@ -217,3 +217,115 @@ test("rooms_update: closures kept for the person show no change on the card", as
   assert.equal(outcome.ok, true, JSON.stringify(outcome));
   assert.deepEqual(hub.rooms.get(1).closures, [{ id: 1, from: "2026-12-25", to: "2026-12-25", reason: "ZZTEST holiday" }]);
 });
+
+test("meetings_start_end: the card says start or end in words, and that ending cannot be undone", async () => {
+  const hub = fakeHub(["it", "meeting_rooms"]);
+  const ending = await proposeChange(deps(memStore(), hub), "meetings_start_end", { id: "40", act: "end" }, {});
+  assert.equal(ending.ok, true, JSON.stringify(ending));
+  assert.match(ending.summary, /^End meeting 40 "ZZTEST standup"\.$/m, ending.summary);
+  assert.ok(!/40\/end/.test(ending.summary), "the act is not part of the meeting's name");
+  assert.ok(ending.warnings.some((warning) => /cannot be started again/.test(warning)), JSON.stringify(ending.warnings));
+  assert.ok(ending.warnings.some((warning) => /first five minutes/.test(warning)), "the room is not freed for a meeting ended in its first five minutes");
+  const starting = await proposeChange(deps(memStore(), hub), "meetings_start_end", { id: "40", act: "start" }, {});
+  assert.equal(starting.ok, true, JSON.stringify(starting));
+  assert.match(starting.summary, /^Start meeting /m, starting.summary);
+  assert.ok(!starting.warnings.some((warning) => /cannot be started again/.test(warning)), JSON.stringify(starting.warnings));
+});
+
+test("meetings_update: the following scope says it reaches the later meetings in the series", async () => {
+  const hub = fakeHub(["it", "meeting_rooms"]);
+  const series = await proposeChange(deps(memStore(), hub), "meetings_update", "42", { scope: "following", notes: "ZZTEST moved" });
+  assert.equal(series.ok, true, JSON.stringify(series));
+  assert.match(series.summary, /every later meeting in its series/, series.summary);
+  const single = await proposeChange(deps(memStore(), hub), "meetings_update", "40", { scope: "following", notes: "ZZTEST moved" });
+  assert.equal(single.ok, true, JSON.stringify(single));
+  assert.match(single.summary, /not part of a repeating series/, single.summary);
+});
+
+test("notifications_read: the card says all of them when no id is given", async () => {
+  const hub = fakeHub(["it", "notifications"]);
+  const all = await proposeChange(deps(memStore(), hub), "notifications_read", "me", {});
+  assert.equal(all.ok, true, JSON.stringify(all));
+  assert.match(all.summary, /Every unread notification of mine, not one\./, all.summary);
+  const one = await proposeChange(deps(memStore(), hub), "notifications_read", "me", { id: 12 });
+  assert.equal(one.ok, true, JSON.stringify(one));
+  assert.ok(!/Every unread notification/.test(one.summary), one.summary);
+});
+
+test("meetings_notifications_read: the card says every meeting notification, not one", async () => {
+  const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "meeting_rooms"])), "meetings_notifications_read", "me", {});
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  assert.match(proposal.summary, /Every unread meeting notification of mine, not one\./, proposal.summary);
+});
+
+test("health_check_now: calling every system from outside is warned about as leaving the hub", async () => {
+  const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "health_edit"])), "health_check_now", "all", {});
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  assert.ok(proposal.warnings.some((warning) => /outside the hub/.test(warning)), JSON.stringify(proposal.warnings));
+});
+
+test("an email is never promised for a change that sends none, and never promised back", async () => {
+  // save-meeting.ts mails the people staying only when the time, the room or the video link moved: a notes-only
+  // change emails nobody, so the card states the route's own rule instead of promising an email either way.
+  const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "meeting_rooms"])), "meetings_update", "40", { notes: "ZZTEST new notes" });
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  assert.ok(proposal.warnings.some((warning) => /if this changes the time, the room or the video link/.test(warning)), JSON.stringify(proposal.warnings));
+  assert.ok(!proposal.warnings.some((warning) => /^The people in the meeting are emailed/.test(warning)), JSON.stringify(proposal.warnings));
+  assert.ok(proposal.warnings.some((warning) => /cannot be called back/.test(warning)), JSON.stringify(proposal.warnings));
+  // A health check reaches outside the hub but emails nobody, so it is never warned about as if it did.
+  const check = await proposeChange(deps(memStore(), fakeHub(["it", "health_edit"])), "health_check_now", "all", {});
+  assert.equal(check.ok, true, JSON.stringify(check));
+  assert.ok(!check.warnings.some((warning) => /email|invite/.test(warning)), JSON.stringify(check.warnings));
+});
+
+test("a route with no target of its own does not repeat its module as if it were one", async () => {
+  const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "notifications"])), "notifications_read", "me", {});
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  assert.ok(!/notification notifications/.test(proposal.summary), proposal.summary);
+  assert.match(proposal.summary, /Target: notification\./, proposal.summary);
+});
+
+test("meetings_create: a repeating booking says it makes one meeting per occurrence", async () => {
+  const body = { title: "ZZTEST weekly sync", start: "2027-01-04T02:00:00.000Z", end: "2027-01-04T03:00:00.000Z", roomId: 1, repeat: "weekly", repeatUntil: "2027-06-30" };
+  const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "meeting_rooms"])), "meetings_create", "new", body);
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  assert.match(proposal.summary, /One meeting for every weekly occurrence up to 2027-06-30, not one meeting/, proposal.summary);
+});
+
+// Driven off the catalogue, so a new action that carries one of these fields cannot stay silent about its reach.
+test("ratchet: every action whose body widens its reach says so on the card", async () => {
+  const quiet = [];
+  const widening = { scope: "following", repeat: "weekly" };
+  for (const entry of WRITE_CATALOG) {
+    if (entry.tier === "excluded" || !entry.body) continue;
+    for (const [field, widenTo] of Object.entries(widening)) {
+      if (!(field in entry.body)) continue;
+      const names = paramNames(entry.path);
+      if (names.some((name) => name !== "id")) continue;
+      const target = names.length ? "42" : "new";
+      const changes = { ...(field === "repeat" ? { title: "ZZTEST", start: "2027-01-04T02:00:00.000Z", end: "2027-01-04T03:00:00.000Z", repeatUntil: "2027-06-30" } : {}), [field]: widenTo };
+      const proposal = await proposeChange(deps(memStore(switchesOn({ high: true })), fakeHub(["it", "notifications", "meeting_rooms"])), entry.id, target, changes);
+      if (proposal.ok && !/(every later meeting|One meeting for every)/.test(proposal.summary)) quiet.push(`${entry.id}.${field}`);
+    }
+  }
+  assert.deepEqual(quiet, [], "these reach more rows than the card names");
+});
+
+test("ratchet: an action that marks everything read says so on the card", async () => {
+  const quiet = [];
+  for (const [actionId, perms] of [["notifications_read", ["it", "notifications"]], ["meetings_notifications_read", ["it", "meeting_rooms"]]]) {
+    const proposal = await proposeChange(deps(memStore(), fakeHub(perms)), actionId, "me", {});
+    if (proposal.ok && !/Every unread/.test(proposal.summary)) quiet.push(actionId);
+  }
+  assert.deepEqual(quiet, [], "these mark every notification read and the card names one");
+});
+
+test("what the hub answers after the write names the record the same way the card did", async () => {
+  const store = memStore();
+  const hub = fakeHub(["it", "notifications"]);
+  const proposal = await proposeChange(deps(store, hub), "notifications_read", "me", {});
+  assert.equal(proposal.ok, true, JSON.stringify(proposal));
+  const outcome = await confirmAction(deps(store, hub), proposal.confirmationId);
+  assert.equal(outcome.ok, true, JSON.stringify(outcome));
+  assert.ok(!/notification notifications/.test(outcome.text), outcome.text);
+});

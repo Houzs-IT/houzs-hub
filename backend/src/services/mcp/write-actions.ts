@@ -24,6 +24,7 @@ import {
   keepChildren,
   missingWholeRecordFields,
   readFieldAt,
+  describeReach,
   CHILD_LISTS,
   neverDeleteRefusal,
   NEVER_DELETE_REASON,
@@ -430,6 +431,17 @@ function parseTarget(entry: CatalogEntry, raw: unknown): Target | { error: strin
 }
 
 const entityLabel = (entry: CatalogEntry): string => entry.entity.replace(/_/g, " ");
+
+// The ids that find the record, as the card says them: a path with none has nothing to name, and a path part
+// that picks what to do (start or end) is no part of the record's name.
+const recordIds = (entry: CatalogEntry, params: Readonly<Record<string, string>>): string =>
+  paramNames(entry.path)
+    .filter((name) => !entry.params || !(name in entry.params))
+    .map((name) => params[name])
+    .filter(Boolean)
+    .join("/");
+
+const nameTarget = (entry: CatalogEntry, ids: string, record: UnknownRecord | null): string => `${entityLabel(entry)}${ids ? ` ${ids}${recordName(record, ids)}` : ""}`;
 const nowMsOf = (deps: ActionDeps): number => deps.now?.() ?? Date.now();
 const storableTier = (entry: CatalogEntry): "high" | "normal" => (entry.tier === "high" ? "high" : "normal");
 
@@ -521,14 +533,16 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   const body = kept.body;
   const missingFields = missingWholeRecordFields(entry, body, record);
   if (missingFields) return refuse(missingFields, 400, targetName);
-  const lines: string[] = [];
+  const reach = describeReach(entry, target.params, body, record);
+  const targetWords = nameTarget(entry, recordIds(entry, target.params), record);
+  const lines: string[] = [...reach.lines];
   let before: UnknownRecord | null = null;
   let after: UnknownRecord | "deleted";
   if (entry.kind === "delete") {
     // What is deleted is the whole record; a field too long to show is named with its length (it is not a value being set).
     before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, previousValue]) => [key, unshowable(key, previousValue) ? `(${display(previousValue).length} characters, deleted with the record)` : previousValue])) : null;
     after = "deleted";
-    lines.push(`Delete ${entityLabel(entry)} ${target.label}${recordName(record, target.label)}: it will be gone for good.`);
+    lines.push(`Delete ${targetWords}: it will be gone for good.`);
   } else if (entry.kind === "create") {
     after = body;
     // A new row can still move a field of the record it hangs on (a comment that resolves its ticket): that field's real before is shown.
@@ -554,7 +568,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
       after[key] = fieldValue;
       lines.push(`${key}: ${record ? display(previousValue) : "(not readable before)"} → ${display(fieldValue)}`);
     }
-    if (entry.kind === "update" && Object.keys(body).length && !lines.length) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
+    if (entry.kind === "update" && Object.keys(body).length && !shownFields.size) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
     // An action's new values come from the route's own rule, so the card names the record as it stands for the person to judge it against.
     if (entry.kind === "action" && record) {
       for (const watched of entry.read?.watch ?? []) {
@@ -562,21 +576,21 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
         if (nowValue !== undefined && !shownFields.has(watched)) lines.push(`${watched} (now): ${display(nowValue)}`);
       }
     }
-    if (entry.kind === "action") lines.unshift(`${(entry.verb ?? entry.id).replace(/^./, (first) => first.toUpperCase())} ${entityLabel(entry)} ${target.label}${recordName(record, target.label)}.`);
+    if (entry.kind === "action") lines.unshift(`${reach.verb.replace(/^./, (first) => first.toUpperCase())} ${targetWords}.`);
   }
   const shownValues: [string, unknown][] = [...Object.entries(body), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
   for (const [key, fieldValue] of shownValues) {
     const tooBig = unshowable(key, fieldValue);
     if (tooBig) return refuse(`Not proposed: ${tooBig}`, 400, targetName);
   }
-  const warnings = [...(extras.warnings ?? [])];
-  if (entry.openWorld) warnings.push("This sends something outside the hub (email or another service).");
+  const warnings = [...(extras.warnings ?? []), ...reach.warnings];
+  if (entry.openWorld) warnings.push("This reaches a service outside the hub.");
   if (entry.tier === "high") {
     warnings.push(`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${APPROVAL_TTL_MS / 3_600_000} hours.`);
   }
   const summary = [
     `${entry.summary} As ${deps.userName}.`,
-    `Action: ${entry.id} (${entry.tier} risk). Target: ${entityLabel(entry)} ${target.label}${recordName(record, target.label)}.`,
+    `Action: ${entry.id} (${entry.tier} risk). Target: ${targetWords}.`,
     ...(extras.lines ?? []),
     ...lines,
   ].join("\n");
@@ -614,14 +628,15 @@ export function redactDeep(node: unknown, depth = 0): unknown {
 
 export const redactedReply = (body: unknown): UnknownRecord => asRecord(redactDeep(asRecord(body)));
 
-function describeWrite(entry: CatalogEntry, label: string, reply: Reply): { ok: boolean; text: string } {
+function describeWrite(entry: CatalogEntry, entryParams: Readonly<Record<string, string>>, reply: Reply): { ok: boolean; text: string } {
+  const ids = recordIds(entry, entryParams);
   if (reply.status >= 200 && reply.status < 300) {
     const created = asRecord(reply.body);
     const createdName = asText(created.code ?? created.id ?? asRecord(created[entry.entity]).id);
-    return { ok: true, text: `Done: ${entry.id} on ${entityLabel(entry)} ${entry.kind === "create" && createdName ? createdName : label}.` };
+    return { ok: true, text: `Done: ${entry.id} on ${nameTarget(entry, entry.kind === "create" && createdName ? createdName : ids, null)}.` };
   }
   if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the hub refused: ${readErrorText(reply.body, reply.status)}` };
-  if (reply.status === 404) return { ok: false, text: `Not done - ${entityLabel(entry)} ${label} was not found.` };
+  if (reply.status === 404) return { ok: false, text: `Not done - ${nameTarget(entry, ids, null)} was not found.` };
   return { ok: false, text: `Not done - the hub answered: ${readErrorText(reply.body, reply.status)}` };
 }
 
@@ -742,7 +757,7 @@ async function runClaimed(deps: ActionDeps, confirmationId: string, entry: Catal
   } catch (error) {
     writeReply = { status: 502, body: { error: error instanceof Error ? error.message : String(error) } };
   }
-  const written = describeWrite(entry, label, writeReply);
+  const written = describeWrite(entry, params, writeReply);
   if (!written.ok) {
     await deps.store.finish(confirmationId, writeReply.status, written.text);
     return { ok: false, text: written.text, status: writeReply.status, target };

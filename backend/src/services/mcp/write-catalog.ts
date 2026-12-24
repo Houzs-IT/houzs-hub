@@ -61,7 +61,7 @@ const COMMENT_READ: ReadSpec = { path: "/api/v1/dev/tickets/:code", key: "events
 // A comment is a new row on the ticket, so only the status it may move is a field of the ticket it is read from.
 const COMMENT_ADD_READ: ReadSpec = { ...TICKET_READ, watch: [], notOnRecord: ["body", "visibility"] };
 // routes/sys/meetings/meetings-shared.ts publicMeeting(): the video sits under video.type / video.url.
-const MEETING_KEYS = ["id", "title", "start", "end", "roomId", "organizer", "attendees", "notes", "video.type", "video.url", "reminders", "status"] as const;
+const MEETING_KEYS = ["id", "title", "start", "end", "roomId", "organizer", "attendees", "notes", "video.type", "video.url", "reminders", "status", "seriesId"] as const;
 const MEETING_READ: ReadSpec = { path: "/api/v1/meetings/meetings/:id", key: "meeting", watch: ["status", "start", "end", "roomId"], recordKeys: MEETING_KEYS, notOnRecord: ["scope"] };
 const listRead = (path: string, key: string, recordKeys: readonly string[], param = "id", field = "id"): ReadSpec => ({ path, key, listBy: { field, param }, recordKeys });
 // Each list below is the GET route's own projection: a drizzle select answers with the schema's property names.
@@ -231,7 +231,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("roles_delete", "DELETE", "/api/v1/dev/admin/roles/:key", "roles", "Delete a role (not Admin or Developer).", NEVER_DELETE_REASON),
 
   // System health.
-  { id: "health_check_now", method: "POST", path: "/api/v1/dev/health/check-now", module: "health", tier: "normal", summary: "Run the health checks of every system now.", needs: HEALTH_EDIT, entity: "health_target", kind: "action", verb: "check now" },
+  { id: "health_check_now", method: "POST", path: "/api/v1/dev/health/check-now", module: "health", tier: "normal", summary: "Call every switched-on system from outside to check it now (and drop check results older than a week, as the hub's own check does every five minutes).", needs: HEALTH_EDIT, entity: "health_target", kind: "action", verb: "check now", openWorld: true },
   { id: "health_target_create", method: "POST", path: "/api/v1/dev/health/targets", module: "health", tier: "normal", summary: "Add a system for the hub to check.", needs: HEALTH_EDIT, entity: "health_target", kind: "create", body: HEALTH_TARGET_BODY },
   { id: "health_target_update", method: "PATCH", path: "/api/v1/dev/health/targets/:id", module: "health", tier: "normal", summary: "Change a checked system's name, URLs, order or on/off.", needs: HEALTH_EDIT, entity: "health_target", kind: "update", read: listRead("/api/v1/dev/health", "targets", HEALTH_TARGET_KEYS), body: HEALTH_TARGET_BODY },
   excluded("health_target_delete", "DELETE", "/api/v1/dev/health/targets/:id", "health", "Stop checking a system and drop its results.", NEVER_DELETE_REASON),
@@ -262,12 +262,12 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
     body: { name: text(200), inUse: bool, chargeId: integerField({ nullable: true }) } },
 
   // Meetings: the portal forwards /api/v1/meetings/* to the meetings code as the person; the route checks organiser and room rights.
-  { id: "meetings_create", method: "POST", path: "/api/v1/meetings/meetings", module: "meetings", tier: "normal", summary: "Book a meeting (room and / or video) as the organiser; attendees get an email invite.", needs: null, entity: "meeting", kind: "create", body: MEETING_BODY, openWorld: true },
-  { id: "meetings_update", method: "PATCH", path: "/api/v1/meetings/meetings/:id", module: "meetings", tier: "normal", summary: "Change a meeting I organise (time, room, people, notes); attendees get an email.", needs: null, entity: "meeting", kind: "update", read: MEETING_READ, openWorld: true,
+  { id: "meetings_create", method: "POST", path: "/api/v1/meetings/meetings", module: "meetings", tier: "normal", summary: "Book a meeting (room and / or video) as the organiser; anyone invited gets an email invite.", needs: null, entity: "meeting", kind: "create", body: MEETING_BODY, openWorld: true },
+  { id: "meetings_update", method: "PATCH", path: "/api/v1/meetings/meetings/:id", module: "meetings", tier: "normal", summary: "Change a meeting I organise (time, room, people, notes); the people in it are emailed when the time, the room or the video link moves.", needs: null, entity: "meeting", kind: "update", read: MEETING_READ, openWorld: true,
     body: MEETING_UPDATE_BODY },
-  { id: "meetings_cancel", method: "POST", path: "/api/v1/meetings/meetings/:id/cancel", module: "meetings", tier: "high", summary: "Cancel a meeting I organise (or it and the following ones); attendees get an email.", needs: null, entity: "meeting", kind: "action", verb: "cancel", read: MEETING_READ, openWorld: true,
+  { id: "meetings_cancel", method: "POST", path: "/api/v1/meetings/meetings/:id/cancel", module: "meetings", tier: "high", summary: "Cancel a meeting I organise (or it and the following ones); anyone else in it is emailed.", needs: null, entity: "meeting", kind: "action", verb: "cancel", read: MEETING_READ, openWorld: true,
     body: { scope: oneOf(["one", "following"]) } },
-  { id: "meetings_start_end", method: "POST", path: "/api/v1/meetings/meetings/:id/:act", module: "meetings", tier: "normal", summary: "Start a meeting I organise, or end it now (frees the room).", needs: null, entity: "meeting", kind: "action", read: MEETING_READ, params: { act: "start|end" } },
+  { id: "meetings_start_end", method: "POST", path: "/api/v1/meetings/meetings/:id/:act", module: "meetings", tier: "normal", summary: "Start a meeting I organise, or end it early (ending frees the room and cannot be undone).", needs: null, entity: "meeting", kind: "action", read: MEETING_READ, params: { act: "start|end" } },
   excluded("meetings_files", "POST", "/api/v1/meetings/meetings/:id/files", "meetings", "Attach files to a meeting.", "File upload: the AI connector reads files (get_meeting_file) but never uploads them; files are handled separately."),
   { id: "meetings_meet_link", method: "POST", path: "/api/v1/meetings/meet-link", module: "meetings", tier: "normal", summary: "Create a new Google Meet link to paste into a meeting.", needs: null, entity: "meeting", kind: "action", verb: "create a Meet link for", openWorld: true },
   { id: "meetings_notifications_read", method: "POST", path: "/api/v1/meetings/notifications/read", module: "meetings", tier: "normal", summary: "Mark all my meeting notifications as read.", needs: null, entity: "meeting_notification", kind: "action", verb: "mark read" },
@@ -414,6 +414,50 @@ export function neverDeleteRefusal(method: string, path: string, body?: unknown)
   const deleteFlag = deleteFlagIn(body);
   if (deleteFlag) return `Not done: ${NEVER_DELETE_REASON} (${deleteFlag} in the changes).`;
   return null;
+}
+
+// What an action really reaches, in plain words: the verb the card opens with, a line naming the rows it touches
+// beyond the one in the target, and what it cannot take back. One place, beside the routes each of these calls.
+// Each sentence states the rule the route itself follows, so it is true whatever the body turns out to carry.
+export function describeReach(
+  entry: CatalogEntry,
+  params: Readonly<Record<string, string>>,
+  body: Readonly<Record<string, unknown>>,
+  record: Readonly<Record<string, unknown>> | null,
+): { verb: string; lines: string[]; warnings: string[] } {
+  const lines: string[] = [];
+  const warnings: string[] = [];
+  let verb = entry.verb ?? entry.id;
+  // routes/sys/meetings/bookings.ts:128 starts it; the else branch ends it and bookings.ts:127 then refuses to start it again.
+  // The new end is max(start + 5 minutes, min(end, now)), so a meeting ended in its first five minutes keeps the room that long.
+  if (entry.id === "meetings_start_end") {
+    verb = params.act === "end" ? "end" : "start";
+    if (params.act === "end") warnings.push("Ending it closes the meeting and frees the room from now, except in its first five minutes, which the room keeps. It cannot be started again afterwards.");
+  }
+  // bookings.ts:91 and :115 take every later meeting in the series, and ignore the scope when the meeting is in none.
+  // save-meeting.ts:92 skips a later one whose room or people are busy by then.
+  if (entry.id === "meetings_update" || entry.id === "meetings_cancel") {
+    if (body.scope === "following") {
+      lines.push(
+        record?.seriesId
+          ? `This meeting and every later meeting in its series, not this one alone${entry.id === "meetings_update" ? " (a later one whose room or people are busy by then is left as it is)" : ""}.`
+          : "This meeting only: it is not part of a repeating series, so the route ignores the following scope.",
+      );
+    }
+  }
+  // bookings.ts:58 turns repeat and repeatUntil into one meeting per occurrence, and save-meeting.ts:33 skips the ones that clash.
+  if (entry.id === "meetings_create" && body.repeat && body.repeat !== "none") {
+    lines.push(`One meeting for every ${String(body.repeat)} occurrence up to ${String(body.repeatUntil ?? "the repeat end date")}, not one meeting (an occurrence whose room or people are busy is skipped).`);
+  }
+  // save-meeting.ts:141 mails people newly invited, and the rest only when the time, the room or the video link moved;
+  // cancel-meeting.ts mails the others. So the card states the rule, never a promise that an email will go out.
+  if (entry.id === "meetings_create") warnings.push("Anyone invited is emailed an invite. An invite that has gone out cannot be called back.");
+  if (entry.id === "meetings_update") warnings.push("Anyone newly invited is emailed, and so is everyone else if this changes the time, the room or the video link. An email that has gone out cannot be called back.");
+  if (entry.id === "meetings_cancel") warnings.push("Anyone else in the meeting is emailed the cancellation. An email that has gone out cannot be called back.");
+  // Both routes mark every unread notification of the person's read; neither takes one id.
+  if (entry.id === "notifications_read" && body.id === undefined) lines.push("Every unread notification of mine, not one.");
+  if (entry.id === "meetings_notifications_read") lines.push("Every unread meeting notification of mine, not one.");
+  return { verb, lines, warnings };
 }
 
 // Reads a record's field, walking a dotted path ("video.type") the way the GET route nests it.
