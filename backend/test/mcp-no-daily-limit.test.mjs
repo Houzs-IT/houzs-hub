@@ -92,6 +92,18 @@ describe("no daily limit, against a real database", () => {
     assert.equal((await store.claim(proposal.confirmationId, userId, { by: "connector", tokenId }, lateIso)).ok, false);
     assert.equal((await store.claim(proposal.confirmationId, userId + 1, { by: "connector", tokenId }, nowIso)).ok, false);
     assert.equal((await store.claim(proposal.confirmationId, userId, { by: "app" }, nowIso)).ok, false);
+    assert.equal((await store.claim(proposal.confirmationId, userId, { by: "connector", tokenId: "zztest-other-token" }, nowIso)).ok, false);
     assert.equal(hub.writes.length, 0);
+  });
+
+  test("the connector can never claim a high-risk proposal, waiting or not", async () => {
+    const hub = fakeHub(["it", "delete_tickets"]);
+    const { tokenId, userId, now } = deps(store, hub);
+    const nowIso = new Date(now()).toISOString();
+    const proposal = await proposeChange(deps(store, hub), "meetings_cancel", "40", {});
+    assert.equal((await store.claim(proposal.confirmationId, userId, { by: "connector", tokenId }, nowIso)).ok, false);
+    assert.equal((await confirmAction(deps(store, hub), proposal.confirmationId)).status, 202);
+    assert.equal((await store.claim(proposal.confirmationId, userId, { by: "connector", tokenId }, nowIso)).ok, false);
+    assert.equal((await store.claim(proposal.confirmationId, userId, { by: "app" }, nowIso)).ok, true);
   });
 });

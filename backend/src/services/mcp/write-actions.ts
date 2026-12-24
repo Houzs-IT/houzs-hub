@@ -113,7 +113,7 @@ const LIVE = "used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?";
 // One UPDATE is the whole claim: two confirms at once wait on the row, and the second finds it used.
 export function claimSql(mode: ClaimMode): string {
   const claimerFilter = mode.by === "connector" ? "token_id = ? AND tier = 'normal' AND first_confirmed_at IS NULL" : "tier = 'high' AND first_confirmed_at IS NOT NULL";
-  return `UPDATE mcp_pending_actions SET used_at = ? WHERE id = ? AND user_id = ? AND ${claimerFilter} AND ${LIVE} RETURNING kind, tier, payload_json, summary, first_confirmed_at`;
+  return `UPDATE mcp_pending_actions SET used_at = ? WHERE id = ? AND user_id = ? AND ${claimerFilter} AND ${LIVE} RETURNING ${CLAIM_COLUMNS.join(", ")}`;
 }
 
 const parsePayload = (raw: unknown): UnknownRecord => {
