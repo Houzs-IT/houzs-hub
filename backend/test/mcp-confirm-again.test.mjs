@@ -124,7 +124,12 @@ describe("a second yes, and an answer that never came", () => {
 
     const rejected = await proposeCancel();
     await hub.byHand("admin", "POST", `/api/v1/ai-connector/approvals/${rejected.id}/reject`, {});
-    assert.match((await hub.confirm("admin", rejected.id)).text, /was rejected in the hub. Nothing was changed/);
+    assert.match((await hub.confirm("admin", rejected.id)).text, /was cancelled or rejected before it was approved. Nothing was changed/);
+    await hub.sql`DELETE FROM meetings`;
+
+    const cancelled = await proposeCancel();
+    await hub.cancel("admin", cancelled.id);
+    assert.doesNotMatch((await hub.confirm("admin", cancelled.id)).text, /rejected in the hub/);
     await hub.sql`DELETE FROM meetings`;
 
     const lapsed = await proposeCancel();
@@ -138,6 +143,34 @@ describe("a second yes, and an answer that never came", () => {
     assert.match(reply.body.error, /It is not known whether this was saved/);
     const { body } = await hub.byHand("admin", "GET", "/api/v1/ai-connector/approvals");
     assert.equal(body.actions.find((action) => action.id === broken.id).state, "unknown");
+  });
+
+  test("an approval stopped before anything was sent is a plain failure, never an unknown one", async () => {
+    const meeting = await makeMeeting(hub.sql);
+    const id = await proposeId("admin", "meetings_cancel", String(meeting.id), {});
+    await hub.confirm("admin", id);
+    await hub.sql`ALTER TABLE meeting_attendees RENAME TO zztest_away`;
+    try {
+      assert.match((await hub.approve("admin", id)).body.error, /^Not done/);
+    } finally {
+      await hub.sql`ALTER TABLE zztest_away RENAME TO meeting_attendees`;
+    }
+    const { body } = await hub.byHand("admin", "GET", "/api/v1/ai-connector/approvals");
+    assert.equal(body.actions.find((action) => action.id === id).state, "failed");
+    assert.equal((await hub.sql`SELECT status FROM meetings WHERE id = ${meeting.id}`)[0].status, "scheduled");
+  });
+
+  test("a ticket refused for its type or priority leaves no file behind", async () => {
+    const send = (extra) => {
+      const form = new FormData();
+      for (const [key, value] of Object.entries({ ...NEW_TICKET, ...extra })) form.set(key, value);
+      form.append("files", new File(["zztest"], "zztest.txt", { type: "text/plain" }));
+      return hub.byHand("it", "POST", "/api/v1/dev/tickets", form);
+    };
+    for (const wrong of [{ type: "zztest" }, { priority: "zztest" }]) assert.equal((await send(wrong)).status, 400);
+    assert.deepEqual(hub.storedFiles, []);
+    assert.equal((await send({})).status, 201);
+    assert.equal(hub.storedFiles.length, 1);
   });
 
   test("somebody else, or another AI app, hears the same as for a confirmation that does not exist", async () => {
