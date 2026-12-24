@@ -11,6 +11,7 @@ import {
   effStatus,
   freeRooms,
   hasConflict,
+  hideClashTitles,
   loadRooms,
   mayChangeMeeting,
   maySeeMeeting,
@@ -40,7 +41,8 @@ export const isIsoDate = (value: unknown): value is string => typeof value === "
 export { isValidTime };
 export const msToIso = (epochMs: number) => new Date(epochMs).toISOString();
 
-// Also refreshes the person's directory row from the ERP's headers.
+// Adds the person to the directory when they are new. Once they are in it, only the ERP's own staff list (PUT /directory)
+// changes the address their mail goes to or brings back someone it switched off; a header on one call never does.
 export async function loadActorKey(c: RouteContext, db: DB): Promise<string> {
   const system = c.get("systemCode");
   const externalId = c.get("reporterId");
@@ -50,20 +52,22 @@ export async function loadActorKey(c: RouteContext, db: DB): Promise<string> {
   const key = personKey(system, externalId);
   await db.execute(sql`INSERT INTO meeting_people (system_code, external_id, person_key, name, email, company, department, active, synced_at)
     VALUES (${system}, ${externalId}, ${key}, ${name}, ${email}, ${readHeader(c, "X-Person-Company")}, ${readHeader(c, "X-Person-Department")}, true, now())
-    ON CONFLICT (system_code, external_id) DO UPDATE SET person_key = EXCLUDED.person_key, name = EXCLUDED.name, email = EXCLUDED.email,
+    ON CONFLICT (system_code, external_id) DO UPDATE SET person_key = EXCLUDED.person_key, name = EXCLUDED.name, email = COALESCE(NULLIF(meeting_people.email, ''), EXCLUDED.email),
       company = CASE WHEN EXCLUDED.company <> '' THEN EXCLUDED.company ELSE meeting_people.company END,
       department = CASE WHEN EXCLUDED.department <> '' THEN EXCLUDED.department ELSE meeting_people.department END,
-      active = true, synced_at = now()`);
+      synced_at = now()`);
   return key;
 }
 
 export type Person = { key: string; name: string; email: string | null; company: string; department: string };
+// Everyone can be invited by name, so names, companies and departments go to every signed-in person; an email address only
+// to its owner. Invitations are sent from the stored address, never from the page.
 // ponytail: bootstrap sends the whole directory; at a few thousand people add a search endpoint and load names on demand.
-export async function directory(db: DB): Promise<Person[]> {
+export async function directory(db: DB, actor: string): Promise<Person[]> {
   // One person can come from several systems; the newest row wins for their details.
   return rows<Person>(
     db,
-    sql`SELECT DISTINCT ON (person_key) person_key AS key, name, email, company, department
+    sql`SELECT DISTINCT ON (person_key) person_key AS key, name, CASE WHEN person_key = ${actor} THEN email END AS email, company, department
         FROM meeting_people WHERE active ORDER BY person_key, synced_at DESC`,
   );
 }
@@ -150,7 +154,7 @@ export function readDraft(body: Record<string, unknown>) {
   return { title, start, end, roomId, attendees, videoType, videoUrl, guestEmails, notes: String(body.notes ?? "").slice(0, 5000), reminders };
 }
 
-export async function conflictReply(c: RouteContext, db: DB, meetingDraft: Draft, now: number) {
+export async function conflictReply(c: RouteContext, db: DB, actor: string, meetingDraft: Draft, now: number) {
   const rooms = await loadRooms(db);
   const busy = await busyBetween(db, meetingDraft.start - DAY, meetingDraft.end + DAY, now);
   const conflict = conflictsIn(busy, rooms, meetingDraft, now);
@@ -159,7 +163,7 @@ export async function conflictReply(c: RouteContext, db: DB, meetingDraft: Draft
   return c.json(
     {
       error: "conflict",
-      conflict,
+      conflict: hideClashTitles(conflict, busy, actor),
       suggestTime: suggestedMs === null ? null : msToIso(suggestedMs),
       suggestRooms: freeRooms(busy, rooms, meetingDraft, now, meetingDraft.people.length).slice(0, 3).map((r) => ({ id: r.id, name: r.name, seats: r.seats, floor: r.floor, equipment: r.equipment })),
     },

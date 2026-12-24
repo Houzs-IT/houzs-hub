@@ -53,6 +53,7 @@ export type Meeting = {
   linkId: number | null;
   guest: Guest | null;
   guestEmails?: string[];
+  detailsHidden?: boolean;
   emails?: { kind: string; to: string[]; sentAt: string | null; attempts: number; error: string | null }[];
 };
 export type Bootstrap = { me: string; canManage: boolean; rooms: Room[]; people: Person[]; unread: number; meetConnected?: boolean };
@@ -349,8 +350,11 @@ export function readConflict(err: unknown): ConflictReply | null {
   }
 }
 
+// The hub sends this in place of the title of a meeting you are not in.
+const TAKEN_SLOT_TITLE = "Booked";
+
 export function busySentences(conflict: Conflict, people: Map<string, Person>): string[] {
-  return conflict.people.map((busyPerson) => `${personName(busyPerson.key, people)} is in ${busyPerson.meeting.title} from ${fmtTime(busyPerson.meeting.start)} to ${fmtTime(busyPerson.meeting.end)}.`);
+  return conflict.people.map((busyPerson) => `${personName(busyPerson.key, people)} is ${busyPerson.meeting.title === TAKEN_SLOT_TITLE ? "busy" : `in ${busyPerson.meeting.title}`} from ${fmtTime(busyPerson.meeting.start)} to ${fmtTime(busyPerson.meeting.end)}.`);
 }
 
 export const REMINDER_OPTIONS: [number, string][] = [

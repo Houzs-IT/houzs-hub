@@ -16,7 +16,7 @@ router.get("/bootstrap", async (c) => {
   const key = await loadActorKey(c, db);
   const [rooms, people, unread] = await Promise.all([
     loadRooms(db),
-    directory(db),
+    directory(db, key),
     rows<{ n: number }>(db, sql`SELECT count(*)::int AS n FROM meeting_notifications WHERE person_key = ${key} AND read_at IS NULL`),
   ]);
   return c.json({ me: key, canManage: canManage(c), rooms, people, unread: unread[0]?.n ?? 0, meetConnected: meetConfigured(c.env) });

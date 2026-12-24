@@ -62,7 +62,7 @@ router.post("/meetings", async (c) => {
   const seriesId = starts.length > 1 ? crypto.randomUUID() : null;
 
   // The first meeting must be clear; later ones in a series that clash are skipped and counted.
-  const blocked = await conflictReply(c, db, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now);
+  const blocked = await conflictReply(c, db, actor, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now);
   if (blocked) return blocked;
   const meet = await fillMeetLink(c.env, meetingDraft.videoType, meetingDraft.videoUrl);
   meetingDraft.videoUrl = meet.videoUrl;
@@ -70,7 +70,7 @@ router.post("/meetings", async (c) => {
   if (joinLinkError) return c.json({ error: joinLinkError }, 400);
 
   const created = await createMeetings(c.env, db, { draft: meetingDraft, actor, organizer, people, starts, seriesId, createdIn: c.get("systemCode"), now });
-  if (created.status === "clash") return (await conflictReply(c, db, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
+  if (created.status === "clash") return (await conflictReply(c, db, actor, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
   const createdMeetings = created.ids.length ? await withPeople(db, await rows<MeetingRow>(db, sql`SELECT ${MEETING_COLS} FROM meetings WHERE id IN ${created.ids}`)) : [];
   await auditMany(c, createdMeetings.map((createdMeeting) => ({ entity: "meeting", entityId: createdMeeting.id, action: "create", after: auditedMeeting(createdMeeting), note: seriesId ? `Series ${seriesId}` : null })), db);
   return c.json({ ok: true, ids: created.ids, created: created.ids.length, skipped: created.skipped, meetError: meet.meetError }, 201);
@@ -91,7 +91,7 @@ router.patch("/meetings/:id{[0-9]+}", async (c) => {
   const scope = body.scope === "following" && meeting.series_id ? "following" : "one";
   const people = [meeting.organizer, ...meetingDraft.attendees.filter((a) => a !== meeting.organizer)];
 
-  const blocked = await conflictReply(c, db, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now);
+  const blocked = await conflictReply(c, db, actor, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now);
   if (blocked) return blocked;
   const meet = await fillMeetLink(c.env, meetingDraft.videoType, meetingDraft.videoUrl);
   meetingDraft.videoUrl = meet.videoUrl;
@@ -101,7 +101,7 @@ router.patch("/meetings/:id{[0-9]+}", async (c) => {
   const targets = scope === "following" ? await loadSeriesFollowing(db, meeting) : [meeting];
 
   const updated = await updateMeeting(c.env, db, { meeting, targets, draft: meetingDraft, actor, scope, people, now });
-  if (updated.status === "clash") return (await conflictReply(c, db, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
+  if (updated.status === "clash") return (await conflictReply(c, db, actor, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
   await audit(c, { entity: "meeting", entityId: meeting.id, action: "update", before: auditedMeeting(meeting), after: auditedMeeting(await getMeeting(db, meeting.id)), note: scope === "following" ? `This and following: ${updated.changed} changed` : null }, db);
   return c.json({ ok: true, changed: updated.changed, skipped: updated.skipped, meetError: meet.meetError });
 });
