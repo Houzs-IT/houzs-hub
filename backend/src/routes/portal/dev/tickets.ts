@@ -29,6 +29,7 @@ import { cutSnippet, toWordPattern } from "../../../services/search-snippet";
 import { audit, auditMany, type AuditEntry } from "../../../services/audit";
 import type { DevApp } from "../../../types";
 import { countUnread } from "../notifications";
+import { WALK_IN_REPORTER_ID } from "../../../services/walk-in-reporter";
 
 const tickets = new Hono<DevApp>();
 
@@ -222,9 +223,6 @@ tickets.get("/tickets/reporters", async (c) => {
   const rows = await db.selectDistinct({ name: ticketsTable.reporterName }).from(ticketsTable).orderBy(asc(ticketsTable.reporterName));
   return c.json({ reporters: rows.map((r) => r.name) });
 });
-
-// The reporter's own app never lists these: sys routes match reporter_external_id, and this id belongs to no reporter.
-const WALK_IN_REPORTER_ID = "hub:walk-in";
 
 tickets.post("/tickets", async (c) => {
   const db = c.get("db");

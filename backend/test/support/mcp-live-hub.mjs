@@ -120,7 +120,7 @@ export async function startLiveHub() {
       request(target, { method, headers: { cookie: cookies[person], origin: ORIGIN, "sec-fetch-site": "same-origin", ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
     // The reporter's own app, which calls with its system's key. makeTicket's tickets belong to the reporter "zztest".
     asReporter: (method, target, body) =>
-      request(target, { method, headers: { authorization: `Bearer ${SYSTEM_KEY}`, "x-reporter-id": "zztest", "content-type": "application/json" }, body: JSON.stringify(body) }),
+      request(target, { method, headers: { authorization: `Bearer ${SYSTEM_KEY}`, "x-reporter-id": "zztest", "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
     approve: (person, id) => hub.byHand(person, "POST", `/api/v1/ai-connector/approvals/${id}/approve`, {}),
     async fingerprint() {
       const parts = BUSINESS_TABLES.map((table) => `SELECT '${table}' AS name, md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS sum FROM ${table} t`);

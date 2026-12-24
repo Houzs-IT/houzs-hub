@@ -20,7 +20,7 @@ const collapseSpaces = (value: unknown): string => asText(value).replace(/\s+/g,
 const labelOf = (code: string): string => (code.length <= 40 ? code : "?");
 const STATUS_ALIASES: Record<string, string> = { close: "closed", done: "resolved", resolve: "resolved", reopen: "open", "in progress": "in_progress", "on hold": "on_hold", waiting: "waiting_reporter", reject: "rejected" };
 
-type Built = { ok: true; actionId: string; target?: unknown; changes: UnknownRecord; lines?: string[]; warnings?: string[] } | { ok: false; text: string; status: number; target: string };
+type Built = { ok: true; actionId: string; target?: unknown; changes: UnknownRecord; lines?: string[] } | { ok: false; text: string; status: number; target: string };
 type Wrapper = { tool: string; actionId: string; title: string; description: string; properties: Record<string, unknown>; required?: string[]; build: (deps: ActionDeps, args: UnknownRecord) => Promise<Built> | Built };
 
 const refuseBuild = (text: string, target: string): Built => ({ ok: false, text, status: 400, target });
@@ -59,7 +59,7 @@ export const WRAPPERS: readonly Wrapper[] = [
       description: { type: "string", description: "What happened / what is needed" },
       priority: { type: "string", enum: [...TICKET_PRIORITIES], description: "Default medium" },
       type: { type: "string", enum: [...TICKET_TYPES], description: "Default bug" },
-      reporterName: { type: "string", description: "Who reported it. Default: the signed-in person" },
+      reporterName: { type: "string", description: "Who reported it (a name only: they do not see the ticket in their own system). Default: the signed-in person" },
     },
     required: ["system", "title"],
     async build(deps, args) {
@@ -97,7 +97,7 @@ export const WRAPPERS: readonly Wrapper[] = [
     tool: "propose_ticket_comment",
     actionId: "tickets_comment_add",
     title: "Prepare a ticket comment",
-    description: "Prepare a comment on a ticket as the signed-in person. Internal (IT only) by default; public means the reporter sees it.",
+    description: "Prepare a comment on a ticket as the signed-in person. Internal (IT only) by default; public is for the reporter (not seen on a ticket logged in the hub).",
     properties: {
       code: CODE_PROPERTY,
       body: { type: "string", description: "The comment text" },
@@ -112,14 +112,13 @@ export const WRAPPERS: readonly Wrapper[] = [
       if (!CODE_RE.test(code)) return refuseBuild(CODE_MESSAGE, target);
       if (!text) return refuseBuild("Give the comment text.", target);
       if (text.length > MAX_TEXT) return refuseBuild(`The comment is longer than ${MAX_TEXT} characters.`, target);
-      if (visibility !== "public" && visibility !== "internal") return refuseBuild("Visibility is internal (IT only, the default) or public (the reporter sees it).", target);
+      if (visibility !== "public" && visibility !== "internal") return refuseBuild("Visibility is internal (IT only, the default) or public (for the reporter).", target);
       return {
         ok: true,
         actionId: "tickets_comment_add",
         target: code,
         changes: { body: text, visibility },
-        lines: [`A ${visibility === "public" ? "PUBLIC (the reporter sees it)" : "internal (IT only)"} comment.`],
-        warnings: visibility === "public" ? ["Public: the reporter will see this comment in their system."] : [],
+        lines: [`A ${visibility === "public" ? "PUBLIC (for the reporter)" : "internal (IT only)"} comment.`],
       };
     },
   },
@@ -155,7 +154,7 @@ export const WRAPPERS: readonly Wrapper[] = [
         lines.push(`New assignee: ${resolved.name}.`);
       }
       if (status) changes.status = status;
-      return { ok: true, actionId: "tickets_update", target: code, changes, lines, warnings: status ? ["Status changes are public: the reporter sees them."] : [] };
+      return { ok: true, actionId: "tickets_update", target: code, changes, lines };
     },
   },
   {
@@ -293,7 +292,7 @@ export async function runWrapper(deps: ActionDeps, tool: string, args: UnknownRe
   if (!wrapper) return { ok: false, text: `Unknown tool: ${clip(tool, 60)}`, status: 400, target: tool };
   const built = await wrapper.build(deps, args);
   if (!built.ok) return built;
-  return proposeChange(deps, built.actionId, built.target, built.changes, { lines: built.lines, warnings: built.warnings });
+  return proposeChange(deps, built.actionId, built.target, built.changes, { lines: built.lines });
 }
 
 const ASK =

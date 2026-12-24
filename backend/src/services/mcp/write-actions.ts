@@ -36,6 +36,7 @@ import {
   type WriteSwitches,
 } from "./write-catalog.ts";
 import { describeClash, findValueProblem } from "./write-values.ts";
+import { WALK_IN_REPORTER_ID } from "../walk-in-reporter.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
 // A high-risk proposal waits this long for the person's Approve in the hub, then lapses and never runs.
@@ -447,6 +448,18 @@ function seenFields(entry: CatalogEntry, record: UnknownRecord, body: UnknownRec
   return Object.fromEntries([...fields].filter((key) => readFieldAt(record, key) !== undefined).map((key) => [key, readFieldAt(record, key)]));
 }
 
+// Only the reporter's own app shows them a ticket, and a ticket logged in the hub belongs to no reporter there.
+function warnAboutReporter(entry: CatalogEntry, body: UnknownRecord, record: UnknownRecord | null): string[] {
+  if (entry.id === "tickets_create") return ["The reporter cannot see this ticket or its replies in their own system. Tell them yourself."];
+  const isPublicReply = entry.id === "tickets_comment_add" && body.visibility === "public";
+  const movesStatus = ["tickets_comment_add", "tickets_update"].includes(entry.id) && body.status !== undefined && body.status !== record?.status;
+  if (!isPublicReply && !movesStatus) return [];
+  const what = [isPublicReply ? "this reply" : "", movesStatus ? "the new status" : ""].filter(Boolean).join(" or ");
+  if (record?.reporterExternalId !== WALK_IN_REPORTER_ID) return [`Public: the reporter sees ${what.replace(" or ", " and ")} in their system.`];
+  const waiting = movesStatus && body.status === "waiting_reporter" ? " Waiting Reporter will wait for an answer they do not know about." : "";
+  return [`The reporter cannot see ${what} in their own system: this ticket was logged in the hub. Contact them directly.${waiting}`];
+}
+
 const RECORD_NAME_FIELDS = ["code", "title", "name", "nickname", "vendor", "username", "invoiceNo", "body"];
 // What to call the record beside its id, skipping a name that only repeats the id the card already shows.
 const recordName = (record: UnknownRecord | null, label: string): string => {
@@ -478,7 +491,7 @@ export type ProposeOutcome =
   | { ok: true; confirmationId: string; action: string; tier: Tier; target: string; summary: string; before: UnknownRecord | null; after: UnknownRecord | "deleted"; warnings: string[]; expiresInMinutes: number; approval: "chat" | "in_app" }
   | { ok: false; text: string; status: number; target: string };
 
-type ProposeExtras = { lines?: string[]; warnings?: string[] };
+type ProposeExtras = { lines?: string[] };
 
 // Generic, catalog-driven; writes NO business data (only the proposal row, which lapses after ACTION_TTL_MS).
 export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarget: unknown, changes: unknown, extras: ProposeExtras = {}): Promise<ProposeOutcome> {
@@ -564,7 +577,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     const tooBig = unshowable(key, fieldValue);
     if (tooBig) return refuse(`Not proposed: ${tooBig}`, 400, targetName);
   }
-  const warnings = [...(extras.warnings ?? []), ...reach.warnings];
+  const warnings = [...reach.warnings, ...warnAboutReporter(entry, body, record)];
   if (entry.openWorld) warnings.push("This reaches a service outside the hub.");
   if (entry.tier === "high") {
     warnings.push(`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${APPROVAL_TTL_MS / 3_600_000} hours.`);
