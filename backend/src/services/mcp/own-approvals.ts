@@ -1,6 +1,5 @@
 // What became of the high-risk actions a person sent for approval. The hub's page and the AI's read-only answer share this;
 // Approve and Reject exist only on the page.
-import { asText } from "./coerce.ts";
 import { APPROVALS_PAGE, isUnknownOutcome, type ActionStore, type ApprovalRow } from "./write-actions.ts";
 import { catalogEntry } from "./write-catalog.ts";
 
@@ -25,7 +24,7 @@ const MEANINGS: Record<ApprovalState, string> = {
   approved: "Approved and saved.",
   failed: "Approved, but the hub did not save it.",
   unknown: "Approved, but it is not known whether it was saved. Check the record before trying again.",
-  rejected: "Not done: rejected in the hub.",
+  rejected: "Not done: rejected in the hub, or cancelled in the chat.",
 };
 
 export function describeApprovals(rows: readonly ApprovalRow[], origin: string, nowMs: number) {
@@ -35,9 +34,10 @@ export function describeApprovals(rows: readonly ApprovalRow[], origin: string, 
       state,
       meaning: MEANINGS[state],
       what: catalogEntry(row.kind)?.summary ?? row.kind,
-      target: asText(row.payload.label),
+      // The stored details are emptied once a request ends; the summary the person saw stays and names the record.
+      summary: row.summary,
       sentAt: row.waitingSince,
-      ...(state === "waiting" ? { approveBefore: row.expiresAt, summary: row.summary } : {}),
+      ...(state === "waiting" ? { approveBefore: row.expiresAt } : {}),
       ...(["failed", "unknown"].includes(state) ? { result: row.resultNote } : {}),
     };
   });

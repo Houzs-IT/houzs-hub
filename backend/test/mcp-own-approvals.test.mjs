@@ -39,9 +39,14 @@ describe("what became of my requests, and what the AI may change", () => {
     assert.equal(summary.waiting, 1);
     assert.deepEqual(summary.requests.map((request) => request.state).sort(), ["approved", "expired", "rejected", "unknown", "waiting"]);
     const open = summary.requests.find((request) => request.state === "waiting");
-    assert.equal(open.target, waiting.meetingId);
     assert.ok(open.approveBefore);
     const page = (await hub.byHand("admin", "GET", "/api/v1/ai-connector/approvals")).body;
+    assert.deepEqual(summary.requests.map((request) => request.summary), page.actions.map((action) => action.summary));
+    // Finished ones too: "which one was approved?" needs the record's name.
+    for (const [state, sent] of [["waiting", waiting], ["approved", approved], ["rejected", rejected], ["expired", lapsed]]) {
+      const [title] = await hub.sql`SELECT title FROM meetings WHERE id = ${sent.meetingId}`;
+      assert.ok(summary.requests.find((request) => request.state === state).summary.includes(title.title), state);
+    }
     assert.deepEqual(summary.requests.map((request) => request.state), page.actions.map((action) => action.state), "the hub's page says the same");
     assert.match(summary.page, /\/ai-connector#approvals$/);
   });
