@@ -711,12 +711,12 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
 
 // A proposal stored before its action was narrowed is refused before it is claimed or logged as approved.
 // Raised when the card's own rules change: a proposal shown under older rules is proposed again, never approved.
-const CARD_FORMAT = 2;
+export const CARD_FORMAT = 2;
 
 function outdatedRefusal(entry: CatalogEntry, pending: PendingRow): string | null {
-  if (pending.payload.cardFormat !== CARD_FORMAT) return "Not done: this was prepared before the approval card changed. Ask the AI app to propose it again.";
   const checked = checkChanges(entry, asRecord(pending.payload.body));
-  return checked.ok ? null : `Not done: the AI connector no longer offers this change, so do it in the hub. ${checked.message}`;
+  if (!checked.ok) return `Not done: the AI connector no longer offers this change, so do it in the hub. ${checked.message}`;
+  return pending.payload.cardFormat === CARD_FORMAT ? null : "Not done: this was prepared before the approval card changed. Ask the AI app to propose it again.";
 }
 
 async function claimWithLimit(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, mode: ClaimMode, now: number): Promise<{ ok: true; row: PendingRow } | { ok: false; reason: "gone" | "limit" | "down"; text: string; status: number }> {

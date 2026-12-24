@@ -11,7 +11,7 @@ import {
   WRITE_MODULES,
   writableEntryFor,
 } from "../src/services/mcp/write-catalog.ts";
-import { approveAction, confirmAction, listWriteActions, proposeChange } from "../src/services/mcp/write-actions.ts";
+import { approveAction, CARD_FORMAT, confirmAction, listWriteActions, proposeChange } from "../src/services/mcp/write-actions.ts";
 
 // The owner's rule: the AI connector never deletes anything. Delete, remove, trash, discard, archive and hide are all
 // excluded, no switch or tier turns them back on, and propose / confirm refuse them again at run time.
@@ -195,7 +195,7 @@ test("never delete: propose / confirm refuse an invoice update that drops its li
   assert.equal(created.length, 0);
 
   // A proposal stored when the invoice had one line, confirmed after a second was added: refused, nothing written.
-  const row = { kind: "billing_invoice_update", tier: "high", payload: { path: "/api/v1/dev/billing/invoices/9", params: { id: "9" }, label: "9", body: { invoiceNo: "ZZ-INV-1", vendor: "ZZTEST", invoiceDate: "2026-12-01", currency: "USD", total: 15, lines: [{ amount: 15 }] }, seen: {} }, summary: "x", firstConfirmedAt: null };
+  const row = { kind: "billing_invoice_update", tier: "high", payload: { cardFormat: CARD_FORMAT, path: "/api/v1/dev/billing/invoices/9", params: { id: "9" }, label: "9", body: { invoiceNo: "ZZ-INV-1", vendor: "ZZTEST", invoiceDate: "2026-12-01", currency: "USD", total: 15, lines: [{ amount: 15 }] }, seen: {} }, summary: "x", firstConfirmedAt: null };
   const approveStore = { ...fakeStore(row), async markAwaiting() {}, async claim() { return { ok: true, row }; } };
   const approved = await approveAction({ ...fakeDeps(approveStore, writes), read: async () => ({ status: 200, body: billing }) }, "mcpa_0123456789abcdef01234567");
   assert.equal(approved.ok, false);

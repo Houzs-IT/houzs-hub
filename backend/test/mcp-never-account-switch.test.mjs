@@ -8,7 +8,7 @@ import { Hono } from "hono";
 import EmbeddedPostgres from "embedded-postgres";
 import postgres from "postgres";
 import { catalogEntry, checkChanges, MODULE_CHANGES, MODULE_LABELS, WRITE_CATALOG, WRITE_MODULES } from "../src/services/mcp/write-catalog.ts";
-import { approveAction, confirmAction, listWriteActions, proposeChange } from "../src/services/mcp/write-actions.ts";
+import { approveAction, CARD_FORMAT, confirmAction, listWriteActions, proposeChange } from "../src/services/mcp/write-actions.ts";
 
 // The owner's rule, 也关掉, switching a hub account on or off as well, because switching an
 // account off ends that person's access, which decides whether someone can get in at all. So users_update offers the
@@ -177,7 +177,7 @@ test("never account switch: a proposal already waiting with active in it is refu
 
 test("never account switch: approving a display name change still writes, and sends no active", async () => {
   const writes = [];
-  const row = { kind: "users_update", tier: "high", payload: { path: "/api/v1/dev/admin/users/9", params: { id: "9" }, label: "9", body: { name: "ZZTEST Bobby" }, seen: { name: "ZZTEST Bob" } }, summary: "x", firstConfirmedAt: "2026-12-25T01:59:00Z" };
+  const row = { kind: "users_update", tier: "high", payload: { cardFormat: CARD_FORMAT, path: "/api/v1/dev/admin/users/9", params: { id: "9" }, label: "9", body: { name: "ZZTEST Bobby" }, seen: { name: "ZZTEST Bob" } }, summary: "x", firstConfirmedAt: "2026-12-25T01:59:00Z" };
   const approved = await approveAction(makeDeps(makeStore(row, []), writes), "mcpa_0123456789abcdef01234567");
   assert.equal(approved.ok, true, approved.text);
   assert.deepEqual(writes.map((req) => req.body), [{ name: "ZZTEST Bobby" }], "the account's on / off field is not sent at all");
