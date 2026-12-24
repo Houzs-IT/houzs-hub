@@ -2,6 +2,7 @@
 // needs its page's own permission. The real app on a real Postgres; test records only.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { inflateRawSync } from "node:zlib";
 import { startLiveHub } from "./support/mcp-live-hub.mjs";
 
@@ -38,8 +39,9 @@ describe("export_excel for System billing", () => {
   before(async () => {
     hub = await startLiveHub();
     for (const table of ["invoice_lines", "invoices", "statement_lines", "charge_splits", "charges", "accounts"]) await hub.sql`DELETE FROM ${hub.sql(table)}`;
-    await addCharge("Hosting", { system_code: "HC", amount: 25.5 });
+    await addCharge("Hosting", { system_code: "HC", amount: 25.5, status: "to_confirm", billed: "credit" });
     await addCharge("Shared", {});
+    await addCharge("Metered", { split_by_usage: 1 });
     await hub.sql`INSERT INTO charge_splits (charge_id, system_code, percent) VALUES (${chargeIds.Shared}, 'HC', 70), (${chargeIds.Shared}, 'HK', 30)`;
     const [{ id: lineId }] = await hub.sql`INSERT INTO statement_lines ${hub.sql({ txn_date: "2026-03-05", card: "", description: "ZZTEST", register_id: "ZZ-Hosting", amount_myr: 110.5, notes: "", checked_by_hand: 0, created_at: NOW, updated_at: NOW })} RETURNING id`;
     await addInvoice("Hosting", "2026-03-04", 25.5, lineId);
@@ -70,6 +72,8 @@ describe("export_excel for System billing", () => {
     const [hosting, shared] = ["ZZ-Hosting", "ZZ-Shared"].map((key) => rows.find((row) => row["Sheet ID"] === key));
     const nameOf = (code) => page.systems.find((system) => system.code === code).name;
     assert.deepEqual([hosting.System, hosting["Latest bill"]], [nameOf("HC"), "25.5"]);
+    assert.deepEqual([hosting.Status, hosting.Billed], ["To confirm", "Per credit"], "the words the page shows");
+    assert.match(rows.find((row) => row["Sheet ID"] === "ZZ-Metered").System, /^Shared by usage: .*see System billing$/);
     assert.deepEqual([shared.System, shared["Latest bill"]], [`${nameOf("HC")} 70%, ${nameOf("HK")} 30%`, ""]);
   });
 
@@ -77,6 +81,21 @@ describe("export_excel for System billing", () => {
     const { rows, summary } = await readExport({ list: "accounts", fields: ["name", "mainOwner", "phone"] });
     assert.deepEqual(rows, [{ Account: "ZZTEST GitHub", "Main owner": "ZZTEST Owner" }]);
     assert.deepEqual(summary.fieldsNotFound, ["phone"]);
+  });
+
+  test("status words are the ones on the pages", () => {
+    const readWords = (file, name) => {
+      const source = fs.readFileSync(new URL(`../../frontend/src/pages/billing/${file}`, import.meta.url), "utf8");
+      const block = source.slice(source.indexOf(`const ${name}`));
+      return block.slice(0, block.indexOf("};"));
+    };
+    const source = fs.readFileSync(new URL("../src/services/mcp/billing-lists.ts", import.meta.url), "utf8");
+    for (const [ours, file, theirs] of [["STATUS_WORDS", "BillingCharge.tsx", "STATUS"], ["BILLED_WORDS", "BillingCharge.tsx", "BILLED"], ["ACCOUNT_WORDS", "AccountsPage.tsx", "STATUS"]]) {
+      const line = source.slice(source.indexOf(`const ${ours}`)).split("\n")[0];
+      const pairs = [...line.matchAll(/(\w+): "([^"]+)"/g)];
+      assert.ok(pairs.length >= 4, ours);
+      for (const [, code, word] of pairs) assert.match(readWords(file, theirs), new RegExp(`${code}: (\\{ label: )?"${word}"`), `${ours} ${code}`);
+    }
   });
 
   test("each list needs its page's own permission, both ways", async () => {

@@ -1,7 +1,7 @@
 // Staff say "the big room with Ben", not a room id and a directory key. A name that fits one record becomes its id;
 // a name that fits several, or none, is asked back. Nothing is guessed: the card still shows who and where in full.
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
-import { matchesByName } from "./ticket-filters.ts";
+import { hasWordsInOrder, matchesByName } from "./ticket-filters.ts";
 import { readRefusal } from "./write-actions.ts";
 
 type Reply = { status: number; body: unknown };
@@ -13,8 +13,7 @@ const place = (parts: unknown[]): string => parts.map(asText).filter(Boolean).jo
 const describeRoom = (room: UnknownRecord): string => `${asText(room.name)} (${place([room.location, room.floor, `id ${asText(room.id)}`])})`;
 const describePerson = (person: UnknownRecord): string => `${asText(person.name)} (${place([person.company, person.department, person.key])})`;
 
-function pickOne(typed: string, records: UnknownRecord[], what: string, describe: (record: UnknownRecord) => string): { record: UnknownRecord } | { error: string } {
-  const matches = matchesByName(records, typed);
+function pickOne(typed: string, matches: UnknownRecord[], records: UnknownRecord[], what: string, describe: (record: UnknownRecord) => string): { record: UnknownRecord } | { error: string } {
   if (matches.length === 1) return { record: matches[0] };
   if (matches.length) {
     const more = matches.length > MAX_CHOICES ? ` and ${matches.length - MAX_CHOICES} more` : "";
@@ -29,7 +28,7 @@ function pickOne(typed: string, records: UnknownRecord[], what: string, describe
 export async function readMeetingNames(args: UnknownRecord, read: (path: string) => Promise<Reply>): Promise<NamedChanges> {
   const refuse = (text: string): NamedChanges => ({ ok: false, text, status: 400 });
   const typedRoom = tidy(args.room);
-  if (typedRoom && args.roomId !== undefined) return refuse("Give either room or roomId, not both.");
+  if (typedRoom && tidy(args.roomId)) return refuse("Give either room or roomId, not both.");
   const changes: UnknownRecord = {};
   if (args.attendees !== undefined) changes.attendees = args.attendees;
   const typedPeople = Array.isArray(args.attendees) ? args.attendees.map(tidy) : [];
@@ -43,8 +42,11 @@ export async function readMeetingNames(args: UnknownRecord, read: (path: string)
   const lists = asRecord(reply.body);
   if (needsRoom) {
     const rooms = asRecordList(lists.rooms).filter((room) => room.active !== false);
-    const byId = rooms.find((room) => asText(room.id) === typedRoom);
-    const picked = byId ? { record: byId } : pickOne(typedRoom, rooms, "meeting rooms", describeRoom);
+    const named = matchesByName(rooms, typedRoom);
+    // "2" or "id 2", as the question gives it back; a room called that comes first.
+    const typedId = /^(?:id )?(\d+)$/i.exec(typedRoom)?.[1];
+    const byId = named.length ? undefined : rooms.find((room) => asText(room.id) === typedId);
+    const picked = byId ? { record: byId } : pickOne(typedRoom, named, rooms, "meeting rooms", describeRoom);
     if ("error" in picked) return refuse(picked.error);
     changes.roomId = Number(picked.record.id);
   }
@@ -56,7 +58,8 @@ export async function readMeetingNames(args: UnknownRecord, read: (path: string)
     if (known.has(typed) || typed.includes(":")) keys.push(typed);
     else if (typed.toLowerCase() === "me") keys.push(asText(lists.me));
     else {
-      const picked = pickOne(typed, people, "people in the meetings directory", describePerson);
+      // Someone called just "Dan" does not win over another Dan: inviting the wrong person cannot be called back.
+      const picked = pickOne(typed, people.filter((person) => hasWordsInOrder(asText(person.name), typed)), people, "people in the meetings directory", describePerson);
       if ("error" in picked) return refuse(picked.error);
       keys.push(asText(picked.record.key));
     }

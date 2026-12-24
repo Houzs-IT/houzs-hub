@@ -221,7 +221,7 @@ export const WRAPPERS: readonly Wrapper[] = [
       const named = await readMeetingNames(args, deps.read);
       if (!named.ok) return { ...named, target: "meetings_create" };
       const changes: UnknownRecord = { ...named.changes };
-      for (const key of ["title", "start", "end", "roomId", "videoType", "videoUrl", "notes"]) if (args[key] !== undefined) changes[key] = args[key];
+      for (const key of ["title", "start", "end", "roomId", "videoType", "videoUrl", "notes"]) if (args[key] !== undefined && changes[key] === undefined) changes[key] = args[key];
       return { ok: true, actionId: "meetings_create", changes };
     },
   },
@@ -248,7 +248,7 @@ export const WRAPPERS: readonly Wrapper[] = [
       const named = await readMeetingNames(args, deps.read);
       if (!named.ok) return { ...named, target: "meetings_update" };
       const changes: UnknownRecord = { ...named.changes };
-      for (const key of ["title", "start", "end", "roomId", "notes", "scope"]) if (args[key] !== undefined) changes[key] = args[key];
+      for (const key of ["title", "start", "end", "roomId", "notes", "scope"]) if (args[key] !== undefined && changes[key] === undefined) changes[key] = args[key];
       return { ok: true, actionId: "meetings_update", target: id, changes };
     },
   },

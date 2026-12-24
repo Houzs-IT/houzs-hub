@@ -53,6 +53,21 @@ describe("meeting tools take names", () => {
     assert.equal(card.ok, true, card.text);
     assert.match(card.value.summary, /ZZTEST Small Room/);
     assert.match(card.value.summary, /ZZTEST Ben Ong/);
+    for (const extra of [{ room: `id ${roomIds["ZZTEST Small Room"]}` }, { room: "small room", roomId: null }, { room: "small room", roomId: "" }]) {
+      const again = await book(extra);
+      assert.match(again.value?.summary ?? again.text, /→ ZZTEST Small Room/, JSON.stringify(extra));
+    }
+  });
+
+  test("a room called a number wins over another room's id, and a short name never hides a namesake", async () => {
+    const number = String(roomIds["ZZTEST Small Room"]);
+    const [{ id }] = await hub.sql`INSERT INTO meeting_rooms (name, seats, open_days, open_from, open_to, active) VALUES (${number}, 6, ${[0, 1, 2, 3, 4, 5, 6]}, 8, 20, true) RETURNING id`;
+    await hub.sql`INSERT INTO meeting_people (system_code, external_id, person_key, name, active) VALUES ('HC', 'zz1', 'HC:zz1', 'Dan', true)`;
+    const card = await book({ room: number });
+    assert.match(card.value?.summary ?? card.text, new RegExp(`Room: \\(none\\) → ${number}\\b`));
+    assert.match((await book({ room: "big room", attendees: ["Dan"] })).text, /"Dan" fits 2 people/);
+    await hub.sql`DELETE FROM meeting_rooms WHERE id = ${id}`;
+    await hub.sql`DELETE FROM meeting_people WHERE person_key = 'HC:zz1'`;
   });
 
   test("a change by names, a Chinese room name, and none for no room", async () => {

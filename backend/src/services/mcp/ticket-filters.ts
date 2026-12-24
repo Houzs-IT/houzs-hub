@@ -84,7 +84,7 @@ export async function readSystemFilter(value: unknown, read: FilterReader): Prom
 const listPeople = (people: UnknownRecord[]): string => people.slice(0, 8).map((person) => `${asText(person.name)} (id ${asText(person.id)})`).join(", ");
 const splitWords = (value: string): string[] => value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
-function hasWordsInOrder(name: string, typed: string): boolean {
+export function hasWordsInOrder(name: string, typed: string): boolean {
   const nameWords = splitWords(name);
   const typedWords = splitWords(typed);
   return typedWords.length > 0 && nameWords.some((_word, start) => typedWords.every((word, offset) => nameWords[start + offset] === word));

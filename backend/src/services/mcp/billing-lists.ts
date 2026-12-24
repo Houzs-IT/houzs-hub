@@ -5,17 +5,23 @@ import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts"
 
 type ListSpec = { path: string; title: string; dateField?: string; columns: ExportColumn[]; readRows: (reply: UnknownRecord) => UnknownRecord[] };
 
+// The words the billing pages show for the stored codes.
+const STATUS_WORDS: Record<string, string> = { confirmed: "Confirmed", to_confirm: "To confirm", to_fill_in: "To fill in", not_active: "Not active", cancelled: "Cancelled" };
+const BILLED_WORDS: Record<string, string> = { monthly: "Monthly", yearly: "Yearly", credit: "Per credit", usage: "Per use" };
+const ACCOUNT_WORDS: Record<string, string> = { yes: "Moved", partly: "Partly", not_yet: "Not yet", cant_move: "Can't move" };
+const showWord = (words: Record<string, string>, code: unknown): string => words[asText(code)] ?? asText(code);
+
 const systemNames = (reply: UnknownRecord): Map<string, string> => new Map(asRecordList(reply.systems).map((system) => [asText(system.code), asText(system.name)]));
 
 function readCharges(reply: UnknownRecord): UnknownRecord[] {
   const names = systemNames(reply);
   const nameSystem = (code: unknown) => names.get(asText(code)) ?? asText(code);
   const describeSystem = (charge: UnknownRecord): string => {
-    if (Number(charge.splitByUsage)) return "Shared, split by usage";
+    if (Number(charge.splitByUsage)) return "Shared by usage: the shares change each month, see System billing";
     const splits = asRecordList(charge.splits);
     return splits.length ? splits.map((split) => `${nameSystem(split.systemCode)} ${asText(split.percent)}%`).join(", ") : nameSystem(charge.systemCode);
   };
-  return asRecordList(reply.charges).map((charge) => ({ ...charge, system: describeSystem(charge) }));
+  return asRecordList(reply.charges).map((charge) => ({ ...charge, system: describeSystem(charge), status: showWord(STATUS_WORDS, charge.status), billed: showWord(BILLED_WORDS, charge.billed) }));
 }
 
 function readInvoices(reply: UnknownRecord): UnknownRecord[] {
@@ -70,7 +76,7 @@ export const BILLING_LISTS: Record<string, ListSpec> = {
   accounts: {
     path: "/api/v1/dev/accounts",
     title: "Account ownership",
-    readRows: (reply) => asRecordList(reply.accounts),
+    readRows: (reply) => asRecordList(reply.accounts).map((account) => ({ ...account, status: showWord(ACCOUNT_WORDS, account.status) })),
     columns: [
       { key: "id", header: "No.", kind: "number" },
       { key: "name", header: "Account" },
