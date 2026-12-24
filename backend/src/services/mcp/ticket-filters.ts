@@ -11,6 +11,7 @@ export type PersonMatch = { id: number | null; name: string };
 
 const splitList = (value: unknown): string[] =>
   asText(value).split(",").map((part) => part.replace(/\s+/g, " ").trim()).filter(Boolean);
+export const isBlank = (value: unknown): boolean => splitList(value).length === 0;
 const quoteShort = (value: string): string => `"${value.length > 60 ? `${value.slice(0, 60)}...` : value}"`;
 
 const FINISHED_STATUSES = ["resolved", "closed", "rejected"];
@@ -151,6 +152,26 @@ export async function readTicketFilters(args: UnknownRecord, read: FilterReader,
   const query = { status, priority: priority.join(","), system: system.codes.join(","), type: type.join(","), assignee: assignee.tokens.join(",") };
   const used = { status, priority: query.priority, system: system.labels.join(", "), type: query.type, assignee: assignee.labels.join(", ") };
   return { query, filtersUsed: Object.fromEntries(Object.entries(used).filter(([, label]) => label !== "")) };
+}
+
+// What GET /dev/tickets and its digest read from the address; any other name would be ignored without a word.
+const READ_BY_PATH: Record<string, string[]> = {
+  "/api/v1/dev/tickets": ["status", "priority", "system", "type", "assignee", "reporter", "q", "sort", "dir", "page", "page_size", "snippets"],
+  "/api/v1/dev/tickets/digest": ["from", "to", "system", "limit"],
+};
+
+// The filters of a direct read, checked the same way as the quick answers. A path with no list here is passed on as it is.
+export async function readDirectQuery(path: string, query: UnknownRecord, read: FilterReader, meId: number): Promise<{ query: UnknownRecord } | (Refused & { status?: number })> {
+  const known = READ_BY_PATH[path];
+  if (!known) return { query };
+  const unknownNames = Object.keys(query).filter((name) => !known.includes(name));
+  if (unknownNames.length) return { error: `This list has no filter called ${unknownNames.map(quoteShort).join(", ")}, so nothing was looked up. Filters: ${known.join(", ")}.` };
+  if (path.endsWith("/digest")) {
+    const system = await readSystemFilter(query.system, read);
+    return "error" in system ? system : { query: { ...query, system: system.codes.join(",") } };
+  }
+  const asked = await readTicketFilters(query, read, meId);
+  return "error" in asked ? asked : { query: { ...query, ...asked.query } };
 }
 
 export function readWholeNumber(label: string, value: unknown, fallback: number, most: number): number | Refused {
