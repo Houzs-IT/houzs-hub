@@ -1,4 +1,5 @@
 // Named wrappers for what staff do most: each turns friendly arguments into ONE propose_change call (write-actions.ts).
+import { cleanTicketCode } from "./ticket-code.ts";
 import { TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES } from "../../db/schema.ts";
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
 import { clip, proposeChange, readRefusal, type ActionDeps, type ProposeOutcome } from "./write-actions.ts";
@@ -26,7 +27,7 @@ type Wrapper = { tool: string; actionId: string; title: string; description: str
 
 const refuseBuild = (text: string, target: string): Built => ({ ok: false, text, status: 400, target });
 
-const ticketCode = (args: UnknownRecord): string => collapseSpaces(args.code ?? args.id).toUpperCase();
+const ticketCode = (args: UnknownRecord): string => cleanTicketCode(args.code ?? args.id);
 const meetingId = (args: UnknownRecord): string => collapseSpaces(args.id ?? args.meetingId);
 
 export const WRAPPERS: readonly Wrapper[] = [

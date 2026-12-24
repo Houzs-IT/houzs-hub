@@ -232,6 +232,15 @@ export function ticketSearchResults(body: unknown, origin: string): SearchHit[] 
     }));
 }
 
+// The results list keeps the shape ChatGPT requires; the count beside it says when there are more.
+export function ticketSearchReply(body: unknown, origin: string, words: string) {
+  const results = ticketSearchResults(body, origin);
+  const total = Math.max(num(asRecord(body).total), results.length);
+  const query = JSON.stringify({ q: words, status: "all", sort: "relevance", page_size: results.length, page: 2 });
+  const more = `Showing the ${results.length} best matches of ${total}. For the rest: erp_get with path /api/v1/dev/tickets and query ${query}, or export_excel with q.`;
+  return { results, shown: results.length, total, ...(total > results.length ? { more } : {}) };
+}
+
 export function ticketDocument(body: unknown, origin: string, maxChars: number) {
   const detailRecord = asRecord(body);
   const ticket = asRecord(detailRecord.ticket);

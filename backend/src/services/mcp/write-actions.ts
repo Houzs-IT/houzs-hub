@@ -6,6 +6,7 @@ import { slotPicksSql, slotStepsSql, slotValues, type Slot } from "./store.ts";
 import type { AuditActor } from "../audit/audit-core.ts";
 
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
+import { cleanTicketCode } from "./ticket-code.ts";
 import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
 import {
   catalogEntry,
@@ -426,6 +427,7 @@ function parseTarget(entry: CatalogEntry, raw: unknown): Target | { error: strin
     const parts = asText(raw).trim().split("/");
     names.forEach((name, index) => (params[name] = (parts[index] ?? "").trim()));
   }
+  if (entry.entity === "ticket" && params.code) params.code = cleanTicketCode(params.code);
   const missing = names.filter((name) => !params[name]);
   if (missing.length) return { error: `${entry.id} needs a target: ${names.join(" + ")} (give "target" as ${names.length === 1 ? `"${names[0]}"` : `{${names.map((name) => `"${name}": ...`).join(", ")}}`}).` };
   return { params, label: names.map((name) => params[name]).join("/") };

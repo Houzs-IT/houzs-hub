@@ -3,7 +3,7 @@ import type { Env } from "../../../types";
 import { type McpDb } from "../../../services/mcp/db";
 import type { DevUser } from "../../../types";
 import { borrowDb, lendDb, markApprovedAction, markFileRead, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
-import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchResults } from "../../../services/mcp/quick";
+import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchReply, ticketSearchResults } from "../../../services/mcp/quick";
 import { buildDailyBrief, DAILY_BRIEF_PROMPT, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OLD_TICKET_DAYS, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
 import { PERIODS, ROUND4_TOOLS, runRound4Tool, ticketPeriod, type Span } from "../../../services/mcp/period-tools";
 import { readSystemFilter, readTicketFilters, readWholeNumber } from "../../../services/mcp/ticket-filters";
@@ -22,6 +22,7 @@ import { classifyPath, isBlockedPath, moduleCatalog, readablePaths, redactSecret
 import { logCall, takeSlots } from "../../../services/mcp/store";
 import { filesNote, fillFromStorage, sizeFromHeaders, ticketFileReply, ticketFiles, type StoredCheck } from "../../../services/mcp/get-document";
 import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
+import { cleanTicketCode, describeNoTicket, isTicketCode } from "../../../services/mcp/ticket-code";
 import { AUDIT_TRAIL_TOOL, auditTrailQuery } from "../../../services/mcp/audit-trail";
 import { RECORD_FILE_TOOLS, runRecordFileTool } from "../../../services/mcp/record-files";
 import { isRealDate } from "../../../services/mcp/coerce";
@@ -39,6 +40,7 @@ export function mcpAppRoutes(): RouteInfo[] {
 
 export const MAX_RESULT_CHARS = 100_000;
 
+const SEARCH_ROWS = 10;
 const NO_ARGS = { type: "object", properties: {}, additionalProperties: false };
 const RO = { readOnlyHint: true, openWorldHint: false };
 
@@ -151,8 +153,8 @@ export const TOOLS = [
   {
     name: "search",
     title: "Search tickets",
-    description: "Find IT tickets by code (e.g. HC-0042) or by words in the title or the reporter's name, any status. Returns ids to open with fetch.",
-    inputSchema: { type: "object", properties: { query: { type: "string", description: "A ticket code, or words from its title / reporter name" } }, required: ["query"], additionalProperties: false },
+    description: `Find IT tickets by code (e.g. HC-0042) or by words in the title, the reporter's name, the description or a comment, any status. Returns the ${SEARCH_ROWS} best matches, how many there are in all, and ids to open with fetch.`,
+    inputSchema: { type: "object", properties: { query: { type: "string", description: "A ticket code, or words from its title, reporter, description or comments" } }, required: ["query"], additionalProperties: false },
     annotations: RO,
   },
   {
@@ -393,6 +395,8 @@ async function readWholeList(c: Context<HonoEnv>, token: string, path: string, q
 
 const failed = (read: Extract<ReadValue, { ok: false }>, target: string): Outcome => ({ result: text(read.message, true), status: read.status, note: read.note, target });
 
+const failedTicket = (read: Extract<ReadValue, { ok: false }>, code: string, target: string): Outcome => failed(read.status === 404 ? { ...read, message: describeNoTicket(code) } : read, target);
+
 const part = (read: ReadValue, what: string): BriefPart =>
   read.ok ? { ok: true, value: read.value } : { ok: false, message: read.status === 401 || read.status === 403 ? `You do not have access to ${what} in the hub.` : read.message };
 
@@ -600,16 +604,23 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const searchText = String(args.query ?? args.q ?? "").trim().slice(0, 100);
       const target = `search:${searchText}`;
       if (!searchText) return refuseBuild("Give a ticket code or a few words to search for.", target);
-      const readResult = await readValue(c, token, "/api/v1/dev/tickets", { q: searchText, status: "all", sort: "updated", page_size: 10, page: 1 });
+      const find = (words: string) => readValue(c, token, "/api/v1/dev/tickets", { q: words, status: "all", sort: "relevance", page_size: SEARCH_ROWS, page: 1 });
+      // hc-42 is HC-0042, but covid-19 is only words: the code is tried first, then what was typed.
+      let words = isTicketCode(searchText) ? cleanTicketCode(searchText) : searchText;
+      let readResult = await find(words);
+      if (words !== searchText && readResult.ok && !ticketSearchResults(readResult.value, "").length) {
+        words = searchText;
+        readResult = await find(words);
+      }
       if (!readResult.ok) return failed(readResult, target);
-      return ok({ results: ticketSearchResults(readResult.value, originOf(c)) }, target);
+      return ok(ticketSearchReply(readResult.value, originOf(c), words), target);
     }
     case "get_document": {
-      const code = String(args.number ?? args.code ?? "").trim().toUpperCase();
+      const code = cleanTicketCode(args.number ?? args.code);
       const target = `document:${code}`;
       if (!TICKET_CODE.test(code)) return refuseBuild("Give a ticket code, e.g. HC-0042.", target);
       const readResult = await readValue(c, token, `/api/v1/dev/tickets/${encodeURIComponent(code)}`, undefined);
-      if (!readResult.ok) return failed(readResult, target);
+      if (!readResult.ok) return failedTicket(readResult, code, target);
       const files = args.attachments === false ? [] : ticketFiles(readResult.value);
       const ticketBody = ticketDocument(readResult.value, originOf(c), MAX_RESULT_CHARS);
       // One byte of each stored file, read as the person through the same route get_file uses.
@@ -650,11 +661,11 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       return readResult.ok ? ok(readResult.value, trail.target) : failed(readResult, trail.target);
     }
     case "fetch": {
-      const code = String(args.id ?? "").trim();
+      const code = cleanTicketCode(args.id);
       const target = `fetch:${code}`;
       if (!TICKET_CODE.test(code)) return refuseBuild("Give a ticket code from search, e.g. HC-0042.", target);
       const readResult = await readValue(c, token, `/api/v1/dev/tickets/${encodeURIComponent(code)}`, undefined);
-      if (!readResult.ok) return failed(readResult, target);
+      if (!readResult.ok) return failedTicket(readResult, code, target);
       return ok(ticketDocument(readResult.value, originOf(c), MAX_RESULT_CHARS), target);
     }
     case "list_write_actions":
@@ -678,7 +689,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     case "list_modules":
       return ok(
         {
-          readOnly: true,
+          readOnly: !canActAtAll(id.user.perms, await mcpActionStore(store).switches()),
           modules: moduleCatalog(mcpAppRoutes()),
           tip: "Prefer ticket_summary / health_summary / search first. Otherwise call list_endpoints with a prefix, then erp_get. A module you may not open answers 'not available to your role'.",
         },
