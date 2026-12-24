@@ -155,7 +155,7 @@ test("permission: only whoever may change one switch (Manage users) may turn all
   assert.equal((await post(appAs(STAFF, fake), "/admin/actions", { key: MAIN_SWITCH, enabled: true })).status, 403);
   assert.equal((await post(appAs(STAFF, fake), "/admin/actions/all", { enabled: true, expected: SWITCH_KEYS })).status, 403);
   assert.equal(fake.switchStatements.length, 0);
-  assert.equal(fake.auditRows.length, 0);
+  assert.deepEqual(fake.auditRows.map((row) => row.entity), ["request", "request"], "only the two refusals are recorded");
 });
 
 test("connector tokens can never turn switches on, even for an admin", async () => {

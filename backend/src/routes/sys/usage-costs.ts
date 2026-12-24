@@ -4,6 +4,7 @@ import { getDb, schema } from "../../db/client";
 import { BILLING_SYSTEM_CODES } from "../../db/schema";
 import { systemForKey } from "../../middleware/system-auth";
 import { nowIso } from "../../services/tickets";
+import { usageSystemFor } from "./ai-usage";
 import type { Env } from "../../types";
 
 // Each company is a vendor workspace "<sender>:<id>", so IT picks its system once; a billing-system code is picked for them.
@@ -16,6 +17,10 @@ const MAX_ROWS = 100;
 const MONTH_RE = /^\d{4}-\d{2}$/;
 const VENDORS = ["Meta (WhatsApp Business)"];
 const CURRENCIES = ["MYR", "USD"];
+
+// Houzs Connect pays Meta for every company; any other sender may only pick a system it reports for. The rest is IT's pick.
+const readUsageSystem = (sender: string, code: string): string =>
+  BILLING_SYSTEM_CODES.includes(code) && (sender === "CONNECT" || usageSystemFor(sender, code) === code) ? code : "";
 
 const asRecord = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 const str = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
@@ -57,7 +62,7 @@ sysUsageCosts.post("/", async (c) => {
       if (!row || !id || !Number.isFinite(cost) || cost < 0 || cost > 1e7) return c.json({ error: `months[${i}].rows[${rowIndex}]: needs an id and a cost of 0 or more` }, 400);
       const workspaceId = prefix + id;
       const code = str(row.code, 20).toUpperCase();
-      workspaces.set(workspaceId, { name: str(row.name, 120) || id, systemCode: BILLING_SYSTEM_CODES.includes(code) ? code : "" });
+      workspaces.set(workspaceId, { name: str(row.name, 120) || id, systemCode: readUsageSystem(system.code, code) });
       const key = `${day}|${workspaceId}`;
       costs.set(key, { day, workspaceId, usd: (costs.get(key)?.usd ?? 0) + cost });
     }

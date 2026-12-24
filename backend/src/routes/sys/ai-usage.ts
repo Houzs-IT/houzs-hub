@@ -7,7 +7,7 @@ import { nowIso } from "../../services/tickets";
 import type { Env } from "../../types";
 
 // Each day sent replaces that day for the sender, so re-sending the last week is safe.
-// A company whose code is a billing system (e.g. "2990") counts for that system; any other is the sender's own.
+// A company the sender may report for (AI_USAGE_COMPANIES, e.g. "2990" from Houzs ERP) counts for that system; any other is the sender's own.
 const sysAiUsage = new Hono<{ Bindings: Env }>();
 
 const MAX_BYTES = 256 * 1024;
@@ -15,6 +15,11 @@ const MAX_DAYS = 40;
 const MAX_ROWS = 500;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const VENDORS = ["Anthropic"];
+
+// The other billing systems a sender may report for: Houzs ERP also runs 2990s. A company not listed counts for the sender.
+export const AI_USAGE_COMPANIES: Record<string, readonly string[]> = { HC: ["2990"] };
+export const usageSystemFor = (sender: string, company: string): string =>
+  BILLING_SYSTEM_CODES.includes(company) && (company === sender || (AI_USAGE_COMPANIES[sender] ?? []).includes(company)) ? company : sender;
 
 const asRecord = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 
@@ -50,7 +55,7 @@ sysAiUsage.post("/", async (c) => {
       const usd = Number(row?.usd);
       if (!row || !module || !Number.isFinite(usd) || usd < 0 || usd > 1e6) return c.json({ error: `days[${i}].rows[${rowIndex}]: needs a module and a usd of 0 or more` }, 400);
       const company = typeof row.company === "string" ? row.company.trim().toUpperCase() : "";
-      const systemCode = BILLING_SYSTEM_CODES.includes(company) ? company : system.code;
+      const systemCode = usageSystemFor(system.code, company);
       const calls = Number.isInteger(row.calls) && (row.calls as number) >= 0 ? (row.calls as number) : 0;
       const key = `${dayEntry.day}|${systemCode}|${module}`;
       const usageTotal = sums.get(key) ?? { day: dayEntry.day, systemCode, module, usd: 0, calls: 0 };
