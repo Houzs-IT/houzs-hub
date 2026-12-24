@@ -6,7 +6,7 @@ import { borrowDb, lendDb, markApprovedAction, markFileRead, MCP_INNER_HEADER, m
 import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchReply, ticketSearchResults } from "../../../services/mcp/quick";
 import { buildDailyBrief, DAILY_BRIEF_PROMPT, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OLD_TICKET_DAYS, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
 import { PERIODS, ROUND4_TOOLS, runRound4Tool, ticketPeriod, type Span } from "../../../services/mcp/period-tools";
-import { readSystemFilter, readTicketFilters, readWholeNumber } from "../../../services/mcp/ticket-filters";
+import { isBlank, readDirectQuery, readSystemFilter, readTicketFilters, readWholeNumber } from "../../../services/mcp/ticket-filters";
 import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
 import { scrubExportRows, scrubReplyText, scrubToolResult } from "../../../services/mcp/link-scrub";
 import { HOWTO_PROMPTS, HOWTO_TOOLS, isHowtoTool, redactQuestion, runHowtoTool, NO_GUIDE_NOTE } from "../../../services/mcp/howto";
@@ -496,7 +496,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       return ok({ ...filtersUsed, ...summariseTicketsToday(report.value, { today, olderThanDays, system, origin: originOf(c) }) }, target);
     }
     case "open_tickets": {
-      const asked = await readTicketFilters({ ...args, status: args.status || "active" }, readList, id.user.id);
+      const asked = await readTicketFilters({ ...args, status: isBlank(args.status) ? "active" : args.status }, readList, id.user.id);
       if ("error" in asked) return refuseBuild(asked.error, name, asked.status);
       const filters = asked.query;
       const olderThanDays = readWholeNumber("olderThanDays", args.olderThanDays, 0, DAYS_MAX);
@@ -557,7 +557,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       if (from && to && from > to) return refuseBuild("from must be on or before to.", "export:tickets");
       const partNumber = partArg(args.part);
       if (partNumber === null) return refuseBuild("part is a whole number from 1.", "export:tickets");
-      const asked = await readTicketFilters({ ...args, status: args.status || "all" }, readList, id.user.id);
+      const asked = await readTicketFilters({ ...args, status: isBlank(args.status) ? "all" : args.status }, readList, id.user.id);
       if ("error" in asked) return refuseBuild(asked.error, "export:tickets", asked.status);
       const filters = { ...asked.query, q: cleanQ(args.q) };
       const target = `export:tickets:${qsOf({ ...filters, from, to })}`.slice(0, 480);
@@ -705,10 +705,11 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const fields = Array.isArray(args.fields) ? (args.fields as unknown[]).map(String).filter(Boolean).slice(0, 40) : [];
       let query = (args.query as Record<string, unknown> | undefined) ?? undefined;
       const checkedPath = classifyPath(String(args.path ?? ""));
-      if (query && checkedPath.ok && checkedPath.path === "/api/v1/dev/tickets") {
-        const asked = await readTicketFilters(query, readList, id.user.id);
+      if (String(args.path ?? "").includes("?")) return refuseBuild("Put the filters in query, not in the path, so nothing was looked up.", "erp_get");
+      if (query && checkedPath.ok) {
+        const asked = await readDirectQuery(checkedPath.path, query, readList, id.user.id);
         if ("error" in asked) return refuseBuild(asked.error, "erp_get", asked.status);
-        query = dropEmpty({ ...query, ...asked.query });
+        query = dropEmpty(asked.query);
       }
       if (args.all_pages === true) return readAllPagesEndpoint(c, token, String(args.path ?? ""), query, fields);
       const readResult = await readEndpoint(c, token, String(args.path ?? ""), query, fields);
