@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { deps, fakeHub, memStore, switchesOn } from "./support/mcp-action-harness.mjs";
 import { VALUE_LINE, own, renderCardText, renderSentence, say, showName, showValue } from "../src/services/mcp/card-text.ts";
 import "./support/load-app.mjs";
+import { describeClash } from "../src/services/mcp/write-values.ts";
 import { loadCardWords } from "../src/services/mcp/card-words.ts";
 import { describeInvoiceEffects } from "../src/services/mcp/invoice-effects.ts";
 import { approveAction, confirmAction, proposeChange } from "../src/services/mcp/write-actions.ts";
@@ -133,6 +134,9 @@ test("names looked up for the card follow the same rule: staff, people, rooms, c
   assert.equal(shown("attendees", ["HC:1", "HC:2", "HC:3", "HC:4"]), '"ZZTEST Ann, ZZTEST Bob", "nobody", ZZTEST Cara, ZZTEST Dan');
   assert.equal(shown("roomId", 1), '"ZZTEST Room (closed) second"');
   assert.equal(shown("start", "a\nb"), `a\n${VALUE_LINE}b`);
+  assert.equal(shown("roomId", 9), "room 9, no longer listed", "not the same as a room called room 9");
+  const clash = describeClash({ error: "conflict", suggestRooms: [{ name: "ZZTEST A.\nSaved" }] });
+  assert.match(clash, /Free rooms at that time: "ZZTEST A\. Saved"\.$/);
   const billing = { charges: [{ id: 7, vendor: "ZZTEST\nVendor", plan: "a → b", registerId: "ZZ\n1", amount: 1, currency: "USD", checkedOn: "" }], invoices: [], lines: [{ id: 3, txnDate: "2026-12-01", description: "ZZTEST\nline", amountMyr: 1, registerId: "" }], projectRefs: [] };
   const effects = await describeInvoiceEffects({ id: "billing_invoice_create" }, {}, { chargeId: 7, statementLineId: 3, total: 2, currency: "USD", invoiceDate: "2026-12-01", lines: [{ projectRef: "ZZ\nref" }] }, async () => ({ status: 200, body: billing }));
   assert.equal(effects.lines.length, 3);

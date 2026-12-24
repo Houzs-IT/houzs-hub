@@ -164,6 +164,8 @@ export type HealthCheck = {
   version: string | null;
   error: string | null;
 };
+// Another member of the IT staff: no address, which is for its owner and for whoever manages users.
+export type Colleague = { id: number; name: string };
 export type User = {
   id: number;
   name: string;
