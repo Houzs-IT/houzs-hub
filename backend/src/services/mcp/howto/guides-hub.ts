@@ -9,7 +9,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Book a meeting room or set up a meeting",
     module: "Meetings",
-    keywords: ["book room", "meeting room", "book a meeting", "schedule meeting", "reserve room", "invite people", "google meet", "online meeting", "订会议室", "预约会议", "开会", "tempah bilik", "mesyuarat"],
+    keywords: ["book room", "meeting room", "book a meeting", "schedule meeting", "reserve room", "invite people", "google meet", "online meeting", "订 会议室", "会议室", "预约 会议", "安排 会议", "线上会议", "约 会", "开会", "订房间", "tempah bilik", "mesyuarat"],
     purpose: "Reserve one of the meeting rooms every company shares, or set up an online meeting, and invite colleagues and outside guests.",
     prerequisites: [
       // main.tsx /meetings has no guard; Layout.tsx shows "Meetings" to everyone
@@ -68,7 +68,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Change, cancel, start or end a meeting",
     module: "Meetings",
-    keywords: ["change meeting", "move meeting", "cancel meeting", "reschedule", "edit booking", "start meeting", "end meeting", "改会议", "取消会议", "batal mesyuarat"],
+    keywords: ["change meeting", "move meeting", "cancel meeting", "reschedule", "edit booking", "start meeting", "end meeting", "改 会议", "会议 改", "取消 会议", "会议 取消", "会议 延后", "batal mesyuarat", "batalkan mesyuarat", "tukar mesyuarat", "tukar masa mesyuarat"],
     purpose: "Move, edit or cancel a meeting you organise, or mark it started / ended so the room frees up.",
     prerequisites: [
       // routes/sys/meetings/bookings.ts: "Only the organiser can change this meeting." / "...cancel..." / "...start or end..."
@@ -144,7 +144,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Add or change a meeting room (room rules, closed dates)",
     module: "Meetings",
-    keywords: ["add room", "new meeting room", "room rules", "close room", "room hours", "seats", "加会议室", "会议室设置", "tambah bilik"],
+    keywords: ["add room", "new meeting room", "room rules", "close room", "room hours", "seats", "加 会议室", "会议室设置", "tambah bilik"],
     purpose: "Set up the rooms every company books: seats, opening hours, rules and closed dates.",
     prerequisites: [
       // routes/portal/meetings.ts X-Can-Manage-Rooms = perms.includes("meeting_rooms"); routes/sys/meetings/rooms.ts "You need Manage meeting rooms to add a room."

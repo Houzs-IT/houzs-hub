@@ -30,6 +30,23 @@ export function queryTerms(question: string): { words: string[]; cjk: string[]; 
 
 type Rankable = { id: string; title: string; keywords: readonly string[] };
 
+// A Chinese keyword may be written in parts ("订 会议室"): people put the day or the ticket in between.
+const MAX_GAP = 14;
+function hasInOrder(question: string, parts: readonly string[]): boolean {
+  const [first, ...rest] = parts;
+  for (let start = question.indexOf(first); start >= 0; start = question.indexOf(first, start + 1)) {
+    let end = start + first.length;
+    const isWhole = rest.every((part) => {
+      const next = question.indexOf(part, end);
+      if (next < 0 || next - end > MAX_GAP) return false;
+      end = next + part.length;
+      return true;
+    });
+    if (isWhole) return true;
+  }
+  return false;
+}
+
 export function scoreItem(item: Rankable, terms: ReturnType<typeof queryTerms>): number {
   if (!terms.words.length && !terms.cjk.length) return 0;
   let score = 0;
@@ -38,7 +55,7 @@ export function scoreItem(item: Rankable, terms: ReturnType<typeof queryTerms>):
   for (const raw of item.keywords) {
     const keyword = norm(raw);
     if (/[㐀-鿿]/.test(keyword)) {
-      if (terms.text.includes(keyword)) score += 4 + keyword.length;
+      if (hasInOrder(terms.text, keyword.split(" "))) score += 4 + keyword.length;
       continue;
     }
     const keywordWords = wordsOf(keyword);
