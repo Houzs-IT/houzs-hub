@@ -12,9 +12,11 @@ import {
   fillPath,
   fillReadPath,
   HIGH_SWITCH,
+  MAIN_SWITCH_OFF,
   holdsNeeds,
   mayAct,
   MODULE_LABELS,
+  moduleName,
   moduleSwitchKey,
   NO_WRITE_SWITCHES,
   paramNames,
@@ -697,7 +699,7 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
   const pending = await deps.store.peek(confirmationId, deps.tokenId, deps.userId, nowIso);
   if (!pending) {
     const switches = await deps.store.switches();
-    return switches.main ? describeEnd(deps, confirmationId, target, nowIso) : fail('AI actions are switched off. An admin must turn on "Allow AI actions" on the AI Connector page.', 403);
+    return switches.main ? describeEnd(deps, confirmationId, target, nowIso) : fail(MAIN_SWITCH_OFF, 403);
   }
   const entry = catalogEntry(pending.kind);
   if (!entry || entry.tier === "excluded") return refuse("Not done - that action is not in the AI connector's write catalog.", 400);
@@ -921,6 +923,18 @@ export const canActAtAll = (perms: readonly string[], switches: WriteSwitches): 
 const describeNeeds = (entry: CatalogEntry) => (entry.needs ? entry.needs.map((group) => group.join(" + ")).join(" or ") : "any signed-in person");
 
 // What this person can do now: their permissions and the switches; the modules that are off say which switch to ask for.
+// For whoami: how much the AI may change for this person right now. list_write_actions has each action.
+export function describeActionState(perms: readonly string[], switches: WriteSwitches): UnknownRecord {
+  const permitted = WRITE_CATALOG.filter((entry) => entry.tier !== "excluded" && holdsNeeds(perms, entry.needs));
+  const isOn = (module: string) => switches.main && switches.modules[module] === true;
+  return {
+    allowed: permitted.filter((entry) => mayAct(entry, perms, switches)).length,
+    modules: [...new Set(permitted.map((entry) => entry.module))].map((module) => ({ module: moduleName(module), on: isOn(module) })),
+    highRisk: switches.main && switches.high ? "On: each one waits for the person's Approve in the hub." : "Off.",
+    more: "list_write_actions names every action allowed now and which switch the others need.",
+  };
+}
+
 export function listWriteActions(perms: readonly string[], switches: WriteSwitches, module: unknown, wrapperFor: Record<string, string>): UnknownRecord {
   const wanted = asText(module).trim();
   if (wanted && !WRITE_MODULES.includes(wanted)) return { error: `Unknown module "${clip(wanted, 40)}". Modules: ${WRITE_MODULES.join(", ")}.` };

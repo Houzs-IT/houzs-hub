@@ -402,6 +402,8 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
 ];
 
 export const HIGH_SWITCH = "mcp.write.high";
+export const MAIN_SWITCH_NAME = "Allow AI actions";
+export const HIGH_SWITCH_NAME = "High-risk actions";
 export const moduleSwitchKey = (module: string): string => `mcp.write.${module}`;
 
 export const WRITE_MODULES: readonly string[] = [...new Set(WRITE_CATALOG.filter((entry) => entry.tier !== "excluded").map((entry) => entry.module))];
@@ -419,6 +421,11 @@ export const MODULE_LABELS: Record<string, string> = {
   meetings: "Meetings (book, change, start / end, cancel, guest links)",
   meeting_rooms: "Meeting rooms (add and change rooms)",
 };
+
+// A switch as the AI Connector page names it.
+export const moduleName = (module: string): string => (MODULE_LABELS[module] ?? module).replace(/\s*\(.*\)$/, "");
+const askForSwitch = (name: string): string => `Someone with Manage users must turn on "${name}" on the hub's AI Connector page.`;
+export const MAIN_SWITCH_OFF = `AI actions are switched off. ${askForSwitch(MAIN_SWITCH_NAME)}`;
 
 // One line per module for the AI Connector page: what its switch lets the AI change.
 export const MODULE_CHANGES: Record<string, string> = {
@@ -629,9 +636,9 @@ export function switchRefusal(entry: CatalogEntry, switches: WriteSwitches): str
   if (isDeleteEntry(entry)) return `${entry.id} is never available through the AI connector: ${NEVER_DELETE_REASON}.`;
   if (isRolesEntry(entry)) return `${entry.id} is never available through the AI connector: ${NEVER_ROLES_REASON}.`;
   if (entry.tier === "excluded") return `${entry.id} is never available through the AI connector: ${entry.reason ?? "excluded"}`;
-  if (!switches.main) return 'AI actions are switched off. An admin must turn on "Allow AI actions" on the AI Connector page.';
-  if (!switches.modules[entry.module]) return `AI actions on ${MODULE_LABELS[entry.module] ?? entry.module} are switched off. An admin must turn on "${moduleSwitchKey(entry.module)}" on the AI Connector page.`;
-  if (entry.tier === "high" && !switches.high) return `${entry.id} is a high-risk action and high-risk AI actions are switched off. An admin must turn on "${HIGH_SWITCH}" on the AI Connector page.`;
+  if (!switches.main) return MAIN_SWITCH_OFF;
+  if (!switches.modules[entry.module]) return `AI actions on ${moduleName(entry.module)} are switched off. ${askForSwitch(moduleName(entry.module))}`;
+  if (entry.tier === "high" && !switches.high) return `${entry.id} is a high-risk action and high-risk AI actions are switched off. ${askForSwitch(HIGH_SWITCH_NAME)}`;
   return null;
 }
 

@@ -18,7 +18,7 @@ import {
 } from "../src/services/mcp/write-actions.ts";
 import { resolvePerson } from "../src/services/mcp/ticket-filters.ts";
 import { runWrapper, TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, WRAPPER_ENTRY, WRAPPER_FOR_ACTION } from "../src/services/mcp/write-wrappers.ts";
-import { HIGH_SWITCH, WRITE_MODULES } from "../src/services/mcp/write-catalog.ts";
+import { WRITE_MODULES } from "../src/services/mcp/write-catalog.ts";
 import { recordAudit } from "../src/services/audit/audit-core.ts";
 import { AnswerCache, PROMPT_TOOLS, ROLE_PROMPTS, rolePromptText, TOOL_NEEDS, toolAllowed, withHubLinks } from "../src/services/mcp/visibility.ts";
 import { deps, fakeHub, memStore, NOW, O, OFF, switchesOn } from "./support/mcp-action-harness.mjs";
@@ -32,9 +32,9 @@ test("switch off: propose_change refuses with the switch an admin must turn on",
   assert.equal(offMain.status, 403);
   assert.match(offMain.text, /"Allow AI actions"/);
   const offModule = await proposeChange(deps(memStore(switchesOn({ modules: ["meetings"] })), hub), "tickets_update", "ZZ-0042", { status: "closed" });
-  assert.match(offModule.text, /"mcp\.write\.tickets"/);
+  assert.match(offModule.text, /turn on "Tickets"/);
   const offHigh = await proposeChange(deps(memStore(switchesOn()), hub), "meetings_cancel", "40", {});
-  assert.match(offHigh.text, new RegExp(`"${HIGH_SWITCH.replace(/\./g, "\\.")}"`));
+  assert.match(offHigh.text, /turn on "High-risk actions"/);
   const excluded = await proposeChange(deps(memStore(switchesOn({ high: true })), hub), "account_password", undefined, {});
   assert.match(excluded.text, /never available through the AI connector/);
   assert.equal(hub.writes.length, 0);
@@ -382,7 +382,7 @@ test("switches turned off after the proposal refuse the confirm; cancel drops it
   store.sw.modules.tickets = false;
   const refused = await confirmAction(deps(store, hub), proposal.confirmationId);
   assert.equal(refused.status, 403);
-  assert.match(refused.text, /mcp\.write\.tickets/);
+  assert.match(refused.text, /turn on "Tickets"/);
   store.sw.modules.tickets = true;
   assert.equal((await cancelAction(deps(store, hub), proposal.confirmationId)).ok, true);
   assert.match((await confirmAction(deps(store, hub), proposal.confirmationId)).text, /was cancelled. Nothing was changed/);
@@ -437,7 +437,7 @@ test("wrappers: thin calls into propose_change with the screen's fields", async 
   await bad("propose_meeting_start_end", { id: 40, act: "pause" }, /start or end/);
   const cancel = await runWrapper(d, "propose_meeting_cancel", { id: 40 });
   assert.equal(cancel.ok, false);
-  assert.match(cancel.text, /mcp\.write\.high/, "high switch off");
+  assert.match(cancel.text, /turn on "High-risk actions"/, "high switch off");
 });
 
 test("list_write_actions: only what this person may do with the switches on", () => {
@@ -448,7 +448,7 @@ test("list_write_actions: only what this person may do with the switches on", ()
   assert.ok(!ids.some((id) => /delete/.test(id)), "never a delete");
   assert.ok(!ids.some((id) => id.startsWith("billing_")), "no billing permission");
   assert.equal(listed.actions.find((a) => a.action_id === "tickets_update").tool, "propose_ticket_update");
-  assert.ok(listed.switchedOff.some((m) => m.module === "meetings" && /mcp\.write\.meetings/.test(m.ask)));
+  assert.ok(listed.switchedOff.some((m) => m.module === "meetings" && /turn on "Meetings"/.test(m.ask)));
   assert.match(listWriteActions(["it"], sw, "nope", {}).error, /Unknown module/);
   assert.equal(listWriteActions(["it"], OFF, undefined, {}).actions.length, 0);
 });
@@ -494,7 +494,7 @@ const listFor = (perms, sw = OFF) => Object.keys({ ...TOOL_NEEDS, ...WRAPPER_ENT
 test("P1: tools follow the hub permissions; write tools only while switched on", () => {
   const staff = listFor([]);
   const HELP = ["explain_error", "explain_screen", "glossary", "how_to", "module_overview", "onboarding", "show_me", "where_is"];
-  assert.deepEqual(staff.sort(), ["daily_brief", "erp_get", ...HELP, "list_endpoints", "list_modules", "list_write_actions", "meetings_today", "free_rooms", "get_meeting_file", "whoami"].sort());
+  assert.deepEqual(staff.sort(), ["daily_brief", "erp_get", ...HELP, "list_endpoints", "list_modules", "list_write_actions", "meetings_today", "my_ai_approvals", "free_rooms", "get_meeting_file", "whoami"].sort());
   const it = listFor(["it"]);
   for (const toolName of ["ticket_summary", "tickets_today", "search", "fetch", "export_excel", "data_gaps"]) assert.ok(it.includes(toolName), toolName);
   assert.ok(!it.includes("health_summary"));

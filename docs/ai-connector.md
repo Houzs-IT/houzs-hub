@@ -4,7 +4,7 @@ The AI Connector lets IT staff ask **Claude or ChatGPT** questions about the hub
 
 - **Connector URL:** `https://support.houzscentury.com/api/mcp`
 - **Admin page:** Admin > **AI Connector** in the portal. Holders of **Manage users** approve people, see every lookup and disconnect anyone.
-- **What it can do:** read almost anything the person can already see in the portal, plus three ticket actions (create, comment, update) that an admin must switch on and the person must confirm.
+- **What it can do:** read almost anything the person can already see in the portal, plus the changes an admin has switched on, each confirmed by the person. Ask `list_write_actions` for the list as it is now.
 
 It also sends **morning brief emails** and **urgent alerts**, builds a **group monthly report** from the other systems, and answers **"how do I...?"** questions about the hub.
 
@@ -33,7 +33,7 @@ It also sends **morning brief emails** and **urgent alerts**, builds a **group m
 - Ticket tools need **IT tickets** (`it`).
 - `health_summary` needs `health_view` or `health_edit`; `billing_summary` needs `billing_view` or `billing_edit`.
 - `data_gaps` needs any of `it`, billing view/edit, or accounts view/edit.
-- `daily_brief`, `meetings_today`, `free_rooms`, `whoami`, `list_modules`, `list_endpoints`, `erp_get` and the help tools are for everyone (their parts refuse on their own).
+- `daily_brief`, `meetings_today`, `free_rooms`, `my_ai_approvals`, `whoami`, `list_modules`, `list_endpoints`, `erp_get` and the help tools are for everyone (their parts refuse on their own).
 
 A hidden tool called directly answers "You do not have access to this in the hub (... needs the "IT tickets" permission)".
 
@@ -59,7 +59,7 @@ Ordered fastest first. "Reads" is the hub endpoint the tool calls as the person,
 | `export_excel {list: "tickets", status?, priority?, system?, type?, assignee?, q?, from?, to?, fields?, part?}` | `/dev/tickets`, 200 at a time | The `.xlsx` file itself in the reply (no link). Up to 5,000 rows (`truncated` says if there were more) |
 | `get_document {number, attachments?}` | `/dev/tickets/:code`, as the person | The ticket and its conversation, and a list of its attachments (name, type, size, fileId); no file bytes |
 | `get_file {id, part?}` | `/dev/tickets/:code` again as the person, then `/dev/attachments/:id` only if the file is on that ticket | One attachment as the file itself: an image as image content, anything else as an embedded resource with a blob. No link |
-| `whoami`, `list_modules`, `list_endpoints`, `erp_get {path, query?, fields?, all_pages?}` | Any readable GET | The general-purpose path. `fields` keeps only the named keys; replies are cut at 100,000 characters. `all_pages` reads query `page` 1, 2, 3... (each page as the person) and joins up to 2,000 rows in one lookup, cut at a whole row (`backend/src/services/mcp/all-pages.ts`) |
+| `whoami`, `list_modules`, `list_endpoints`, `erp_get {path, query?, fields?, all_pages?}` | Any readable GET | The general-purpose path. `fields` keeps only the named keys; replies are cut at 100,000 characters. `all_pages` reads query `page` 1, 2, 3... (each page as the person) and joins up to 5,000 rows in one lookup, cut at a whole row (`backend/src/services/mcp/all-pages.ts`) |
 
 ### What "overdue" means
 
@@ -98,7 +98,7 @@ The AI app shows these as suggested questions (`prompts/list`). A prompt only sh
 
 ### Structured output and links
 
-- The twelve summary tools (`ticket_summary`, `tickets_today`, `daily_brief`, `open_tickets`, `my_tickets`, `meetings_today`, `free_rooms`, `health_summary`, `billing_summary`, `tickets_overdue`, `ticket_digest`, `data_gaps`) also return `structuredContent` (the same JSON as the text) and declare an `outputSchema`.
+- The thirteen summary tools (`ticket_summary`, `tickets_today`, `daily_brief`, `open_tickets`, `my_tickets`, `meetings_today`, `my_ai_approvals`, `free_rooms`, `health_summary`, `billing_summary`, `tickets_overdue`, `ticket_digest`, `data_gaps`) also return `structuredContent` (the same JSON as the text) and declare an `outputSchema`.
 - Every summary answer has a `hubLink` to its portal page, and every row with a ticket `code` gets a `url` to `/tickets/:code`.
 
 ### Common questions and the tool that answers them
@@ -109,6 +109,7 @@ The AI app shows these as suggested questions (`prompts/list`). A prompt only sh
 | Which tickets are overdue or urgent? Which are mine? | `tickets_overdue`, `tickets_today`, `open_tickets {olderThanDays}`, `my_tickets` |
 | What meetings or room bookings are there today? | `meetings_today` |
 | Which meeting room is free? | `free_rooms` |
+| Has my request been approved? | `my_ai_approvals` |
 | What did our systems cost last month? | `billing_summary {month: "last_month"}` |
 | What do I need to look at today? | `daily_brief` |
 | Export tickets to Excel | `export_excel {list: "tickets", ...}` |
@@ -120,13 +121,27 @@ The AI app shows these as suggested questions (`prompts/list`). A prompt only sh
 
 ## Write actions
 
-The AI can do exactly three things, each through an existing portal route:
+Every change goes through the route the hub's own page uses, as the person. The full list is `backend/src/services/mcp/write-catalog.ts`; `list_write_actions` gives what one person may do right now, so this page does not repeat it. One switch per module:
 
-| Tool | Calls | Sends | Admin switch |
-| --- | --- | --- | --- |
-| `propose_ticket {system, title, description?, priority?, type?, reporterName?}` | `POST /api/v1/dev/tickets` (the New ticket dialog) | `system_code, title, description, type, priority, reporter_name` (reporter defaults to the person) | `action_ticket` |
-| `propose_ticket_comment {code, body, visibility?, status?, assignee?, priority?, type?, module?}` | `POST /api/v1/dev/tickets/:code/comments` | `body, visibility`. **Internal by default**; a public comment (the reporter sees it) is flagged in the summary. The ticket changes sent with it are saved in the same transaction. No files | `action_ticket_comment` |
-| `propose_ticket_update {code, status?, assignee?, priority?, type?, module?}` | `PATCH /api/v1/dev/tickets/:code` | `assignee_id` (me / none / name / id) and/or `status` (including `closed`), `priority`, `type`, `module`: any of them in one card | `action_ticket_update` |
+- **Tickets:** Log tickets, comment, pick up, change status, priority, type or assignee, reorder the Board.
+- **Ticket notifications:** Mark ticket notifications as read.
+- **My account:** Change the person's own display name.
+- **Users:** Change a user's display name.
+- **System health:** Run health checks and add or change checked systems.
+- **Account ownership register:** Add and change accounts in the Account ownership register.
+- **System billing:** Charges, payment cards, statement lines, vendor invoices and cost settings.
+- **Meetings:** Book, change, start, end and cancel meetings, Meet links and guest booking links.
+- **Meeting rooms:** Add meeting rooms and change their settings.
+
+Never offered, whatever the switches say: sign-in and passwords, roles and permissions, switching a user account on or off, and anything that deletes or archives. High-risk actions (system billing, cancelling a meeting, changing a user's display name) are only carried out after the person clicks Approve in the hub; `my_ai_approvals` tells what became of them.
+
+The ticket actions people use most:
+
+| Tool | Calls | Sends |
+| --- | --- | --- |
+| `propose_ticket {system, title, description?, priority?, type?, reporterName?}` | `POST /api/v1/dev/tickets` (the New ticket dialog) | `system_code, title, description, type, priority, reporter_name` (reporter defaults to the person) |
+| `propose_ticket_comment {code, body, visibility?, status?, assignee?, priority?, type?, module?}` | `POST /api/v1/dev/tickets/:code/comments` | `body, visibility`. **Internal by default**; a public comment (the reporter sees it) is flagged in the summary. The ticket changes sent with it are saved in the same transaction. No files |
+| `propose_ticket_update {code, status?, assignee?, priority?, type?, module?}` | `PATCH /api/v1/dev/tickets/:code` | `assignee_id` (me / none / name / id) and/or `status` (including `closed`), `priority`, `type`, `module`: any of them in one card |
 
 All three need the **IT tickets** permission, checked by the route itself.
 
@@ -142,17 +157,17 @@ All three need the **IT tickets** permission, checked by the route itself.
 
 ### The write fence
 
-`devAuth.ts` lets a connector token make a non-GET request **only** when `takeConfirmedAction` allows it. `confirm_action` arms exactly one method and path for that token, for 30 seconds, one use. The path must match `ACTION_ALLOWLIST` (the three routes above), and the body is checked against `BODY_KEYS` before arming. Deleting tickets or comments, pickup, reorder, billing, accounts, users, roles and health all stay unreachable.
+`devAuth.ts` lets a connector token make a non-GET request **only** when `takeConfirmedAction` allows it. `confirm_action` arms exactly one method and path for that token, for 30 seconds, one use. The path and body must match an action in the write catalog. Everything the catalog marks as excluded stays unreachable.
 
 ### Stale check
 
-`propose_ticket_update` remembers the status and assignee shown in the summary. On confirm, it re-reads the ticket and refuses (`409`) if either changed in between.
+A proposal remembers the values its summary showed. On confirm, the record is read again and the change is refused (`409`) if any of them moved in between.
 
 ### Switches
 
 AI Connector page, top cards (layout: [ai-connector-page-spec.md](ai-connector-page-spec.md)): "Allow AI actions" (the main switch, `actions_enabled`), then "AI write actions" with one switch per module and the high-risk switch. **All are off until an admin turns them on.** A missing row or unreadable table counts as off. Only holders of **Manage users** can change them (`POST /api/v1/ai-connector/admin/actions {key, enabled}`); a connector token can never reach that route. **Turn all on** / **Turn all off** beside the main switch (`POST /api/v1/ai-connector/admin/actions/all {enabled, expected}`) sets the main switch, every module switch and the high-risk switch. `expected` is the list of switches the confirm dialog showed; if the switches the server would change differ, it changes nothing and answers `409`, and the page reloads and asks again. Same permission, same refusal of connector tokens; it is excluded from the write catalog. For both routes, each switch that changes gets an `ai_action_switch` row in the Audit trail (who, before, after), written in the **same SQL statement** as the switch, so a failed audit write leaves the switches unchanged. Switches already in place write nothing. Missing switch rows are first seeded as off (which they already mean) so the statement can lock them. Every write under `/api/v1/ai-connector/admin/` must come from the hub's own page (`Sec-Fetch-Site: same-origin`, or else an `Origin` equal to the hub's). The person's yes, their own permissions, and Approve for high-risk actions stay as they are. There is no daily limit on confirmed actions; the per-minute limit below still counts every tool call. "Change history" on the same page reads those rows, newest first (`GET /api/v1/ai-connector/admin/switch-history?page=`, 25 a page, same permission, connector tokens refused).
 
-Write tools only appear in the AI app while the main switch and their own switch are on and the person has `it`. A switched-off action answers "... is switched off by your admin".
+Write tools only appear in the AI app while the main switch and their own switch are on and the person has `it`. A switched-off action names the switch as the page shows it, and who may turn it on.
 
 ### Audit trail
 
