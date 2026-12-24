@@ -57,9 +57,9 @@ describe("what became of my requests, and what the AI may change", () => {
   test("whoami names this system and the same number of actions as list_write_actions", async () => {
     for (const person of ["admin", "it", "none"]) {
       const { value } = await hub.callTool(person, "whoami", {});
-      const list = await hub.callTool(person, "list_write_actions", {});
+      const offered = await hub.callTool(person, "list_write_actions", {});
       assert.equal(value.system, "Houzs IT Hub");
-      assert.equal(value.aiActions.allowed, list.value.actions.length, person);
+      assert.equal(value.aiActions.allowed, offered.value.actions.length, person);
       assert.equal(value.readOnly, value.aiActions.allowed === 0, person);
     }
   });
