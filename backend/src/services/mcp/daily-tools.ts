@@ -172,12 +172,17 @@ const briefMeeting = (meeting: UnknownRecord, roomNames?: ReadonlyMap<number, st
 const onDay = (meeting: UnknownRecord, range: { from: string; to: string }) => asText(meeting.start) < range.to && asText(meeting.end) > range.from;
 
 const nameRoom = (meeting: UnknownRecord, roomNames: ReadonlyMap<number, string>): string => roomNames.get(num(meeting.roomId)) ?? `room ${asText(meeting.roomId)}`;
-export const readRoomNames = (reply: unknown): Map<number, string> => new Map(asRecordList(asRecord(reply).names).map((room) => [num(room.id), asText(room.name)]));
+// Two rooms may carry one name, so those also show their number.
+export function readRoomNames(reply: unknown): Map<number, string> {
+  const rooms = asRecordList(asRecord(reply).names);
+  const isShared = (name: unknown) => rooms.filter((room) => room.name === name).length > 1;
+  return new Map(rooms.map((room) => [num(room.id), isShared(room.name) ? `${asText(room.name)} (room ${num(room.id)})` : asText(room.name)]));
+}
 
 export function summariseFreeRooms(reply: unknown, asked: { date: string; from: string; to: string; seats: number }) {
   const rooms = asRecordList(asRecord(reply).rooms);
-  const showTimes = (room: UnknownRecord) => asRecordList(room.freeTimes).map((free) => `${hhmm(free.start)}-${hhmm(free.end)}`);
-  const describeRoom = (room: UnknownRecord) => ({ roomId: num(room.id), room: asText(room.name), place: [room.location, room.floor].map(asText).filter(Boolean).join(", "), seats: num(room.seats), equipment: room.equipment ?? [], freeTimes: showTimes(room) });
+  const showTimes = (room: UnknownRecord) => asRecordList(room.freeTimes).map((free) => `${hhmm(free.start)}-${hhmm(free.end).replace("00:00", "24:00")}`);
+  const describeRoom = (room: UnknownRecord) => ({ roomId: num(room.id), room: asText(room.name), place: [room.location, room.floor].map(asText).filter(Boolean).join(", "), seats: num(room.seats), equipment: room.equipment ?? [], ...(room.maxHours ? { longestBookingHours: num(room.maxHours) } : {}), freeTimes: showTimes(room) });
   const isAvailable = (room: UnknownRecord) => (asked.from ? asRecord(room.asked).isFree === true : asRecordList(room.freeTimes).length > 0);
   const reasonOf = (room: UnknownRecord) => asText(asRecord(room.asked).reason) || asText(room.closedReason) || "No free time left that day.";
   const free = rooms.filter(isAvailable);

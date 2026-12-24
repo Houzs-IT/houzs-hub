@@ -84,7 +84,7 @@ router.get("/calendar", async (c) => {
 router.get("/rooms/free", async (c) => {
   const { date = "", start, end, seats } = c.req.query();
   const hasTime = start !== undefined || end !== undefined;
-  if (!isIsoDate(date)) return c.json({ error: "Give date as YYYY-MM-DD." }, 400);
+  if (!isIsoDate(date) || localIso(Date.parse(`${date}T00:00:00+08:00`) || 0) !== date) return c.json({ error: "Give a real date as YYYY-MM-DD." }, 400);
   if (hasTime && (!isValidTime(start) || !isValidTime(end) || Date.parse(end) <= Date.parse(start) || localIso(Date.parse(start)) !== date)) {
     return c.json({ error: "start and end must be times on that date, each with a time zone, end after start." }, 400);
   }

@@ -2,7 +2,7 @@
 import { conflictsIn, DAY, HOUR, MIN, atLocal, inHours, localDay, type Busy, type Draft, type Room } from "./index.ts";
 
 const SLOT = 15 * MIN;
-export type RoomDay = { id: number; name: string; location: string; floor: string; seats: number; equipment: string[]; freeTimes: { start: string; end: string }[]; closedReason: string | null };
+export type RoomDay = { id: number; name: string; location: string; floor: string; seats: number; equipment: string[]; maxHours: number | null; freeTimes: { start: string; end: string }[]; closedReason: string | null };
 export type RoomCheck = { isFree: boolean; reason: string | null; isOutsideHours: boolean };
 
 const toIso = (time: number): string => new Date(time).toISOString();
@@ -11,11 +11,12 @@ const draftFor = (room: Room, start: number, end: number): Draft => ({ id: null,
 
 export function describeRoomDay(room: Room, busy: readonly Busy[], date: string, now: number): RoomDay {
   const { id, name, location, floor, seats, equipment } = room;
-  const base = { id, name, location, floor, seats, equipment };
+  const base = { id, name, location, floor, seats, equipment, maxHours: room.max_hours || null };
   const dayStart = atLocal(date, 0);
   const opens = dayStart + room.open_from * HOUR;
   const closes = dayStart + room.open_to * HOUR;
-  const [closedRule] = conflictsIn([], [room], draftFor(room, opens, opens + SLOT), now).rules;
+  // A little into the day: the first instant after the last day allowed still counts as that day.
+  const [closedRule] = conflictsIn([], [room], draftFor(room, opens + SLOT, opens + 2 * SLOT), now).rules;
   const closedReason = closedRule ?? (room.open_days.includes(localDay(dayStart)) ? null : `${room.name} does not open on that day of the week.`);
   if (closedReason) return { ...base, freeTimes: [], closedReason };
   const buffer = room.buffer_min * MIN;
