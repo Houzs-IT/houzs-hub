@@ -7,7 +7,7 @@ import { cancelMeeting } from "../../../services/meetings/cancel-meeting";
 import { fillMeetLink } from "../../../services/meetings/google-meet";
 import { detectFileType, fileDownloadHeaders } from "../../../services/meetings/meeting-files";
 import { createMeetings, updateMeeting } from "../../../services/meetings/save-meeting";
-import { MEETING_COLS, REPEAT, conflictReply, getMeeting, isIsoDate, loadActorKey, loadMeetingFor, loadSeriesFollowing, mayChange, maySee, msToIso, publicMeeting, readDraft, withPeople, type MeetingWithPeople } from "./meetings-shared";
+import { MEETING_COLS, REPEAT, canManage, conflictReply, getMeeting, isIsoDate, loadActorKey, loadMeetingFor, loadSeriesFollowing, mayChange, maySee, msToIso, publicMeeting, readDraft, withPeople, type MeetingWithPeople } from "./meetings-shared";
 import { audit, auditMany } from "../../../services/audit";
 
 const router = new Hono<SysApp>();
@@ -53,7 +53,9 @@ router.post("/meetings", async (c) => {
   const actor = await loadActorKey(c, db);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const meetingDraft = readDraft(body);
-  const organizer = typeof body.organizer === "string" && body.organizer.trim() ? body.organizer.trim() : actor;
+  // Only a room manager books on someone else's behalf; anyone else is always the organiser of their own meeting.
+  const requestedOrganizer = typeof body.organizer === "string" ? body.organizer.trim() : "";
+  const organizer = requestedOrganizer && canManage(c) ? requestedOrganizer : actor;
   const repeat = REPEAT.has(String(body.repeat)) ? String(body.repeat) : "none";
   const starts = seriesStarts(meetingDraft.start, repeat, isIsoDate(body.repeatUntil) ? body.repeatUntil : null);
   const now = Date.now();
