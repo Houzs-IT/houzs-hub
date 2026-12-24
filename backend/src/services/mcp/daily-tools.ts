@@ -298,31 +298,21 @@ export function exportFileName(listName: string, day: string): string {
   return `hub-${listName.replace(/[^a-z0-9-]/gi, "")}-${day}.xlsx`;
 }
 
-export const RATE_LIMITS = { perMinute: 60, perDay: 3000 };
+export const RATE_LIMITS = { perMinute: 60 };
 
-// The person's slots for one tool call: this minute first, then today, so a call refused for the minute leaves the day alone.
+// The person's slot for one tool call. Per minute only: there is no daily limit.
 export function callSlots(userId: number, nowMs: number = Date.now(), limits = RATE_LIMITS): { key: string; limit: number; ttlMs: number }[] {
-  return [
-    { key: `call:u${userId}:min:${Math.floor(nowMs / 60_000)}`, limit: limits.perMinute, ttlMs: 2 * 60_000 },
-    { key: `call:u${userId}:day:${new Date(nowMs + MY_MS).toISOString().slice(0, 10)}`, limit: limits.perDay, ttlMs: 2 * 86_400_000 },
-  ];
+  return [{ key: `call:u${userId}:min:${Math.floor(nowMs / 60_000)}`, limit: limits.perMinute, ttlMs: 2 * 60_000 }];
 }
 
-// takeSlots' answer for callSlots: -1 = go ahead, 0 = this minute is full, 1 = today is full.
+// takeSlots' answer for callSlots: -1 = go ahead, 0 = this minute is full.
 export function slotRefusal(fullIndex: number, limits = RATE_LIMITS): string | null {
-  if (fullIndex === 0) return rateLimitMessage({ minute: limits.perMinute, day: 0 }, limits);
-  if (fullIndex === 1) return rateLimitMessage({ minute: 0, day: limits.perDay }, limits);
-  return null;
+  if (fullIndex < 0) return null;
+  return `Too many requests - wait a minute (limit ${limits.perMinute} lookups a minute).`;
 }
 
 // The limiter could not be read: refuse rather than run unlimited.
 export const LIMITER_DOWN = "The AI connector could not check its usage limits just now, so nothing was run. Try again in a minute.";
-
-export function rateLimitMessage(counts: { minute: number; day: number }, limits = RATE_LIMITS): string | null {
-  if (counts.day >= limits.perDay) return `Daily limit reached: ${limits.perDay} AI Connector lookups today (Malaysia time). Try again tomorrow.`;
-  if (counts.minute >= limits.perMinute) return `Too many requests - wait a minute (limit ${limits.perMinute} lookups a minute).`;
-  return null;
-}
 
 export const DAILY_BRIEF_PROMPT = {
   name: "daily-brief",

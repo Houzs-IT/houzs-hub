@@ -164,7 +164,7 @@ const CONNECTOR_URL = "https://hub.example.invalid/api/mcp";
 const OVERVIEW = {
   connectorUrl: CONNECTOR_URL,
   stats: { connectedPeople: 1, callsToday: 4, refusedToday: 0, waiting: 1 },
-  limits: { perMinute: 30, perDay: 1000, exportRows: 5000, exportLinkMinutes: 15 },
+  limits: { perMinute: 60, exportRows: 5000, exportLinkMinutes: 15 },
   requests: [{ userId: 3, name: "Demo Support", position: "Developer", id: "req-demo", reason: "", createdAt: iso(2) }],
   connected: [{ userId: 2, name: "Demo Developer", position: "Developer", tokenId: "tok-demo", app: "Claude", connectedAt: iso(48), lastUsedAt: iso(1) }],
   allowed: [{ userId: 2, name: "Demo Developer", position: "Developer", approvedAt: iso(50) }],

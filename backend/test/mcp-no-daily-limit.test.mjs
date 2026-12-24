@@ -10,11 +10,15 @@ import EmbeddedPostgres from "embedded-postgres";
 import postgres from "postgres";
 import { approveAction, confirmAction, listWriteActions, mcpActionStore, proposeChange } from "../src/services/mcp/write-actions.ts";
 import { mcpDbFrom } from "../src/services/mcp/db.ts";
+import { callSlots, slotRefusal } from "../src/services/mcp/daily-tools.ts";
+import { takeSlots } from "../src/services/mcp/store.ts";
 import { deps, fakeHub, switchesOn } from "./support/mcp-action-harness.mjs";
 
 const MIGRATIONS = new URL("../src/db/migrations/", import.meta.url);
 const OLD_NORMAL_LIMIT = 30;
 const OLD_HIGH_LIMIT = 10;
+const OLD_TOOL_CALL_LIMIT = 3000;
+const CALLS_A_MINUTE = 60;
 
 test("list_write_actions says there is no daily limit", () => {
   assert.deepEqual(listWriteActions(["it"], switchesOn(), undefined, {}).limits, { perDay: "no limit", confirmMinutes: 10 });
@@ -57,6 +61,22 @@ describe("no daily limit, against a real database", () => {
       assert.equal((await confirmAction(deps(store, hub), proposal.confirmationId)).ok, false, "one yes is good for one action");
       assert.equal(hub.writes.length, count);
     }
+  });
+
+  test("tool calls past the old 3,000 in one day still run, and the 61st in one minute still waits", async () => {
+    const db = mcpDbFrom(sql);
+    const morning = Date.parse("2026-12-14T01:00:00Z");
+    const takeCall = (minute) => {
+      const at = morning + minute * 60_000;
+      return takeSlots(db, callSlots(7, at), at);
+    };
+    const minutes = OLD_TOOL_CALL_LIMIT / CALLS_A_MINUTE + 2;
+    for (let minute = 0; minute < minutes; minute++) {
+      const answers = await Promise.all(Array.from({ length: CALLS_A_MINUTE }, () => takeCall(minute)));
+      assert.deepEqual([...new Set(answers)], [-1], `minute ${minute}`);
+    }
+    assert.match(slotRefusal(await takeCall(minutes - 1)), /wait a minute/);
+    assert.equal(await takeCall(minutes), -1, "the next minute is open again");
   });
 
   test("13 high-risk actions in one day all run, each only after its own Approve", async () => {

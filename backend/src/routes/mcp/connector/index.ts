@@ -45,7 +45,7 @@ ANSWER FAST - use a quick answer first; each is ONE call and already summarised:
 Only when no quick answer fits (billing register, accounts, meeting rooms, ticket lists with filters): list_modules → list_endpoints → erp_get. With erp_get pass "fields" (only the keys you need) and query filters (e.g. /api/v1/dev/tickets with status, system, priority, assignee, q, page_size) to keep replies small.
 Periods: tools with "period" take today | week (Monday to today) | month | last_month | quarter | year | custom (with from / to), Malaysia days, and compare with the previous period where cheap.
 Dates are Malaysia time (UTC+8). Tickets have no due date. The Reports page's SLA (high 24 h, medium 3 d, low 7 d, not counting time waiting on the reporter) is what tickets_overdue uses; tickets_today / open_tickets "overdue" means open longer than a number of days.
-Each person may make ${RATE_LIMITS.perMinute} tool calls a minute and ${RATE_LIMITS.perDay} a day; over that a call says so - wait instead of retrying at once.
+Each person may make ${RATE_LIMITS.perMinute} tool calls a minute, with no daily limit; over that a call says so - wait instead of retrying at once.
 If a call says "You do not have permission" or "not available to your role", tell the person they do not have permission for that data.
 ACTIONS (only what the admin switched on and the person's own permissions allow appear): list_write_actions says what this person can change (each action_id, its risk tier, target and fields). Quick ones: propose_ticket, propose_ticket_comment (internal by default), propose_ticket_update (assign / status, including close), propose_ticket_priority, propose_ticket_pickup, propose_notifications_read, propose_meeting_booking, propose_meeting_change, propose_meeting_cancel, propose_meeting_start_end, propose_health_check_now; anything else in the list: propose_change {action_id, target, changes}. They change NOTHING yet - they return a summary (before → after) and a confirmationId. Show the person that summary word for word and ask them to confirm. Only call confirm_action after they explicitly say yes; if they say no or want changes, call cancel_action (and propose again). Never confirm on your own. High-risk actions (system billing, cancelling a meeting, and changing a user's display name) are never carried out from the chat: after confirm_action they wait for the person to click Approve in the hub (AI Connector > Waiting for your approval) within 24 hours. Tell the person that; there is nothing more for you to send. If a proposal says a switch is off, tell the person which switch an admin must turn on. There is no daily limit on confirmed actions, and each one still needs its own yes.
 ${HOWTO_INSTRUCTIONS}`;
@@ -96,7 +96,7 @@ export type McpIdentity = Identity;
 export type McpCtx = Context<HonoEnv>;
 export type ToolAnswer = { ok: true; value: unknown } | { ok: false; status: number; message: string };
 
-// log = through callTool (rate limit + mcp_calls); otherwise quiet, so the alert check never eats the daily limit.
+// log = through callTool (rate limit + mcp_calls); otherwise quiet, so the alert check never uses up the person's calls.
 export async function runToolAs(c: McpCtx, orm: DB, id: Identity, token: string, name: string, args: Record<string, unknown>, opts: { log: boolean }): Promise<ToolAnswer> {
   rememberVerified(token, id);
   lendDb(c.req.raw, orm);
