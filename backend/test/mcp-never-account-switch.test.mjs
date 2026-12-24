@@ -7,10 +7,10 @@ import path from "node:path";
 import { Hono } from "hono";
 import EmbeddedPostgres from "embedded-postgres";
 import postgres from "postgres";
-import { catalogEntry, checkChanges, WRITE_CATALOG, WRITE_MODULES } from "../src/services/mcp/write-catalog.ts";
+import { catalogEntry, checkChanges, MODULE_CHANGES, MODULE_LABELS, WRITE_CATALOG, WRITE_MODULES } from "../src/services/mcp/write-catalog.ts";
 import { approveAction, confirmAction, listWriteActions, proposeChange } from "../src/services/mcp/write-actions.ts";
 
-// The owner's rule, his answer on 2026-12-25: 也关掉, switching a hub account on or off as well, because switching an
+// The owner's rule, 也关掉, switching a hub account on or off as well, because switching an
 // account off ends that person's access, which decides whether someone can get in at all. So users_update offers the
 // display name alone, and a proposal that was already waiting with active in it is refused at confirm and at approve.
 // This is the hub account switch only: every other module's own on / off field is left as it was.
@@ -160,23 +160,18 @@ test("never account switch: propose_change refuses active and stores nothing", a
   }
 });
 
-test("never account switch: a proposal already waiting with active in it never switches the account off", async () => {
+test("never account switch: a proposal already waiting with active in it is refused with the reason, unclaimed and unlogged", async () => {
   const payload = { path: "/api/v1/dev/admin/users/9", params: { id: "9" }, label: "9", body: { name: "ZZTEST Bob", active: false }, seen: { name: "ZZTEST Bob", active: 1 } };
-  for (const firstConfirmedAt of [null, "2026-12-25T01:59:00Z"]) {
+  for (const [run, firstConfirmedAt] of [[confirmAction, null], [approveAction, "2026-12-25T01:59:00Z"]]) {
     const writes = [];
-    const row = { kind: "users_update", tier: "high", payload, summary: "x", firstConfirmedAt };
-    // users_update is high risk, so a confirm from the chat never carries it out at all: it only parks it for the
-    // person's own Approve in the hub. Approve is where a stored body reaches the route, and that is where the
-    // re-check of the stored changes against the catalog refuses it.
-    const confirmed = await confirmAction(makeDeps(makeStore(row, []), writes), "mcpa_0123456789abcdef01234567");
-    assert.equal(confirmed.status, 202, "the chat does not carry it out");
-    assert.match(confirmed.text, /never carried out from the chat/);
-    assert.equal(writes.length, 0, "confirming it reaches no route");
-    const approved = await approveAction(makeDeps(makeStore(row, []), writes), "mcpa_0123456789abcdef01234567");
-    assert.equal(approved.ok, false, "approving it does not switch the account off");
-    assert.match(approved.text, /blocked by the AI connector's write fence/);
-    assert.equal(approved.status, 400);
-    assert.equal(writes.length, 0, "nothing reaches the route");
+    const audits = [];
+    let claims = 0;
+    const store = { ...makeStore({ kind: "users_update", tier: "high", payload, summary: "x", firstConfirmedAt }, []), claim: async () => { claims += 1; return { ok: false, reason: "gone" }; } };
+    const outcome = await run({ ...makeDeps(store, writes), audit: async (entry) => audits.push(entry) }, "mcpa_0123456789abcdef01234567");
+    assert.equal(outcome.ok, false, run.name);
+    assert.equal(outcome.status, 400, run.name);
+    assert.match(outcome.text, /no longer offers this change, so do it in the hub\. Not a field of users_update: active/, run.name);
+    assert.deepEqual({ claims, audits: audits.length, writes: writes.length }, { claims: 0, audits: 0, writes: 0 }, run.name);
   }
 });
 
@@ -203,5 +198,7 @@ test("never account switch: nothing the hub tells people offers switching an acc
   for (const [name, text] of Object.entries(texts)) {
     assert.doesNotMatch(text, /high[- ]risk[^".\n]*switching a user account/i, `${name} still offers switching an account on or off as a high-risk action`);
   }
+  assert.equal(MODULE_LABELS.users, "Users (change display name)");
+  assert.equal(MODULE_CHANGES.users, "Change a user's display name.");
   assert.match(texts["services/mcp/howto/guides-hub.ts"], /switching an account on or off[^".\n]*never go through the AI/i, "the guide's never list names the account switch");
 });

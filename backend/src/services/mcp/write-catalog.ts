@@ -225,12 +225,8 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
 
   // Users: the display name alone. Roles and permissions are closed, see NEVER_ROLES_REASON.
   excluded("users_create", "POST", "/api/v1/dev/admin/users", "users", "Add a hub user with roles.", "Its reply is the new account's first password, and passwords never pass through the AI connector. New sign-in accounts are made in the hub only."),
-  // The owner closed switching an account on or off too (也关掉, 2026-12-25): switching it off ends that person's access
-  // to the hub, the same kind of thing as a permission change, because it decides whether someone can get in at all.
-  // So roles and active are left out on purpose. The route sets only the fields it is given and keeps both as they are.
-  // A proposal already waiting with active in it is refused at Approve, where checkChanges runs on it again.
-  // permAllow, permDeny and the sign-in email are route fields this body has never offered. Only the users permission
-  // is named, because the route refuses a name change without it.
+  // Name only, the owner's rule (也关掉): switching an account off ends that person's access, like a permission change.
+  // The route sets only the fields it is given, so roles and active stay as they are. It needs users for a name change.
   { id: "users_update", method: "PATCH", path: "/api/v1/dev/admin/users/:id", module: "users", tier: "high", summary: "Change a user's display name (roles, permissions and switching the account on or off are done in the hub only).", needs: [["users"]], entity: "user", kind: "update", read: listRead("/api/v1/dev/admin/users", "users", USER_KEYS),
     body: { name: text(60) } },
   excluded("users_reset_password", "POST", "/api/v1/dev/admin/users/:id/reset-password", "users", "Hand a user a new random password.", "Its only output is a new password, and passwords never pass through the AI connector."),

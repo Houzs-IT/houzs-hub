@@ -672,6 +672,11 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
     await deps.store.finish(confirmationId, 403, "never roles");
     return fail(neverRoles, 403);
   }
+  const outdated = outdatedRefusal(entry, pending);
+  if (outdated) {
+    await deps.store.finish(confirmationId, 400, "no longer offered");
+    return fail(outdated, 400);
+  }
   const label = asText(pending.payload.label);
   target = `${entry.id}:${label}`;
   const switchOff = switchRefusal(entry, await deps.store.switches());
@@ -707,6 +712,12 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
   const claimed = await claimWithLimit(deps, confirmationId, entry, { by: "connector", tokenId: deps.tokenId }, now);
   if (!claimed.ok) return fail(claimed.reason === "gone" ? gone : claimed.text, claimed.status);
   return runClaimed(deps, confirmationId, entry, claimed.row, now, `AI connector: ${entry.id}, confirmation ${confirmationId}`);
+}
+
+// A proposal stored before its action was narrowed is refused before it is claimed or logged as approved.
+function outdatedRefusal(entry: CatalogEntry, pending: PendingRow): string | null {
+  const checked = checkChanges(entry, asRecord(pending.payload.body));
+  return checked.ok ? null : `Not done: the AI connector no longer offers this change, so do it in the hub. ${checked.message}`;
 }
 
 async function claimWithLimit(deps: ActionDeps, confirmationId: string, entry: CatalogEntry, mode: ClaimMode, now: number): Promise<{ ok: true; row: PendingRow } | { ok: false; reason: "gone" | "limit" | "down"; text: string; status: number }> {
@@ -810,6 +821,8 @@ export async function approveAction(deps: ActionDeps, raw: unknown): Promise<Out
   if (neverDelete) return fail(neverDelete, 403);
   const neverRoles = neverRolesRefusal(asText(pending.payload.path), pending.payload.body);
   if (neverRoles) return fail(neverRoles, 403);
+  const outdated = outdatedRefusal(entry, pending);
+  if (outdated) return fail(outdated, 400);
   const switchOff = switchRefusal(entry, await deps.store.switches());
   if (switchOff) return fail(switchOff, 403);
   if (!holdsNeeds(deps.perms, entry.needs)) return fail(`You no longer have the permission ${entry.id} needs.`, 403);
