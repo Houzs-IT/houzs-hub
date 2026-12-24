@@ -202,7 +202,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Change a ticket's status (On Going, On Hold, Testing, Waiting Reporter, Done)",
     module: "IT tickets",
-    keywords: ["change status", "status", "on hold", "testing", "waiting reporter", "mark done", "resolve", "move card", "board drag", "改 状态", "状态 改", "单 改成", "标成", "完成", "等待回复", "tukar status"],
+    keywords: ["change status", "status", "on hold", "testing", "waiting reporter", "mark done", "resolve", "move card", "board drag", "改 状态", "状态 改", "单 改成", "标成", "完成", "等待回复", "tukar status", "ke done", "ke testing", "ke on hold"],
     purpose: "Show where a ticket stands. The status drives the Board columns, the reporter's view and the SLA clock.",
     prerequisites: ["IT tickets permission."],
     who: "IT staff (usually the assignee).",

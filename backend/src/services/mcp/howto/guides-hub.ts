@@ -144,7 +144,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Add or change a meeting room (room rules, closed dates)",
     module: "Meetings",
-    keywords: ["add room", "new meeting room", "room rules", "close room", "room hours", "seats", "加 会议室", "会议室设置", "tambah bilik"],
+    keywords: ["add room", "new meeting room", "room rules", "close room", "room hours", "seats", "加 会议室", "会议室设置", "会议室改名", "tambah bilik"],
     purpose: "Set up the rooms every company books: seats, opening hours, rules and closed dates.",
     prerequisites: [
       // routes/portal/meetings.ts X-Can-Manage-Rooms = perms.includes("meeting_rooms"); routes/sys/meetings/rooms.ts "You need Manage meeting rooms to add a room."
