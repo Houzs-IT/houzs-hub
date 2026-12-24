@@ -4,8 +4,9 @@ import { type McpDb } from "../../../services/mcp/db";
 import type { DevUser } from "../../../types";
 import { borrowDb, lendDb, markApprovedAction, markFileRead, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
 import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchResults, ticketWindow } from "../../../services/mcp/quick";
-import { buildDailyBrief, cleanList, cleanSystems, DAILY_BRIEF_PROMPT, dayCount, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, TICKET_PRIORITY_FILTERS, TICKET_STATUS_FILTERS, TICKET_TYPE_FILTERS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
+import { buildDailyBrief, DAILY_BRIEF_PROMPT, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
 import { periodWindow, PERIODS, ROUND4_TOOLS, runRound4Tool } from "../../../services/mcp/period-tools";
+import { readSystemFilter, readTicketFilters, readWholeNumber } from "../../../services/mcp/ticket-filters";
 import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
 import { scrubExportRows, scrubReplyText, scrubToolResult } from "../../../services/mcp/link-scrub";
 import { HOWTO_PROMPTS, HOWTO_TOOLS, isHowtoTool, redactQuestion, runHowtoTool, NO_GUIDE_NOTE } from "../../../services/mcp/howto";
@@ -23,7 +24,7 @@ import { filesNote, fillFromStorage, sizeFromHeaders, ticketFileReply, ticketFil
 import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
 import { AUDIT_TRAIL_TOOL, auditTrailQuery } from "../../../services/mcp/audit-trail";
 import { RECORD_FILE_TOOLS, runRecordFileTool } from "../../../services/mcp/record-files";
-import { YMD } from "../../../services/mcp/coerce";
+import { isRealDate } from "../../../services/mcp/coerce";
 import { GENERIC_FAILURE, executionCtxOf, markQuoted, originOf, publicFailure, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
 
 // The whole app, for in-process tool calls; set by index.ts (importing it here would be circular).
@@ -53,7 +54,7 @@ export const TOOLS = [
         period: { type: "string", enum: [...PERIODS], description: "today | week | month | last_month | quarter | year | custom (with from / to). Overrides from / to unless custom." },
         from: { type: "string", description: "YYYY-MM-DD. Default: the 1st of this month. Up to 12 months back." },
         to: { type: "string", description: "YYYY-MM-DD. Default: today." },
-        system: { type: "string", description: "System code (e.g. HC, HK). Default: all systems." },
+        system: { type: "string", description: "One system, by code or name (e.g. HK or Hookka). Default: all systems." },
       },
       additionalProperties: false,
     },
@@ -67,7 +68,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        system: { type: "string", description: "System code (e.g. HC, HK). Default: all systems." },
+        system: { type: "string", description: "One system, by code or name (e.g. HK or Hookka). Default: all systems." },
         overdueDays: { type: "number", description: `Open longer than this many days counts as overdue. Default ${OVERDUE_DAYS_DEFAULT}.` },
       },
       additionalProperties: false,
@@ -92,9 +93,9 @@ export const TOOLS = [
       properties: {
         status: { type: "string", description: "Comma list: active (default), open, in_progress, on_hold, testing, waiting_reporter, resolved, closed, rejected, all" },
         priority: { type: "string", description: "Comma list: high, medium, low" },
-        system: { type: "string", description: "Comma list of system codes, e.g. HC,HK" },
+        system: { type: "string", description: "System code or name, or a comma list, e.g. HC,Hookka" },
         type: { type: "string", description: "bug or development" },
-        assignee: { type: "string", description: "me, none (unassigned) or user ids, comma list" },
+        assignee: { type: "string", description: "me, none (unassigned), a person's name or user id, or a comma list" },
         olderThanDays: { type: "number", description: "Only tickets raised at least this many days ago" },
       },
       additionalProperties: false,
@@ -124,10 +125,10 @@ export const TOOLS = [
       properties: {
         list: { type: "string", enum: ["tickets"], description: "Which list" },
         status: { type: "string", description: "Comma list, default all statuses" },
-        priority: { type: "string" },
-        system: { type: "string" },
-        type: { type: "string" },
-        assignee: { type: "string", description: "me, none or user ids" },
+        priority: { type: "string", description: "Comma list: high, medium, low" },
+        system: { type: "string", description: "System code or name, or a comma list" },
+        type: { type: "string", description: "bug or development" },
+        assignee: { type: "string", description: "me, none (unassigned), a person's name or user id, or a comma list" },
         q: { type: "string", description: "Words from the code, title, reporter, description or comments" },
         from: { type: "string", description: "Created on or after YYYY-MM-DD" },
         to: { type: "string", description: "Created on or before YYYY-MM-DD" },
@@ -394,12 +395,8 @@ const failed = (read: Extract<ReadValue, { ok: false }>, target: string): Outcom
 const part = (read: ReadValue, what: string): BriefPart =>
   read.ok ? { ok: true, value: read.value } : { ok: false, message: read.status === 401 || read.status === 403 ? `You do not have access to ${what} in the hub.` : read.message };
 
-const cleanAssignee = (rawValue: unknown): string =>
-  String(rawValue ?? "")
-    .split(",")
-    .map((assigneeToken) => assigneeToken.trim().toLowerCase())
-    .filter((assigneeToken) => assigneeToken === "me" || assigneeToken === "none" || /^\d{1,9}$/.test(assigneeToken))
-    .join(",");
+const DAYS_MAX = 365;
+const ONE_SYSTEM = "This answer takes one system, or leave it out for all of them.";
 const cleanQ = (rawValue: unknown): string => String(rawValue ?? "").trim().slice(0, 100);
 const qsOf = (params: Record<string, unknown>): string =>
   new URLSearchParams(Object.entries(params).filter(([, rawValue]) => rawValue !== "" && rawValue !== undefined && rawValue !== null).map(([paramName, rawValue]) => [paramName, String(rawValue)])).toString();
@@ -448,7 +445,8 @@ function proposed(proposal: ProposeOutcome): Outcome {
 
 export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<Outcome> {
   const ok = (body: unknown, target: string): Outcome => ({ result: text(JSON.stringify(body)), status: 200, note: "", target });
-  const refuseBuild = (message: string, target = ""): Outcome => ({ result: text(message, true), status: 400, note: "", target });
+  const refuseBuild = (message: string, target = "", status = 400): Outcome => ({ result: text(message, true), status, note: "", target });
+  const readList = (path: string) => readValue(c, token, path, undefined);
 
   // Help tools are pure and read nothing; canDo follows the person's own permissions.
   if (isHowtoTool(name)) return runHowtoTool({ user: id.user, origin: originOf(c) }, name, args);
@@ -466,7 +464,11 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       }
       const dateWindow = ticketWindow(from, to, myToday());
       if ("error" in dateWindow) return refuseBuild(dateWindow.error);
-      const system = typeof args.system === "string" && /^[A-Za-z0-9]{1,12}$/.test(args.system.trim()) ? args.system.trim().toUpperCase() : null;
+      const systemFilter = await readSystemFilter(args.system, readList);
+      if ("error" in systemFilter) return refuseBuild(systemFilter.error, name, systemFilter.status);
+      if (systemFilter.codes.length > 1) return refuseBuild(ONE_SYSTEM, name);
+      const system = systemFilter.codes[0] ?? null;
+      const filtersUsed = system ? { filtersUsed: { system: systemFilter.labels[0] } } : {};
       const target = `tickets:${dateWindow.from}..${dateWindow.to}${system ? `:${system}` : ""}`;
       // The stats read only adds "assigned to you"; the report alone answers the rest.
       const [report, stats] = await Promise.all([
@@ -474,30 +476,32 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
         readValue(c, token, "/api/v1/dev/tickets/stats", undefined),
       ]);
       if (!report.ok) return failed(report, target);
-      return ok(summariseTickets(report.value, stats.ok ? stats.value : null, dateWindow, system), target);
+      return ok({ ...filtersUsed, ...summariseTickets(report.value, stats.ok ? stats.value : null, dateWindow, system) }, target);
     }
     case "tickets_today": {
-      const system = typeof args.system === "string" && /^[A-Za-z0-9]{1,12}$/.test(args.system.trim()) ? args.system.trim().toUpperCase() : null;
-      const overdueDays = dayCount(args.overdueDays, OVERDUE_DAYS_DEFAULT);
+      const systemFilter = await readSystemFilter(args.system, readList);
+      if ("error" in systemFilter) return refuseBuild(systemFilter.error, name, systemFilter.status);
+      if (systemFilter.codes.length > 1) return refuseBuild(ONE_SYSTEM, name);
+      const system = systemFilter.codes[0] ?? null;
+      const filtersUsed = system ? { filtersUsed: { system: systemFilter.labels[0] } } : {};
+      const overdueDays = readWholeNumber("overdueDays", args.overdueDays, OVERDUE_DAYS_DEFAULT, DAYS_MAX);
+      if (typeof overdueDays !== "number") return refuseBuild(overdueDays.error, name);
       const today = myToday();
       const target = `tickets_today:${today}${system ? `:${system}` : ""}`;
       const report = await readValue(c, token, "/api/v1/dev/tickets/report", { range: "this" });
       if (!report.ok) return failed(report, target);
-      return ok(summariseTicketsToday(report.value, { today, overdueDays, system, origin: originOf(c) }), target);
+      return ok({ ...filtersUsed, ...summariseTicketsToday(report.value, { today, overdueDays, system, origin: originOf(c) }) }, target);
     }
     case "open_tickets": {
-      const filters = {
-        status: cleanList(args.status, TICKET_STATUS_FILTERS) || "active",
-        priority: cleanList(args.priority, TICKET_PRIORITY_FILTERS),
-        system: cleanSystems(args.system),
-        type: cleanList(args.type, TICKET_TYPE_FILTERS),
-        assignee: cleanAssignee(args.assignee),
-      };
-      const olderThanDays = dayCount(args.olderThanDays, 0);
+      const asked = await readTicketFilters({ ...args, status: args.status || "active" }, readList, id.user.id);
+      if ("error" in asked) return refuseBuild(asked.error, name, asked.status);
+      const filters = asked.query;
+      const olderThanDays = readWholeNumber("olderThanDays", args.olderThanDays, 0, DAYS_MAX);
+      if (typeof olderThanDays !== "number") return refuseBuild(olderThanDays.error, name);
       const target = `open_tickets:${qsOf(filters)}${olderThanDays ? `:>${olderThanDays}d` : ""}`;
       const readResult = await readWholeList(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "asc", page_size: 200 }));
       if (!readResult.ok) return failed(readResult, target);
-      return ok(summariseTicketList(readResult.value, { olderThanDays, origin: originOf(c), filters: dropEmpty(filters) }), target);
+      return ok(summariseTicketList(readResult.value, { olderThanDays, origin: originOf(c), filters: asked.filtersUsed }), target);
     }
     case "my_tickets": {
       const readResult = await readWholeList(c, token, "/api/v1/dev/tickets", { assignee: "me", status: "active", sort: "priority", page_size: 200 });
@@ -505,7 +509,9 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       return ok(summariseMyTickets(readResult.value, originOf(c)), "my_tickets");
     }
     case "meetings_today": {
-      const day = typeof args.date === "string" && YMD.test(args.date.trim()) ? args.date.trim() : myToday();
+      const askedDate = String(args.date ?? "").trim();
+      if (askedDate && !isRealDate(askedDate)) return refuseBuild("Give the date as YYYY-MM-DD, or leave it out for today.", name);
+      const day = askedDate || myToday();
       const range = myDayRange(day);
       const target = `meetings:${day}`;
       const [mine, calendar] = await Promise.all([
@@ -542,19 +548,15 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     case "export_excel": {
       const listName = String(args.list ?? "");
       if (listName !== "tickets") return refuseBuild('Unknown list. Lists you can export: "tickets".', `export:${listName.slice(0, 40)}`);
-      const from = typeof args.from === "string" && YMD.test(args.from) ? args.from : "";
-      const to = typeof args.to === "string" && YMD.test(args.to) ? args.to : "";
-      if ((args.from && !from) || (args.to && !to)) return refuseBuild("Give from and to as YYYY-MM-DD.", "export:tickets");
+      const from = String(args.from ?? "").trim();
+      const to = String(args.to ?? "").trim();
+      if ((from && !isRealDate(from)) || (to && !isRealDate(to))) return refuseBuild("Give from and to as YYYY-MM-DD.", "export:tickets");
+      if (from && to && from > to) return refuseBuild("from must be on or before to.", "export:tickets");
       const partNumber = partArg(args.part);
       if (partNumber === null) return refuseBuild("part is a whole number from 1.", "export:tickets");
-      const filters = {
-        status: cleanList(args.status, TICKET_STATUS_FILTERS) || "all",
-        priority: cleanList(args.priority, TICKET_PRIORITY_FILTERS),
-        system: cleanSystems(args.system),
-        type: cleanList(args.type, TICKET_TYPE_FILTERS),
-        assignee: cleanAssignee(args.assignee),
-        q: cleanQ(args.q),
-      };
+      const asked = await readTicketFilters({ ...args, status: args.status || "all" }, readList, id.user.id);
+      if ("error" in asked) return refuseBuild(asked.error, "export:tickets", asked.status);
+      const filters = { ...asked.query, q: cleanQ(args.q) };
       const target = `export:tickets:${qsOf({ ...filters, from, to })}`.slice(0, 480);
       // Newest first: once a page ends before "from", the rest is older still.
       const listRead = await readWholeList(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "desc", page_size: 200 }), (pageRows) => {
@@ -575,6 +577,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       if (!sent.ok) return { result: text(sent.message, true), status: sent.status, note: `${bytes.length} bytes`, target };
       const summary = {
         ...sent.meta,
+        filtersUsed: dropEmpty({ ...asked.filtersUsed, q: filters.q, from, to }),
         rows: rows.length,
         truncated,
         ...(truncated ? { note: `Cut at ${EXPORT_ROW_CAP} rows - narrow the filters or the date range for the rest.` } : {}),
@@ -690,7 +693,13 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     }
     case "erp_get": {
       const fields = Array.isArray(args.fields) ? (args.fields as unknown[]).map(String).filter(Boolean).slice(0, 40) : [];
-      const query = (args.query as Record<string, unknown> | undefined) ?? undefined;
+      let query = (args.query as Record<string, unknown> | undefined) ?? undefined;
+      const checkedPath = classifyPath(String(args.path ?? ""));
+      if (query && checkedPath.ok && checkedPath.path === "/api/v1/dev/tickets") {
+        const asked = await readTicketFilters(query, readList, id.user.id);
+        if ("error" in asked) return refuseBuild(asked.error, "erp_get", asked.status);
+        query = dropEmpty({ ...query, ...asked.query });
+      }
       if (args.all_pages === true) return readAllPagesEndpoint(c, token, String(args.path ?? ""), query, fields);
       const readResult = await readEndpoint(c, token, String(args.path ?? ""), query, fields);
       return { result: readResult.result, status: readResult.status, note: readResult.note, target: readResult.target };

@@ -2,6 +2,7 @@
 import { TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES } from "../../db/schema.ts";
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
 import { clip, proposeChange, readRefusal, type ActionDeps, type ProposeOutcome } from "./write-actions.ts";
+import { resolvePerson, resolveSystem } from "./ticket-filters.ts";
 import { catalogEntry, type CatalogEntry } from "./write-catalog.ts";
 
 export { TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES };
@@ -25,25 +26,6 @@ type Wrapper = { tool: string; actionId: string; title: string; description: str
 
 const refuseBuild = (text: string, target: string): Built => ({ ok: false, text, status: 400, target });
 
-export function resolveAssignee(raw: unknown, users: UnknownRecord[], meId: number): { id: number | null; name: string } | { error: string } {
-  const assigneeText = collapseSpaces(raw);
-  const lowered = assigneeText.toLowerCase();
-  if (lowered === "me") {
-    const signedInUser = users.find((user) => Number(user.id) === meId);
-    return { id: meId, name: signedInUser ? asText(signedInUser.name) : "me" };
-  }
-  if (lowered === "none" || lowered === "nobody" || lowered === "unassign" || lowered === "unassigned") return { id: null, name: "nobody" };
-  if (/^\d{1,9}$/.test(assigneeText)) {
-    const user = users.find((candidate) => Number(candidate.id) === Number(assigneeText));
-    return user ? { id: Number(user.id), name: asText(user.name) } : { error: `No active hub user with id ${assigneeText}.` };
-  }
-  const exact = users.filter((user) => asText(user.name).toLowerCase() === lowered);
-  const matches = exact.length ? exact : users.filter((user) => asText(user.name).toLowerCase().includes(lowered));
-  if (matches.length === 1) return { id: Number(matches[0].id), name: asText(matches[0].name) };
-  if (matches.length === 0) return { error: `No active hub user matches "${assigneeText}".` };
-  return { error: `"${assigneeText}" matches ${matches.length} people: ${matches.slice(0, 8).map((user) => `${asText(user.name)} (id ${asText(user.id)})`).join(", ")}. Give the id.` };
-}
-
 const ticketCode = (args: UnknownRecord): string => collapseSpaces(args.code ?? args.id).toUpperCase();
 const meetingId = (args: UnknownRecord): string => collapseSpaces(args.id ?? args.meetingId);
 
@@ -54,7 +36,7 @@ export const WRAPPERS: readonly Wrapper[] = [
     title: "Prepare a new IT ticket",
     description: "Prepare a new IT ticket, logged by the signed-in person (like the hub's New ticket button).",
     properties: {
-      system: { type: "string", description: "System code the ticket is for, e.g. HC, HK" },
+      system: { type: "string", description: "The system the ticket is for, by code or name, e.g. HK or Hookka" },
       title: { type: "string", description: `Short title, up to ${MAX_TITLE} characters` },
       description: { type: "string", description: "What happened / what is needed" },
       priority: { type: "string", enum: [...TICKET_PRIORITIES], description: "Default medium" },
@@ -63,14 +45,14 @@ export const WRAPPERS: readonly Wrapper[] = [
     },
     required: ["system", "title"],
     async build(deps, args) {
-      const system = collapseSpaces(args.system ?? args.system_code).toUpperCase();
+      const system = collapseSpaces(args.system ?? args.system_code);
       const title = collapseSpaces(args.title);
       const description = asText(args.description).trim();
       const priority = collapseSpaces(args.priority).toLowerCase() || "medium";
       const type = collapseSpaces(args.type).toLowerCase() || "bug";
       const reporter = collapseSpaces(args.reporterName ?? args.reporter_name) || deps.userName;
       const target = `tickets_create:${labelOf(system) || "?"}`;
-      if (!/^[A-Z0-9]{1,20}$/.test(system)) return refuseBuild("Give the system code (e.g. HC, HK) the ticket is for.", target);
+      if (!system) return refuseBuild("Give the system the ticket is for, by code or name (e.g. HK or Hookka).", target);
       if (!title) return refuseBuild("Give the ticket a title.", target);
       if (title.length > MAX_TITLE) return refuseBuild(`The title is longer than ${MAX_TITLE} characters.`, target);
       if (description.length > MAX_TEXT) return refuseBuild(`The description is longer than ${MAX_TEXT} characters.`, target);
@@ -79,12 +61,10 @@ export const WRAPPERS: readonly Wrapper[] = [
       if (!(TICKET_TYPES as readonly string[]).includes(type)) return refuseBuild("Type is bug or development.", target);
       const systemsReply = await deps.read("/api/v1/dev/systems");
       if (systemsReply.status !== 200) return { ok: false, text: readRefusal(systemsReply, "systems"), status: systemsReply.status, target };
-      const systemList = asRecordList(asRecord(systemsReply.body).systems);
-      const matchedSystem = systemList.find((candidate) => asText(candidate.code).toUpperCase() === system);
-      if (!matchedSystem || Number(matchedSystem.active) !== 1) {
-        const active = systemList.filter((candidate) => Number(candidate.active) === 1).map((candidate) => `${asText(candidate.code)} (${asText(candidate.name)})`);
-        return refuseBuild(`No active system ${system}. Active systems: ${active.join(", ") || "none"}.`, target);
-      }
+      const activeSystems = asRecordList(asRecord(systemsReply.body).systems).filter((candidate) => Number(candidate.active) === 1);
+      const resolved = resolveSystem(system, activeSystems);
+      if ("error" in resolved) return refuseBuild(resolved.error, target);
+      const matchedSystem = resolved.system;
       return {
         ok: true,
         actionId: "tickets_create",
@@ -149,7 +129,7 @@ export const WRAPPERS: readonly Wrapper[] = [
         const usersReply = await deps.read("/api/v1/dev/users");
         if (usersReply.status !== 200) return { ok: false, text: readRefusal(usersReply, "the user list"), status: usersReply.status, target };
         const users = asRecordList(asRecord(usersReply.body).users);
-        const resolved = resolveAssignee(args.assignee, users, deps.userId);
+        const resolved = resolvePerson(args.assignee, users, deps.userId);
         if ("error" in resolved) return refuseBuild(resolved.error, target);
         changes.assignee_id = resolved.id;
         lines.push(`New assignee: ${resolved.name}.`);

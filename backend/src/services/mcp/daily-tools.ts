@@ -27,32 +27,6 @@ const tally = (rows: UnknownRecord[], key: (row: UnknownRecord) => string, weigh
 
 const ticketUrl = (origin: string, code: string) => `${origin}/tickets/${encodeURIComponent(code)}`;
 
-export const TICKET_STATUS_FILTERS = ["active", "all", "open", "in_progress", "on_hold", "testing", "waiting_reporter", "resolved", "closed", "rejected"];
-export const TICKET_PRIORITY_FILTERS = ["high", "medium", "low"];
-export const TICKET_TYPE_FILTERS = ["bug", "development"];
-
-export function cleanList(value: unknown, allowed: string[]): string {
-  return asText(value)
-    .split(",")
-    .map((x) => x.trim().toLowerCase())
-    .filter((x) => allowed.includes(x))
-    .join(",");
-}
-
-export function cleanSystems(value: unknown): string {
-  return asText(value)
-    .split(",")
-    .map((x) => x.trim().toUpperCase())
-    .filter((x) => /^[A-Z0-9]{1,12}$/.test(x))
-    .join(",");
-}
-
-export function dayCount(value: unknown, fallback: number): number {
-  if (value === undefined || value === null || value === "") return fallback;
-  const days = Math.floor(Number(value));
-  return Number.isFinite(days) ? Math.min(365, Math.max(0, days)) : fallback;
-}
-
 const PRIORITY_ORDER: Record<string, number> = { high: 0, medium: 1, low: 2 };
 const byUrgency = (first: UnknownRecord, second: UnknownRecord) => (PRIORITY_ORDER[asText(first.priority)] ?? 3) - (PRIORITY_ORDER[asText(second.priority)] ?? 3) || cmp(asText(first.created_at), asText(second.created_at));
 

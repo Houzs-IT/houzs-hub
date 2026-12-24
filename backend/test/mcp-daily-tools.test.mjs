@@ -3,11 +3,8 @@ import assert from "node:assert/strict";
 import { inflateRawSync } from "node:zlib";
 import {
   buildDailyBrief,
-  cleanList,
-  cleanSystems,
   DAILY_BRIEF_PROMPT,
   DAILY_BRIEF_TEXT,
-  dayCount,
   exportFileName,
   inCreatedRange,
   myDay,
@@ -20,23 +17,11 @@ import {
   summariseTicketList,
   summariseTicketsToday,
   TICKET_EXPORT_COLUMNS,
-  TICKET_STATUS_FILTERS,
 } from "../src/services/mcp/daily-tools.ts";
 import { buildXlsx, colName, crc32, myDateTime, xmlEscape } from "../src/services/xlsx.ts";
 
 const NOW = Date.parse("2026-11-26T04:00:00Z"); // 12:00 in Malaysia
 const O = "https://support.example";
-
-test("filters keep only known values", () => {
-  assert.equal(cleanList("Active, bogus,high", TICKET_STATUS_FILTERS), "active");
-  assert.equal(cleanList("open,in_progress", TICKET_STATUS_FILTERS), "open,in_progress");
-  assert.equal(cleanSystems("hc, hk ,bad code!,2990"), "HC,HK,2990");
-  assert.equal(dayCount(undefined, 3), 3);
-  assert.equal(dayCount("10", 3), 10);
-  assert.equal(dayCount(-4, 3), 0);
-  assert.equal(dayCount(9999, 3), 365);
-  assert.equal(dayCount("x", 3), 3);
-});
 
 test("Malaysia day helpers", () => {
   assert.equal(myDay("2026-11-25T17:30:00Z"), "2026-11-26");

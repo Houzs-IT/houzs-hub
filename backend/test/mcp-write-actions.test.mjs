@@ -18,7 +18,8 @@ import {
   takeConfirmedAction,
   WRITE_LIMITS,
 } from "../src/services/mcp/write-actions.ts";
-import { resolveAssignee, runWrapper, TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, WRAPPER_ENTRY, WRAPPER_FOR_ACTION } from "../src/services/mcp/write-wrappers.ts";
+import { resolvePerson } from "../src/services/mcp/ticket-filters.ts";
+import { runWrapper, TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, WRAPPER_ENTRY, WRAPPER_FOR_ACTION } from "../src/services/mcp/write-wrappers.ts";
 import { HIGH_SWITCH, WRITE_MODULES } from "../src/services/mcp/write-catalog.ts";
 import { recordAudit } from "../src/services/audit/audit-core.ts";
 import { AnswerCache, PROMPT_TOOLS, ROLE_PROMPTS, rolePromptText, TOOL_NEEDS, toolAllowed, withHubLinks } from "../src/services/mcp/visibility.ts";
@@ -479,7 +480,7 @@ test("wrappers: thin calls into propose_change with the screen's fields", async 
     { method: "PATCH", path: "/api/v1/dev/tickets/ZZ-0042", body: { assignee_id: 7, status: "closed" } },
   ]);
   const bad = async (tool, args, re) => assert.match((await runWrapper(d, tool, args)).text, re);
-  await bad("propose_ticket", { system: "OLD", title: "x" }, /No active system OLD/);
+  await bad("propose_ticket", { system: "OLD", title: "x" }, /No system called "OLD"/);
   await bad("propose_ticket", { system: "ZZ", title: "" }, /title/);
   await bad("propose_ticket_comment", { code: "ZZ-9999", body: "x" }, /No ticket ZZ-9999/);
   await bad("propose_ticket_update", { code: "ZZ-0042" }, /status and \/ or an assignee/);
@@ -531,13 +532,13 @@ test("status / priority / type lists match db/schema.ts", () => {
   assert.deepEqual(readNameList("TICKET_TYPES"), [...TICKET_TYPES]);
 });
 
-test("resolveAssignee: me, none, id, unique name", () => {
+test("resolvePerson: me, none, id, unique name", () => {
   const users = [{ id: 7, name: "ZZTEST Alice" }, { id: 9, name: "ZZTEST Ben Lim" }];
-  assert.deepEqual(resolveAssignee("me", users, 7), { id: 7, name: "ZZTEST Alice" });
-  assert.deepEqual(resolveAssignee("none", users, 7), { id: null, name: "nobody" });
-  assert.deepEqual(resolveAssignee("9", users, 7), { id: 9, name: "ZZTEST Ben Lim" });
-  assert.deepEqual(resolveAssignee("ben", users, 7), { id: 9, name: "ZZTEST Ben Lim" });
-  assert.match(resolveAssignee("42", users, 7).error, /No active hub user/);
+  assert.deepEqual(resolvePerson("me", users, 7), { id: 7, name: "ZZTEST Alice" });
+  assert.deepEqual(resolvePerson("none", users, 7), { id: null, name: "nobody" });
+  assert.deepEqual(resolvePerson("9", users, 7), { id: 9, name: "ZZTEST Ben Lim" });
+  assert.deepEqual(resolvePerson("ben", users, 7), { id: 9, name: "ZZTEST Ben Lim" });
+  assert.match(resolvePerson("42", users, 7).error, /No active hub user/);
 });
 
 const listFor = (perms, sw = OFF) => Object.keys({ ...TOOL_NEEDS, ...WRAPPER_ENTRY, propose_change: 1, confirm_action: 1, cancel_action: 1 }).filter((n) => toolAllowed(n, perms, sw, WRAPPER_ENTRY));
