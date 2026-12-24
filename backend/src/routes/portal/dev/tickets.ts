@@ -529,30 +529,30 @@ tickets.post("/tickets/:code/comments", async (c) => {
   const ticket = await findTicket(db, c.req.param("code"));
   if (!ticket) return c.json({ error: "Not found" }, 404);
 
-  const { fields, files } = await readInput(c);
+  const { fields, files } = await readInput(c, ["assignee_id", "module"]);
   validateFiles(files);
   const body = str(fields.body, 10000);
   if (!body && files.length === 0) throw new InputError("body or files required");
   const visibility = oneOf(fields.visibility, ["public", "internal"] as const, "public");
 
-  const changes = parseChanges({ status: fields.status });
+  const changes = parseChanges({ status: fields.status, priority: fields.priority, type: fields.type, assignee_id: fields.assignee_id, module: fields.module });
 
   const at = nowIso();
   const storedFiles = await storeFiles(c.env, ticket.code, files);
-  // The comment and the status it moves are saved together or not at all, so a failure never leaves a reply to be sent twice.
-  const { commentId, statusEntries } = await db.transaction(async (tx) => {
+  // The comment and the changes sent with it are saved together or not at all, so a failure never leaves a reply to be sent twice.
+  const { commentId, changeEntries } = await db.transaction(async (tx) => {
     const commentEvent = await addEvent(tx, ticket.id, { kind: "comment", visibility, authorKind: "developer", authorName: me.name, userId: me.id, body, at });
     await addAttachments(tx, ticket.id, commentEvent.id, storedFiles);
     await tx
       .update(ticketsTable)
       .set(visibility === "public" ? { lastPublicActivityAt: at, lastPublicActor: "developer", updatedAt: at } : { updatedAt: at })
       .where(eq(ticketsTable.id, ticket.id));
-    const fresh = changes.status ? await findTicket(tx, ticket.code) : null;
-    return { commentId: commentEvent.id, statusEntries: fresh ? await applyChanges(tx, fresh, me, changes, at) : [] };
+    const fresh = Object.keys(changes).length ? await findTicket(tx, ticket.code) : null;
+    return { commentId: commentEvent.id, changeEntries: fresh ? await applyChanges(tx, fresh, me, changes, at) : [] };
   });
   await auditMany(
     c,
-    [{ entity: "ticket", entityId: ticket.code, action: "comment_add", after: { commentId, visibility, body, files: files.map((file) => file.name) } }, ...statusEntries],
+    [{ entity: "ticket", entityId: ticket.code, action: "comment_add", after: { commentId, visibility, body, files: files.map((file) => file.name) } }, ...changeEntries],
     db,
   );
   return c.json({ ok: true, event_id: commentId }, 201);

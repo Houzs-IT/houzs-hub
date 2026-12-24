@@ -548,6 +548,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
         lines.push(`${words.labelOf(key)}: (none) → ${showField(key, fieldValue)}`);
         continue;
       }
+      if (isSameValue(previousValue, fieldValue)) continue;
       before = { ...(before ?? {}), [key]: previousValue };
       lines.push(`${words.labelOf(key)}: ${showField(key, previousValue)} → ${showField(key, fieldValue)}`);
     }

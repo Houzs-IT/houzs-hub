@@ -47,6 +47,42 @@ export function resolveAssignee(raw: unknown, users: UnknownRecord[], meId: numb
 const ticketCode = (args: UnknownRecord): string => collapseSpaces(args.code ?? args.id).toUpperCase();
 const meetingId = (args: UnknownRecord): string => collapseSpaces(args.id ?? args.meetingId);
 
+const MOVE_PROPERTIES = {
+  status: { type: "string", enum: [...TICKET_STATUSES], description: "New status (closed = close it)" },
+  assignee: { type: "string", description: "me, none (unassign), a person's name or a hub user id" },
+  priority: { type: "string", enum: [...TICKET_PRIORITIES] },
+  type: { type: "string", enum: [...TICKET_TYPES] },
+  module: { type: "string", description: "The part of the system the ticket is about, or none to clear it" },
+};
+
+type Moves = { ok: true; changes: UnknownRecord } | { ok: false; text: string; status: number };
+
+// What a ticket change or a comment may set on the ticket itself.
+async function readMoves(deps: ActionDeps, args: UnknownRecord): Promise<Moves> {
+  const refuse = (text: string): Moves => ({ ok: false, text, status: 400 });
+  const changes: UnknownRecord = {};
+  const rawStatus = collapseSpaces(args.status).toLowerCase();
+  const status = rawStatus ? (STATUS_ALIASES[rawStatus] ?? rawStatus.replace(/\s+/g, "_")) : "";
+  if (status && !(TICKET_STATUSES as readonly string[]).includes(status)) return refuse(`Status is one of: ${TICKET_STATUSES.join(", ")}.`);
+  const priority = collapseSpaces(args.priority).toLowerCase();
+  if (priority && !(TICKET_PRIORITIES as readonly string[]).includes(priority)) return refuse("Priority is high, medium or low.");
+  const type = collapseSpaces(args.type).toLowerCase();
+  if (type && !(TICKET_TYPES as readonly string[]).includes(type)) return refuse("Type is bug or development.");
+  if (collapseSpaces(args.assignee)) {
+    const usersReply = await deps.read("/api/v1/dev/users");
+    if (usersReply.status !== 200) return { ok: false, text: readRefusal(usersReply, "the user list"), status: usersReply.status };
+    const resolved = resolveAssignee(args.assignee, asRecordList(asRecord(usersReply.body).users), deps.userId);
+    if ("error" in resolved) return refuse(resolved.error);
+    changes.assignee_id = resolved.id;
+  }
+  if (status) changes.status = status;
+  if (priority) changes.priority = priority;
+  if (type) changes.type = type;
+  const module = collapseSpaces(args.module);
+  if (module) changes.module = module.toLowerCase() === "none" ? null : module;
+  return { ok: true, changes };
+}
+
 export const WRAPPERS: readonly Wrapper[] = [
   {
     tool: "propose_ticket",
@@ -97,14 +133,15 @@ export const WRAPPERS: readonly Wrapper[] = [
     tool: "propose_ticket_comment",
     actionId: "tickets_comment_add",
     title: "Prepare a ticket comment",
-    description: "Prepare a comment on a ticket as the signed-in person. Internal (IT only) by default; public is for the reporter (not seen on a ticket logged in the hub).",
+    description: "Prepare a comment on a ticket as the signed-in person. Internal (IT only) by default; public is for the reporter (not seen on a ticket logged in the hub). The same card can also set the ticket's status, assignee, priority, type and module: use it when the person asks for a comment and changes together.",
     properties: {
       code: CODE_PROPERTY,
       body: { type: "string", description: "The comment text" },
       visibility: { type: "string", enum: ["internal", "public"], description: "Default internal" },
+      ...MOVE_PROPERTIES,
     },
     required: ["code", "body"],
-    build(_deps, args) {
+    async build(deps, args) {
       const code = ticketCode(args);
       const text = asText(args.body ?? args.comment).trim();
       const visibility = collapseSpaces(args.visibility).toLowerCase() || "internal";
@@ -113,11 +150,13 @@ export const WRAPPERS: readonly Wrapper[] = [
       if (!text) return refuseBuild("Give the comment text.", target);
       if (text.length > MAX_TEXT) return refuseBuild(`The comment is longer than ${MAX_TEXT} characters.`, target);
       if (visibility !== "public" && visibility !== "internal") return refuseBuild("Visibility is internal (IT only, the default) or public (for the reporter).", target);
+      const moves = await readMoves(deps, args);
+      if (!moves.ok) return { ...moves, target };
       return {
         ok: true,
         actionId: "tickets_comment_add",
         target: code,
-        changes: { body: text, visibility },
+        changes: { body: text, visibility, ...moves.changes },
         lines: [`A ${visibility === "public" ? "PUBLIC (for the reporter)" : "internal (IT only)"} comment.`],
       };
     },
@@ -125,34 +164,18 @@ export const WRAPPERS: readonly Wrapper[] = [
   {
     tool: "propose_ticket_update",
     actionId: "tickets_update",
-    title: "Prepare an assignment or status change",
-    description: "Prepare assigning a ticket and / or changing its status (including closing it), as the ticket page's Assignee picker and Status button do. Refused at confirm if the ticket changed in between.",
-    properties: {
-      code: CODE_PROPERTY,
-      status: { type: "string", enum: [...TICKET_STATUSES], description: "New status (closed = close it)" },
-      assignee: { type: "string", description: "me, none (unassign), a person's name or a hub user id" },
-    },
+    title: "Prepare a ticket change",
+    description: "Prepare changing a ticket's status (including closing it), assignee, priority, type and module: any of them in one card. With a comment or a reply as well, use propose_ticket_comment. Refused at confirm if the ticket changed in between.",
+    properties: { code: CODE_PROPERTY, ...MOVE_PROPERTIES },
     required: ["code"],
     async build(deps, args) {
       const code = ticketCode(args);
       const target = `tickets_update:${labelOf(code)}`;
       if (!CODE_RE.test(code)) return refuseBuild(CODE_MESSAGE, target);
-      const rawStatus = collapseSpaces(args.status).toLowerCase();
-      const status = rawStatus ? (STATUS_ALIASES[rawStatus] ?? rawStatus.replace(/\s+/g, "_")) : "";
-      const hasAssignee = args.assignee !== undefined && args.assignee !== null && asText(args.assignee).trim() !== "";
-      if (!status && !hasAssignee) return refuseBuild("Give a new status and / or an assignee (me, none, a name or a user id).", target);
-      if (status && !(TICKET_STATUSES as readonly string[]).includes(status)) return refuseBuild(`Status is one of: ${TICKET_STATUSES.join(", ")}.`, target);
-      const changes: UnknownRecord = {};
-      if (hasAssignee) {
-        const usersReply = await deps.read("/api/v1/dev/users");
-        if (usersReply.status !== 200) return { ok: false, text: readRefusal(usersReply, "the user list"), status: usersReply.status, target };
-        const users = asRecordList(asRecord(usersReply.body).users);
-        const resolved = resolveAssignee(args.assignee, users, deps.userId);
-        if ("error" in resolved) return refuseBuild(resolved.error, target);
-        changes.assignee_id = resolved.id;
-      }
-      if (status) changes.status = status;
-      return { ok: true, actionId: "tickets_update", target: code, changes };
+      const moves = await readMoves(deps, args);
+      if (!moves.ok) return { ...moves, target };
+      if (!Object.keys(moves.changes).length) return refuseBuild("Say what to change: status, assignee, priority, type or module.", target);
+      return { ok: true, actionId: "tickets_update", target: code, changes: moves.changes };
     },
   },
   {

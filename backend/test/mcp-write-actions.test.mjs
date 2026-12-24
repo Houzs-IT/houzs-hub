@@ -430,7 +430,7 @@ test("wrappers: thin calls into propose_change with the screen's fields", async 
   await bad("propose_ticket", { system: "OLD", title: "x" }, /No active system OLD/);
   await bad("propose_ticket", { system: "ZZ", title: "" }, /title/);
   await bad("propose_ticket_comment", { code: "ZZ-9999", body: "x" }, /No ticket ZZ-9999/);
-  await bad("propose_ticket_update", { code: "ZZ-0042" }, /status and \/ or an assignee/);
+  await bad("propose_ticket_update", { code: "ZZ-0042" }, /Say what to change/);
   await bad("propose_ticket_update", { code: "ZZ-0042", assignee: "Ben" }, /matches 2 people/);
   await bad("propose_ticket_priority", { code: "ZZ-0042", priority: "urgent" }, /Priority/);
   await bad("propose_meeting_start_end", { id: 40, act: "pause" }, /start or end/);

@@ -116,8 +116,8 @@ The AI can do exactly three things, each through an existing portal route:
 | Tool | Calls | Sends | Admin switch |
 | --- | --- | --- | --- |
 | `propose_ticket {system, title, description?, priority?, type?, reporterName?}` | `POST /api/v1/dev/tickets` (the New ticket dialog) | `system_code, title, description, type, priority, reporter_name` (reporter defaults to the person) | `action_ticket` |
-| `propose_ticket_comment {code, body, visibility?}` | `POST /api/v1/dev/tickets/:code/comments` | `body, visibility`. **Internal by default**; a public comment (the reporter sees it) is flagged in the summary. No files, no status change | `action_ticket_comment` |
-| `propose_ticket_update {code, status?, assignee?}` | `PATCH /api/v1/dev/tickets/:code` | `assignee_id` (me / none / name / id) and/or `status` (including `closed`). Never priority, type or module | `action_ticket_update` |
+| `propose_ticket_comment {code, body, visibility?, status?, assignee?, priority?, type?, module?}` | `POST /api/v1/dev/tickets/:code/comments` | `body, visibility`. **Internal by default**; a public comment (the reporter sees it) is flagged in the summary. The ticket changes sent with it are saved in the same transaction. No files | `action_ticket_comment` |
+| `propose_ticket_update {code, status?, assignee?, priority?, type?, module?}` | `PATCH /api/v1/dev/tickets/:code` | `assignee_id` (me / none / name / id) and/or `status` (including `closed`), `priority`, `type`, `module`: any of them in one card | `action_ticket_update` |
 
 All three need the **IT tickets** permission, checked by the route itself.
 

@@ -90,7 +90,7 @@ const oneOf = (options: readonly string[], extra: Partial<FieldSpec> = {}): Fiel
 const TICKET_KEYS = ["code", "title", "description", "status", "priority", "type", "module", "assigneeId", "systemCode", "reporterName"] as const;
 const TICKET_READ: ReadSpec = { path: "/api/v1/dev/tickets/:code", key: "ticket", watch: ["status", "assigneeId", "priority"], recordKeys: TICKET_KEYS };
 const COMMENT_READ: ReadSpec = { path: "/api/v1/dev/tickets/:code", key: "events", listBy: { field: "id", param: "id" }, watch: ["body"], recordKeys: ["id", "kind", "body", "visibility", "authorName", "userId"] };
-// A comment is a new row on the ticket, so only the status it may move is a field of the ticket it is read from.
+// A comment is a new row on the ticket, so only what it may move on the ticket is a field of the record it is read from.
 const COMMENT_ADD_READ: ReadSpec = { ...TICKET_READ, watch: [], notOnRecord: ["body", "visibility"] };
 // routes/sys/meetings/meetings-shared.ts publicMeeting(): the video sits under video.type / video.url.
 const MEETING_KEYS = ["id", "title", "start", "end", "roomId", "organizer", "attendees", "notes", "video.type", "video.url", "reminders", "status", "seriesId"] as const;
@@ -186,6 +186,7 @@ const MEETING_FIELDS = {
   reminders: rowsOf(5, { min: integerField({ required: true, least: 5, most: 10_080 }), ch: listOf(3, oneOf(HUB_LISTS.reminderChannel)) }),
 };
 // repeat and repeatUntil are read by the booking route only: the change route ignores them (routes/sys/meetings/bookings.ts).
+const TICKET_MOVES = { status: oneOf(TICKET_STATUSES), priority: oneOf(TICKET_PRIORITIES), type: oneOf(TICKET_TYPES), assignee_id: integerField({ nullable: true, field: "assigneeId" }), module: text(60, { nullable: true }) };
 const MEETING_BODY = {
   ...MEETING_FIELDS,
   start: { type: "datetime", required: true } as FieldSpec,
@@ -265,12 +266,12 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
     body: { system_code: text(20, { required: true, filled: true }), title: text(200, { required: true, filled: true }), description: text(10_000), type: oneOf(TICKET_TYPES), priority: oneOf(TICKET_PRIORITIES), reporter_name: text(120, { required: true, filled: true }) } },
   { id: "tickets_pickup", method: "POST", path: "/api/v1/dev/tickets/:code/pickup", module: "tickets", tier: "normal", summary: "Pick up a ticket: assign it to me (and In progress if it was Open).", needs: IT, entity: "ticket", kind: "action", verb: "pick up", read: TICKET_READ },
   { id: "tickets_update", method: "PATCH", path: "/api/v1/dev/tickets/:code", module: "tickets", tier: "normal", summary: "Change a ticket's status, priority, type, assignee or module.", needs: IT, entity: "ticket", kind: "update", read: TICKET_READ,
-    body: { status: oneOf(TICKET_STATUSES), priority: oneOf(TICKET_PRIORITIES), type: oneOf(TICKET_TYPES), assignee_id: integerField({ nullable: true, field: "assigneeId" }), module: text(60, { nullable: true }) } },
+    body: TICKET_MOVES },
   { id: "tickets_reorder", method: "POST", path: "/api/v1/dev/tickets/reorder", module: "tickets", tier: "normal", summary: "Set the Board order of up to 200 tickets (no timeline event).", needs: IT, entity: "ticket", kind: "action", verb: "reorder",
     body: { codes: { ...listOf(200, text(40, { filled: true })), filled: true, required: true } } },
   excluded("tickets_delete", "DELETE", "/api/v1/dev/tickets/:code", "tickets", "Delete a ticket for good, with its comments and files.", NEVER_DELETE_REASON),
-  { id: "tickets_comment_add", method: "POST", path: "/api/v1/dev/tickets/:code/comments", module: "tickets", tier: "normal", summary: "Comment on a ticket (internal, or public for the reporter), optionally moving its status.", needs: IT, entity: "ticket", kind: "create", read: COMMENT_ADD_READ,
-    body: { body: text(10_000, { required: true, filled: true }), visibility: oneOf(["public", "internal"], { required: true }), status: oneOf(TICKET_STATUSES) } },
+  { id: "tickets_comment_add", method: "POST", path: "/api/v1/dev/tickets/:code/comments", module: "tickets", tier: "normal", summary: "Comment on a ticket (internal, or public for the reporter), optionally changing its status, priority, type, assignee or module with it.", needs: IT, entity: "ticket", kind: "create", read: COMMENT_ADD_READ,
+    body: { body: text(10_000, { required: true, filled: true }), visibility: oneOf(["public", "internal"], { required: true }), ...TICKET_MOVES } },
   { id: "tickets_comment_edit", method: "PATCH", path: "/api/v1/dev/tickets/:code/comments/:id", module: "tickets", tier: "normal", summary: "Edit the text of my own comment.", needs: IT, entity: "ticket", kind: "update", read: COMMENT_READ,
     body: { body: text(10_000, { required: true, filled: true }) } },
   excluded("tickets_comment_delete", "DELETE", "/api/v1/dev/tickets/:code/comments/:id", "tickets", "Delete a comment and its files (my own, or anyone's with Delete tickets).", NEVER_DELETE_REASON),

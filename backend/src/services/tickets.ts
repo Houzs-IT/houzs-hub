@@ -27,7 +27,8 @@ const MAX_BODY_BYTES = MAX_FILES * MAX_FILE_BYTES + 1024 * 1024;
 
 export type Input = { fields: Record<string, string>; files: File[] };
 
-export async function readInput(c: Context): Promise<Input> {
+// A null means "leave it out", except in clearable fields, where it means "clear it" and arrives as the word null.
+export async function readInput(c: Context, clearable: readonly string[] = []): Promise<Input> {
   const contentType = c.req.header("Content-Type") ?? "";
   // formData() buffers the whole body, so refuse oversized ones before reading.
   // Chunked uploads carry no Content-Length; validateFiles still caps those.
@@ -45,6 +46,7 @@ export async function readInput(c: Context): Promise<Input> {
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const fields: Record<string, string> = {};
   // Objects such as meta stay JSON text, not "[object Object]".
+  for (const fieldName of clearable) if (body[fieldName] === null) fields[fieldName] = "null";
   for (const [fieldName, fieldValue] of Object.entries(body)) if (fieldValue != null) fields[fieldName] = typeof fieldValue === "object" ? JSON.stringify(fieldValue) : String(fieldValue);
   return { fields, files: [] };
 }
