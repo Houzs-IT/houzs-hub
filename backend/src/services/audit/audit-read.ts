@@ -1,3 +1,4 @@
+import { cleanTicketCode } from "../mcp/ticket-code.ts";
 import type { Perm } from "../perms.ts";
 import { asRecord } from "./audit-core.ts";
 
@@ -31,14 +32,14 @@ export function auditTarget(rawEntity: unknown, rawId: unknown): AuditTarget | n
   const id = String(rawId ?? "").trim().slice(0, 200);
   const entity = String(rawEntity ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (!entity) {
-    const ticket = id.toUpperCase();
+    const ticket = cleanTicketCode(id);
     if (TICKET_CODE.test(ticket)) return { entity: "ticket", id: ticket };
     const named = /^([a-z_]+)[\s:#]+(.+)$/i.exec(id);
     if (!named) return null;
     return auditTarget(named[1], named[2]);
   }
   if (!AUDIT_ENTITIES.includes(entity) || !id) return null;
-  return { entity, id: entity === "ticket" ? id.toUpperCase() : id };
+  return { entity, id: entity === "ticket" ? cleanTicketCode(id) : id };
 }
 
 export function mayReadAudit(perms: readonly string[], entity: string): boolean {

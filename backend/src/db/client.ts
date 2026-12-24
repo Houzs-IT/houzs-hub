@@ -10,4 +10,6 @@ export function getDb(env: Env) {
 }
 
 export type DB = ReturnType<typeof getDb>;
+// The database or a transaction on it.
+export type DbOrTransaction = Pick<DB, "select" | "insert" | "update" | "execute">;
 export { schema };

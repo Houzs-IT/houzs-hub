@@ -19,6 +19,9 @@ const WAITING_H = sql`COALESCE((SELECT sum(EXTRACT(EPOCH FROM COALESCE(s.next_at
       LEAD(e.created_at::timestamptz) OVER (ORDER BY e.created_at, e.id) AS next_at
     FROM ticket_events e WHERE e.ticket_id = t.id AND e.kind = 'status') s
   WHERE s.to_value = 'waiting_reporter'), 0)`;
+// From submitted to done; IT hours leave out time waiting on the reporter (what the SLA counts). Null for imported tickets.
+const HOURS = sql`CASE WHEN t.legacy_code IS NULL THEN round((EXTRACT(EPOCH FROM ${DONE_AT} - ${CREATED}) / 3600)::numeric, 2)::float8 END`;
+const IT_HOURS = sql`CASE WHEN t.legacy_code IS NULL THEN round((EXTRACT(EPOCH FROM ${DONE_AT} - ${CREATED}) / 3600 - ${WAITING_H})::numeric, 2)::float8 END`;
 const HOLDER_AT = (at: ReturnType<typeof sql>) => sql`COALESCE((SELECT e.to_value FROM ticket_events e
     WHERE e.ticket_id = t.id AND e.kind = 'assign' AND e.created_at::timestamptz <= ${at}
     ORDER BY e.created_at DESC, e.id DESC LIMIT 1), u.name)`;
@@ -56,6 +59,18 @@ export function reportWindow(range: ReportRange, nowMs = Date.now()) {
 }
 
 type Row = Record<string, unknown>;
+
+// Tickets raised and done between two instants (end exclusive), by the same rules as the report but for any days.
+export async function buildTicketFlow(db: DB, start: string, end: string) {
+  const isBetween = (ts: ReturnType<typeof sql>) => sql`(${ts} >= ${start}::timestamptz AND ${ts} < ${end}::timestamptz)`;
+  const [opened, done] = await Promise.all([
+    rows<Row>(db, sql`SELECT t.system_code AS sys, count(*)::int AS n FROM tickets t WHERE ${isBetween(CREATED)} GROUP BY 1`),
+    rows<Row>(db, sql`SELECT t.system_code AS sys, ${HOLDER_AT(DONE_AT)} AS assignee, ${HOURS} AS hours, ${IT_HOURS} AS it_hours
+      FROM tickets t LEFT JOIN users u ON u.id = t.assignee_id WHERE ${isBetween(DONE_AT)}`),
+  ]);
+  return { start, end, opened, done };
+}
+
 const rows = async <T>(db: DB, query: ReturnType<typeof sql>) => (await db.execute(query)) as unknown as T[];
 
 export async function buildReport(db: DB, range: ReportRange) {
@@ -87,12 +102,10 @@ export async function buildReport(db: DB, range: ReportRange) {
         COALESCE((SELECT max(e.created_at) FROM ticket_events e WHERE e.ticket_id = t.id AND e.kind = 'status'), t.created_at) AS stage_since
       FROM tickets t LEFT JOIN users u ON u.id = t.assignee_id WHERE ${ACTIVE}`,
     ),
-    // it_hours leaves out time waiting on the reporter (what the SLA counts); hours is null for imported tickets.
     rows<Row>(
       db,
       sql`SELECT t.code, t.title, ${key(DONE_AT)} AS k, t.system_code AS sys, t.type, t.priority, t.module, ${period(DONE_AT)} AS period, ${HOLDER_AT(DONE_AT)} AS assignee,
-        CASE WHEN t.legacy_code IS NULL THEN round((EXTRACT(EPOCH FROM ${DONE_AT} - ${CREATED}) / 3600)::numeric, 2)::float8 END AS hours,
-        CASE WHEN t.legacy_code IS NULL THEN round((EXTRACT(EPOCH FROM ${DONE_AT} - ${CREATED}) / 3600 - ${WAITING_H})::numeric, 2)::float8 END AS it_hours
+        ${HOURS} AS hours, ${IT_HOURS} AS it_hours
       FROM tickets t LEFT JOIN users u ON u.id = t.assignee_id WHERE ${inBoth(DONE_AT)}`,
     ),
     rows<Row>(

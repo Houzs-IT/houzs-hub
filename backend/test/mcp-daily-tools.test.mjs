@@ -3,40 +3,23 @@ import assert from "node:assert/strict";
 import { inflateRawSync } from "node:zlib";
 import {
   buildDailyBrief,
-  cleanList,
-  cleanSystems,
   DAILY_BRIEF_PROMPT,
   DAILY_BRIEF_TEXT,
-  dayCount,
   exportFileName,
   inCreatedRange,
   myDay,
   myDayRange,
   pickColumns,
-  RATE_LIMITS,
-  rateLimitMessage,
   summariseMeetingsDay,
   summariseMyTickets,
   summariseTicketList,
   summariseTicketsToday,
   TICKET_EXPORT_COLUMNS,
-  TICKET_STATUS_FILTERS,
 } from "../src/services/mcp/daily-tools.ts";
 import { buildXlsx, colName, crc32, myDateTime, xmlEscape } from "../src/services/xlsx.ts";
 
 const NOW = Date.parse("2026-11-26T04:00:00Z"); // 12:00 in Malaysia
 const O = "https://support.example";
-
-test("filters keep only known values", () => {
-  assert.equal(cleanList("Active, bogus,high", TICKET_STATUS_FILTERS), "active");
-  assert.equal(cleanList("open,in_progress", TICKET_STATUS_FILTERS), "open,in_progress");
-  assert.equal(cleanSystems("hc, hk ,bad code!,2990"), "HC,HK,2990");
-  assert.equal(dayCount(undefined, 3), 3);
-  assert.equal(dayCount("10", 3), 10);
-  assert.equal(dayCount(-4, 3), 0);
-  assert.equal(dayCount(9999, 3), 365);
-  assert.equal(dayCount("x", 3), 3);
-});
 
 test("Malaysia day helpers", () => {
   assert.equal(myDay("2026-11-25T17:30:00Z"), "2026-11-26");
@@ -61,7 +44,7 @@ test("tickets_today: opened / resolved today, open now, urgent, overdue", () => 
       { code: "HC-7", title: "Previous window", k: "2026-11-26", sys: "HC", type: "bug", period: "prev" },
     ],
   };
-  const summary = summariseTicketsToday(report, { today: "2026-11-26", overdueDays: 3, system: null, origin: O }, NOW);
+  const summary = summariseTicketsToday(report, { today: "2026-11-26", olderThanDays: 3, system: null, origin: O }, NOW);
   assert.equal(summary.openedToday.total, 3);
   assert.deepEqual(summary.openedToday.bySystem, { HC: 2, HK: 1 });
   assert.equal(summary.openedToday.stillOpen, 1);
@@ -72,13 +55,13 @@ test("tickets_today: opened / resolved today, open now, urgent, overdue", () => 
   assert.equal(summary.openNow.total, 3);
   assert.deepEqual(summary.openNow.byType, { bug: 2, development: 1 });
   assert.equal(summary.urgent.total, 1);
-  assert.equal(summary.overdue.total, 1);
-  assert.equal(summary.overdue.tickets[0].code, "HK-2");
-  assert.match(summary.note, /no SLA target/);
-  const hc = summariseTicketsToday(report, { today: "2026-11-26", overdueDays: 1, system: "HC", origin: O }, NOW);
+  assert.equal(summary.openOverNDays.total, 1);
+  assert.equal(summary.openOverNDays.tickets[0].code, "HK-2");
+  assert.match(summary.note, /Overdue = past the SLA/);
+  const hc = summariseTicketsToday(report, { today: "2026-11-26", olderThanDays: 1, system: "HC", origin: O }, NOW);
   assert.equal(hc.openedToday.total, 2);
   assert.equal(hc.openNow.total, 2);
-  assert.equal(hc.overdue.total, 1);
+  assert.equal(hc.openOverNDays.total, 1);
 });
 
 const listBody = {
@@ -163,14 +146,6 @@ test("export helpers: columns, date range, file name", () => {
   assert.ok(!inCreatedRange(row, "2026-11-27", ""));
   assert.ok(!inCreatedRange(row, "", "2026-11-25"));
   assert.equal(exportFileName("tickets", "2026-11-26"), "hub-tickets-2026-11-26.xlsx");
-});
-
-test("rate limit: 60 a minute, 3,000 a day", () => {
-  assert.deepEqual(RATE_LIMITS, { perMinute: 60, perDay: 3000 });
-  assert.equal(rateLimitMessage({ minute: 59, day: 2999 }), null);
-  assert.match(rateLimitMessage({ minute: 60, day: 100 }), /Too many requests - wait a minute/);
-  assert.match(rateLimitMessage({ minute: 0, day: 3000 }), /Daily limit reached: 3000/);
-  assert.match(rateLimitMessage({ minute: 60, day: 3000 }), /Daily limit reached/);
 });
 
 test("daily-brief prompt", () => {

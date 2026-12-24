@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Empty, Section, hub, when } from "./connector-kit";
 
-type ApprovalState = "waiting" | "expired" | "approved" | "failed" | "rejected";
-type CardValue = { blank: string } | { typed: string };
+type ApprovalState = "waiting" | "expired" | "approved" | "failed" | "unknown" | "rejected";
 type Sentence = (string | { typed: string })[];
+type CardValue = { blank: string } | { typed: string } | { said: Sentence };
 type CardRow = { note: Sentence } | { label: string; before: CardValue; after: CardValue } | { label: string; now: CardValue };
 type Approval = {
   id: string;
@@ -21,7 +21,7 @@ type Approval = {
   result: string;
 };
 
-const STATE_LABEL: Record<ApprovalState, string> = { waiting: "Waiting for you", expired: "Lapsed, not done", approved: "Approved and done", failed: "Approved, but the hub refused it", rejected: "Rejected, not done" };
+const STATE_LABEL: Record<ApprovalState, string> = { waiting: "Waiting for you", expired: "Lapsed, not done", approved: "Approved and done", failed: "Approved, but the hub refused it", unknown: "Approved, but not known if it was saved", rejected: "Rejected, not done" };
 
 // Every value whole: the connector refuses a proposal it cannot show in full.
 function Values({ label, values }: { label: string; values: unknown }) {
@@ -39,7 +39,7 @@ function ValueBox({ heading, value }: { heading: string; value: CardValue }) {
   return (
     <div className="min-w-0">
       <div className="text-xs text-ink-subtle">{heading}</div>
-      {"blank" in value ? <div className="py-1 text-sm italic text-ink-subtle">{value.blank}</div> : <div dir="auto" className="whitespace-pre-wrap rounded-md border [overflow-wrap:anywhere] border-line bg-surface-2 px-2 py-1 text-sm text-ink">{value.typed}</div>}
+      {"blank" in value ? <div className="py-1 text-sm italic text-ink-subtle">{value.blank}</div> : <div dir="auto" className="whitespace-pre-wrap rounded-md border [overflow-wrap:anywhere] border-line bg-surface-2 px-2 py-1 text-sm text-ink">{"said" in value ? <Words sentence={value.said} /> : value.typed}</div>}
     </div>
   );
 }

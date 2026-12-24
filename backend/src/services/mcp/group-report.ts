@@ -93,9 +93,13 @@ export type MetricKey = (typeof METRICS)[number]["key"];
 export type Metric = { value: number | null; previous: number | null };
 type Metrics = Record<MetricKey, Metric>;
 
+// Only revenue from the books means the same thing everywhere, so only that is added up.
+const BOOKS = "from the books";
+const REVENUE_FROM: Record<Shape, string> = { hookka: BOOKS, houzs: BOOKS, conts: "reservation income, before owners are paid", dream_crafter: "sales invoices", hris: "" };
+
 // A system that does not report a metric leaves it empty (never 0).
 export const DEFINITIONS: Record<MetricKey, string> = {
-  revenue: "Sales for the month from the books (Hookka, Houzs, 2990s: the P&L); The Conts: reservation income on the Dashboard; Dream Crafter: sales invoices dated in the month.",
+  revenue: "Sales for the month from the books (Hookka, Houzs, 2990s: the P&L); The Conts: reservation income on the Dashboard; Dream Crafter: sales invoices dated in the month. The group total adds up only revenue from the books.",
   grossProfit: "Revenue minus cost of sales, from the books.",
   netProfit: "Profit after all costs, from the books.",
   cash: "Net cash flow for the month (operating + investing + financing), where the system keeps a cash flow.",
@@ -105,7 +109,7 @@ export const DEFINITIONS: Record<MetricKey, string> = {
 };
 
 export type Extra = { label: string; value: string };
-export type Normalised = { metrics: Metrics; extras: Extra[]; notes: string[]; rows?: { company: string; cells: Extra[] }[] };
+export type Normalised = { metrics: Metrics; revenueFrom: string; extras: Extra[]; notes: string[]; rows?: { company: string; cells: Extra[] }[] };
 
 const blank = (): Metrics => Object.fromEntries(METRICS.map((metric) => [metric.key, { value: null, previous: null }])) as Metrics;
 const rmText = (amount: number | null) => (amount === null ? "-" : `RM ${amount.toLocaleString("en-MY", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`);
@@ -113,6 +117,7 @@ const rmText = (amount: number | null) => (amount === null ? "-" : `RM ${amount.
 export function normalise(shape: Shape, answer: unknown): Normalised {
   const answerRecord = asRecord(answer);
   const metrics = blank();
+  const revenueFrom = REVENUE_FROM[shape];
   const extras: Extra[] = [];
   const notes: string[] = [];
   const setMetric = (key: MetricKey, value: unknown, previous?: unknown) => {
@@ -193,9 +198,9 @@ export function normalise(shape: Shape, answer: unknown): Normalised {
         ],
       };
     });
-    return { metrics, extras, notes, rows };
+    return { metrics, revenueFrom, extras, notes, rows };
   }
-  return { metrics, extras, notes };
+  return { metrics, revenueFrom, extras, notes };
 }
 
 export type Outcome =
@@ -264,7 +269,7 @@ export function buildGroupReport(month: string, outcomes: Record<string, Record<
   // Previous totals only when every company also reports the month before; headcount is not summed (HRIS and Hookka may count the same people).
   const totals = {} as GroupReport["totals"];
   for (const { key } of METRICS) {
-    const have = companies.filter((company) => company.data && company.data.metrics[key].value !== null).map((company) => company.data!.metrics[key]);
+    const have = companies.filter((company) => company.data && company.data.metrics[key].value !== null && (key !== "revenue" || company.data.revenueFrom === BOOKS)).map((company) => company.data!.metrics[key]);
     if (key === "headcount") {
       totals[key] = { value: null, previous: null, companies: have.length };
       continue;
@@ -299,9 +304,22 @@ const FONT = "-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif";
 const TH = "text-align:left;padding:6px 8px;border-bottom:1px solid #D0D7DE;font-size:12px;color:#57606A;font-weight:600;white-space:nowrap";
 const TD = "padding:6px 8px;border-bottom:1px solid #EAEEF2;font-size:13px;vertical-align:top";
 
-function cell(key: MetricKey, metric: Metric): string {
-  const comparison = vsPrevious(key, metric);
-  return `<td style="${TD}">${escapeValue(fmt(key, metric.value))}${comparison ? `<br><span style="color:#57606A;font-size:11px">${escapeValue(comparison)}</span>` : ""}</td>`;
+function cell(key: MetricKey, metric: Metric, remark = ""): string {
+  const smallLines = [vsPrevious(key, metric), remark].filter(Boolean).map((line) => `<br><span style="color:#57606A;font-size:11px">${escapeValue(line)}</span>`);
+  return `<td style="${TD}">${escapeValue(fmt(key, metric.value))}${smallLines.join("")}</td>`;
+}
+
+// Said beside a revenue figure that is not from the books, so nobody reads it as sales.
+const describeRevenue = (key: MetricKey, data: Normalised): string => (key === "revenue" && data.metrics.revenue.value !== null && data.revenueFrom !== BOOKS ? data.revenueFrom : "");
+
+const labelMetric = (metric: (typeof METRICS)[number], data: Normalised): string => {
+  const source = describeRevenue(metric.key, data);
+  return source ? `${metric.label} (${source})` : metric.label;
+};
+
+function describeRevenueTotal(report: GroupReport): string {
+  const leftOut = report.companies.filter((company) => company.data && describeRevenue("revenue", company.data)).map((company) => company.company);
+  return `${BOOKS} only${leftOut.length ? `, without ${leftOut.join(" and ")}` : ""}`;
 }
 
 const leftOutLine = (report: GroupReport): string => `Not connected, so not in this report: ${report.leftOut.join(", ")}.`;
@@ -311,13 +329,14 @@ export function renderReportHtml(report: GroupReport, options: { hubUrl: string 
   const summaryRows = report.companies
     .map((company) => {
       if (!company.data) return `<tr><td style="${TD}"><strong>${escapeValue(company.company)}</strong><br><span style="color:#57606A;font-size:11px">${escapeValue(company.system)}</span></td><td style="${TD};color:#9A6700" colspan="${METRICS.length}">${escapeValue(company.message)}</td></tr>`;
-      return `<tr><td style="${TD}"><strong>${escapeValue(company.company)}</strong><br><span style="color:#57606A;font-size:11px">${escapeValue(company.system)}</span></td>${METRICS.map((metric) => cell(metric.key, company.data!.metrics[metric.key])).join("")}</tr>`;
+      return `<tr><td style="${TD}"><strong>${escapeValue(company.company)}</strong><br><span style="color:#57606A;font-size:11px">${escapeValue(company.system)}</span></td>${METRICS.map((metric) => cell(metric.key, company.data!.metrics[metric.key], describeRevenue(metric.key, company.data!))).join("")}</tr>`;
     })
     .join("");
   const totalRow = `<tr style="background:#F6F8FA"><td style="${TD}"><strong>Group total</strong><br><span style="color:#57606A;font-size:11px">companies reporting each figure</span></td>${METRICS.map((metric) => {
     const total = report.totals[metric.key];
     if (metric.key === "headcount") return `<td style="${TD};color:#57606A;font-size:11px">not added up across systems</td>`;
-    return `${cell(metric.key, total).replace("</td>", `<br><span style="color:#57606A;font-size:11px">${total.companies} compan${total.companies === 1 ? "y" : "ies"}</span></td>`)}`;
+    const counted = `${total.companies} compan${total.companies === 1 ? "y" : "ies"}`;
+    return cell(metric.key, total, metric.key === "revenue" ? `${counted}, ${describeRevenueTotal(report)}` : counted);
   }).join("")}</tr>`;
 
   const sections = report.companies
@@ -325,7 +344,7 @@ export function renderReportHtml(report: GroupReport, options: { hubUrl: string 
       const title = `<h2 style="font-size:16px;margin:24px 0 6px">${escapeValue(company.company)} <span style="color:#57606A;font-weight:400;font-size:13px">· ${escapeValue(company.system)}</span></h2>`;
       if (!company.data) return `${title}<p style="margin:0;color:#9A6700;font-size:14px">${escapeValue(company.message)}</p>`;
       const companyData = company.data;
-      const lines = METRICS.filter((metric) => companyData.metrics[metric.key].value !== null).map((metric) => `<tr><td style="${TD}">${escapeValue(metric.label)}</td><td style="${TD}">${escapeValue(fmt(metric.key, companyData.metrics[metric.key].value))}</td><td style="${TD};color:#57606A">${escapeValue(vsPrevious(metric.key, companyData.metrics[metric.key]))}</td></tr>`);
+      const lines = METRICS.filter((metric) => companyData.metrics[metric.key].value !== null).map((metric) => `<tr><td style="${TD}">${escapeValue(labelMetric(metric, companyData))}</td><td style="${TD}">${escapeValue(fmt(metric.key, companyData.metrics[metric.key].value))}</td><td style="${TD};color:#57606A">${escapeValue(vsPrevious(metric.key, companyData.metrics[metric.key]))}</td></tr>`);
       const extra = companyData.extras.map((x) => `<tr><td style="${TD}">${escapeValue(x.label)}</td><td style="${TD}" colspan="2">${escapeValue(x.value)}</td></tr>`);
       const table = lines.length || extra.length ? `<table role="presentation" style="border-collapse:collapse;width:100%;max-width:640px">${lines.join("")}${extra.join("")}</table>` : `<p style="margin:0;color:#57606A;font-size:13px">No figures came back for this month.</p>`;
       const rows = companyData.rows?.length
@@ -347,7 +366,7 @@ export function renderReportHtml(report: GroupReport, options: { hubUrl: string 
 <div style="overflow-x:auto"><table role="presentation" style="border-collapse:collapse;min-width:820px"><tr><th style="${TH}">Company</th>${head}</tr>${summaryRows}${totalRow}</table></div>
 </div>
 <div style="background:#fff;border:1px solid #D0D7DE;border-radius:10px;padding:0 14px 14px;margin-top:12px">${sections}</div>
-<div style="margin-top:12px;color:#57606A;font-size:12px"><p style="margin:0 0 4px"><strong>Definitions</strong> (the same for every company):</p><ul style="margin:0;padding-left:18px;line-height:1.5">${defs}</ul>
+<div style="margin-top:12px;color:#57606A;font-size:12px"><p style="margin:0 0 4px"><strong>Definitions</strong> (revenue differs by company, as said here):</p><ul style="margin:0;padding-left:18px;line-height:1.5">${defs}</ul>
 ${report.leftOut.length ? `<p style="margin:8px 0 0">${escapeValue(leftOutLine(report))}</p>` : ""}
 <p style="margin:8px 0 0">- means the system does not report that figure, or not to this login. <a href="${escapeValue(options.hubUrl)}/group-report" style="color:#0969DA">Open the group report in IT Hub</a>.</p></div>
 </div></body></html>`;
@@ -358,7 +377,7 @@ export function renderReportText(report: GroupReport, options: { hubUrl: string 
   for (const company of report.companies) {
     lines.push(`${company.company} (${company.system})`);
     if (!company.data) lines.push(`  ${company.message}`);
-    else for (const metric of METRICS) if (company.data.metrics[metric.key].value !== null) lines.push(`  ${metric.label}: ${fmt(metric.key, company.data.metrics[metric.key].value)} ${vsPrevious(metric.key, company.data.metrics[metric.key])}`.trimEnd());
+    else for (const metric of METRICS) if (company.data.metrics[metric.key].value !== null) lines.push(`  ${labelMetric(metric, company.data)}: ${fmt(metric.key, company.data.metrics[metric.key].value)} ${vsPrevious(metric.key, company.data.metrics[metric.key])}`.trimEnd());
     lines.push("");
   }
   if (report.leftOut.length) lines.push(leftOutLine(report), "");

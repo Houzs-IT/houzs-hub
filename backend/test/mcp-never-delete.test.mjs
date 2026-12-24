@@ -185,7 +185,7 @@ test("never delete: invoice lines, charge splits and room closures on file are n
 test("never delete: propose / confirm refuse an invoice update that drops its lines", async () => {
   const created = [];
   const writes = [];
-  const billing = { invoices: [{ id: 9, invoiceNo: "ZZ-INV-1", vendor: "ZZTEST", invoiceDate: "2026-12-01", currency: "USD", total: 15 }], invoiceLines: [{ id: 1, invoiceId: 9, amount: 10 }, { id: 2, invoiceId: 9, amount: 5 }] };
+  const billing = { invoices: [{ id: 9, invoiceNo: "ZZ-INV-1", vendor: "ZZTEST", invoiceDate: "2026-12-01", currency: "USD", total: 15 }], invoiceLines: [{ id: 1, invoiceId: 9, amount: 10, kind: "charge" }, { id: 2, invoiceId: 9, amount: 5, kind: "charge" }] };
   const store = { ...fakeStore(null), async create(row) { created.push(row); } };
   const deps = { ...fakeDeps(store, writes), read: async () => ({ status: 200, body: billing }) };
   const dropped = await proposeChange(deps, "billing_invoice_update", "9", { invoiceNo: "ZZ-INV-1", vendor: "ZZTEST", invoiceDate: "2026-12-01", currency: "USD", total: 15, lines: [] });
@@ -195,7 +195,7 @@ test("never delete: propose / confirm refuse an invoice update that drops its li
   assert.equal(created.length, 0);
 
   // A proposal stored when the invoice had one line, confirmed after a second was added: refused, nothing written.
-  const row = { kind: "billing_invoice_update", tier: "high", payload: { cardFormat: CARD_FORMAT, path: "/api/v1/dev/billing/invoices/9", params: { id: "9" }, label: "9", body: { invoiceNo: "ZZ-INV-1", vendor: "ZZTEST", invoiceDate: "2026-12-01", currency: "USD", total: 15, lines: [{ amount: 15 }] }, seen: {} }, summary: "x", firstConfirmedAt: null };
+  const row = { kind: "billing_invoice_update", tier: "high", payload: { cardFormat: CARD_FORMAT, path: "/api/v1/dev/billing/invoices/9", params: { id: "9" }, label: "9", body: { invoiceNo: "ZZ-INV-1", vendor: "ZZTEST", invoiceDate: "2026-12-01", currency: "USD", total: 15, lines: [{ amount: 15, kind: "charge" }] }, seen: {} }, summary: "x", firstConfirmedAt: null };
   const approveStore = { ...fakeStore(row), async markAwaiting() {}, async claim() { return { ok: true, row }; } };
   const approved = await approveAction({ ...fakeDeps(approveStore, writes), read: async () => ({ status: 200, body: billing }) }, "mcpa_0123456789abcdef01234567");
   assert.equal(approved.ok, false);

@@ -10,7 +10,25 @@ export type ChangeKind = "create" | "update" | "delete" | "action";
 export type FieldType = "text" | "int" | "number" | "bool" | "date" | "datetime" | "list" | "json";
 // field: the record's own key for this body key when they differ (assignee_id in the body, assigneeId in the ticket).
 // A dotted field walks into the record: "video.type" reads { video: { type } }.
-export type FieldSpec = { type: FieldType; max?: number; options?: readonly string[]; nullable?: boolean; required?: boolean; field?: string };
+// The hub's own limits, so a value it would refuse, or quietly drop, is refused before the person is asked:
+// least / most for numbers, filled = not blank, pattern + example for text, each for a list's values, row for a list of records.
+export type FieldSpec = {
+  type: FieldType;
+  max?: number;
+  options?: readonly string[];
+  nullable?: boolean;
+  required?: boolean;
+  field?: string;
+  least?: number;
+  most?: number;
+  filled?: boolean;
+  // A date the hub fills in itself when it is sent blank.
+  blank?: boolean;
+  pattern?: RegExp;
+  example?: string;
+  each?: FieldSpec;
+  row?: Readonly<Record<string, FieldSpec>>;
+};
 // The GET route that reads the record "before", as the person. key holds the record, or a list matched by listBy.
 // recordKeys: the keys that route really answers with, so a body key can never silently read as (none).
 // notOnRecord: body keys that are no field of the record (a new comment's text, a scope flag), and so have no "before".
@@ -45,21 +63,35 @@ const ROOMS = [["meeting_rooms"]] as const;
 const TICKET_STATUSES = ["open", "in_progress", "on_hold", "testing", "waiting_reporter", "resolved", "closed", "rejected"] as const;
 const TICKET_PRIORITIES = ["high", "medium", "low"] as const;
 const TICKET_TYPES = ["bug", "development"] as const;
+// Copies of the hub's own lists (this file imports nothing at runtime); test/mcp-write-values.test.mjs keeps them the same.
+export const HUB_LISTS = {
+  accountStatus: ["yes", "partly", "not_yet", "cant_move"],
+  chargeStatus: ["confirmed", "to_confirm", "to_fill_in", "not_active", "cancelled"],
+  chargeBilled: ["", "monthly", "yearly", "credit", "usage"],
+  billingSystem: ["CONTS", "HC", "HK", "CONNECT", "2990", "HUB", "CARRES"],
+  invoiceLineKind: ["charge", "tax", "discount", "rounding"],
+  meetingVideo: ["none", "meet", "zoom", "link"],
+  meetingRepeat: ["none", "daily", "weekdays", "weekly", "monthly"],
+  reminderChannel: ["erp", "email", "wa"],
+} as const;
+const HEALTH_ADDRESS = { pattern: /^(https:\/\/\S+)?$/, example: "an address starting with https://, without spaces" } as const;
+const HTTPS_ADDRESS = { pattern: /^(https:\/\/.+)?$/i, example: "an address starting with https://" } as const;
+const MONEY_LIMIT = 1_000_000_000;
 
 const text = (max = 500, extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "text", max, ...extra });
 const integerField = (extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "int", ...extra });
 const numberField = (extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "number", ...extra });
 const bool: FieldSpec = { type: "bool" };
 const date = (extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "date", ...extra });
-const listOf = (max = 200): FieldSpec => ({ type: "list", max });
-const json: FieldSpec = { type: "json", max: 50_000 };
+const listOf = (max: number, each: FieldSpec): FieldSpec => ({ type: "list", max, each });
+const rowsOf = (max: number, row: Readonly<Record<string, FieldSpec>>): FieldSpec => ({ type: "list", max, row });
 const oneOf = (options: readonly string[], extra: Partial<FieldSpec> = {}): FieldSpec => ({ type: "text", options, ...extra });
 
 // routes/portal/dev/tickets.ts answers with the ticket row, so its keys are the schema's own property names.
 const TICKET_KEYS = ["code", "title", "description", "status", "priority", "type", "module", "assigneeId", "systemCode", "reporterName"] as const;
 const TICKET_READ: ReadSpec = { path: "/api/v1/dev/tickets/:code", key: "ticket", watch: ["status", "assigneeId", "priority"], recordKeys: TICKET_KEYS };
 const COMMENT_READ: ReadSpec = { path: "/api/v1/dev/tickets/:code", key: "events", listBy: { field: "id", param: "id" }, watch: ["body"], recordKeys: ["id", "kind", "body", "visibility", "authorName", "userId"] };
-// A comment is a new row on the ticket, so only the status it may move is a field of the ticket it is read from.
+// A comment is a new row on the ticket, so only what it may move on the ticket is a field of the record it is read from.
 const COMMENT_ADD_READ: ReadSpec = { ...TICKET_READ, watch: [], notOnRecord: ["body", "visibility"] };
 // routes/sys/meetings/meetings-shared.ts publicMeeting(): the video sits under video.type / video.url.
 const MEETING_KEYS = ["id", "title", "start", "end", "roomId", "organizer", "attendees", "notes", "video.type", "video.url", "reminders", "status", "seriesId"] as const;
@@ -78,75 +110,89 @@ const REF_KEYS = ["ref", "vendor", "name", "chargeId", "inUse"] as const;
 const LINK_KEYS = ["id", "code", "name", "rooms", "length", "days", "from", "to", "until", "hosts", "createdIn", "active", "createdBy", "audience"] as const;
 
 const CHARGE_BODY = {
-  vendor: text(200),
-  registerId: text(),
-  company: text(),
-  system: text(),
-  serviceType: text(),
-  usedFor: text(),
-  plan: text(),
-  card: text(),
-  keyName: text(),
-  projectRef: text(),
-  module: text(),
-  notes: text(2000),
-  amount: numberField({ nullable: true }),
+  vendor: text(200, { filled: true }),
+  registerId: text(1000),
+  company: text(1000),
+  system: text(1000),
+  serviceType: text(1000),
+  usedFor: text(1000),
+  plan: text(1000),
+  card: text(1000),
+  keyName: text(1000),
+  projectRef: text(1000),
+  module: text(1000),
+  notes: text(1000),
+  amount: numberField({ nullable: true, least: 0, most: MONEY_LIMIT }),
   currency: oneOf(["USD", "MYR"]),
-  billed: text(40),
-  status: text(40),
+  billed: oneOf(HUB_LISTS.chargeBilled),
+  status: oneOf(HUB_LISTS.chargeStatus),
   checkedOn: date({ nullable: true }),
-  systemCode: text(20),
+  systemCode: oneOf(["", ...HUB_LISTS.billingSystem]),
   splitByUsage: bool,
-  splits: json,
+  splits: rowsOf(20, { systemCode: oneOf(HUB_LISTS.billingSystem, { required: true }), percent: numberField({ required: true, least: 0.01, most: 100 }) }),
   accountId: integerField({ nullable: true }),
 };
-const LINE_BODY = { txnDate: date(), amountMyr: numberField(), checkedByHand: bool, card: text(), description: text(), registerId: text(), notes: text(2000) };
-const CARD_BODY = { nickname: text(60), bank: text(), holder: text(), company: text(), notes: text(2000), last4: text(4), statementDay: integerField({ nullable: true }) };
+const LINE_BODY = { txnDate: date(), amountMyr: numberField({ least: -MONEY_LIMIT, most: MONEY_LIMIT }), checkedByHand: bool, card: text(1000), description: text(1000), registerId: text(1000), notes: text(1000) };
+const CARD_BODY = { nickname: text(60, { filled: true }), bank: text(1000), holder: text(1000), company: text(1000), notes: text(1000), last4: text(4, { pattern: /^(\d{4})?$/, example: "exactly the last 4 digits" }), statementDay: integerField({ nullable: true, least: 1, most: 31 }) };
 const INVOICE_BODY = {
-  invoiceNo: text(100),
+  invoiceNo: text(100, { filled: true }),
   invoiceDate: date(),
-  vendor: text(200),
+  vendor: text(200, { filled: true }),
   currency: oneOf(["USD", "MYR"]),
-  total: numberField(),
-  billTo: text(200),
-  notes: text(2000),
+  total: numberField({ least: -MONEY_LIMIT, most: MONEY_LIMIT }),
+  billTo: text(300),
+  notes: text(1000),
   periodFrom: date({ nullable: true }),
   periodTo: date({ nullable: true }),
   statementLineId: integerField({ nullable: true }),
   chargeId: integerField({ nullable: true }),
-  lines: json,
+  lines: rowsOf(200, {
+    id: integerField(),
+    invoiceId: integerField(),
+    description: text(300),
+    projectRef: text(100),
+    amount: numberField({ required: true, least: -MONEY_LIMIT, most: MONEY_LIMIT }),
+    kind: oneOf(HUB_LISTS.invoiceLineKind, { required: true }),
+  }),
 };
 const ACCOUNT_BODY = {
-  name: text(200),
-  companies: text(),
-  vendor: text(),
-  mainOwner: text(),
-  control: text(),
-  itAccess: text(),
-  billsTo: text(),
-  registerIds: text(),
-  nextStep: text(),
-  status: text(40),
+  name: text(200, { filled: true }),
+  companies: text(1000),
+  vendor: text(1000),
+  mainOwner: text(1000),
+  control: text(1000),
+  itAccess: text(1000),
+  billsTo: text(1000),
+  registerIds: text(1000),
+  nextStep: text(1000),
+  status: oneOf(HUB_LISTS.accountStatus),
 };
-const HEALTH_TARGET_BODY = { name: text(120), checkUrl: text(500), pageUrl: text(500), systemCode: text(20), active: bool, sort: integerField() };
+const HEALTH_TARGET_BODY = {
+  name: text(80, { filled: true }),
+  checkUrl: text(500, { filled: true, ...HEALTH_ADDRESS }),
+  pageUrl: text(500, HEALTH_ADDRESS),
+  systemCode: text(20, { nullable: true, pattern: /^\S+$|^$/, example: "a system code" }),
+  active: bool,
+  sort: integerField({ least: 0, most: 999 }),
+};
 // guestEmails is left out on purpose: inviting people outside the company stays in the hub.
 const MEETING_FIELDS = {
-  title: text(200),
+  title: text(200, { filled: true }),
   roomId: integerField({ nullable: true }),
-  attendees: listOf(100),
+  attendees: listOf(200, text(100, { filled: true })),
   // publicMeeting() nests the video, so the before comes from video.type / video.url.
-  videoType: text(20, { field: "video.type" }),
-  videoUrl: text(500, { field: "video.url" }),
+  videoType: oneOf(HUB_LISTS.meetingVideo, { field: "video.type" }),
+  videoUrl: text(500, { field: "video.url", ...HTTPS_ADDRESS }),
   notes: text(5000),
-  reminders: listOf(10),
+  reminders: rowsOf(5, { min: integerField({ required: true, least: 5, most: 10_080 }), ch: listOf(3, oneOf(HUB_LISTS.reminderChannel)) }),
 };
 // repeat and repeatUntil are read by the booking route only: the change route ignores them (routes/sys/meetings/bookings.ts).
-const REPEATS = ["none", "daily", "weekdays", "weekly", "monthly"] as const;
+const TICKET_MOVES = { status: oneOf(TICKET_STATUSES), priority: oneOf(TICKET_PRIORITIES), type: oneOf(TICKET_TYPES), assignee_id: integerField({ nullable: true, field: "assigneeId" }), module: text(60, { nullable: true }) };
 const MEETING_BODY = {
   ...MEETING_FIELDS,
   start: { type: "datetime", required: true } as FieldSpec,
   end: { type: "datetime", required: true } as FieldSpec,
-  repeat: oneOf(REPEATS),
+  repeat: oneOf(HUB_LISTS.meetingRepeat),
   repeatUntil: date(),
 };
 const MEETING_UPDATE_BODY = {
@@ -155,21 +201,24 @@ const MEETING_UPDATE_BODY = {
   end: { type: "datetime" } as FieldSpec,
   scope: oneOf(["one", "following"]),
 };
+// 0 is Sunday.
+const WEEKDAY: FieldSpec = { type: "int", least: 0, most: 6 };
 const ROOM_BODY = {
-  name: text(80, { required: true }),
+  name: text(80, { required: true, filled: true }),
   location: text(80),
   address: text(300),
   floor: text(80),
-  seats: integerField({ required: true }),
-  equipment: listOf(20),
-  days: { ...listOf(7), field: "open_days" } as FieldSpec,
-  openFrom: integerField({ field: "open_from" }),
-  openTo: integerField({ field: "open_to" }),
-  closures: json,
-  color: text(7),
-  bufferMin: integerField({ field: "buffer_min" }),
-  maxHours: integerField({ field: "max_hours" }),
-  advanceDays: integerField({ field: "advance_days" }),
+  seats: integerField({ required: true, least: 1, most: 500 }),
+  equipment: listOf(20, text(40, { filled: true })),
+  days: { ...listOf(7, WEEKDAY), field: "open_days" } as FieldSpec,
+  openFrom: integerField({ field: "open_from", least: 0, most: 23 }),
+  openTo: integerField({ field: "open_to", least: 1, most: 24 }),
+  // The rows as the hub shows them carry their ids, which the route ignores.
+  closures: rowsOf(100, { id: integerField(), from: date({ required: true }), to: date({ blank: true }), reason: text(120) }),
+  color: text(7, { pattern: /^#[0-9a-fA-F]{6}$/, example: "a color like #0b8043" }),
+  bufferMin: integerField({ field: "buffer_min", least: 0, most: 120 }),
+  maxHours: integerField({ field: "max_hours", least: 0, most: 24 }),
+  advanceDays: integerField({ field: "advance_days", least: 0, most: 730 }),
   active: bool,
 };
 const ROOM_READ: ReadSpec = {
@@ -180,7 +229,20 @@ const ROOM_READ: ReadSpec = {
   watch: ["name", "location", "address", "floor", "seats", "equipment", "open_days", "open_from", "open_to", "color", "buffer_min", "max_hours", "advance_days", "active", "closures"],
   recordKeys: ["id", "name", "location", "address", "floor", "seats", "equipment", "open_days", "open_from", "open_to", "color", "buffer_min", "max_hours", "advance_days", "active", "closures"],
 };
-const LINK_BODY = { name: text(80), rooms: listOf(50), hosts: listOf(20), days: listOf(7), length: integerField(), from: integerField(), to: integerField(), audience: oneOf(["anyone", "staff"]), until: date() };
+const LINK_BODY = {
+  name: text(80, { filled: true }),
+  rooms: listOf(50, integerField()),
+  hosts: listOf(20, text(100, { filled: true })),
+  days: listOf(7, WEEKDAY),
+  length: integerField({ least: 15, most: 480 }),
+  from: integerField({ least: 0, most: 23 }),
+  to: integerField({ least: 1, most: 24 }),
+  audience: oneOf(["anyone", "staff"]),
+  until: date({ nullable: true }),
+};
+// A create the hub refuses without these fields.
+const requireFields = (body: Readonly<Record<string, FieldSpec>>, ...names: string[]): Record<string, FieldSpec> =>
+  Object.fromEntries(Object.entries(body).map(([key, spec]) => [key, names.includes(key) ? { ...spec, required: true } : spec]));
 
 const SYSTEM_API = "System API: other systems call it with their own API key, never a staff session.";
 const SYSTEM_REPORT = "Machine report from another system (its API key), not a person's action.";
@@ -202,26 +264,26 @@ const excluded = (...[id, method, path, module, summary, reason]: ExcludedArgs):
 export const WRITE_CATALOG: readonly CatalogEntry[] = [
   // Tickets (portal): need("it") on /tickets/*.
   { id: "tickets_create", method: "POST", path: "/api/v1/dev/tickets", module: "tickets", tier: "normal", summary: "Log a new IT ticket as the signed-in person (the New ticket button).", needs: IT, entity: "ticket", kind: "create",
-    body: { system_code: text(20, { required: true }), title: text(200, { required: true }), description: text(10_000), type: oneOf(TICKET_TYPES), priority: oneOf(TICKET_PRIORITIES), reporter_name: text(120) } },
+    body: { system_code: text(20, { required: true, filled: true }), title: text(200, { required: true, filled: true }), description: text(10_000), type: oneOf(TICKET_TYPES), priority: oneOf(TICKET_PRIORITIES), reporter_name: text(120, { required: true, filled: true }) } },
   { id: "tickets_pickup", method: "POST", path: "/api/v1/dev/tickets/:code/pickup", module: "tickets", tier: "normal", summary: "Pick up a ticket: assign it to me (and In progress if it was Open).", needs: IT, entity: "ticket", kind: "action", verb: "pick up", read: TICKET_READ },
   { id: "tickets_update", method: "PATCH", path: "/api/v1/dev/tickets/:code", module: "tickets", tier: "normal", summary: "Change a ticket's status, priority, type, assignee or module.", needs: IT, entity: "ticket", kind: "update", read: TICKET_READ,
-    body: { status: oneOf(TICKET_STATUSES), priority: oneOf(TICKET_PRIORITIES), type: oneOf(TICKET_TYPES), assignee_id: integerField({ nullable: true, field: "assigneeId" }), module: text(60, { nullable: true }) } },
+    body: TICKET_MOVES },
   { id: "tickets_reorder", method: "POST", path: "/api/v1/dev/tickets/reorder", module: "tickets", tier: "normal", summary: "Set the Board order of up to 200 tickets (no timeline event).", needs: IT, entity: "ticket", kind: "action", verb: "reorder",
-    body: { codes: { type: "list", max: 200, required: true } } },
+    body: { codes: { ...listOf(200, text(40, { filled: true })), filled: true, required: true } } },
   excluded("tickets_delete", "DELETE", "/api/v1/dev/tickets/:code", "tickets", "Delete a ticket for good, with its comments and files.", NEVER_DELETE_REASON),
-  { id: "tickets_comment_add", method: "POST", path: "/api/v1/dev/tickets/:code/comments", module: "tickets", tier: "normal", summary: "Comment on a ticket (internal, or public for the reporter), optionally moving its status.", needs: IT, entity: "ticket", kind: "create", read: COMMENT_ADD_READ,
-    body: { body: text(10_000, { required: true }), visibility: oneOf(["public", "internal"], { required: true }), status: oneOf(TICKET_STATUSES) } },
+  { id: "tickets_comment_add", method: "POST", path: "/api/v1/dev/tickets/:code/comments", module: "tickets", tier: "normal", summary: "Comment on a ticket (internal, or public for the reporter), optionally changing its status, priority, type, assignee or module with it.", needs: IT, entity: "ticket", kind: "create", read: COMMENT_ADD_READ,
+    body: { body: text(10_000, { required: true, filled: true }), visibility: oneOf(["public", "internal"], { required: true }), ...TICKET_MOVES } },
   { id: "tickets_comment_edit", method: "PATCH", path: "/api/v1/dev/tickets/:code/comments/:id", module: "tickets", tier: "normal", summary: "Edit the text of my own comment.", needs: IT, entity: "ticket", kind: "update", read: COMMENT_READ,
-    body: { body: text(10_000, { required: true }) } },
+    body: { body: text(10_000, { required: true, filled: true }) } },
   excluded("tickets_comment_delete", "DELETE", "/api/v1/dev/tickets/:code/comments/:id", "tickets", "Delete a comment and its files (my own, or anyone's with Delete tickets).", NEVER_DELETE_REASON),
 
   { id: "notifications_read", method: "POST", path: "/api/v1/dev/notifications/read", module: "notifications", tier: "normal", summary: "Mark one notification (id) or all of mine as read.", needs: [["it", "notifications"]], entity: "notification", kind: "action", verb: "mark read",
-    body: { id: integerField() } },
+    body: { id: integerField({ least: 1 }) } },
 
   // My account: the email is a sign-in name, so changing it is a sign-in setting.
   // Name only: the sign-in email is what account recovery trusts, so it is never changed through the AI connector.
   { id: "account_update", method: "PATCH", path: "/api/v1/dev/me", module: "account", tier: "normal", summary: "Change my display name (my sign-in email is changed in the hub only).", needs: null, entity: "user", kind: "update", read: { path: "/api/v1/dev/me", key: "user", recordKeys: ["id", "name", "email", "username", "roles", "roleName", "perms", "mustChangePassword"] },
-    body: { name: text(60, { required: true }) } },
+    body: { name: text(60, { required: true, filled: true }) } },
   excluded("account_password", "POST", "/api/v1/dev/me/password", "account", "Change my password.", "Password: passwords never pass through the AI connector."),
   excluded("account_presence", "POST", "/api/v1/dev/presence", "account", "Open-tab heartbeat (who is viewing which page).", "Internal heartbeat sent by open browser tabs every minute."),
 
@@ -230,7 +292,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   // Name only, the owner's rule (也关掉): switching an account off ends that person's access, like a permission change.
   // The route sets only the fields it is given, so roles and active stay as they are. It needs users for a name change.
   { id: "users_update", method: "PATCH", path: "/api/v1/dev/admin/users/:id", module: "users", tier: "high", summary: "Change a user's display name (roles, permissions and switching the account on or off are done in the hub only).", needs: [["users"]], entity: "user", kind: "update", read: listRead("/api/v1/dev/admin/users", "users", USER_KEYS),
-    body: { name: text(60) } },
+    body: { name: text(60, { filled: true }) } },
   excluded("users_reset_password", "POST", "/api/v1/dev/admin/users/:id/reset-password", "users", "Hand a user a new random password.", "Its only output is a new password, and passwords never pass through the AI connector."),
   excluded("users_delete", "DELETE", "/api/v1/dev/admin/users/:id", "users", "Delete a user account (their tickets become unassigned).", NEVER_DELETE_REASON),
   excluded("roles_create", "POST", "/api/v1/dev/admin/roles", "roles", "Create a role with permissions.", NEVER_ROLES_REASON),
@@ -239,31 +301,31 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
 
   // System health.
   { id: "health_check_now", method: "POST", path: "/api/v1/dev/health/check-now", module: "health", tier: "normal", summary: "Call every switched-on system from outside to check it now (and drop check results older than a week, as the hub's own check does every five minutes).", needs: HEALTH_EDIT, entity: "health_target", kind: "action", verb: "check now", openWorld: true },
-  { id: "health_target_create", method: "POST", path: "/api/v1/dev/health/targets", module: "health", tier: "normal", summary: "Add a system for the hub to check.", needs: HEALTH_EDIT, entity: "health_target", kind: "create", body: HEALTH_TARGET_BODY },
+  { id: "health_target_create", method: "POST", path: "/api/v1/dev/health/targets", module: "health", tier: "normal", summary: "Add a system for the hub to check.", needs: HEALTH_EDIT, entity: "health_target", kind: "create", body: requireFields(HEALTH_TARGET_BODY, "name", "checkUrl") },
   { id: "health_target_update", method: "PATCH", path: "/api/v1/dev/health/targets/:id", module: "health", tier: "normal", summary: "Change a checked system's name, URLs, order or on/off.", needs: HEALTH_EDIT, entity: "health_target", kind: "update", read: listRead("/api/v1/dev/health", "targets", HEALTH_TARGET_KEYS), body: HEALTH_TARGET_BODY },
   excluded("health_target_delete", "DELETE", "/api/v1/dev/health/targets/:id", "health", "Stop checking a system and drop its results.", NEVER_DELETE_REASON),
 
   // Account ownership register (who controls each outside account): records, not access itself.
-  { id: "accounts_create", method: "POST", path: "/api/v1/dev/accounts", module: "accounts", tier: "normal", summary: "Add an outside account to the Account ownership register.", needs: ACCOUNTS_EDIT, entity: "account", kind: "create", body: { ...ACCOUNT_BODY, name: text(200, { required: true }) } },
+  { id: "accounts_create", method: "POST", path: "/api/v1/dev/accounts", module: "accounts", tier: "normal", summary: "Add an outside account to the Account ownership register.", needs: ACCOUNTS_EDIT, entity: "account", kind: "create", body: requireFields(ACCOUNT_BODY, "name") },
   { id: "accounts_update", method: "PATCH", path: "/api/v1/dev/accounts/:id", module: "accounts", tier: "normal", summary: "Change an account's owner, control, access, billing or next step.", needs: ACCOUNTS_EDIT, entity: "account", kind: "update", read: listRead("/api/v1/dev/accounts", "accounts", ACCOUNT_KEYS), body: ACCOUNT_BODY },
   excluded("accounts_delete", "DELETE", "/api/v1/dev/accounts/:id", "accounts", "Remove an account from the register.", NEVER_DELETE_REASON),
 
   // System billing: money, so high, except re-reading the vendor's cost report.
-  { id: "billing_line_create", method: "POST", path: "/api/v1/dev/billing/lines", module: "billing", tier: "high", summary: "Add a card statement line.", needs: BILLING_EDIT, entity: "statement_line", kind: "create", body: LINE_BODY },
-  { id: "billing_lines_bulk", method: "POST", path: "/api/v1/dev/billing/lines/bulk", module: "billing", tier: "high", summary: "Add up to 500 statement lines at once.", needs: BILLING_EDIT, entity: "statement_line", kind: "create", body: { lines: { type: "list", max: 500, required: true } } },
+  { id: "billing_line_create", method: "POST", path: "/api/v1/dev/billing/lines", module: "billing", tier: "high", summary: "Add a card statement line.", needs: BILLING_EDIT, entity: "statement_line", kind: "create", body: requireFields(LINE_BODY, "txnDate", "amountMyr") },
+  { id: "billing_lines_bulk", method: "POST", path: "/api/v1/dev/billing/lines/bulk", module: "billing", tier: "high", summary: "Add up to 500 statement lines at once.", needs: BILLING_EDIT, entity: "statement_line", kind: "create", body: { lines: { ...rowsOf(500, requireFields(LINE_BODY, "txnDate", "amountMyr")), filled: true, required: true } } },
   { id: "billing_line_update", method: "PATCH", path: "/api/v1/dev/billing/lines/:id", module: "billing", tier: "high", summary: "Change a statement line.", needs: BILLING_EDIT, entity: "statement_line", kind: "update", read: listRead("/api/v1/dev/billing", "lines", LINE_KEYS), body: LINE_BODY },
   excluded("billing_line_delete", "DELETE", "/api/v1/dev/billing/lines/:id", "billing", "Delete a statement line.", NEVER_DELETE_REASON),
-  { id: "billing_charge_create", method: "POST", path: "/api/v1/dev/billing/charges", module: "billing", tier: "high", summary: "Add a recurring charge (what a service costs and which card pays).", needs: BILLING_EDIT, entity: "charge", kind: "create", body: { ...CHARGE_BODY, vendor: text(200, { required: true }) } },
+  { id: "billing_charge_create", method: "POST", path: "/api/v1/dev/billing/charges", module: "billing", tier: "high", summary: "Add a recurring charge (what a service costs and which card pays).", needs: BILLING_EDIT, entity: "charge", kind: "create", body: requireFields(CHARGE_BODY, "vendor") },
   { id: "billing_charge_update", method: "PATCH", path: "/api/v1/dev/billing/charges/:id", module: "billing", tier: "high", summary: "Change a charge (amount, card, status, split).", needs: BILLING_EDIT, entity: "charge", kind: "update", read: listRead("/api/v1/dev/billing", "charges", CHARGE_KEYS), body: CHARGE_BODY },
   excluded("billing_charge_delete", "DELETE", "/api/v1/dev/billing/charges/:id", "billing", "Delete a charge.", NEVER_DELETE_REASON),
-  { id: "billing_card_create", method: "POST", path: "/api/v1/dev/billing/cards", module: "billing", tier: "high", summary: "Add a payment card (nickname and last 4 digits only).", needs: BILLING_EDIT, entity: "card", kind: "create", body: { ...CARD_BODY, nickname: text(60, { required: true }) } },
+  { id: "billing_card_create", method: "POST", path: "/api/v1/dev/billing/cards", module: "billing", tier: "high", summary: "Add a payment card (nickname and last 4 digits only).", needs: BILLING_EDIT, entity: "card", kind: "create", body: requireFields(CARD_BODY, "nickname") },
   { id: "billing_card_update", method: "PATCH", path: "/api/v1/dev/billing/cards/:id", module: "billing", tier: "high", summary: "Change a payment card's details.", needs: BILLING_EDIT, entity: "card", kind: "update", read: listRead("/api/v1/dev/billing", "cards", CARD_KEYS), body: CARD_BODY },
   excluded("billing_card_delete", "DELETE", "/api/v1/dev/billing/cards/:id", "billing", "Delete a payment card.", NEVER_DELETE_REASON),
   { id: "billing_usage_refresh", method: "POST", path: "/api/v1/dev/billing/usage/refresh", module: "billing", tier: "normal", summary: "Read Anthropic's cost report again (read-only at Anthropic).", needs: BILLING_EDIT, entity: "usage", kind: "action", verb: "refresh", openWorld: true },
   { id: "billing_workspace_update", method: "PATCH", path: "/api/v1/dev/billing/workspaces", module: "billing", tier: "high", summary: "Set which system a vendor workspace's cost is billed to.", needs: BILLING_EDIT, entity: "workspace", kind: "update",
-    body: { vendor: text(40, { required: true }), workspaceId: text(200, { required: true }), systemCode: text(20, { required: true }) } },
-  { id: "billing_invoice_create", method: "POST", path: "/api/v1/dev/billing/invoices", module: "billing", tier: "high", summary: "Record a vendor invoice with its lines (no PDF: files stay in the hub).", needs: BILLING_EDIT, entity: "invoice", kind: "create", body: INVOICE_BODY },
-  { id: "billing_invoice_update", method: "PATCH", path: "/api/v1/dev/billing/invoices/:id", module: "billing", tier: "high", summary: "Change an invoice and its lines.", needs: BILLING_EDIT, entity: "invoice", kind: "update", read: listRead("/api/v1/dev/billing", "invoices", INVOICE_KEYS), body: INVOICE_BODY },
+    body: { vendor: text(40, { required: true }), workspaceId: text(200, { required: true }), systemCode: oneOf(["", ...HUB_LISTS.billingSystem], { required: true }) } },
+  { id: "billing_invoice_create", method: "POST", path: "/api/v1/dev/billing/invoices", module: "billing", tier: "high", summary: "Record a vendor invoice with its lines (no PDF: files stay in the hub).", needs: BILLING_EDIT, entity: "invoice", kind: "create", body: requireFields(INVOICE_BODY, "invoiceNo", "invoiceDate", "vendor", "currency", "total", "lines") },
+  { id: "billing_invoice_update", method: "PATCH", path: "/api/v1/dev/billing/invoices/:id", module: "billing", tier: "high", summary: "Change an invoice and its lines: send every field, a missing one is cleared.", needs: BILLING_EDIT, entity: "invoice", kind: "update", read: listRead("/api/v1/dev/billing", "invoices", INVOICE_KEYS), body: INVOICE_BODY, replacesWholeRecord: true },
   excluded("billing_invoice_delete", "DELETE", "/api/v1/dev/billing/invoices/:id", "billing", "Delete an invoice and its PDF.", NEVER_DELETE_REASON),
   { id: "billing_ref_update", method: "PATCH", path: "/api/v1/dev/billing/refs/:ref", module: "billing", tier: "high", summary: "Name a vendor project ref, mark it in use, or tie it to a charge.", needs: BILLING_EDIT, entity: "project_ref", kind: "update", read: listRead("/api/v1/dev/billing", "projectRefs", REF_KEYS, "ref", "ref"),
     body: { name: text(200), inUse: bool, chargeId: integerField({ nullable: true }) } },
@@ -489,7 +551,7 @@ export function describeReach(
     }
   }
   // bookings.ts:58 turns repeat and repeatUntil into one meeting per occurrence, and save-meeting.ts:33 skips the ones that clash.
-  const repeat = REPEATS.find((choice) => choice === body.repeat);
+  const repeat = HUB_LISTS.meetingRepeat.find((choice) => choice === body.repeat);
   if (entry.id === "meetings_create" && repeat && repeat !== "none") {
     lines.push(say`One meeting for every ${own(repeat)} occurrence up to ${body.repeatUntil ? String(body.repeatUntil) : own("the repeat end date")}, not one meeting (an occurrence whose room or people are busy is skipped).`);
   }
@@ -519,7 +581,7 @@ export function readFieldAt(record: Readonly<Record<string, unknown>> | null, pa
 type ChildList = { field: string; label: string; keyOf?: (row: Record<string, unknown>) => string; keepWhenMissing?: (row: Record<string, unknown>) => Record<string, unknown> };
 export const CHILD_LISTS: Readonly<Record<string, ChildList>> = {
   // Invoice lines carry no id the client sends back, so the count may not drop.
-  billing_invoice_update: { field: "lines", label: "invoice lines" },
+  billing_invoice_update: { field: "lines", label: "invoice lines", keepWhenMissing: (row) => ({ ...row }) },
   billing_charge_update: { field: "splits", label: "splits", keyOf: (row) => String(row.systemCode ?? "") },
   // The route clears closures when the field is left out, so the ones on file are sent again.
   rooms_update: { field: "closures", label: "closures", keyOf: (row) => `${String(row.from ?? "")}..${String(row.to ?? "")}`, keepWhenMissing: (row) => ({ ...row }) },
@@ -528,7 +590,9 @@ export const CHILD_LISTS: Readonly<Record<string, ChildList>> = {
 export function keepChildren(entryId: string, body: Readonly<Record<string, unknown>>, existing: readonly unknown[] | null): { ok: true; body: Record<string, unknown> } | { ok: false; refusal: string } {
   const spec = CHILD_LISTS[entryId];
   const onFile = (existing ?? []).filter((row): row is Record<string, unknown> => !!row && typeof row === "object");
-  if (!spec || onFile.length === 0) return { ok: true, body: { ...body } };
+  if (!spec) return { ok: true, body: { ...body } };
+  // A route that replaces the whole record wants the list even when there is nothing on file to keep.
+  if (onFile.length === 0) return { ok: true, body: spec.keepWhenMissing ? { [spec.field]: [], ...body } : { ...body } };
   const refuse = (why: string) => ({ ok: false as const, refusal: `Not done: ${NEVER_DELETE_REASON} (${why}).` });
   // A charge split by usage, or given one system with no split list, has its splits cleared by the route.
   if (entryId === "billing_charge_update" && (body.splitByUsage === true || body.splitByUsage === 1 || (!(spec.field in body) && typeof body.systemCode === "string" && body.systemCode))) {
@@ -628,30 +692,83 @@ export function catalogEntryFor(method: string, path: string): CatalogEntry | nu
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
+// 31 February parses as 3 March, so the day must come back as it was written.
+const isRealDay = (day: string): boolean => {
+  const parsed = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;
+};
+
+function numberProblem(key: string, spec: FieldSpec, amount: number): string | null {
+  const { least, most } = spec;
+  if ((least === undefined || amount >= least) && (most === undefined || amount <= most)) return null;
+  return least === undefined ? `${key} must be ${most} or less.` : most === undefined ? `${key} must be ${least} or more.` : `${key} must be from ${least} to ${most}.`;
+}
+
+function textProblem(key: string, spec: FieldSpec, words: string): string | null {
+  if (spec.max !== undefined && words.length > spec.max) return `${key} is longer than ${spec.max} characters.`;
+  if (spec.options && !spec.options.includes(words)) return `${key} is one of: ${spec.options.map((option) => option || "(blank)").join(", ")}.`;
+  if (spec.filled && !words.trim()) return `${key} cannot be blank.`;
+  return spec.pattern && !spec.pattern.test(words) ? `${key} must be ${spec.example}.` : null;
+}
+
+function listProblem(key: string, spec: FieldSpec, list: readonly unknown[]): string | null {
+  if (spec.max !== undefined && list.length > spec.max) return `${key} has more than ${spec.max} entries.`;
+  if (spec.filled && !list.length) return `${key} cannot be empty.`;
+  for (const [i, value] of list.entries()) {
+    const name = `${key} ${i + 1}`;
+    const problem = spec.row ? rowProblem(name, spec.row, value) : spec.each ? fieldProblem(name, spec.each, value) : null;
+    if (problem) return problem;
+  }
+  return null;
+}
+
+function rowProblem(name: string, fields: Readonly<Record<string, FieldSpec>>, row: unknown): string | null {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return `${name} must be an object with: ${Object.keys(fields).join(", ")}.`;
+  const values = row as Record<string, unknown>;
+  const unknownKeys = Object.keys(values).filter((key) => !(key in fields));
+  if (unknownKeys.length) return `${name}: ${unknownKeys.join(", ")} is not a field. Allowed: ${Object.keys(fields).join(", ")}.`;
+  for (const [key, spec] of Object.entries(fields)) {
+    if (values[key] === undefined) {
+      if (spec.required) return `${name}: ${key} is required.`;
+      continue;
+    }
+    const problem = fieldProblem(`${name}: ${key}`, spec, values[key]);
+    if (problem) return problem;
+  }
+  return null;
+}
+
 function fieldProblem(key: string, spec: FieldSpec, fieldValue: unknown): string | null {
   if (fieldValue === null) return spec.nullable ? null : `${key} cannot be empty (null).`;
   switch (spec.type) {
     case "text":
-      if (typeof fieldValue !== "string") return `${key} must be text.`;
-      if (spec.max !== undefined && fieldValue.length > spec.max) return `${key} is longer than ${spec.max} characters.`;
-      if (spec.options && !spec.options.includes(fieldValue)) return `${key} is one of: ${spec.options.join(", ")}.`;
-      return null;
+      return typeof fieldValue === "string" ? textProblem(key, spec, fieldValue) : `${key} must be text.`;
     case "int":
-      return Number.isInteger(fieldValue) ? null : `${key} must be a whole number.`;
+      return Number.isInteger(fieldValue) ? numberProblem(key, spec, fieldValue as number) : `${key} must be a whole number.`;
     case "number":
-      return typeof fieldValue === "number" && Number.isFinite(fieldValue) ? null : `${key} must be a number.`;
+      return typeof fieldValue === "number" && Number.isFinite(fieldValue) ? numberProblem(key, spec, fieldValue) : `${key} must be a number.`;
     case "bool":
       return typeof fieldValue === "boolean" ? null : `${key} must be true or false.`;
     case "date":
-      return typeof fieldValue === "string" && ISO_DATE.test(fieldValue) ? null : `${key} must be a date, YYYY-MM-DD.`;
+      if (spec.blank && fieldValue === "") return null;
+      return typeof fieldValue === "string" && ISO_DATE.test(fieldValue) && isRealDay(fieldValue) ? null : `${key} must be a real date, YYYY-MM-DD.`;
     case "datetime":
-      return typeof fieldValue === "string" && ISO_TIME.test(fieldValue) ? null : `${key} must be a time with its zone, e.g. 2026-12-14T10:00:00+08:00.`;
+      return typeof fieldValue === "string" && ISO_TIME.test(fieldValue) && isRealDay(fieldValue.slice(0, 10)) && !Number.isNaN(Date.parse(fieldValue))
+        ? null
+        : `${key} must be a real time with its zone, e.g. 2026-12-14T10:00:00+08:00.`;
     case "list":
-      if (!Array.isArray(fieldValue)) return `${key} must be a list.`;
-      return spec.max !== undefined && fieldValue.length > spec.max ? `${key} has more than ${spec.max} entries.` : null;
+      return Array.isArray(fieldValue) ? listProblem(key, spec, fieldValue) : `${key} must be a list.`;
     case "json":
       return JSON.stringify(fieldValue).length > (spec.max ?? 50_000) ? `${key} is too large.` : null;
   }
+}
+
+// What a field takes, in words, for list_write_actions.
+export function describeField(spec: FieldSpec): string {
+  const range = spec.least !== undefined && spec.most !== undefined ? ` (${spec.least} to ${spec.most})` : "";
+  const inner = spec.row ? ` of { ${Object.entries(spec.row).map(([key, rowSpec]) => `${key}: ${describeField(rowSpec)}`).join("; ")} }` : spec.each ? ` of ${describeField(spec.each)}` : "";
+  const options = spec.options ? ` (${spec.options.map((option) => option || "blank").join(" | ")})` : "";
+  return `${spec.type}${options}${range}${inner}${spec.example ? `, ${spec.example}` : ""}${spec.required ? ", required" : ""}${spec.nullable ? ", may be null" : ""}`;
 }
 
 // Only the entry's own keys, each of its declared type; the route still validates the values itself.

@@ -35,7 +35,7 @@ export type Person = { userId: number; name: string; position: string };
 export type Overview = {
   connectorUrl: string;
   stats: { connectedPeople: number; callsToday: number; refusedToday: number; waiting: number };
-  limits?: { perMinute: number; perDay: number; exportRows: number };
+  limits?: { perMinute: number; exportRows: number };
   requests: (Person & { id: string; reason: string; createdAt: string | null })[];
   connected: (Person & { tokenId: string; app: string; connectedAt: string | null; lastUsedAt: string | null })[];
   allowed: (Person & { approvedAt: string | null })[];
@@ -45,7 +45,7 @@ export type Overview = {
   actions?: ActionsState;
 };
 export type ActionSwitch = { key: string; label: string; name?: string; changes?: string; needs?: string; isHighRisk?: boolean; hint?: string; enabled: boolean };
-export type ActionsState = { enabled: boolean; perDay: number; perDayHigh?: number; confirmMinutes: number; list: ActionSwitch[] };
+export type ActionsState = { enabled: boolean; confirmMinutes: number; list: ActionSwitch[] };
 export type SwitchChange = { id: string; at: string | null; by: string; key: string; name: string; before: boolean; after: boolean; note: string };
 export type LeakRow = { path: string; outcome: "opened" | "refused" | "error"; status: number; hidden: string[]; sensitive: string[] };
 

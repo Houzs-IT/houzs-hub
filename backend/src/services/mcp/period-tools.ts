@@ -1,5 +1,6 @@
 import { asRecord, asRecordList, asText, num, YMD, type UnknownRecord } from "./coerce.ts";
 import { MALAYSIA_UTC_OFFSET_MS as MY_MS } from "../malaysia-time.ts";
+import { readSystemFilter, readWholeNumber } from "./ticket-filters.ts";
 
 const cmp = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
 const DAY_MS = 86_400_000;
@@ -29,7 +30,7 @@ export function trimText(value: unknown, maxChars: number): string {
 
 // Days are Malaysia time, inclusive, "week" starts Monday; the previous period is the same span one unit earlier (custom: the days straight before).
 
-export const PERIODS = ["today", "week", "month", "last_month", "quarter", "year", "custom"] as const;
+export const PERIODS = ["today", "week", "last_week", "month", "last_month", "quarter", "year", "custom"] as const;
 export type Period = (typeof PERIODS)[number];
 export const MAX_CUSTOM_DAYS = 366;
 
@@ -38,6 +39,8 @@ export type PeriodWindow = { period: Period; current: Span; previous: Span };
 
 const ymdMs = (ymd: string) => Date.parse(`${ymd}T00:00:00Z`);
 const ymdOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+// 31 February reads as 3 March, so a day must come back as it went in.
+const isRealDay = (ymd: string) => YMD.test(ymd) && Number.isFinite(ymdMs(ymd)) && ymdOf(ymdMs(ymd)) === ymd;
 const addDays = (ymd: string, dayCount: number) => ymdOf(ymdMs(ymd) + dayCount * DAY_MS);
 const lastDayOf = (year: number, monthIndex: number) => new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
 // Shift a YYYY-MM-DD by whole months, clamping the day to the month's end (31 Mar - 1 month = 28/29 Feb).
@@ -81,6 +84,14 @@ export function periodWindow(periodRaw: unknown, fromRaw: unknown, toRaw: unknow
       prevTo = addDays(today, -7);
       break;
     }
+    case "last_week": {
+      const weekdayFromMonday = (new Date(ymdMs(today)).getUTCDay() + 6) % 7;
+      to = addDays(today, -weekdayFromMonday - 1);
+      from = addDays(to, -6);
+      prevFrom = addDays(from, -7);
+      prevTo = addDays(to, -7);
+      break;
+    }
     case "month":
       from = `${today.slice(0, 7)}-01`;
       prevFrom = addMonths(from, -1);
@@ -105,20 +116,33 @@ export function periodWindow(periodRaw: unknown, fromRaw: unknown, toRaw: unknow
       prevTo = addMonths(today, -12);
       break;
     case "custom": {
-      if (!YMD.test(fromIn) || !YMD.test(toIn) || !Number.isFinite(ymdMs(fromIn)) || !Number.isFinite(ymdMs(toIn))) {
+      if (!isRealDay(fromIn) || !isRealDay(toIn)) {
         return { error: "A custom period needs from and to as YYYY-MM-DD." };
       }
       if (fromIn > toIn) return { error: "from must be on or before to." };
+      if (fromIn > today) return { error: "from must not be in the future." };
       from = fromIn;
-      to = toIn;
-      const days = Math.round((ymdMs(to) - ymdMs(from)) / DAY_MS) + 1;
+      to = toIn > today ? today : toIn;
+      const days = Math.round((ymdMs(toIn) - ymdMs(from)) / DAY_MS) + 1;
       if (days > MAX_CUSTOM_DAYS) return { error: `A custom period is at most ${MAX_CUSTOM_DAYS} days.` };
-      prevTo = addDays(from, -1);
+      // Days still to come are left out of both sides.
       prevFrom = addDays(from, -days);
+      prevTo = addDays(to, -days);
       break;
     }
   }
   return { period, current: span(from, to), previous: span(prevFrom!, prevTo!) };
+}
+
+// from and to may each be left out: this month so far.
+export function ticketPeriod(args: UnknownRecord, today: string): PeriodWindow | { error: string } {
+  const isNamed = asText(args.period).trim() !== "";
+  const from = asText(args.from).trim();
+  const to = asText(args.to).trim();
+  const chosen = isNamed || (!from && !to) ? periodWindow(args.period, args.from, args.to, today) : periodWindow("custom", from || `${today.slice(0, 7)}-01`, to || today, today);
+  if ("error" in chosen) return chosen;
+  if (chosen.current.from < addMonths(`${today.slice(0, 7)}-01`, -11)) return { error: "Ticket numbers reach back 12 months at most (this month included)." };
+  return chosen;
 }
 
 // A 401 / 403 is the hub's own refusal.
@@ -145,13 +169,6 @@ export const ROUND4_ENDPOINTS: Record<string, string[]> = {
   ticket_digest: ["/api/v1/dev/tickets/digest"],
   data_gaps: ["/api/v1/dev/tickets/report", "/api/v1/dev/billing", "/api/v1/dev/accounts"],
 };
-
-const cleanSystemList = (value: unknown): string =>
-  asText(value)
-    .split(",")
-    .map((x) => x.trim().toUpperCase())
-    .filter((x) => /^[A-Z0-9]{1,12}$/.test(x))
-    .join(",");
 
 // SLA targets in hours per priority, not counting Waiting Reporter time (frontend/src/lib/labels.ts SLA_HOURS; a test fails on drift).
 export const SLA_HOURS: Record<string, number> = { high: 24, medium: 72, low: 168 };
@@ -310,25 +327,32 @@ export function buildDataGaps(parts: { report: ReadResult; billing: ReadResult; 
 }
 
 export async function runRound4Tool(name: string, args: UnknownRecord, deps: ToolDeps): Promise<ToolOutcome | null> {
-  const systemsCsv = cleanSystemList(args.system);
-  const systems = systemsCsv ? systemsCsv.split(",") : [];
+  if (!Object.hasOwn(ROUND4_ENDPOINTS, name)) return null;
+  const refuseFilter = (message: string, status = 400): ToolOutcome => ({ ok: false, status, message, note: "", target: name });
+  const periodRange = periodWindow(args.period, args.from, args.to, deps.today, "week");
+  if (name === "ticket_digest" && "error" in periodRange) return refuseFilter(periodRange.error);
+  const systemFilter = await readSystemFilter(args.system, deps.read);
+  if ("error" in systemFilter) return refuseFilter(systemFilter.error, systemFilter.status);
+  const systems = systemFilter.codes;
+  const systemsCsv = systems.join(",");
+  const filtersUsed = systems.length ? { filtersUsed: { system: systemFilter.labels.join(", ") } } : {};
   switch (name) {
     case "tickets_overdue": {
       const target = `tickets_overdue${systemsCsv ? `:${systemsCsv}` : ""}`;
       const reportRead = await deps.read("/api/v1/dev/tickets/report", { range: "this" });
       if (!reportRead.ok) return fail(reportRead, "IT tickets", target);
-      return { ok: true, body: summariseOverdue(reportRead.value, { systems, origin: deps.origin }, deps.nowMs), target };
+      return { ok: true, body: { ...filtersUsed, ...summariseOverdue(reportRead.value, { systems, origin: deps.origin }, deps.nowMs) }, target };
     }
     case "ticket_digest": {
-      const periodRange = periodWindow(args.period, args.from, args.to, deps.today, "week");
-      if ("error" in periodRange) return { ok: false, status: 400, message: periodRange.error, note: "", target: "ticket_digest" };
-      const limitRaw = Math.floor(Number(args.limit));
-      const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(DIGEST_MAX_LIMIT, limitRaw) : DIGEST_DEFAULT_LIMIT;
+      if ("error" in periodRange) return refuseFilter(periodRange.error);
+      const askedLimit = readWholeNumber("limit", args.limit, DIGEST_DEFAULT_LIMIT, DIGEST_MAX_LIMIT);
+      if (typeof askedLimit !== "number") return refuseFilter(askedLimit.error);
+      const limit = askedLimit || DIGEST_DEFAULT_LIMIT;
       const target = `ticket_digest:${periodRange.period}:${periodRange.current.from}..${periodRange.current.to}${systemsCsv ? `:${systemsCsv}` : ""}`;
       const digestQuery = (dateSpan: Span, ticketLimit: number) => ({ from: dateSpan.start, to: dateSpan.end, limit: ticketLimit, ...(systemsCsv ? { system: systemsCsv } : {}) });
       const [currentRead, previousRead] = await Promise.all([deps.read("/api/v1/dev/tickets/digest", digestQuery(periodRange.current, limit)), deps.read("/api/v1/dev/tickets/digest", digestQuery(periodRange.previous, 1))]);
       if (!currentRead.ok) return fail(currentRead, "IT tickets", target);
-      return { ok: true, body: summariseDigest(currentRead.value, previousRead.ok ? previousRead.value : null, periodRange, deps.origin), target };
+      return { ok: true, body: { ...filtersUsed, ...summariseDigest(currentRead.value, previousRead.ok ? previousRead.value : null, periodRange, deps.origin) }, target };
     }
     case "data_gaps": {
       const target = `data_gaps${systemsCsv ? `:${systemsCsv}` : ""}`;
@@ -337,7 +361,7 @@ export async function runRound4Tool(name: string, args: UnknownRecord, deps: Too
         deps.read("/api/v1/dev/billing"),
         deps.read("/api/v1/dev/accounts"),
       ]);
-      return { ok: true, body: buildDataGaps({ report, billing, accounts }, { systems, origin: deps.origin }), target };
+      return { ok: true, body: { ...filtersUsed, ...buildDataGaps({ report, billing, accounts }, { systems, origin: deps.origin }) }, target };
     }
     default:
       return null;
@@ -357,7 +381,7 @@ export const ROUND4_TOOLS = [
     title: "Overdue and urgent unassigned tickets (quick answer)",
     description:
       "Open tickets past their SLA (the Reports page's rule: high 24 h, medium 3 d, low 7 d from submitted, not counting time waiting on the reporter) by system, assignee and priority, most overdue first; and every high-priority ticket nobody is assigned to. ONE call.",
-    inputSchema: { type: "object", properties: { system: { type: "string", description: "Comma list of system codes, e.g. HC,HK. Default: all." } }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { system: { type: "string", description: "System code or name, or a comma list, e.g. HC,Hookka. Default: all." } }, additionalProperties: false },
     annotations: RO,
   },
   {
@@ -369,7 +393,7 @@ export const ROUND4_TOOLS = [
       type: "object",
       properties: {
         ...PERIOD_PROPS,
-        system: { type: "string", description: "Comma list of system codes, e.g. HC,HK. Default: all." },
+        system: { type: "string", description: "System code or name, or a comma list, e.g. HC,Hookka. Default: all." },
         limit: { type: "number", description: `Most tickets to list (newest first). Default ${DIGEST_DEFAULT_LIMIT}, at most ${DIGEST_MAX_LIMIT}.` },
       },
       additionalProperties: false,
@@ -381,7 +405,7 @@ export const ROUND4_TOOLS = [
     title: "Data gaps to fix (quick answer)",
     description:
       "Records missing something: open tickets with no assignee or no module (category); system-billing charges with no amount, card, system, linked account or check date, or not confirmed; outside accounts with no main owner, IT access or bills-to. Parts the person may not open say so. ONE call.",
-    inputSchema: { type: "object", properties: { system: { type: "string", description: "Ticket system codes, comma list. Default: all." } }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { system: { type: "string", description: "System code or name, or a comma list. Default: all." } }, additionalProperties: false },
     annotations: RO,
   },
 ];

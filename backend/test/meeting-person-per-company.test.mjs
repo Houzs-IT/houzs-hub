@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { findFreePort } from "./support/free-port.mjs";
 import EmbeddedPostgres from "embedded-postgres";
 import postgres from "postgres";
 import { spawnSync } from "node:child_process";
@@ -30,7 +31,7 @@ test("the hub and the ERPs build the actor key without the email", () => {
 
 test("migrations: email keys move to the right company's person (never a hub account that claimed the email); stored file types made safe", async (t) => {
   const databaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "zztest-pg-"));
-  const port = 55000 + Math.floor(Math.random() * 4000);
+  const port = await findFreePort();
   const database = new EmbeddedPostgres({ databaseDir, port, user: "postgres", password: "postgres", persistent: false, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {} });
   await database.initialise();
   await database.start();

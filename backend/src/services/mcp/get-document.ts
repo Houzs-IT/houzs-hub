@@ -1,4 +1,5 @@
 // get_document lists a ticket's attachments; get_file returns one of them as the file itself.
+import { cleanTicketCode } from "./ticket-code.ts";
 import { FILE_MAX_BYTES, filePart, megabytes, partArg, safeFileName, type FileItem } from "./file-parts.ts";
 
 // size is null when the hub did not record it; the list fills it from the stored file (fillFromStorage).
@@ -105,8 +106,8 @@ export function ticketFileId(code: string, file: TicketFile): string {
 }
 
 export function parseTicketFileId(raw: unknown): { code: string; attachmentId: number } | null {
-  const match = /^([A-Z]{1,6}-\d{1,8}):(\d{1,12})$/.exec(String(raw ?? "").trim().toUpperCase());
-  return match ? { code: match[1], attachmentId: Number(match[2]) } : null;
+  const match = /^([A-Z0-9]{1,12}-\d{1,8}):(\d{1,12})$/.exec(String(raw ?? "").trim().toUpperCase());
+  return match ? { code: cleanTicketCode(match[1]), attachmentId: Number(match[2]) } : null;
 }
 
 export function ticketFileList(code: string, files: TicketFile[]): ListedFile[] {

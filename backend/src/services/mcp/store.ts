@@ -281,21 +281,19 @@ export type Slot = { key: string; limit: number; ttlMs: number };
 // Takes one slot from each counter, in order, in ONE statement: a counter at its limit takes nothing and stops the rest.
 // Returns the index of the first full counter, or -1 when every slot was taken.
 export function takeSlotsSql(count: number): string {
-  return `WITH ${slotStepsSql(count, null).join(",\n")} SELECT ${slotPicksSql(count)}`;
+  return `WITH ${slotStepsSql(count).join(",\n")} SELECT ${slotPicksSql(count)}`;
 }
 
-// The slot steps alone, for a statement that also claims something: gate is a CTE name the first slot waits on.
-export function slotStepsSql(count: number, gate: string | null): string[] {
+function slotStepsSql(count: number): string[] {
   return Array.from({ length: count }, (_unused, index) => {
-    const after = index === 0 ? gate : `s${index - 1}`;
-    const source = after ? `SELECT ?::text, 1, ?::timestamptz WHERE EXISTS (SELECT 1 FROM ${after})` : "SELECT ?::text, 1, ?::timestamptz";
+    const source = index === 0 ? "SELECT ?::text, 1, ?::timestamptz" : `SELECT ?::text, 1, ?::timestamptz WHERE EXISTS (SELECT 1 FROM s${index - 1})`;
     return `s${index} AS (INSERT INTO mcp_counters (key, n, expires_at) ${source}
       ON CONFLICT (key) DO UPDATE SET n = mcp_counters.n + 1 WHERE mcp_counters.n < ?::int RETURNING n)`;
   });
 }
 
-export const slotPicksSql = (count: number): string => Array.from({ length: count }, (_unused, index) => `(SELECT n FROM s${index}) AS s${index}`).join(", ");
-export const slotValues = (slots: Slot[], now: number): unknown[] => slots.flatMap((slot) => [slot.key, new Date(now + slot.ttlMs).toISOString(), slot.limit]);
+const slotPicksSql = (count: number): string => Array.from({ length: count }, (_unused, index) => `(SELECT n FROM s${index}) AS s${index}`).join(", ");
+const slotValues = (slots: Slot[], now: number): unknown[] => slots.flatMap((slot) => [slot.key, new Date(now + slot.ttlMs).toISOString(), slot.limit]);
 
 // Registration is open (RFC 7591) but cheap to abuse: per address and for the whole hub, per hour.
 export const REGISTER_LIMITS = { perIpPerHour: 10, allPerHour: 100 };

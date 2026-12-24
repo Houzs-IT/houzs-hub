@@ -237,6 +237,24 @@ test("group report: summary totals over reporting companies, like-for-like previ
   assert.equal(report.companies.length, systemsInReport().reduce((n, s) => n + s.calls.length, 0), "one section per company in the report, connected or not");
 });
 
+test("group report: revenue that is not from the books is shown with its basis and never added to the total", () => {
+  const dreamCrafter = { sales: { totalRm: 90000, previous: { totalRm: 80000 }, stillOpenRm: 1 } };
+  const outcomes = { hookka: { Hookka: answerOf(tool(HOOKKA)) }, houzs: { "Houzs Century": answerOf(tool(HOUZS)) }, conts: { "The Conts": answerOf(tool(CONTS)), "Dream Crafter": answerOf(tool(dreamCrafter)) } };
+  const report = buildGroupReport("2026-10", outcomes, "2026-11-01T01:00:00.000Z");
+  assert.deepEqual(report.totals.revenue, { value: 2000000, previous: 1760000, companies: 2 }, "Hookka and Houzs only");
+  assert.equal(report.companies.find((company) => company.company === "The Conts").data.metrics.revenue.value, 180000, "its own figure stays");
+  const html = renderReportHtml(report, { hubUrl: O });
+  assert.match(html, /2 companies, from the books only, without The Conts and Dream Crafter/);
+  assert.match(html, /RM 180,000<br>.*?<br><span[^>]*>reservation income, before owners are paid</);
+  assert.doesNotMatch(html, /the same for every company/);
+  assert.match(renderReportText(report, { hubUrl: O }), /Revenue \(reservation income, before owners are paid\): RM 180,000/);
+  assert.match(renderReportText(report, { hubUrl: O }), /Revenue \(sales invoices\): RM 90,000/);
+  const booksOnly = buildGroupReport("2026-10", { hookka: outcomes.hookka }, "2026-11-01T01:00:00.000Z");
+  assert.match(renderReportHtml(booksOnly, { hubUrl: O }), /1 company, from the books only</);
+  const nothing = buildGroupReport("2026-10", { conts: outcomes.conts }, "2026-11-01T01:00:00.000Z");
+  assert.deepEqual(nothing.totals.revenue, { value: null, previous: null, companies: 0 });
+});
+
 test("group report HTML: summary first, a section per company, vs previous month, escaped", () => {
   const evil = { ...HOUZS, salesOrders: { salesRm: 1, previousRm: 1 }, afterSales: { pastDeadline: "<img src=x onerror=alert(1)>" } };
   const report = buildGroupReport("2026-10", { hookka: { Hookka: answerOf(tool(HOOKKA)) }, houzs: { "Houzs Century": answerOf(tool(evil)) } }, "2026-11-01T01:00:00.000Z");

@@ -31,9 +31,9 @@ It also sends **morning brief emails** and **urgent alerts**, builds a **group m
 **Permissions.** The connector adds no permission rules of its own. Each part reads as the person; a part they can't read answers "You do not have access to X in the hub." The tool list is also filtered per person (`TOOL_NEEDS` in `mcp/visibility.ts` mirrors the routes' guards):
 
 - Ticket tools need **IT tickets** (`it`).
-- `health_summary` needs `health_view` or `health_edit`.
+- `health_summary` needs `health_view` or `health_edit`; `billing_summary` needs `billing_view` or `billing_edit`.
 - `data_gaps` needs any of `it`, billing view/edit, or accounts view/edit.
-- `daily_brief`, `meetings_today`, `whoami`, `list_modules`, `list_endpoints`, `erp_get` and the help tools are for everyone (their parts refuse on their own).
+- `daily_brief`, `meetings_today`, `free_rooms`, `whoami`, `list_modules`, `list_endpoints`, `erp_get` and the help tools are for everyone (their parts refuse on their own).
 
 A hidden tool called directly answers "You do not have access to this in the hub (... needs the "IT tickets" permission)".
 
@@ -43,16 +43,18 @@ Ordered fastest first. "Reads" is the hub endpoint the tool calls as the person,
 
 | Tool | Reads | Answers |
 | --- | --- | --- |
-| `ticket_summary {period?, from?, to?, system?}` | `/dev/tickets/report` + `/dev/tickets/stats` | Open now by status / system / assignee, new vs resolved in the range, median time to resolve, oldest open, every high-priority open ticket |
+| `ticket_summary {period?, from?, to?, system?}` | `/dev/tickets/report` + `/dev/tickets/stats` + `/dev/tickets/flow` (this period and the previous one) | Open now by status / system / assignee, new vs resolved in the range by system and person beside the previous period, median time to resolve, oldest open, every high-priority open ticket |
+| `billing_summary {month?, system?}` | `/dev/billing` | One month by system and service: paid on the cards (RM), billed, and fixed plans, never added together, against the month before; card lines matched to nothing. Same rules as the System billing page |
 | `health_summary` | `/dev/health` | Systems down (since when) or slow (over 2000 ms, as on the System health page), 24 h uptime, systems whose own reports show problems |
-| `search {query}` / `fetch {id}` | `/dev/tickets?q=` / `/dev/tickets/:code` | The shape ChatGPT requires. `id` is the ticket code. `fetch` is also the ticket lookup: status, assignee, whole history |
+| `search {query}` / `fetch {id}` | `/dev/tickets?q=` / `/dev/tickets/:code` | The shape ChatGPT requires. `search` gives the 10 best matches and says how many there are in all. Every tool that takes a ticket code reads `hc-42` as `HC-0042`. `id` is the ticket code. `fetch` is also the ticket lookup: status, assignee, whole history |
 | `tickets_overdue {system?}` | `/dev/tickets/report?range=this` | Tickets past SLA by system / assignee / priority, most overdue first; every high-priority ticket nobody is assigned to |
 | `ticket_digest {period?, from?, to?, system?, limit?}` | `/dev/tickets/digest` (this period and the previous one) | Tickets raised in the period, grouped by system: subject, short summary, latest comment (internal ones marked), status, assignee |
 | `data_gaps {system?}` | `/dev/tickets/report`, `/dev/billing`, `/dev/accounts` | Missing data: tickets with no assignee or module; charges with no amount, card, system, account or check date, or not confirmed; accounts with no main owner, IT access or bills-to |
-| `tickets_today {system?, overdueDays?}` | `/dev/tickets/report?range=this` | Opened and resolved today, by system and category, with titles; still open; urgent; open longer than `overdueDays` (default 3) |
+| `tickets_today {system?, olderThanDays?}` | `/dev/tickets/report?range=this` | Opened and resolved today, by system and category, with titles; still open; urgent; how many are past SLA; open longer than `olderThanDays` (default 3; `overdueDays` is the old name and still works) |
 | `open_tickets {status?, priority?, system?, type?, assignee?, olderThanDays?}` | `/dev/tickets` (oldest first, 200) | Counts by status / priority / system / age / assignee, and the 10 oldest |
 | `my_tickets` | `/dev/tickets?assignee=me&status=active` | My active tickets, most urgent first |
-| `meetings_today {date?}` | `/meetings/mine` + `/meetings/calendar` | My meetings that day, and every room booking |
+| `meetings_today {date?}` | `/meetings/mine` + `/meetings/calendar` | My meetings that day, and every room booking with the room's name |
+| `free_rooms {date?, from?, to?, seats?}` | `/meetings/rooms/free` | The rooms that can be booked that day and when, or at one exact time, and why the others cannot |
 | `daily_brief` | My tickets, unassigned high-priority tickets, `/meetings/mine`, unread `/dev/notifications` | Everything that is mine today |
 | `export_excel {list: "tickets", status?, priority?, system?, type?, assignee?, q?, from?, to?, fields?, part?}` | `/dev/tickets`, 200 at a time | The `.xlsx` file itself in the reply (no link). Up to 5,000 rows (`truncated` says if there were more) |
 | `get_document {number, attachments?}` | `/dev/tickets/:code`, as the person | The ticket and its conversation, and a list of its attachments (name, type, size, fileId); no file bytes |
@@ -61,19 +63,19 @@ Ordered fastest first. "Reads" is the hub endpoint the tool calls as the person,
 
 ### What "overdue" means
 
-Tickets have **no due date**. Two different rules are used, and every reply says which one:
+Tickets have **no due date**. Overdue means **past SLA** in every tool:
 
 - **`tickets_overdue`** uses the Reports page's **SLA**: high priority 24 hours, medium 3 days, low 7 days, from submitted to done, not counting time in Waiting Reporter. Imported tickets never count. The targets are `SLA_HOURS` in `frontend/src/lib/labels.ts`; the backend keeps a copy, and a test fails if the two drift apart.
-- **`tickets_today`** and **`open_tickets`** use "open longer than N days".
+- **`tickets_today`** gives the same past-SLA count. Its `openOverNDays`, and `olderThanDays` in `open_tickets`, are age only.
 
 ### The `period` argument
 
-Used by every period-type tool: `today | week | month | last_month | quarter | year | custom`.
+Used by every period-type tool: `today | week | last_week | month | last_month | quarter | year | custom`.
 
 - `custom` needs `from` and `to`, at most 366 days apart.
 - Days are Malaysia days, inclusive. Weeks start on Monday.
-- The "previous period" is the same span one unit earlier (yesterday; last week to the same weekday; last month to the same day, capped at month end). For `custom`, it is the same number of days just before.
-- `ticket_summary` ranges inside this or last month are exact by day. Longer ranges (up to 12 months back) are counted by whole months, and the reply says so.
+- The "previous period" is the same span one unit earlier (yesterday; last week to the same weekday; last month to the same day, capped at month end). For `custom`, it is the same number of days just before; days still to come are left out of both.
+- `ticket_summary` counts exactly the days asked for, up to 12 months back, from `GET /api/v1/dev/tickets/flow` (`from`, `to` as ISO times, needs `it`).
 
 ### `GET /api/v1/dev/tickets/digest`
 
@@ -91,7 +93,7 @@ The AI app shows these as suggested questions (`prompts/list`). A prompt only sh
 
 ### Structured output and links
 
-- The ten summary tools (`ticket_summary`, `tickets_today`, `daily_brief`, `open_tickets`, `my_tickets`, `meetings_today`, `health_summary`, `tickets_overdue`, `ticket_digest`, `data_gaps`) also return `structuredContent` (the same JSON as the text) and declare an `outputSchema`.
+- The twelve summary tools (`ticket_summary`, `tickets_today`, `daily_brief`, `open_tickets`, `my_tickets`, `meetings_today`, `free_rooms`, `health_summary`, `billing_summary`, `tickets_overdue`, `ticket_digest`, `data_gaps`) also return `structuredContent` (the same JSON as the text) and declare an `outputSchema`.
 - Every summary answer has a `hubLink` to its portal page, and every row with a ticket `code` gets a `url` to `/tickets/:code`.
 
 ### Common questions and the tool that answers them
@@ -101,6 +103,8 @@ The AI app shows these as suggested questions (`prompts/list`). A prompt only sh
 | What problems came in today, and from which system? | `tickets_today` |
 | Which tickets are overdue or urgent? Which are mine? | `tickets_overdue`, `tickets_today`, `open_tickets {olderThanDays}`, `my_tickets` |
 | What meetings or room bookings are there today? | `meetings_today` |
+| Which meeting room is free? | `free_rooms` |
+| What did our systems cost last month? | `billing_summary {month: "last_month"}` |
 | What do I need to look at today? | `daily_brief` |
 | Export tickets to Excel | `export_excel {list: "tickets", ...}` |
 | What have recent IT tickets been about? | `ticket_digest {period: "week"}` |
@@ -116,8 +120,8 @@ The AI can do exactly three things, each through an existing portal route:
 | Tool | Calls | Sends | Admin switch |
 | --- | --- | --- | --- |
 | `propose_ticket {system, title, description?, priority?, type?, reporterName?}` | `POST /api/v1/dev/tickets` (the New ticket dialog) | `system_code, title, description, type, priority, reporter_name` (reporter defaults to the person) | `action_ticket` |
-| `propose_ticket_comment {code, body, visibility?}` | `POST /api/v1/dev/tickets/:code/comments` | `body, visibility`. **Internal by default**; a public comment (the reporter sees it) is flagged in the summary. No files, no status change | `action_ticket_comment` |
-| `propose_ticket_update {code, status?, assignee?}` | `PATCH /api/v1/dev/tickets/:code` | `assignee_id` (me / none / name / id) and/or `status` (including `closed`). Never priority, type or module | `action_ticket_update` |
+| `propose_ticket_comment {code, body, visibility?, status?, assignee?, priority?, type?, module?}` | `POST /api/v1/dev/tickets/:code/comments` | `body, visibility`. **Internal by default**; a public comment (the reporter sees it) is flagged in the summary. The ticket changes sent with it are saved in the same transaction. No files | `action_ticket_comment` |
+| `propose_ticket_update {code, status?, assignee?, priority?, type?, module?}` | `PATCH /api/v1/dev/tickets/:code` | `assignee_id` (me / none / name / id) and/or `status` (including `closed`), `priority`, `type`, `module`: any of them in one card | `action_ticket_update` |
 
 All three need the **IT tickets** permission, checked by the route itself.
 
@@ -125,8 +129,11 @@ All three need the **IT tickets** permission, checked by the route itself.
 
 1. **Propose.** `propose_*` checks the input and stores **one** pending action (single use, valid 10 minutes, tied to the same token and person). Nothing else is written.
 2. **Show.** The AI shows the person a summary.
-3. **Confirm.** `confirm_action` then checks, in order: the main switch, the daily cap (30 confirmed actions per person per Malaysia day), the action's own switch, a single-use claim on the pending action (`UPDATE ... RETURNING`), a stale check (updates only), and the write fence. Then it makes **one** in-process call to the hub's own route, as the person.
+   Values are checked here too, before the person is asked (`services/mcp/write-catalog.ts` for each field, `services/mcp/write-values.ts` for the room, person, system or charge it names): a value the hub would refuse or quietly drop is refused with the reason.
+3. **Confirm.** `confirm_action` then checks, in order: the main switch, the action's own switch, a single-use claim on the pending action (`UPDATE ... RETURNING`), a stale check (updates only), and the write fence. Then it makes **one** in-process call to the hub's own route, as the person.
 4. `cancel_action` drops a pending action.
+5. **Again.** A second yes from the same person in the same AI app runs nothing: it gets the stored answer of the first (done, refused, not known, cancelled or lapsed). Anyone else gets the same reply as for a confirmation that does not exist.
+6. **Not known.** If the hub answers with an error after the change was sent, the reply says it is not known whether it was saved and to check the record first. The audit log keeps an `ai_outcome_unknown` row.
 
 ### The write fence
 
@@ -138,7 +145,7 @@ All three need the **IT tickets** permission, checked by the route itself.
 
 ### Switches
 
-AI Connector page, top cards (layout: [ai-connector-page-spec.md](ai-connector-page-spec.md)): "Allow AI actions" (the main switch, `actions_enabled`), then "AI write actions" with one switch per module and the high-risk switch. **All are off until an admin turns them on.** A missing row or unreadable table counts as off. Only holders of **Manage users** can change them (`POST /api/v1/ai-connector/admin/actions {key, enabled}`); a connector token can never reach that route. **Turn all on** / **Turn all off** beside the main switch (`POST /api/v1/ai-connector/admin/actions/all {enabled, expected}`) sets the main switch, every module switch and the high-risk switch. `expected` is the list of switches the confirm dialog showed; if the switches the server would change differ, it changes nothing and answers `409`, and the page reloads and asks again. Same permission, same refusal of connector tokens; it is excluded from the write catalog. For both routes, each switch that changes gets an `ai_action_switch` row in the Audit trail (who, before, after), written in the **same SQL statement** as the switch, so a failed audit write leaves the switches unchanged. Switches already in place write nothing. Missing switch rows are first seeded as off (which they already mean) so the statement can lock them. Every write under `/api/v1/ai-connector/admin/` must come from the hub's own page (`Sec-Fetch-Site: same-origin`, or else an `Origin` equal to the hub's). The person's yes, their own permissions, Approve for high-risk actions and the daily limits stay as they are. "Change history" on the same page reads those rows, newest first (`GET /api/v1/ai-connector/admin/switch-history?page=`, 25 a page, same permission, connector tokens refused).
+AI Connector page, top cards (layout: [ai-connector-page-spec.md](ai-connector-page-spec.md)): "Allow AI actions" (the main switch, `actions_enabled`), then "AI write actions" with one switch per module and the high-risk switch. **All are off until an admin turns them on.** A missing row or unreadable table counts as off. Only holders of **Manage users** can change them (`POST /api/v1/ai-connector/admin/actions {key, enabled}`); a connector token can never reach that route. **Turn all on** / **Turn all off** beside the main switch (`POST /api/v1/ai-connector/admin/actions/all {enabled, expected}`) sets the main switch, every module switch and the high-risk switch. `expected` is the list of switches the confirm dialog showed; if the switches the server would change differ, it changes nothing and answers `409`, and the page reloads and asks again. Same permission, same refusal of connector tokens; it is excluded from the write catalog. For both routes, each switch that changes gets an `ai_action_switch` row in the Audit trail (who, before, after), written in the **same SQL statement** as the switch, so a failed audit write leaves the switches unchanged. Switches already in place write nothing. Missing switch rows are first seeded as off (which they already mean) so the statement can lock them. Every write under `/api/v1/ai-connector/admin/` must come from the hub's own page (`Sec-Fetch-Site: same-origin`, or else an `Origin` equal to the hub's). The person's yes, their own permissions, and Approve for high-risk actions stay as they are. There is no daily limit on confirmed actions; the per-minute limit below still counts every tool call. "Change history" on the same page reads those rows, newest first (`GET /api/v1/ai-connector/admin/switch-history?page=`, 25 a page, same permission, connector tokens refused).
 
 Write tools only appear in the AI app while the main switch and their own switch are on and the person has `it`. A switched-off action answers "... is switched off by your admin".
 
@@ -190,7 +197,7 @@ The tests fail when a boxed label no longer exists in `frontend/src`, a box goes
 
 ## Limits, caching and speed
 
-**Rate limit:** 60 tool calls a minute and 3,000 a day per person (owner 2026-12-12), counted from `mcp_calls`. Over the limit, the call returns a normal answer marked `isError` ("Too many requests, wait a minute" / "Daily limit reached"). Refused calls are logged but not counted. `initialize`, `tools/list` and prompts are not counted. The admin leak check reads through `readEndpoint`, so it is never limited.
+**Rate limit:** 60 tool calls a minute per person and no daily limit, counted in `mcp_counters`. Over the limit, the call returns a normal answer marked `isError` ("Too many requests - wait a minute"). Refused calls are logged but not counted. `initialize`, `tools/list` and prompts are not counted. The admin leak check reads through `readEndpoint`, so it is never limited.
 
 **Cache:** 60 seconds per isolate, keyed by person + permissions + tool + arguments, for `ticket_summary`, `tickets_today`, `tickets_overdue`, `ticket_digest`, `data_gaps` and `daily_brief`. Logged as `cached`. A person's cache is cleared when they confirm an action.
 
@@ -212,7 +219,7 @@ Set up on the AI Connector page, under "Emails from the AI Connector". Needs `RE
 - A ticket that has just gone past SLA.
 - A system failing its health check (only for people with `health_view`).
 
-**Built as the person, not a service account.** `routes/mcp/brief.ts` gives the person a short-lived connector token of their own (client `mcpc_morning_brief`, hidden from the connected-apps list) and revokes it afterwards. The tools run through `runToolAs` in `routes/mcp/connector/`, so the same permission checks apply as for a question from Claude. Alert reads are quiet: no `mcp_calls` row and no use of the daily limit, but hidden tools are still refused.
+**Built as the person, not a service account.** `routes/mcp/brief.ts` gives the person a short-lived connector token of their own (client `mcpc_morning_brief`, hidden from the connected-apps list) and revokes it afterwards. The tools run through `runToolAs` in `routes/mcp/connector/`, so the same permission checks apply as for a question from Claude. Alert reads are quiet: no `mcp_calls` row and no slot of the per-minute limit, but hidden tools are still refused.
 
 **Each alert is sent at most once a day.** `mcp_proactive_keys` (person + key + Malaysia day) is claimed before sending. The brief uses a key too, so it is never sent twice.
 
@@ -252,7 +259,7 @@ Admin > **Group report** (`/group-report`, for holders of **Manage roles**).
 | The Conts | `{period: "month", month}`, and again with `company: "Dream Crafter"` |
 | HRIS | `{period: "YYYY-MM"}` (every company the login can see) |
 
-The result is one HTML report: a **group summary first** (revenue, gross profit, net profit, net cash flow, AR, AP and headcount, each compared with the previous month), then one section per company. Headcount is not added up across systems. A system that isn't connected, or answers "no access", says so plainly. Definitions are printed at the bottom.
+The result is one HTML report: a **group summary first** (revenue, gross profit, net profit, net cash flow, AR, AP and headcount, each compared with the previous month), then one section per company. Only revenue from the books is added up (Hookka, Houzs, 2990s); The Conts and Dream Crafter show theirs with its basis. Headcount is not added up across systems. A system that isn't connected, or answers "no access", says so plainly. Definitions are printed at the bottom.
 
 **Schedule.** On the 1st of each month from 09:00 Malaysia time, last month's report is built and emailed to the admin(s) who connected the systems. Each month is claimed once; a failed build is retried on the next tick. "Build report now" (any month up to the current one) saves a copy without emailing. Reports are rows in `group_reports`, with the HTML in R2 at `group-reports/<id>.html`, viewable on the page in a sandbox with no scripts.
 
@@ -280,6 +287,8 @@ The result is one HTML report: a **group summary first** (revenue, gross profit,
 | `026_mcp_proactive_group_report.sql` | `mcp_brief_subscriptions`, `mcp_proactive_keys`, `mcp_proactive_sends`, `group_report_connections`, `group_report_pending`, `group_reports` |
 
 All have row level security on with no policies.
+
+**Drills** (`test/mcp-drill-*.test.mjs`): every action the connector may propose, run through the real app on a throwaway Postgres: said yes twice, cancelled, expired, someone else's yes, switched off, permission taken away, record gone or changed, every field left out or odd, and each ticket, meeting and room state compared with doing the same by hand. A new action needs a drill in `test/support/mcp-drill-specs.mjs`, or the first test fails.
 
 **Tests** (`npm --prefix backend test`, Node 22.18+, also run in CI): `mcp-quick`, `mcp-daily-tools`, `mcp-period-tools`, `mcp-write-actions` (write actions and visibility), `mcp-proactive` (briefs, alerts, debounce, email escaping, encryption, report builder, schedule, MCP client), `mcp-howto` and `mcp-show-me`, all in `backend/test/`. They use an in-memory store and a fake hub that refuses exactly as the real routes do. No real system's MCP is called.
 

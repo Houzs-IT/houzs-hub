@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { mcpDbOf } from "../../services/mcp/db";
 import { appLabel } from "../../services/mcp/store";
-import { aiConnectorActor, APPROVAL_TTL_MS, approveAction, mcpActionStore, rejectAction, type ActionDeps, type ApprovalRow } from "../../services/mcp/write-actions";
+import { aiConnectorActor, APPROVAL_TTL_MS, approveAction, isUnknownOutcome, mcpActionStore, rejectAction, type ActionDeps, type ApprovalRow } from "../../services/mcp/write-actions";
 import { showName } from "../../services/mcp/card-text";
 import { catalogEntry } from "../../services/mcp/write-catalog";
 import { auditAs } from "../../services/audit";
@@ -33,11 +33,14 @@ function personDeps(c: Context<HonoEnv>): ActionDeps {
 
 const APPROVAL_HISTORY_DAYS = 7;
 
-type ApprovalState = "waiting" | "expired" | "approved" | "failed" | "rejected";
+type ApprovalState = "waiting" | "expired" | "approved" | "failed" | "unknown" | "rejected";
 
 function approvalState(row: ApprovalRow, nowMs: number): ApprovalState {
   if (row.cancelledAt) return "rejected";
-  if (row.usedAt) return row.resultStatus !== null && row.resultStatus >= 200 && row.resultStatus < 300 ? "approved" : "failed";
+  if (row.usedAt) {
+    if (row.resultStatus === null || isUnknownOutcome(row.resultStatus)) return "unknown";
+    return row.resultStatus < 300 ? "approved" : "failed";
+  }
   return row.expiresAt && Date.parse(row.expiresAt) <= nowMs ? "expired" : "waiting";
 }
 
@@ -63,20 +66,14 @@ app.get("/", async (c) => {
         waitingSince: row.waitingSince,
         expiresAt: row.expiresAt,
         state,
-        result: state === "failed" || state === "approved" ? row.resultNote : "",
+        result: ["failed", "approved", "unknown"].includes(state) ? row.resultNote : "",
       };
     }),
   });
 });
 
-// A 5xx from the route is described plainly; the detail stays in the log.
-const answer = (c: Context<HonoEnv>, outcome: { ok: boolean; text: string; status: number }) => {
-  if (outcome.status >= 500) {
-    console.error("[mcp] approval failed:", outcome.text.slice(0, 500));
-    return c.json({ error: "Something went wrong in the hub, so this was not done. Try again in a minute." }, 502);
-  }
-  return outcome.ok ? c.json({ ok: true, message: outcome.text }) : c.json({ error: outcome.text }, outcome.status as 400);
-};
+const answer = (c: Context<HonoEnv>, outcome: { ok: boolean; text: string; status: number }) =>
+  outcome.ok ? c.json({ ok: true, message: outcome.text }) : c.json({ error: outcome.text }, outcome.status as 400);
 
 app.post("/:id/approve", async (c) => answer(c, await approveAction(personDeps(c), c.req.param("id"))));
 app.post("/:id/reject", async (c) => answer(c, await rejectAction(personDeps(c), c.req.param("id"))));

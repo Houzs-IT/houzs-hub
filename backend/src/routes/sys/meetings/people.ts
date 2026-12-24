@@ -2,10 +2,11 @@ import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SysApp } from "../../../types";
 import { getDb } from "../../../db/client";
-import { DAY, MEETING_LIMITS, NOT_CANCELLED, busyBetween, busyTimes, loadRooms, forViewer, inMeetingSql, mayReadMeetingContent, personKey, rows, type MeetingRow } from "../../../services/meetings";
+import { DAY, MEETING_LIMITS, NOT_CANCELLED, atLocal, busyBetween, busyTimes, loadRooms, localIso, forViewer, inMeetingSql, mayReadMeetingContent, personKey, rows, type MeetingRow } from "../../../services/meetings";
+import { checkRoom, describeRoomDay } from "../../../services/meetings/room-day";
 import { createMeetLink, GoogleMeetError, meetConfigured } from "../../../services/meetings/google-meet";
 import { claimMail, reportMail } from "../../../services/meetings/meeting-mail";
-import { MEETING_COLS, canManage, directory, isValidTime, loadActorKey, msToIso, publicMeeting, visibleTo, withPeople } from "./meetings-shared";
+import { MEETING_COLS, canManage, directory, isIsoDate, isValidTime, loadActorKey, msToIso, publicMeeting, visibleTo, withPeople } from "./meetings-shared";
 
 const router = new Hono<SysApp>();
 const DIRECTORY_CHUNK = 500;
@@ -93,6 +94,29 @@ router.get("/calendar", async (c) => {
   const now = Date.now();
   // Someone outside fromMs room booking sees the slot on the calendar, not its notes.
   return c.json({ meetings: (await withPeople(db, meetingRows)).map((meeting) => forViewer(publicMeeting(meeting, now), mayReadMeetingContent(meeting, key))) });
+});
+
+// Which rooms can be booked on a day, or at one exact time. It names no meeting and no person.
+router.get("/rooms/free", async (c) => {
+  const { date = "", start, end, seats } = c.req.query();
+  const hasTime = start !== undefined || end !== undefined;
+  if (!isIsoDate(date) || localIso(Date.parse(`${date}T00:00:00+08:00`) || 0) !== date) return c.json({ error: "Give a real date as YYYY-MM-DD." }, 400);
+  if (hasTime && (!isValidTime(start) || !isValidTime(end) || Date.parse(end) <= Date.parse(start) || localIso(Date.parse(start)) !== date)) {
+    return c.json({ error: "start and end must be times on that date, each with a time zone, end after start." }, 400);
+  }
+  const seatsNeeded = seats === undefined ? 0 : Number(seats);
+  if (!Number.isInteger(seatsNeeded) || seatsNeeded < 0) return c.json({ error: "seats is a whole number." }, 400);
+  const db = getDb(c.env);
+  const now = Date.now();
+  const dayStart = atLocal(date, 0);
+  const [rooms, busy] = await Promise.all([loadRooms(db), busyBetween(db, dayStart - DAY, dayStart + 2 * DAY, now)]);
+  return c.json({
+    date,
+    names: rooms.map((room) => ({ id: room.id, name: room.name })),
+    rooms: rooms
+      .filter((room) => room.active && room.seats >= seatsNeeded)
+      .map((room) => ({ ...describeRoomDay(room, busy, date, now), ...(hasTime ? { asked: checkRoom(room, busy, Date.parse(String(start)), Date.parse(String(end)), now) } : {}) })),
+  });
 });
 
 router.post("/mail/claim", async (c) => c.json({ mail: await claimMail(getDb(c.env), c.get("systemCode")) }));

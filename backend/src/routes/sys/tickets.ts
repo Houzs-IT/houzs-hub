@@ -5,13 +5,14 @@ import { TICKET_STATUSES, type Ticket } from "../../db/schema";
 import { broadcastTicketChanges } from "../../live";
 import {
   InputError,
+  addAttachments,
   addEvent,
   announceNewTicket,
   createTicket,
   editRefusal,
   nowIso,
   readInput,
-  saveAttachments,
+  storeFiles,
   str,
   streamAttachment,
   TooLargeError,
@@ -276,46 +277,49 @@ sys.post("/tickets/:code/replies", async (c) => {
   if (!body && files.length === 0) throw new InputError("body or files required");
 
   const now = nowIso();
-  const replyEvent = await addEvent(db, ticket.id, {
-    kind: "comment",
-    visibility: "public",
-    authorKind: "reporter",
-    authorName: ticket.reporterName,
-    body,
-    at: now,
-  });
-  await saveAttachments(c.env, db, ticket, replyEvent.id, files);
-
+  const storedFiles = await storeFiles(c.env, ticket.code, files);
   // A reply on Waiting Reporter means the ball is back with dev. Done stays Done; dev decides what happens next.
-  let status = ticket.status;
-  if (status === "waiting_reporter") {
-    status = "in_progress";
-    await addEvent(db, ticket.id, {
-      kind: "status",
+  const status = ticket.status === "waiting_reporter" ? "in_progress" : ticket.status;
+  const commentId = await db.transaction(async (tx) => {
+    const replyEvent = await addEvent(tx, ticket.id, {
+      kind: "comment",
       visibility: "public",
-      authorKind: "system",
-      authorName: "System",
-      fromValue: ticket.status,
-      toValue: status,
+      authorKind: "reporter",
+      authorName: ticket.reporterName,
+      body,
       at: now,
     });
-  }
+    await addAttachments(tx, ticket.id, replyEvent.id, storedFiles);
 
-  await db
-    .update(ticketsTable)
-    .set({
-      status,
-      resolvedAt: status === "in_progress" ? null : ticket.resolvedAt,
-      lastPublicActivityAt: now,
-      lastPublicActor: "reporter",
-      reporterSeenAt: now,
-      updatedAt: now,
-    })
-    .where(eq(ticketsTable.id, ticket.id));
+    if (status !== ticket.status) {
+      await addEvent(tx, ticket.id, {
+        kind: "status",
+        visibility: "public",
+        authorKind: "system",
+        authorName: "System",
+        fromValue: ticket.status,
+        toValue: status,
+        at: now,
+      });
+    }
+
+    await tx
+      .update(ticketsTable)
+      .set({
+        status,
+        resolvedAt: status === "in_progress" ? null : ticket.resolvedAt,
+        lastPublicActivityAt: now,
+        lastPublicActor: "reporter",
+        reporterSeenAt: now,
+        updatedAt: now,
+      })
+      .where(eq(ticketsTable.id, ticket.id));
+    return replyEvent.id;
+  });
   await auditMany(
     c,
     [
-      { entity: "ticket", entityId: ticket.code, action: "comment_add", after: { commentId: replyEvent.id, visibility: "public", body, files: files.map((file) => file.name) } },
+      { entity: "ticket", entityId: ticket.code, action: "comment_add", after: { commentId, visibility: "public", body, files: files.map((file) => file.name) } },
       { entity: "ticket", entityId: ticket.code, action: "status", before: { status: ticket.status }, after: { status }, note: "Reporter replied" },
     ],
     db,

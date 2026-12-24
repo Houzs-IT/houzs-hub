@@ -32,6 +32,9 @@ export type Outcome = { result: ToolResult; status: number; note: string; target
 // What a 5xx says to the AI app: no stack, query or internal message (those go to the server log).
 export const GENERIC_FAILURE = "Something went wrong in the hub, so this was not done. Try again in a minute; if it keeps failing, tell IT.";
 
+// The yes was sent and then something broke: part of it may be saved.
+export const UNKNOWN_CONFIRM = "It is not known whether this was done. Open the record in the hub and check before trying again.";
+
 export function publicFailure(result: ToolResult, status: number, keep: readonly string[] = []): ToolResult {
   if (!result.isError || status < 500) return result;
   const said = firstText(result);

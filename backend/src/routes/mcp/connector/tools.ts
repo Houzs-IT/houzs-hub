@@ -2,10 +2,12 @@ import type { Context } from "hono";
 import type { Env } from "../../../types";
 import { type McpDb } from "../../../services/mcp/db";
 import type { DevUser } from "../../../types";
-import { borrowDb, lendDb, markApprovedAction, markFileRead, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
-import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchResults, ticketWindow } from "../../../services/mcp/quick";
-import { buildDailyBrief, cleanList, cleanSystems, DAILY_BRIEF_PROMPT, dayCount, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OVERDUE_DAYS_DEFAULT, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, TICKET_PRIORITY_FILTERS, TICKET_STATUS_FILTERS, TICKET_TYPE_FILTERS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
-import { periodWindow, PERIODS, ROUND4_TOOLS, runRound4Tool } from "../../../services/mcp/period-tools";
+import { borrowDb, forgetVerified, lendDb, markApprovedAction, markFileRead, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
+import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchReply, ticketSearchResults } from "../../../services/mcp/quick";
+import { buildDailyBrief, DAILY_BRIEF_PROMPT, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OLD_TICKET_DAYS, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, readRoomNames, summariseFreeRooms, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
+import { BILLING_SUMMARY_TOOL, runBillingSummary } from "../../../services/mcp/billing-summary";
+import { PERIODS, ROUND4_TOOLS, runRound4Tool, ticketPeriod, type Span } from "../../../services/mcp/period-tools";
+import { isBlank, readDirectQuery, readSystemFilter, readTicketFilters, readWholeNumber } from "../../../services/mcp/ticket-filters";
 import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
 import { scrubExportRows, scrubReplyText, scrubToolResult } from "../../../services/mcp/link-scrub";
 import { HOWTO_PROMPTS, HOWTO_TOOLS, isHowtoTool, redactQuestion, runHowtoTool, NO_GUIDE_NOTE } from "../../../services/mcp/howto";
@@ -21,10 +23,11 @@ import { classifyPath, isBlockedPath, moduleCatalog, readablePaths, redactSecret
 import { logCall, takeSlots } from "../../../services/mcp/store";
 import { filesNote, fillFromStorage, sizeFromHeaders, ticketFileReply, ticketFiles, type StoredCheck } from "../../../services/mcp/get-document";
 import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
+import { cleanTicketCode, describeNoTicket, isTicketCode } from "../../../services/mcp/ticket-code";
 import { AUDIT_TRAIL_TOOL, auditTrailQuery } from "../../../services/mcp/audit-trail";
 import { RECORD_FILE_TOOLS, runRecordFileTool } from "../../../services/mcp/record-files";
-import { YMD } from "../../../services/mcp/coerce";
-import { GENERIC_FAILURE, executionCtxOf, markQuoted, originOf, publicFailure, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
+import { isRealDate } from "../../../services/mcp/coerce";
+import { GENERIC_FAILURE, UNKNOWN_CONFIRM, executionCtxOf, markQuoted, originOf, publicFailure, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
 
 // The whole app, for in-process tool calls; set by index.ts (importing it here would be circular).
 type FetchApp = { fetch: (req: Request, env: Env, ctx?: unknown) => Response | Promise<Response>; routes: RouteInfo[] };
@@ -38,6 +41,7 @@ export function mcpAppRoutes(): RouteInfo[] {
 
 export const MAX_RESULT_CHARS = 100_000;
 
+const SEARCH_ROWS = 10;
 const NO_ARGS = { type: "object", properties: {}, additionalProperties: false };
 const RO = { readOnlyHint: true, openWorldHint: false };
 
@@ -46,14 +50,14 @@ export const TOOLS = [
     name: "ticket_summary",
     title: "Ticket summary (quick answer)",
     description:
-      "The IT desk in ONE call: open tickets now by status (open, in progress, on hold, testing, waiting on reporter), by system and by assignee; tickets new and resolved in the date range with median time to resolve; the oldest open tickets; every high-priority open ticket. Same numbers as the Reports page.",
+      "The IT desk in ONE call: open tickets now by status (open, in progress, on hold, testing, waiting on reporter), by system and by assignee; tickets new and resolved in the date range, by system and by person, with median time to resolve, beside the same days of the period before; the oldest open tickets; every high-priority open ticket. Same numbers as the Reports page.",
     inputSchema: {
       type: "object",
       properties: {
-        period: { type: "string", enum: [...PERIODS], description: "today | week | month | last_month | quarter | year | custom (with from / to). Overrides from / to unless custom." },
+        period: { type: "string", enum: [...PERIODS], description: "today | week (Monday to today) | last_week | month | last_month | quarter | year | custom (with from / to). Overrides from / to unless custom." },
         from: { type: "string", description: "YYYY-MM-DD. Default: the 1st of this month. Up to 12 months back." },
         to: { type: "string", description: "YYYY-MM-DD. Default: today." },
-        system: { type: "string", description: "System code (e.g. HC, HK). Default: all systems." },
+        system: { type: "string", description: "One system, by code or name (e.g. HK or Hookka). Default: all systems." },
       },
       additionalProperties: false,
     },
@@ -63,12 +67,13 @@ export const TOOLS = [
     name: "tickets_today",
     title: "Tickets today (quick answer)",
     description:
-      "Today at the IT desk in ONE call: tickets opened today and resolved today by system (Hookka, Houzs, 2990s, Conts...) and category (type bug / development, module) with their titles; everything still open by system / type / module / status; every urgent (high-priority) open ticket; and the overdue ones (open longer than overdueDays; for the Reports page's SLA use tickets_overdue). Only what this person may see in the hub.",
+      "Today at the IT desk in ONE call: tickets opened today and resolved today by system (Hookka, Houzs, 2990s, Conts...) and category (type bug / development, module) with their titles; everything still open by system / type / module / status; every urgent (high-priority) open ticket; the ones open longer than olderThanDays; and how many are overdue (past the Reports page's SLA; tickets_overdue lists them). Only what this person may see in the hub.",
     inputSchema: {
       type: "object",
       properties: {
-        system: { type: "string", description: "System code (e.g. HC, HK). Default: all systems." },
-        overdueDays: { type: "number", description: `Open longer than this many days counts as overdue. Default ${OVERDUE_DAYS_DEFAULT}.` },
+        system: { type: "string", description: "One system, by code or name (e.g. HK or Hookka). Default: all systems." },
+        olderThanDays: { type: "number", description: `List tickets open longer than this many days. Default ${OLD_TICKET_DAYS}.` },
+        overdueDays: { type: "number", description: "The old name of olderThanDays." },
       },
       additionalProperties: false,
     },
@@ -92,9 +97,9 @@ export const TOOLS = [
       properties: {
         status: { type: "string", description: "Comma list: active (default), open, in_progress, on_hold, testing, waiting_reporter, resolved, closed, rejected, all" },
         priority: { type: "string", description: "Comma list: high, medium, low" },
-        system: { type: "string", description: "Comma list of system codes, e.g. HC,HK" },
+        system: { type: "string", description: "System code or name, or a comma list, e.g. HC,Hookka" },
         type: { type: "string", description: "bug or development" },
-        assignee: { type: "string", description: "me, none (unassigned) or user ids, comma list" },
+        assignee: { type: "string", description: "me, none (unassigned), a person's name or user id, or a comma list" },
         olderThanDays: { type: "number", description: "Only tickets raised at least this many days ago" },
       },
       additionalProperties: false,
@@ -116,6 +121,22 @@ export const TOOLS = [
     annotations: RO,
   },
   {
+    name: "free_rooms",
+    title: "Free meeting rooms (quick answer)",
+    description: "Which meeting rooms are free on a day, and when; or at one exact time. Follows opening hours, closed days and the gap a room keeps between bookings. Default: the rest of today.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        date: { type: "string", description: "YYYY-MM-DD. Default: today." },
+        from: { type: "string", description: "Start time as HH:MM, 24-hour, Malaysia time. Give it with to." },
+        to: { type: "string", description: "End time as HH:MM, 24-hour, Malaysia time; 24:00 is the end of the day." },
+        seats: { type: "number", description: "How many people must fit" },
+      },
+      additionalProperties: false,
+    },
+    annotations: RO,
+  },
+  {
     name: "export_excel",
     title: "Export a list to Excel",
     description: `Build an .xlsx of a hub list as this person sees it and return the file itself in the reply (no link), the row count and whether it was cut at ${EXPORT_ROW_CAP} rows. Lists: "tickets" (filters: status, priority, system, type, assignee, q, from/to on the created date). "fields" picks columns (keys or headers). A file over 10 MB comes in parts: call again with part=2..N.`,
@@ -124,10 +145,10 @@ export const TOOLS = [
       properties: {
         list: { type: "string", enum: ["tickets"], description: "Which list" },
         status: { type: "string", description: "Comma list, default all statuses" },
-        priority: { type: "string" },
-        system: { type: "string" },
-        type: { type: "string" },
-        assignee: { type: "string", description: "me, none or user ids" },
+        priority: { type: "string", description: "Comma list: high, medium, low" },
+        system: { type: "string", description: "System code or name, or a comma list" },
+        type: { type: "string", description: "bug or development" },
+        assignee: { type: "string", description: "me, none (unassigned), a person's name or user id, or a comma list" },
         q: { type: "string", description: "Words from the code, title, reporter, description or comments" },
         from: { type: "string", description: "Created on or after YYYY-MM-DD" },
         to: { type: "string", description: "Created on or before YYYY-MM-DD" },
@@ -149,8 +170,8 @@ export const TOOLS = [
   {
     name: "search",
     title: "Search tickets",
-    description: "Find IT tickets by code (e.g. HC-0042) or by words in the title or the reporter's name, any status. Returns ids to open with fetch.",
-    inputSchema: { type: "object", properties: { query: { type: "string", description: "A ticket code, or words from its title / reporter name" } }, required: ["query"], additionalProperties: false },
+    description: `Find IT tickets by code (e.g. HC-0042) or by words in the title, the reporter's name, the description or a comment, any status. Returns the ${SEARCH_ROWS} best matches, how many there are in all, and ids to open with fetch.`,
+    inputSchema: { type: "object", properties: { query: { type: "string", description: "A ticket code, or words from its title, reporter, description or comments" } }, required: ["query"], additionalProperties: false },
     annotations: RO,
   },
   {
@@ -161,6 +182,7 @@ export const TOOLS = [
     annotations: RO,
   },
   ...ROUND4_TOOLS,
+  BILLING_SUMMARY_TOOL,
   ...GENERIC_ACTION_TOOLS,
   {
     name: "get_document",
@@ -285,6 +307,8 @@ async function innerAction(c: Context<HonoEnv>, id: Identity, token: string, act
   const db = borrowDb(c.req.raw);
   if (db) lendDb(req, db);
   const actionResponse = await appRef.fetch(req, c.env, ctx);
+  // The action may have changed the person's own record, so the read after it must not answer from the remembered one.
+  forgetVerified(token);
   return { status: actionResponse.status, body: await actionResponse.json().catch(() => null) };
 }
 
@@ -391,15 +415,13 @@ async function readWholeList(c: Context<HonoEnv>, token: string, path: string, q
 
 const failed = (read: Extract<ReadValue, { ok: false }>, target: string): Outcome => ({ result: text(read.message, true), status: read.status, note: read.note, target });
 
+const failedTicket = (read: Extract<ReadValue, { ok: false }>, code: string, target: string): Outcome => failed(read.status === 404 ? { ...read, message: describeNoTicket(code) } : read, target);
+
 const part = (read: ReadValue, what: string): BriefPart =>
   read.ok ? { ok: true, value: read.value } : { ok: false, message: read.status === 401 || read.status === 403 ? `You do not have access to ${what} in the hub.` : read.message };
 
-const cleanAssignee = (rawValue: unknown): string =>
-  String(rawValue ?? "")
-    .split(",")
-    .map((assigneeToken) => assigneeToken.trim().toLowerCase())
-    .filter((assigneeToken) => assigneeToken === "me" || assigneeToken === "none" || /^\d{1,9}$/.test(assigneeToken))
-    .join(",");
+const DAYS_MAX = 365;
+const ONE_SYSTEM = "This answer takes one system, or leave it out for all of them.";
 const cleanQ = (rawValue: unknown): string => String(rawValue ?? "").trim().slice(0, 100);
 const qsOf = (params: Record<string, unknown>): string =>
   new URLSearchParams(Object.entries(params).filter(([, rawValue]) => rawValue !== "" && rawValue !== undefined && rawValue !== null).map(([paramName, rawValue]) => [paramName, String(rawValue)])).toString();
@@ -448,7 +470,8 @@ function proposed(proposal: ProposeOutcome): Outcome {
 
 export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<Outcome> {
   const ok = (body: unknown, target: string): Outcome => ({ result: text(JSON.stringify(body)), status: 200, note: "", target });
-  const refuseBuild = (message: string, target = ""): Outcome => ({ result: text(message, true), status: 400, note: "", target });
+  const refuseBuild = (message: string, target = "", status = 400): Outcome => ({ result: text(message, true), status, note: "", target });
+  const readList = (path: string) => readValue(c, token, path, undefined);
 
   // Help tools are pure and read nothing; canDo follows the person's own permissions.
   if (isHowtoTool(name)) return runHowtoTool({ user: id.user, origin: originOf(c) }, name, args);
@@ -456,48 +479,52 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
 
   switch (name) {
     case "ticket_summary": {
-      let from = args.from;
-      let to = args.to;
-      if (args.period !== undefined && args.period !== "") {
-        const period = periodWindow(args.period, args.from, args.to, myToday());
-        if ("error" in period) return refuseBuild(period.error);
-        from = period.current.from;
-        to = period.current.to;
-      }
-      const dateWindow = ticketWindow(from, to, myToday());
-      if ("error" in dateWindow) return refuseBuild(dateWindow.error);
-      const system = typeof args.system === "string" && /^[A-Za-z0-9]{1,12}$/.test(args.system.trim()) ? args.system.trim().toUpperCase() : null;
-      const target = `tickets:${dateWindow.from}..${dateWindow.to}${system ? `:${system}` : ""}`;
+      const period = ticketPeriod(args, myToday());
+      if ("error" in period) return refuseBuild(period.error);
+      const systemFilter = await readSystemFilter(args.system, readList);
+      if ("error" in systemFilter) return refuseBuild(systemFilter.error, name, systemFilter.status);
+      if (systemFilter.codes.length > 1) return refuseBuild(ONE_SYSTEM, name);
+      const system = systemFilter.codes[0] ?? null;
+      const filtersUsed = system ? { filtersUsed: { system: systemFilter.labels[0] } } : {};
+      const target = `tickets:${period.current.from}..${period.current.to}${system ? `:${system}` : ""}`;
       // The stats read only adds "assigned to you"; the report alone answers the rest.
-      const [report, stats] = await Promise.all([
-        readValue(c, token, "/api/v1/dev/tickets/report", { range: dateWindow.range }),
+      const readFlow = (days: Span) => readValue(c, token, "/api/v1/dev/tickets/flow", { from: days.start, to: days.end });
+      const [report, stats, current, previous] = await Promise.all([
+        readValue(c, token, "/api/v1/dev/tickets/report", { range: "this" }),
         readValue(c, token, "/api/v1/dev/tickets/stats", undefined),
+        readFlow(period.current),
+        readFlow(period.previous),
       ]);
       if (!report.ok) return failed(report, target);
-      return ok(summariseTickets(report.value, stats.ok ? stats.value : null, dateWindow, system), target);
+      if (!current.ok) return failed(current, target);
+      const flows = { period, current: current.value, previous: previous.ok ? previous.value : null };
+      return ok({ ...filtersUsed, ...summariseTickets(report.value, stats.ok ? stats.value : null, flows, system) }, target);
     }
     case "tickets_today": {
-      const system = typeof args.system === "string" && /^[A-Za-z0-9]{1,12}$/.test(args.system.trim()) ? args.system.trim().toUpperCase() : null;
-      const overdueDays = dayCount(args.overdueDays, OVERDUE_DAYS_DEFAULT);
+      const systemFilter = await readSystemFilter(args.system, readList);
+      if ("error" in systemFilter) return refuseBuild(systemFilter.error, name, systemFilter.status);
+      if (systemFilter.codes.length > 1) return refuseBuild(ONE_SYSTEM, name);
+      const system = systemFilter.codes[0] ?? null;
+      const filtersUsed = system ? { filtersUsed: { system: systemFilter.labels[0] } } : {};
+      const daysName = args.olderThanDays === undefined && args.overdueDays !== undefined ? "overdueDays" : "olderThanDays";
+      const olderThanDays = readWholeNumber(daysName, args[daysName], OLD_TICKET_DAYS, DAYS_MAX);
+      if (typeof olderThanDays !== "number") return refuseBuild(olderThanDays.error, name);
       const today = myToday();
       const target = `tickets_today:${today}${system ? `:${system}` : ""}`;
       const report = await readValue(c, token, "/api/v1/dev/tickets/report", { range: "this" });
       if (!report.ok) return failed(report, target);
-      return ok(summariseTicketsToday(report.value, { today, overdueDays, system, origin: originOf(c) }), target);
+      return ok({ ...filtersUsed, ...summariseTicketsToday(report.value, { today, olderThanDays, system, origin: originOf(c) }) }, target);
     }
     case "open_tickets": {
-      const filters = {
-        status: cleanList(args.status, TICKET_STATUS_FILTERS) || "active",
-        priority: cleanList(args.priority, TICKET_PRIORITY_FILTERS),
-        system: cleanSystems(args.system),
-        type: cleanList(args.type, TICKET_TYPE_FILTERS),
-        assignee: cleanAssignee(args.assignee),
-      };
-      const olderThanDays = dayCount(args.olderThanDays, 0);
+      const asked = await readTicketFilters({ ...args, status: isBlank(args.status) ? "active" : args.status }, readList, id.user.id);
+      if ("error" in asked) return refuseBuild(asked.error, name, asked.status);
+      const filters = asked.query;
+      const olderThanDays = readWholeNumber("olderThanDays", args.olderThanDays, 0, DAYS_MAX);
+      if (typeof olderThanDays !== "number") return refuseBuild(olderThanDays.error, name);
       const target = `open_tickets:${qsOf(filters)}${olderThanDays ? `:>${olderThanDays}d` : ""}`;
       const readResult = await readWholeList(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "asc", page_size: 200 }));
       if (!readResult.ok) return failed(readResult, target);
-      return ok(summariseTicketList(readResult.value, { olderThanDays, origin: originOf(c), filters: dropEmpty(filters) }), target);
+      return ok(summariseTicketList(readResult.value, { olderThanDays, origin: originOf(c), filters: asked.filtersUsed }), target);
     }
     case "my_tickets": {
       const readResult = await readWholeList(c, token, "/api/v1/dev/tickets", { assignee: "me", status: "active", sort: "priority", page_size: 200 });
@@ -505,22 +532,39 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       return ok(summariseMyTickets(readResult.value, originOf(c)), "my_tickets");
     }
     case "meetings_today": {
-      const day = typeof args.date === "string" && YMD.test(args.date.trim()) ? args.date.trim() : myToday();
+      const askedDate = String(args.date ?? "").trim();
+      if (askedDate && !isRealDate(askedDate)) return refuseBuild("Give the date as YYYY-MM-DD, or leave it out for today.", name);
+      const day = askedDate || myToday();
       const range = myDayRange(day);
       const target = `meetings:${day}`;
-      const [mine, calendar] = await Promise.all([
+      const [mine, calendar, rooms] = await Promise.all([
         readValue(c, token, "/api/v1/meetings/mine", undefined),
         readValue(c, token, "/api/v1/meetings/calendar", { from: range.from, to: range.to }),
+        readValue(c, token, "/api/v1/meetings/rooms/free", { date: day }),
       ]);
       if (!mine.ok && !calendar.ok) return failed(mine, target);
       return ok(
         {
-          ...summariseMeetingsDay(mine.ok ? mine.value : null, calendar.ok ? calendar.value : null, day),
+          ...summariseMeetingsDay(mine.ok ? mine.value : null, calendar.ok ? calendar.value : null, day, readRoomNames(rooms.ok ? rooms.value : null)),
           ...(mine.ok ? {} : { myMeetingsUnavailable: mine.message }),
           ...(calendar.ok ? {} : { roomBookingsUnavailable: calendar.message }),
         },
         target,
       );
+    }
+    case "free_rooms": {
+      const date = String(args.date ?? "").trim() || myToday();
+      if (!isRealDate(date)) return refuseBuild("Give the date as YYYY-MM-DD, or leave it out for today.", name);
+      const [from, until] = [args.from, args.to].map((clock) => String(clock ?? "").trim().replace(/^(\d):/, "0$1:"));
+      // The day's last slot ends at midnight, which the answer shows as 24:00.
+      const to = until === "00:00" ? "24:00" : until;
+      const isClock = (clock: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(clock);
+      if ((from || to) && (!isClock(from) || !(isClock(to) || to === "24:00") || to <= from)) return refuseBuild("Give from and to together as HH:MM, 24-hour, Malaysia time, with to after from (e.g. 14:00 and 15:00).", name);
+      const seats = readWholeNumber("seats", args.seats, 0, 500);
+      if (typeof seats !== "number") return refuseBuild(seats.error, name);
+      const target = `free_rooms:${date}${from ? `:${from}-${to}` : ""}`;
+      const reply = await readValue(c, token, "/api/v1/meetings/rooms/free", dropEmpty({ date, start: from && `${date}T${from}:00+08:00`, end: to && new Date(Date.parse(`${date}T00:00:00+08:00`) + (Number(to.slice(0, 2)) * 60 + Number(to.slice(3))) * 60_000).toISOString(), seats: seats || "" }));
+      return reply.ok ? ok(summariseFreeRooms(reply.value, { date, from, to, seats }), target) : failed(reply, target);
     }
     case "daily_brief": {
       const day = myToday();
@@ -542,19 +586,15 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     case "export_excel": {
       const listName = String(args.list ?? "");
       if (listName !== "tickets") return refuseBuild('Unknown list. Lists you can export: "tickets".', `export:${listName.slice(0, 40)}`);
-      const from = typeof args.from === "string" && YMD.test(args.from) ? args.from : "";
-      const to = typeof args.to === "string" && YMD.test(args.to) ? args.to : "";
-      if ((args.from && !from) || (args.to && !to)) return refuseBuild("Give from and to as YYYY-MM-DD.", "export:tickets");
+      const from = String(args.from ?? "").trim();
+      const to = String(args.to ?? "").trim();
+      if ((from && !isRealDate(from)) || (to && !isRealDate(to))) return refuseBuild("Give from and to as YYYY-MM-DD.", "export:tickets");
+      if (from && to && from > to) return refuseBuild("from must be on or before to.", "export:tickets");
       const partNumber = partArg(args.part);
       if (partNumber === null) return refuseBuild("part is a whole number from 1.", "export:tickets");
-      const filters = {
-        status: cleanList(args.status, TICKET_STATUS_FILTERS) || "all",
-        priority: cleanList(args.priority, TICKET_PRIORITY_FILTERS),
-        system: cleanSystems(args.system),
-        type: cleanList(args.type, TICKET_TYPE_FILTERS),
-        assignee: cleanAssignee(args.assignee),
-        q: cleanQ(args.q),
-      };
+      const asked = await readTicketFilters({ ...args, status: isBlank(args.status) ? "all" : args.status }, readList, id.user.id);
+      if ("error" in asked) return refuseBuild(asked.error, "export:tickets", asked.status);
+      const filters = { ...asked.query, q: cleanQ(args.q) };
       const target = `export:tickets:${qsOf({ ...filters, from, to })}`.slice(0, 480);
       // Newest first: once a page ends before "from", the rest is older still.
       const listRead = await readWholeList(c, token, "/api/v1/dev/tickets", dropEmpty({ ...filters, sort: "created", dir: "desc", page_size: 200 }), (pageRows) => {
@@ -575,6 +615,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       if (!sent.ok) return { result: text(sent.message, true), status: sent.status, note: `${bytes.length} bytes`, target };
       const summary = {
         ...sent.meta,
+        filtersUsed: dropEmpty({ ...asked.filtersUsed, q: filters.q, from, to }),
         rows: rows.length,
         truncated,
         ...(truncated ? { note: `Cut at ${EXPORT_ROW_CAP} rows - narrow the filters or the date range for the rest.` } : {}),
@@ -598,16 +639,29 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const searchText = String(args.query ?? args.q ?? "").trim().slice(0, 100);
       const target = `search:${searchText}`;
       if (!searchText) return refuseBuild("Give a ticket code or a few words to search for.", target);
-      const readResult = await readValue(c, token, "/api/v1/dev/tickets", { q: searchText, status: "all", sort: "updated", page_size: 10, page: 1 });
+      const find = (words: string, pageSize = SEARCH_ROWS) => readValue(c, token, "/api/v1/dev/tickets", { q: words, status: "all", sort: "relevance", page_size: pageSize, page: 1 });
+      // hc-42 is HC-0042, but covid-19 is only words: the code is tried first, then what was typed.
+      let words = isTicketCode(searchText) ? cleanTicketCode(searchText) : searchText;
+      let readResult = await find(words);
       if (!readResult.ok) return failed(readResult, target);
-      return ok({ results: ticketSearchResults(readResult.value, originOf(c)) }, target);
+      const found = ticketSearchReply(readResult.value, originOf(c), words);
+      if (words === searchText.toUpperCase() || words === searchText) return ok(found, target);
+      words = searchText;
+      // Tickets whose own code starts the same come first and are left out below, so read past them.
+      readResult = await find(words, found.shown ? 100 : SEARCH_ROWS);
+      if (!readResult.ok) return failed(readResult, target);
+      const asTyped = ticketSearchReply(readResult.value, originOf(c), words);
+      if (!found.shown) return ok(asTyped, target);
+      // The ticket itself first; tickets that carry the code as it was typed are listed apart.
+      const others = asTyped.results.filter((result) => !result.id.toUpperCase().includes(searchText.toUpperCase()) && !found.results.some((ticket) => ticket.id === result.id));
+      return ok({ ...found, ...(others.length ? { alsoMentioning: { words, results: others.slice(0, SEARCH_ROWS), ...(others.length > SEARCH_ROWS ? { more: `${asTyped.total > asTyped.shown ? "At least " : ""}${others.length - SEARCH_ROWS} more: export_excel with q "${words}" has them all.` } : {}) } } : {}) }, target);
     }
     case "get_document": {
-      const code = String(args.number ?? args.code ?? "").trim().toUpperCase();
+      const code = cleanTicketCode(args.number ?? args.code);
       const target = `document:${code}`;
       if (!TICKET_CODE.test(code)) return refuseBuild("Give a ticket code, e.g. HC-0042.", target);
       const readResult = await readValue(c, token, `/api/v1/dev/tickets/${encodeURIComponent(code)}`, undefined);
-      if (!readResult.ok) return failed(readResult, target);
+      if (!readResult.ok) return failedTicket(readResult, code, target);
       const files = args.attachments === false ? [] : ticketFiles(readResult.value);
       const ticketBody = ticketDocument(readResult.value, originOf(c), MAX_RESULT_CHARS);
       // One byte of each stored file, read as the person through the same route get_file uses.
@@ -648,11 +702,11 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       return readResult.ok ? ok(readResult.value, trail.target) : failed(readResult, trail.target);
     }
     case "fetch": {
-      const code = String(args.id ?? "").trim();
+      const code = cleanTicketCode(args.id);
       const target = `fetch:${code}`;
       if (!TICKET_CODE.test(code)) return refuseBuild("Give a ticket code from search, e.g. HC-0042.", target);
       const readResult = await readValue(c, token, `/api/v1/dev/tickets/${encodeURIComponent(code)}`, undefined);
-      if (!readResult.ok) return failed(readResult, target);
+      if (!readResult.ok) return failedTicket(readResult, code, target);
       return ok(ticketDocument(readResult.value, originOf(c), MAX_RESULT_CHARS), target);
     }
     case "list_write_actions":
@@ -665,7 +719,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const actionResult = name === "confirm_action" ? await confirmAction(deps, args.confirmationId) : await cancelAction(deps, args.confirmationId);
       if (actionResult.ok && actionResult.status !== 202 && name === "confirm_action") answerCache.dropUser(id.user.id);
       const replyText = actionResult.details ? JSON.stringify({ result: actionResult.text, ...actionResult.details }) : actionResult.text;
-      const note = name === "confirm_action" ? (actionResult.status === 202 ? "waiting for approval in the hub" : actionResult.ok ? "done" : `refused ${actionResult.status}`) : "";
+      const note = name === "confirm_action" ? (actionResult.status === 202 ? "waiting for approval in the hub" : actionResult.details?.alreadyDone ? "already done" : actionResult.ok ? "done" : `refused ${actionResult.status}`) : "";
       return { result: text(replyText, !actionResult.ok), status: actionResult.status, note, target: actionResult.target };
     }
     case "whoami": {
@@ -676,7 +730,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     case "list_modules":
       return ok(
         {
-          readOnly: true,
+          readOnly: !canActAtAll(id.user.perms, await mcpActionStore(store).switches()),
           modules: moduleCatalog(mcpAppRoutes()),
           tip: "Prefer ticket_summary / health_summary / search first. Otherwise call list_endpoints with a prefix, then erp_get. A module you may not open answers 'not available to your role'.",
         },
@@ -690,14 +744,22 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     }
     case "erp_get": {
       const fields = Array.isArray(args.fields) ? (args.fields as unknown[]).map(String).filter(Boolean).slice(0, 40) : [];
-      const query = (args.query as Record<string, unknown> | undefined) ?? undefined;
+      let query = (args.query as Record<string, unknown> | undefined) ?? undefined;
+      const checkedPath = classifyPath(String(args.path ?? ""));
+      if (String(args.path ?? "").includes("?")) return refuseBuild("Put the filters in query, not in the path, so nothing was looked up.", "erp_get");
+      if (query && checkedPath.ok) {
+        const asked = await readDirectQuery(checkedPath.path, query, readList, id.user.id);
+        if ("error" in asked) return refuseBuild(asked.error, "erp_get", asked.status);
+        query = dropEmpty(asked.query);
+      }
       if (args.all_pages === true) return readAllPagesEndpoint(c, token, String(args.path ?? ""), query, fields);
       const readResult = await readEndpoint(c, token, String(args.path ?? ""), query, fields);
       return { result: readResult.result, status: readResult.status, note: readResult.note, target: readResult.target };
     }
     default: {
       if (Object.hasOwn(WRAPPER_ENTRY, name)) return proposed(await runWrapper(actionDeps(c, store, id, token), name, args));
-      const round4Answer = await runRound4Tool(name, args, { read: (path, query) => readValue(c, token, path, query), origin: originOf(c), today: myToday(), nowMs: Date.now() });
+      const deps = { read: (path: string, query?: Record<string, unknown>) => readValue(c, token, path, query), origin: originOf(c), today: myToday(), nowMs: Date.now() };
+      const round4Answer = name === BILLING_SUMMARY_TOOL.name ? await runBillingSummary(args, deps) : await runRound4Tool(name, args, deps);
       if (!round4Answer) return refuseBuild(`Unknown tool: ${name}`);
       return round4Answer.ok ? ok(round4Answer.body, round4Answer.target) : { result: text(round4Answer.message, true), status: round4Answer.status, note: round4Answer.note, target: round4Answer.target };
     }
@@ -769,9 +831,10 @@ export async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, 
   } catch (error) {
     // The detail stays in the server log; the AI app gets a plain sentence.
     console.error(`[mcp] ${name} failed:`, error);
-    outcome = { result: text(GENERIC_FAILURE, true), status: 500, note: "error", target: "" };
+    outcome = { result: text(name === "confirm_action" ? UNKNOWN_CONFIRM : GENERIC_FAILURE, true), status: 500, note: "error", target: "" };
   }
-  outcome = { ...outcome, result: markQuoted(name, publicFailure(outcome.result, outcome.status, [LIMITER_DOWN])) };
+  // confirm_action words its own 5xx answers and never repeats what the route said in one.
+  outcome = { ...outcome, result: markQuoted(name, publicFailure(outcome.result, outcome.status, [LIMITER_DOWN, ...(name === "confirm_action" ? [firstText(outcome.result)] : [])])) };
   outcome = { ...outcome, result: scrubToolResult(outcome.result) };
   const done = logCall(store, { tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target: outcome.target, status: outcome.status, ok: !outcome.result.isError, note: outcome.note, ms: Date.now() - startedAtMs });
   try {

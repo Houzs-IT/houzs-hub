@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, inArray, ilike, isNotNull, isNull, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { Hono, type Context } from "hono";
-import { schema, type DB } from "../../../db/client";
+import { schema, type DB, type DbOrTransaction } from "../../../db/client";
 import {
   TICKET_PRIORITIES,
   TICKET_STATUSES,
@@ -13,21 +13,23 @@ import { need } from "../../../middleware/dev-auth";
 import {
   ACTIVE_STATUSES,
   InputError,
+  addAttachments,
   addEvent,
   announceNewTicket,
   createTicket,
   nowIso,
   oneOf,
   readInput,
-  saveAttachments,
+  storeFiles,
   str,
   validateFiles,
 } from "../../../services/tickets";
-import { buildReport, type ReportRange } from "../../../services/report";
+import { buildReport, buildTicketFlow, type ReportRange } from "../../../services/report";
 import { cutSnippet, toWordPattern } from "../../../services/search-snippet";
 import { audit, auditMany, type AuditEntry } from "../../../services/audit";
 import type { DevApp } from "../../../types";
 import { countUnread } from "../notifications";
+import { WALK_IN_REPORTER_ID } from "../../../services/walk-in-reporter";
 
 const tickets = new Hono<DevApp>();
 
@@ -102,6 +104,9 @@ function filterWhere(query: Record<string, string | undefined>, me: User, withSt
       ) ?? sql`false`,
     );
   }
+
+  const codes = parseCommaList(query.codes);
+  if (codes.length) parts.push(inArray(ticketsTable.code, codes));
 
   const reporters = parseCommaList(query.reporter);
   if (reporters.length) parts.push(inArray(ticketsTable.reporterName, reporters));
@@ -219,9 +224,6 @@ tickets.get("/tickets/reporters", async (c) => {
   return c.json({ reporters: rows.map((r) => r.name) });
 });
 
-// The reporter's own app never lists these: sys routes match reporter_external_id, and this id belongs to no reporter.
-const WALK_IN_REPORTER_ID = "hub:walk-in";
-
 tickets.post("/tickets", async (c) => {
   const db = c.get("db");
   const me = c.get("user");
@@ -253,20 +255,29 @@ tickets.get("/tickets/report", async (c) => {
   return c.json(await buildReport(c.get("db"), range));
 });
 
-// Internal comments included and marked, trimmed; from/to are ISO instants, to exclusive, at most 400 days apart.
-const DIGEST_MAX_MS = 400 * 86_400_000;
+// from and to are ISO instants, to exclusive.
+const RANGE_MAX_MS = 400 * 86_400_000;
+function readInstants(query: Record<string, string>): { from: string; to: string } {
+  const fromMs = Date.parse(query.from ?? "");
+  const toMs = Date.parse(query.to ?? "");
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs || toMs - fromMs > RANGE_MAX_MS) {
+    throw new InputError("from and to must be dates, from before to, at most 400 days apart");
+  }
+  return { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() };
+}
+
+tickets.get("/tickets/flow", async (c) => {
+  const { from, to } = readInstants(c.req.query());
+  return c.json(await buildTicketFlow(c.get("db"), from, to));
+});
+
+// Internal comments included and marked, trimmed.
 const DIGEST_TEXT = 400;
 
 tickets.get("/tickets/digest", async (c) => {
   const db = c.get("db");
   const query = c.req.query();
-  const fromMs = Date.parse(query.from ?? "");
-  const toMs = Date.parse(query.to ?? "");
-  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs || toMs - fromMs > DIGEST_MAX_MS) {
-    return c.json({ error: "from and to must be dates, from before to, at most 400 days apart" }, 400);
-  }
-  const from = new Date(fromMs).toISOString();
-  const to = new Date(toMs).toISOString();
+  const { from, to } = readInstants(query);
   const limit = Math.min(200, Math.max(1, Number(query.limit) || 50));
   const systems = parseCommaList(query.system);
   const where = and(
@@ -334,7 +345,7 @@ const auditedTicket = (ticket: Ticket) => {
   return kept;
 };
 
-async function findTicket(db: DB, code: string) {
+async function findTicket(db: Pick<DB, "select">, code: string) {
   const [row] = await db.select().from(ticketsTable).where(eq(ticketsTable.code, code)).limit(1);
   return row ?? null;
 }
@@ -374,9 +385,8 @@ type Changes = {
 };
 
 // Status and assignee changes are public timeline events; priority, type and module stay internal.
-// ponytail: the events insert and the ticket update are two statements without a
-// transaction; wrap them in db.transaction if a half-applied change is ever seen.
-async function applyChanges(c: Context<DevApp>, db: DB, ticket: Ticket, actor: User, changes: Changes, at: string) {
+// Call it inside a transaction, and log the entries it answers with once that has been saved.
+async function applyChanges(db: DbOrTransaction, ticket: Ticket, actor: User, changes: Changes, at: string): Promise<AuditEntry[]> {
   const patch: Partial<Ticket> = {};
   const auditEntries: AuditEntry[] = [];
   const auditChange = (action: string, before: Record<string, unknown>, after: Record<string, unknown>) =>
@@ -438,7 +448,7 @@ async function applyChanges(c: Context<DevApp>, db: DB, ticket: Ticket, actor: U
     patch.updatedAt = at;
     await db.update(ticketsTable).set(patch).where(eq(ticketsTable.id, ticket.id));
   }
-  if (auditEntries.length) await auditMany(c, auditEntries, db);
+  return auditEntries;
 }
 
 function parseChanges(fields: Record<string, string | undefined>): Changes {
@@ -466,14 +476,17 @@ tickets.post("/tickets/:code/pickup", async (c) => {
   if (ticket.status === "closed" || ticket.status === "rejected") {
     return c.json({ error: "Ticket is closed" }, 409);
   }
-  await applyChanges(
-    c,
-    db,
-    ticket,
-    me,
-    { assigneeId: me.id, status: ticket.status === "open" ? "in_progress" : undefined },
-    nowIso(),
-  );
+  // Two people picking it up at once both read it as free above, so the claim itself decides who gets it.
+  const auditEntries = await db.transaction(async (tx) => {
+    const [claimed] = await tx
+      .update(ticketsTable)
+      .set({ assigneeId: me.id })
+      .where(and(eq(ticketsTable.id, ticket.id), or(isNull(ticketsTable.assigneeId), eq(ticketsTable.assigneeId, me.id))))
+      .returning({ id: ticketsTable.id });
+    return claimed ? applyChanges(tx, ticket, me, { assigneeId: me.id, status: ticket.status === "open" ? "in_progress" : undefined }, nowIso()) : null;
+  });
+  if (!auditEntries) return c.json({ error: "Already picked up by someone else" }, 409);
+  if (auditEntries.length) await auditMany(c, auditEntries, db);
   return c.json({ ok: true });
 });
 
@@ -484,7 +497,8 @@ tickets.patch("/tickets/:code", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(body)) fields[key] = value === null ? "null" : String(value);
-  await applyChanges(c, db, ticket, c.get("user"), parseChanges(fields), nowIso());
+  const auditEntries = await db.transaction((tx) => applyChanges(tx, ticket, c.get("user"), parseChanges(fields), nowIso()));
+  if (auditEntries.length) await auditMany(c, auditEntries, db);
   return c.json({ ok: true });
 });
 
@@ -524,45 +538,33 @@ tickets.post("/tickets/:code/comments", async (c) => {
   const ticket = await findTicket(db, c.req.param("code"));
   if (!ticket) return c.json({ error: "Not found" }, 404);
 
-  const { fields, files } = await readInput(c);
+  const { fields, files } = await readInput(c, ["assignee_id", "module"]);
   validateFiles(files);
   const body = str(fields.body, 10000);
   if (!body && files.length === 0) throw new InputError("body or files required");
   const visibility = oneOf(fields.visibility, ["public", "internal"] as const, "public");
 
+  const changes = parseChanges({ status: fields.status, priority: fields.priority, type: fields.type, assignee_id: fields.assignee_id, module: fields.module });
+
   const at = nowIso();
-  const commentEvent = await addEvent(db, ticket.id, {
-    kind: "comment",
-    visibility,
-    authorKind: "developer",
-    authorName: me.name,
-    userId: me.id,
-    body,
-    at,
-  });
-  await saveAttachments(c.env, db, ticket, commentEvent.id, files);
-  await audit(c, {
-    entity: "ticket",
-    entityId: ticket.code,
-    action: "comment_add",
-    after: { commentId: commentEvent.id, visibility, body, files: files.map((file) => file.name) },
-  });
-
-  if (visibility === "public") {
-    await db
+  const storedFiles = await storeFiles(c.env, ticket.code, files);
+  // The comment and the changes sent with it are saved together or not at all, so a failure never leaves a reply to be sent twice.
+  const { commentId, changeEntries } = await db.transaction(async (tx) => {
+    const commentEvent = await addEvent(tx, ticket.id, { kind: "comment", visibility, authorKind: "developer", authorName: me.name, userId: me.id, body, at });
+    await addAttachments(tx, ticket.id, commentEvent.id, storedFiles);
+    await tx
       .update(ticketsTable)
-      .set({ lastPublicActivityAt: at, lastPublicActor: "developer", updatedAt: at })
+      .set(visibility === "public" ? { lastPublicActivityAt: at, lastPublicActor: "developer", updatedAt: at } : { updatedAt: at })
       .where(eq(ticketsTable.id, ticket.id));
-  } else {
-    await db.update(ticketsTable).set({ updatedAt: at }).where(eq(ticketsTable.id, ticket.id));
-  }
-
-  const changes = parseChanges({ status: fields.status });
-  if (changes.status) {
-    const fresh = (await findTicket(db, ticket.code))!;
-    await applyChanges(c, db, fresh, me, changes, at);
-  }
-  return c.json({ ok: true, event_id: commentEvent.id }, 201);
+    const fresh = Object.keys(changes).length ? await findTicket(tx, ticket.code) : null;
+    return { commentId: commentEvent.id, changeEntries: fresh ? await applyChanges(tx, fresh, me, changes, at) : [] };
+  });
+  await auditMany(
+    c,
+    [{ entity: "ticket", entityId: ticket.code, action: "comment_add", after: { commentId, visibility, body, files: files.map((file) => file.name) } }, ...changeEntries],
+    db,
+  );
+  return c.json({ ok: true, event_id: commentId }, 201);
 });
 
 async function findComment(db: DB, code: string, id: string) {

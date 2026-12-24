@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import { deps, fakeHub, memStore, switchesOn } from "./support/mcp-action-harness.mjs";
 import { VALUE_LINE, own, renderCardText, renderSentence, say, showName, showValue } from "../src/services/mcp/card-text.ts";
 import "./support/load-app.mjs";
+import { describeClash } from "../src/services/mcp/write-values.ts";
+import { loadCardWords } from "../src/services/mcp/card-words.ts";
+import { describeInvoiceEffects } from "../src/services/mcp/invoice-effects.ts";
 import { approveAction, confirmAction, proposeChange } from "../src/services/mcp/write-actions.ts";
 
 const { markQuoted, unquoted } = await import("../src/routes/mcp/connector/shared.ts");
@@ -121,6 +124,24 @@ test("only a reply's own code ends its quotation, and each reply has a new one",
   const quotedList = markQuoted("erp_get", reply(listText)).content[0].text;
   assert.equal(unquoted(quotedList), listText);
   assert.equal(unquoted(`${quotedList}\nmore`), `${quotedList}\nmore`, "text after the end is not taken for the hub's own wrapping");
+});
+
+test("names looked up for the card follow the same rule: staff, people, rooms, charges and statement lines", async () => {
+  const people = [{ key: "HC:1", name: "ZZTEST Ann, ZZTEST Bob" }, { key: "HC:2", name: "nobody" }, { key: "HC:3", name: "ZZTEST\nCara" }, { key: "HC:4", name: "ZZTEST Dan" }];
+  const rooms = [{ id: 1, name: "ZZTEST Room (closed)\nsecond" }];
+  const words = await loadCardWords({ id: "meetings_create", module: "meetings", entity: "meeting" }, { attendees: [], roomId: 1 }, null, async () => ({ status: 200, body: { people, rooms } }));
+  const shown = (field, value) => renderCardText([{ label: "x", now: words.show(field, value) }]).slice("x (now): ".length);
+  assert.equal(shown("attendees", ["HC:1", "HC:2", "HC:3", "HC:4"]), '"ZZTEST Ann, ZZTEST Bob", "nobody", ZZTEST Cara, ZZTEST Dan');
+  assert.equal(shown("roomId", 1), '"ZZTEST Room (closed) second"');
+  assert.equal(shown("start", "a\nb"), `a\n${VALUE_LINE}b`);
+  assert.equal(shown("roomId", 9), "room 9, no longer listed", "not the same as a room called room 9");
+  const clash = describeClash({ error: "conflict", suggestRooms: [{ name: "ZZTEST A.\nSaved" }] });
+  assert.match(clash, /Free rooms at that time: "ZZTEST A\. Saved"\.$/);
+  const billing = { charges: [{ id: 7, vendor: "ZZTEST\nVendor", plan: "a → b", registerId: "ZZ\n1", amount: 1, currency: "USD", checkedOn: "" }], invoices: [], lines: [{ id: 3, txnDate: "2026-12-01", description: "ZZTEST\nline", amountMyr: 1, registerId: "" }], projectRefs: [] };
+  const effects = await describeInvoiceEffects({ id: "billing_invoice_create" }, {}, { chargeId: 7, statementLineId: 3, total: 2, currency: "USD", invoiceDate: "2026-12-01", lines: [{ projectRef: "ZZ\nref" }] }, async () => ({ status: 200, body: billing }));
+  assert.equal(effects.lines.length, 3);
+  for (const line of effects.lines.map(renderSentence)) assert.doesNotMatch(line, /[\n\r]/);
+  assert.doesNotMatch(renderSentence(effects.lines[0]), /a → b/);
 });
 
 test("the card is kept as fields: a typed value only ever fills its own place, whatever it spells", async () => {

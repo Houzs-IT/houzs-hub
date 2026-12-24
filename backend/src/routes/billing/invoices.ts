@@ -130,8 +130,9 @@ async function loadInvoice(db: DB, id: number) {
 const refuse = (error: unknown) => {
   if (error instanceof InputErr) return { error: error.message, status: 400 as const };
   if (isUniqueViolation(error)) {
-    const message = String((error as { constraint_name?: string; message?: string }).constraint_name ?? (error as Error).message);
-    return message.includes("statement_line")
+    // The query builder wraps the database's error, and its own message quotes the whole statement, statement_line_id included.
+    const { constraint_name: constraint = "" } = ((error as Error).cause ?? error) as { constraint_name?: string };
+    return constraint.includes("statement_line")
       ? { error: "That statement line already pays another invoice", status: 409 as const }
       : { error: "This invoice is already added", status: 409 as const };
   }

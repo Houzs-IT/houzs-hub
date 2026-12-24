@@ -12,20 +12,11 @@ const OFF = { main: false, high: false, modules: {} };
 
 function memStore(sw = switchesOn()) {
   const rows = new Map();
-  const counters = new Map();
   const open = (row, nowIso) => row && !row.usedAt && !row.cancelledAt && row.expiresAt > nowIso;
   const live = (row, tokenId, userId, nowIso) => open(row, nowIso) && row.tokenId === tokenId && row.userId === userId;
   const shape = (row) => ({ kind: row.kind, tier: row.tier, payload: structuredClone(row.payload), summary: row.summary, firstConfirmedAt: row.firstConfirmedAt });
-  // The same contract as claimSql: every slot is checked first, then all are taken, or none.
-  const takeSlots = (slots) => {
-    const full = slots.findIndex((slot) => (counters.get(slot.key) ?? 0) >= slot.limit);
-    if (full >= 0) return full;
-    for (const slot of slots) counters.set(slot.key, (counters.get(slot.key) ?? 0) + 1);
-    return -1;
-  };
   return {
     rows,
-    counters,
     sw,
     async switches() {
       return structuredClone(this.sw);
@@ -37,6 +28,11 @@ function memStore(sw = switchesOn()) {
       const row = rows.get(id);
       return live(row, tokenId, userId, nowIso) ? shape(row) : null;
     },
+    async readEnd(id, tokenId, userId, nowIso) {
+      const row = rows.get(id);
+      if (!row || row.tokenId !== tokenId || row.userId !== userId) return null;
+      return { kind: row.kind, tier: row.tier, isUsed: Boolean(row.usedAt), isCancelled: Boolean(row.cancelledAt), isExpired: row.expiresAt <= nowIso, wasWaiting: Boolean(row.firstConfirmedAt), resultStatus: row.status ?? null, resultText: row.note ?? "" };
+    },
     async markAwaiting(id, tokenId, userId, nowIso, untilIso) {
       const row = rows.get(id);
       if (!live(row, tokenId, userId, nowIso) || row.tier !== "high" || row.firstConfirmedAt) return false;
@@ -47,14 +43,11 @@ function memStore(sw = switchesOn()) {
       const row = rows.get(id);
       return open(row, nowIso) && row.userId === userId && row.tier === "high" && row.firstConfirmedAt ? shape(row) : null;
     },
-    // One step, as in SQL: nothing is taken unless the row is claimable, and the row is claimed only if every slot was.
-    async claim(id, userId, mode, nowIso, slots) {
+    async claim(id, userId, mode, nowIso) {
       const row = rows.get(id);
       const claimable =
         open(row, nowIso) && row.userId === userId && (mode.by === "connector" ? row.tokenId === mode.tokenId && row.tier === "normal" && !row.firstConfirmedAt : row.tier === "high" && row.firstConfirmedAt);
       if (!claimable) return { ok: false, reason: "gone" };
-      const fullSlot = takeSlots(slots);
-      if (fullSlot >= 0) return { ok: false, reason: "limit", fullSlot };
       row.usedAt = nowIso;
       return { ok: true, row: shape(row) };
     },
@@ -69,7 +62,7 @@ function memStore(sw = switchesOn()) {
     },
     async finish(id, status, note) {
       const row = rows.get(id);
-      if (row) Object.assign(row, { status, note, payload: {} });
+      if (row) Object.assign(row, { usedAt: row.usedAt ?? new Date().toISOString(), status, note, payload: {} });
     },
     async cancel(id, tokenId, userId, nowIso) {
       const row = rows.get(id);
@@ -139,7 +132,7 @@ function fakeHub(perms = ["it"]) {
     invoices: new Map([
       [8, { id: 8, vendor: "ZZTEST Vendor", invoiceNo: "ZZTEST-001", invoiceDate: "2026-11-01", periodFrom: null, periodTo: null, billTo: "ZZ", total: 100, currency: "USD", chargeId: null, statementLineId: null, notes: "" }],
     ]),
-    invoiceLines: [{ id: 3, invoiceId: 8, description: "ZZTEST seat", projectRef: "", amount: 100, kind: "line" }],
+    invoiceLines: [{ id: 3, invoiceId: 8, description: "ZZTEST seat", projectRef: "", amount: 100, kind: "charge" }],
     systems: [
       { code: "ZZ", name: "ZZTEST System", active: 1 },
       { code: "OLD", name: "ZZTEST Retired", active: 0 },

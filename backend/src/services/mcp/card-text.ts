@@ -3,10 +3,12 @@
 // The approval page draws each typed piece in its own box; only renderCardText joins them, for the chat, from these same pieces.
 // No imports, so write-catalog.ts can use it wherever it is loaded.
 export type Typed = { typed: string; isJson?: true };
-export type CardValue = { blank: "none" | "empty" | "not readable before" } | Typed;
+export type CardValue = { blank: "none" | "empty" | "not readable before" } | Typed | { said: Sentence };
 declare const madeBySay: unique symbol;
 // Only say`...` makes one, so no text reaches the card without being told apart first.
 export type Sentence = readonly (string | Typed)[] & { readonly [madeBySay]: true };
+// The hub's words for a value it looked up: a name spelled like one of them is quoted.
+const OWN_WORDS = ["nobody", "no room", "every room"];
 type OwnWords = { own: string };
 export type CardRow = { note: Sentence } | { label: string; before: CardValue; after: CardValue } | { label: string; now: CardValue };
 
@@ -61,6 +63,8 @@ export function say(words: TemplateStringsArray, ...pieces: (string | Typed | Ow
   return joined as readonly (string | Typed)[] as Sentence;
 }
 
+export const joinSentences = (sentences: readonly Sentence[]): Sentence => sentences.reduce((joined, sentence, i) => (i ? say`${joined}, ${sentence}` : sentence), say``);
+
 // Right-to-left text is kept inside its own place, or it would swap what stands on either side of it.
 const isolate = (shown: string): string => (RIGHT_TO_LEFT.test(shown) ? `\u2068${shown}\u2069` : shown);
 
@@ -71,8 +75,12 @@ function quoteLine(line: string): string {
   return isolate(JSON.stringify(CURLY_QUOTE.test(shown) ? writeArrows(shown) : shown).replace(/\\\\u\{/g, "\\u{"));
 }
 
+// A looked-up name with a comma or brackets could pass for two names, or for the note after one.
+const quoteName = (name: string): string => (PLAIN.test(name) && !name.includes(",") && !OWN_WORDS.includes(name.toLowerCase()) ? name : isolate(`"${showName(name)}"`));
+
 function renderValue(value: CardValue): string {
   if ("blank" in value) return `(${value.blank})`;
+  if ("said" in value) return value.said.map((piece) => (typeof piece === "string" ? piece : quoteName(piece.typed))).join("");
   if (value.isJson) return isolate(value.typed);
   return value.typed.split("\n").map(quoteLine).join(`\n${VALUE_LINE}`);
 }
@@ -89,4 +97,6 @@ function renderRow(row: CardRow): string {
   return "now" in row ? `${row.label} (now): ${renderValue(row.now)}` : `${row.label}: ${renderValue(row.before)} → ${renderValue(row.after)}`;
 }
 
+// A typed name inside a plain answer in the chat, such as a refusal.
+export const quoteTyped = (typed: unknown): string => renderSentence(say`${String(typed ?? "")}`);
 export const renderCardText = (rows: readonly CardRow[]): string => rows.map(renderRow).join("\n");

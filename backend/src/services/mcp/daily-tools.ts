@@ -1,6 +1,7 @@
 import { asRecord, asRecordList, num, type UnknownRecord } from "./coerce.ts";
 import { MALAYSIA_UTC_OFFSET_MS as MY_MS } from "../malaysia-time.ts";
 import { ALL_PAGES_MAX_ROWS } from "./all-pages.ts";
+import { summariseOverdue } from "./period-tools.ts";
 
 const asText = (value: unknown): string => (value === undefined || value === null ? "" : value instanceof Date ? value.toISOString() : String(value));
 const cmp = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
@@ -27,32 +28,6 @@ const tally = (rows: UnknownRecord[], key: (row: UnknownRecord) => string, weigh
 
 const ticketUrl = (origin: string, code: string) => `${origin}/tickets/${encodeURIComponent(code)}`;
 
-export const TICKET_STATUS_FILTERS = ["active", "all", "open", "in_progress", "on_hold", "testing", "waiting_reporter", "resolved", "closed", "rejected"];
-export const TICKET_PRIORITY_FILTERS = ["high", "medium", "low"];
-export const TICKET_TYPE_FILTERS = ["bug", "development"];
-
-export function cleanList(value: unknown, allowed: string[]): string {
-  return asText(value)
-    .split(",")
-    .map((x) => x.trim().toLowerCase())
-    .filter((x) => allowed.includes(x))
-    .join(",");
-}
-
-export function cleanSystems(value: unknown): string {
-  return asText(value)
-    .split(",")
-    .map((x) => x.trim().toUpperCase())
-    .filter((x) => /^[A-Z0-9]{1,12}$/.test(x))
-    .join(",");
-}
-
-export function dayCount(value: unknown, fallback: number): number {
-  if (value === undefined || value === null || value === "") return fallback;
-  const days = Math.floor(Number(value));
-  return Number.isFinite(days) ? Math.min(365, Math.max(0, days)) : fallback;
-}
-
 const PRIORITY_ORDER: Record<string, number> = { high: 0, medium: 1, low: 2 };
 const byUrgency = (first: UnknownRecord, second: UnknownRecord) => (PRIORITY_ORDER[asText(first.priority)] ?? 3) - (PRIORITY_ORDER[asText(second.priority)] ?? 3) || cmp(asText(first.created_at), asText(second.created_at));
 
@@ -69,10 +44,10 @@ const listTicket = (ticket: UnknownRecord, nowMs: number, origin: string) => ({
   url: ticketUrl(origin, asText(ticket.code)),
 });
 
-// Open longer than this (days) counts as overdue here: tickets keep no due date (past SLA is tickets_overdue, period-tools.ts).
-export const OVERDUE_DAYS_DEFAULT = 3;
+// "Overdue" always means past the SLA (summariseOverdue); a ticket open longer than this many days is only old.
+export const OLD_TICKET_DAYS = 3;
 
-export function summariseTicketsToday(report: unknown, options: { today: string; overdueDays: number; system: string | null; origin: string }, nowMs: number = Date.now()) {
+export function summariseTicketsToday(report: unknown, options: { today: string; olderThanDays: number; system: string | null; origin: string }, nowMs: number = Date.now()) {
   const reportRecord = asRecord(report);
   const sysOk = (row: UnknownRecord) => !options.system || asText(row.sys) === options.system;
   const open = asRecordList(reportRecord.open_tickets).filter(sysOk);
@@ -92,7 +67,7 @@ export function summariseTicketsToday(report: unknown, options: { today: string;
     url: ticketUrl(options.origin, asText(ticket.code)),
   });
   const urgent = open.filter((ticket) => asText(ticket.priority) === "high").sort((a, b) => cmp(asText(a.created_at), asText(b.created_at)));
-  const overdue = open.filter((ticket) => ageDays(ticket.created_at, nowMs) > options.overdueDays).sort((a, b) => cmp(asText(a.created_at), asText(b.created_at)));
+  const old = open.filter((ticket) => ageDays(ticket.created_at, nowMs) > options.olderThanDays).sort((a, b) => cmp(asText(a.created_at), asText(b.created_at)));
   const openedTotal = openedFlow.reduce((total, flowRow) => total + num(flowRow.n), 0);
   return {
     day: options.today,
@@ -118,8 +93,9 @@ export function summariseTicketsToday(report: unknown, options: { today: string;
       byStatus: tally(open, (ticket) => asText(ticket.status)),
     },
     urgent: { total: urgent.length, tickets: urgent.slice(0, 15).map(brief) },
-    overdue: { olderThanDays: options.overdueDays, total: overdue.length, tickets: overdue.slice(0, 15).map(brief) },
-    note: `Days are Malaysia time. Urgent = high priority. Tickets keep no due date, so overdue here = open more than ${options.overdueDays} days (no SLA target is applied; tickets_overdue gives past SLA). Category = type (bug / development) and module. "Opened today" counts every ticket raised today; the titles list those still open.`,
+    overdue: { total: summariseOverdue(report, { systems: options.system ? [options.system] : [], origin: options.origin }, nowMs).pastSla.total, rule: "Past the Reports page's SLA. tickets_overdue lists them." },
+    openOverNDays: { days: options.olderThanDays, total: old.length, tickets: old.slice(0, 15).map(brief) },
+    note: `Days are Malaysia time. Urgent = high priority. Overdue = past the SLA: high 24 h, medium 3 days, low 7 days, not counting time waiting on the reporter; tickets imported from the old sheet never count. openOverNDays = open more than ${options.olderThanDays} days, whether overdue or not. Category = type (bug / development) and module. "Opened today" counts every ticket raised today; the titles list those still open.`,
   };
 }
 
@@ -181,12 +157,13 @@ const hhmm = (iso: unknown): string => {
   return Number.isFinite(instantMs) ? new Date(instantMs + MY_MS).toISOString().slice(11, 16) : "";
 };
 
-const briefMeeting = (meeting: UnknownRecord) => ({
+const briefMeeting = (meeting: UnknownRecord, roomNames?: ReadonlyMap<number, string>) => ({
   id: num(meeting.id),
   title: asText(meeting.title).slice(0, 120),
   time: `${hhmm(meeting.start)}-${hhmm(meeting.end)}`,
   status: asText(meeting.status),
   roomId: meeting.roomId ?? null,
+  ...(roomNames && meeting.roomId ? { room: nameRoom(meeting, roomNames) } : {}),
   organizer: asText(meeting.organizer) || null,
   ...(meeting.detailsHidden
     ? { details: "only for people in the meeting" }
@@ -195,8 +172,34 @@ const briefMeeting = (meeting: UnknownRecord) => ({
 
 const onDay = (meeting: UnknownRecord, range: { from: string; to: string }) => asText(meeting.start) < range.to && asText(meeting.end) > range.from;
 
-// /meetings/mine returns meetings from a day ago on, /calendar everything visible that day; neither carries room names, so rooms show by id.
-export function summariseMeetingsDay(mine: unknown, calendar: unknown, day: string) {
+const nameRoom = (meeting: UnknownRecord, roomNames: ReadonlyMap<number, string>): string => roomNames.get(num(meeting.roomId)) ?? `room ${asText(meeting.roomId)}`;
+// Two rooms may carry one name, so those also show their number.
+export function readRoomNames(reply: unknown): Map<number, string> {
+  const rooms = asRecordList(asRecord(reply).names);
+  const isShared = (name: unknown) => rooms.filter((room) => room.name === name).length > 1;
+  return new Map(rooms.map((room) => [num(room.id), isShared(room.name) ? `${asText(room.name)} (room ${num(room.id)})` : asText(room.name)]));
+}
+
+export function summariseFreeRooms(reply: unknown, asked: { date: string; from: string; to: string; seats: number }) {
+  const rooms = asRecordList(asRecord(reply).rooms);
+  const showTimes = (room: UnknownRecord) => asRecordList(room.freeTimes).map((free) => `${hhmm(free.start)}-${hhmm(free.end).replace("00:00", "24:00")}`);
+  const describeRoom = (room: UnknownRecord) => ({ roomId: num(room.id), room: asText(room.name), place: [room.location, room.floor].map(asText).filter(Boolean).join(", "), seats: num(room.seats), equipment: room.equipment ?? [], ...(room.maxHours ? { longestBookingHours: num(room.maxHours) } : {}), freeTimes: showTimes(room) });
+  const isAvailable = (room: UnknownRecord) => (asked.from ? asRecord(room.asked).isFree === true : asRecordList(room.freeTimes).length > 0);
+  const reasonOf = (room: UnknownRecord) => asText(asRecord(room.asked).reason) || asText(room.closedReason) || "No free time left that day.";
+  const free = rooms.filter(isAvailable);
+  return {
+    day: asked.date,
+    ...(asked.from ? { time: `${asked.from}-${asked.to}` } : {}),
+    ...(asked.seats ? { seatsNeeded: asked.seats } : {}),
+    freeRooms: free.length,
+    free: free.map((room) => ({ ...describeRoom(room), ...(asRecord(room.asked).isOutsideHours ? { note: "Outside the room's opening hours." } : {}) })),
+    notFree: rooms.filter((room) => !isAvailable(room)).map((room) => ({ ...describeRoom(room), reason: reasonOf(room) })),
+    note: `Times are Malaysia time.${rooms.length ? "" : asked.seats ? " No room has that many seats." : " The hub has no open meeting room."}`,
+  };
+}
+
+// /meetings/mine returns meetings from a day ago on, /calendar everything visible that day; the names come from /rooms/free.
+export function summariseMeetingsDay(mine: unknown, calendar: unknown, day: string, roomNames: ReadonlyMap<number, string> = new Map()) {
   const dayRange = myDayRange(day);
   const ownMeetings = asRecordList(asRecord(mine).meetings).filter((meeting) => onDay(meeting, dayRange)).sort((a, b) => cmp(asText(a.start), asText(b.start)));
   const rooms = asRecordList(asRecord(calendar).meetings)
@@ -205,11 +208,11 @@ export function summariseMeetingsDay(mine: unknown, calendar: unknown, day: stri
   return {
     day,
     myMeetings: ownMeetings.length,
-    mine: ownMeetings.slice(0, 20).map(briefMeeting),
+    mine: ownMeetings.slice(0, 20).map((meeting) => briefMeeting(meeting, roomNames)),
     roomBookings: rooms.length,
-    roomBookingsByRoom: tally(rooms, (meeting) => `room ${asText(meeting.roomId)}`),
-    rooms: rooms.slice(0, 30).map(briefMeeting),
-    note: "Times are Malaysia time. Rooms show by id (room names are on the Meetings page).",
+    roomBookingsByRoom: tally(rooms, (meeting) => nameRoom(meeting, roomNames)),
+    rooms: rooms.slice(0, 30).map((meeting) => briefMeeting(meeting, roomNames)),
+    note: "Times are Malaysia time. For the rooms that are free, use free_rooms.",
   };
 }
 
@@ -241,7 +244,7 @@ export function buildDailyBrief(
       const dayMeetings = asRecordList(asRecord(answer).meetings)
         .filter((meeting) => onDay(meeting, dayRange))
         .sort((a, b) => cmp(asText(a.start), asText(b.start)));
-      return { count: dayMeetings.length, top: dayMeetings.slice(0, 5).map(briefMeeting) };
+      return { count: dayMeetings.length, top: dayMeetings.slice(0, 5).map((meeting) => briefMeeting(meeting)) };
     }),
     unreadNotifications: section(parts.notifications, (answer) => {
       const rows = asRecordList(asRecord(answer).notifications);
@@ -250,7 +253,7 @@ export function buildDailyBrief(
         top: rows.slice(0, 5).map((notification) => ({ ticket: asText(notification.ticket_code), title: asText(notification.ticket_title).slice(0, 100), what: asText(notification.kind), by: asText(notification.author_name), at: asText(notification.created_at) })),
       };
     }),
-    note: "The hub keeps no due date on tickets: 'open over 7 days' stands in for overdue. Ticket codes open with fetch.",
+    note: "openOver7Days is age only, not overdue: tickets_overdue gives the ones past their SLA. Ticket codes open with fetch.",
   };
 }
 
@@ -299,31 +302,21 @@ export function exportFileName(listName: string, day: string): string {
   return `hub-${listName.replace(/[^a-z0-9-]/gi, "")}-${day}.xlsx`;
 }
 
-export const RATE_LIMITS = { perMinute: 60, perDay: 3000 };
+export const RATE_LIMITS = { perMinute: 60 };
 
-// The person's slots for one tool call: this minute first, then today, so a call refused for the minute leaves the day alone.
+// The person's slot for one tool call. Per minute only: there is no daily limit.
 export function callSlots(userId: number, nowMs: number = Date.now(), limits = RATE_LIMITS): { key: string; limit: number; ttlMs: number }[] {
-  return [
-    { key: `call:u${userId}:min:${Math.floor(nowMs / 60_000)}`, limit: limits.perMinute, ttlMs: 2 * 60_000 },
-    { key: `call:u${userId}:day:${new Date(nowMs + MY_MS).toISOString().slice(0, 10)}`, limit: limits.perDay, ttlMs: 2 * 86_400_000 },
-  ];
+  return [{ key: `call:u${userId}:min:${Math.floor(nowMs / 60_000)}`, limit: limits.perMinute, ttlMs: 2 * 60_000 }];
 }
 
-// takeSlots' answer for callSlots: -1 = go ahead, 0 = this minute is full, 1 = today is full.
+// takeSlots' answer for callSlots: -1 = go ahead, 0 = this minute is full.
 export function slotRefusal(fullIndex: number, limits = RATE_LIMITS): string | null {
-  if (fullIndex === 0) return rateLimitMessage({ minute: limits.perMinute, day: 0 }, limits);
-  if (fullIndex === 1) return rateLimitMessage({ minute: 0, day: limits.perDay }, limits);
-  return null;
+  if (fullIndex < 0) return null;
+  return `Too many requests - wait a minute (limit ${limits.perMinute} lookups a minute).`;
 }
 
 // The limiter could not be read: refuse rather than run unlimited.
 export const LIMITER_DOWN = "The AI connector could not check its usage limits just now, so nothing was run. Try again in a minute.";
-
-export function rateLimitMessage(counts: { minute: number; day: number }, limits = RATE_LIMITS): string | null {
-  if (counts.day >= limits.perDay) return `Daily limit reached: ${limits.perDay} AI Connector lookups today (Malaysia time). Try again tomorrow.`;
-  if (counts.minute >= limits.perMinute) return `Too many requests - wait a minute (limit ${limits.perMinute} lookups a minute).`;
-  return null;
-}
 
 export const DAILY_BRIEF_PROMPT = {
   name: "daily-brief",

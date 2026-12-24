@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { loadAppRoutes } from "./support/load-app.mjs";
 import { HIGH_SWITCH, moduleSwitchKey, WRITE_MODULES, writableEntryFor } from "../src/services/mcp/write-catalog.ts";
-import { MAIN_SWITCH, SEED_SWITCHES_SQL, SET_SWITCHES_SQL, SWITCH_KEYS, WRITE_LIMITS } from "../src/services/mcp/write-actions.ts";
+import { MAIN_SWITCH, SEED_SWITCHES_SQL, SET_SWITCHES_SQL, SWITCH_KEYS } from "../src/services/mcp/write-actions.ts";
 
 // Synthetic users only; the database is an in-memory stand-in that answers the switch statement the way Postgres does
 // (the statement itself was also run against a throwaway Postgres: audit failure, 409 gate and the missing-row race).
@@ -199,8 +199,4 @@ test("single switch: same audit row in the same statement, and no row when it is
   await post(appAs(ADMIN, fake), "/admin/actions", { key, enabled: true });
   assert.equal(fake.auditRows.length, 1);
   assert.deepEqual(fake.auditRows[0], { entity: "ai_action_switch", entityId: key, action: "switch_on", actorKind: "staff", actorUserId: ADMIN.id, actorName: ADMIN.name, via: "portal", before: { enabled: false }, after: { enabled: true }, note: null, ip: null });
-});
-
-test("nothing else changes: daily limits stay 30 and 10", () => {
-  assert.deepEqual(WRITE_LIMITS, { normal: 30, high: 10 });
 });
