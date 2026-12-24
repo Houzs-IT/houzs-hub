@@ -38,9 +38,9 @@ describe("meeting tools take names", () => {
   test("a name that fits several is asked back with who is who, and nothing is prepared", async () => {
     const [{ count: before }] = await hub.sql`SELECT count(*)::int FROM mcp_pending_actions`;
     const twoRooms = await book({ room: "room" });
-    assert.match(twoRooms.text, /fits 2 meeting rooms: ZZTEST Big Room \(.*id \d+\); ZZTEST Small Room/);
+    assert.match(twoRooms.text, /fits 2 meeting rooms: "ZZTEST Big Room" \(.*id \d+\); "ZZTEST Small Room"/);
     const twoPeople = await book({ room: "big room", attendees: ["Ben"] });
-    assert.match(twoPeople.text, /fits 2 people .*Ben Lim \(.*IT:905\).*Ben Ong \(.*IT:906\)/);
+    assert.match(twoPeople.text, /fits 2 people .*Ben Lim" \(.*IT:905\).*Ben Ong" \(.*IT:906\)/);
     assert.match((await book({ room: "big room", attendees: ["Nobody Here"] })).text, /No people in the meetings directory called "Nobody Here"/);
     assert.match((await book({ room: "big", roomId: 1 })).text, /either room or roomId/);
     assert.match((await book({ room: "attic" })).text, /No meeting rooms called "attic"/, "a closed room is not offered");
