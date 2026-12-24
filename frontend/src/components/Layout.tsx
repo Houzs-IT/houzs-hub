@@ -2,7 +2,7 @@ import { Activity, BarChart3, Bell, Bot, CalendarDays, ChevronDown, CreditCard, 
 import { useMeetingsUnread } from "../pages/meetings/kit";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { api, json, type Perm, type User, type SystemRow } from "../api/client";
+import { api, json, type Colleague, type Perm, type User, type SystemRow } from "../api/client";
 import { useMotionValue, useTransform } from "motion/react";
 import * as m from "motion/react-m";
 import { PANEL_TRANSITION } from "../lib/motion-presets";
@@ -137,7 +137,7 @@ export default function Layout() {
       .then(async ({ user: me }) => {
         if (me.mustChangePassword) return setFirstLogin(me.name);
         const [usersResponse, systemsResponse] = await Promise.all([
-          api<{ users: User[] }>("/users"),
+          api<{ users: Colleague[] }>("/users"),
           api<{ systems: SystemRow[] }>("/systems"),
         ]);
         setBase({ me, users: usersResponse.users, systems: systemsResponse.systems });

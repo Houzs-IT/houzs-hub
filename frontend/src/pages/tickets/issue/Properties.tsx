@@ -1,6 +1,6 @@
 import { ExternalLink, Mail, Phone } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Status, TicketFull, User } from "../../../api/client";
+import type { Colleague, Status, TicketFull } from "../../../api/client";
 import { Avatar, TypeIcon } from "../../../components/Bits";
 import { PriorityMark, StatusPill } from "../../../components/TicketMarks";
 import { fmtDateTime } from "../../../lib/format";
@@ -22,7 +22,7 @@ const dot = (style: string): JSX.Element => <span aria-hidden className={`h-2 w-
 
 interface TicketPropertiesProps {
   ticket: TicketFull;
-  people: User[];
+  people: Colleague[];
   disabled: boolean;
   isPaired: boolean;
   canAssignToMe: boolean;

@@ -39,7 +39,7 @@ function ValueBox({ heading, value }: { heading: string; value: CardValue }) {
   return (
     <div className="min-w-0">
       <div className="text-xs text-ink-subtle">{heading}</div>
-      {"blank" in value ? <div className="py-1 text-sm italic text-ink-subtle">{value.blank}</div> : <div dir="auto" className="whitespace-pre-wrap rounded-md border [overflow-wrap:anywhere] border-line bg-surface-2 px-2 py-1 text-sm text-ink">{"said" in value ? value.said.map((piece) => (typeof piece === "string" ? piece : piece.typed)).join("") : value.typed}</div>}
+      {"blank" in value ? <div className="py-1 text-sm italic text-ink-subtle">{value.blank}</div> : <div dir="auto" className="whitespace-pre-wrap rounded-md border [overflow-wrap:anywhere] border-line bg-surface-2 px-2 py-1 text-sm text-ink">{"said" in value ? <Words sentence={value.said} /> : value.typed}</div>}
     </div>
   );
 }

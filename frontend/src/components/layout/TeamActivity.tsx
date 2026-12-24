@@ -1,7 +1,7 @@
 import { Users } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
-import type { User } from "../../api/client";
+import type { Colleague } from "../../api/client";
 import { Avatar } from "../Bits";
 import { useOutside } from "../FilterButton";
 import { pageLabel } from "./page-label";
@@ -9,7 +9,7 @@ import { pageLabel } from "./page-label";
 // Matches the server: check-ins every 60s, last-seen written at most once a minute.
 const ACTIVE_SECONDS = 150;
 
-type Teammate = User & { page: string | null; idleSeconds: number };
+type Teammate = Colleague & { page: string | null; idleSeconds: number };
 
 export default function TeamActivity({ teammates, canManage }: { teammates: Teammate[]; canManage: boolean }) {
   const [isOpen, setIsOpen] = useState(false);

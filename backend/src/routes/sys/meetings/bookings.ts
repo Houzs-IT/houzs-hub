@@ -18,13 +18,17 @@ const auditedMeeting = (meeting: MeetingWithPeople | null) => {
   return { ...kept, status: meeting.status, startedAt, endedAt };
 };
 
+const ADDRESS = /[^\s@<>"'(),;:]+@[^\s@<>"'(),;:]+\.[^\s@<>"'(),;:]+/g;
 // Who each email went to: a colleague by name, since their address is theirs; an outside guest by the address typed in.
-async function nameRecipients<T extends { to: string[] }>(db: DB, emails: T[]): Promise<T[]> {
+async function nameRecipients<T extends { to: string[]; error: string | null }>(db: DB, emails: T[], guestAddresses: string[]): Promise<T[]> {
   const addresses = [...new Set(emails.flatMap((email) => email.to))];
   if (!addresses.length) return emails;
   const known = await rows<{ email: string; name: string }>(db, sql`SELECT lower(email) AS email, name FROM meeting_people WHERE lower(email) IN ${addresses.map((address) => address.toLowerCase())}`);
   const nameOf = new Map(known.map((person) => [person.email, person.name]));
-  return emails.map((email) => ({ ...email, to: email.to.map((address) => nameOf.get(address.toLowerCase()) ?? address) }));
+  const guests = new Set(guestAddresses.map((address) => address.toLowerCase()));
+  // An address on neither list was a colleague's before it changed, or a guest's who was taken off.
+  const showRecipient = (address: string) => nameOf.get(address.toLowerCase()) ?? (guests.has(address.toLowerCase()) ? address : "someone whose address has changed");
+  return emails.map((email) => ({ ...email, to: email.to.map(showRecipient), error: email.error?.replace(ADDRESS, showRecipient) ?? null }));
 }
 
 router.get("/meetings/:id{[0-9]+}", async (c) => {
@@ -44,7 +48,7 @@ router.get("/meetings/:id{[0-9]+}", async (c) => {
     ? await nameRecipients(db, (await rows<{ kind: string; to_emails: string[]; sent_at: Date | null; attempts: number; last_error: string | null }>(
         db,
         sql`SELECT kind, to_emails, sent_at, attempts, last_error FROM meeting_mail WHERE meeting_id = ${meeting.id} ORDER BY id`,
-      )).map((e) => ({ kind: e.kind, to: e.to_emails, sentAt: e.sent_at ? new Date(e.sent_at).toISOString() : null, attempts: e.attempts, error: e.last_error })))
+      )).map((e) => ({ kind: e.kind, to: e.to_emails, sentAt: e.sent_at ? new Date(e.sent_at).toISOString() : null, attempts: e.attempts, error: e.last_error })), [...meeting.guest_emails, ...(meeting.guest?.email ? [meeting.guest.email] : [])])
     : undefined;
   return c.json({ meeting: { ...forViewer(publicMeeting(meeting, Date.now()), inside), emails }, history: historyRows.map((h) => ({ at: h.at.toISOString(), who: h.who, text: h.text })), files });
 });

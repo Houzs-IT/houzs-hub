@@ -1,5 +1,6 @@
 // Whether the values in a proposal can work in the hub, asked before the person is: does the room, person, system or
 // charge exist, and do the values fit each other. The hub's own route still decides when the action is carried out.
+import { quoteTyped } from "./card-text.ts";
 import { seriesStarts } from "../meetings/index.ts";
 import { readFieldAt, type CatalogEntry } from "./write-catalog.ts";
 
@@ -84,15 +85,15 @@ async function findBillingProblem(entry: CatalogEntry, params: Readonly<Record<s
   }
   const isOther = (row: Values) => String(row.id) !== params.id;
   const nickname = String(body.nickname ?? "").trim();
-  if (nickname && asRows(billing.cards).some((card) => isOther(card) && card.nickname === nickname)) return `there is already a card called ${nickname}.`;
+  if (nickname && asRows(billing.cards).some((card) => isOther(card) && card.nickname === nickname)) return `there is already a card called ${quoteTyped(nickname)}.`;
   const invoiceNo = String(body.invoiceNo ?? "").trim();
-  if (invoiceNo && asRows(billing.invoices).some((invoice) => isOther(invoice) && invoice.invoiceNo === invoiceNo && invoice.vendor === String(body.vendor ?? "").trim())) return `invoice ${invoiceNo} from ${String(body.vendor)} is already added.`;
+  if (invoiceNo && asRows(billing.invoices).some((invoice) => isOther(invoice) && invoice.invoiceNo === invoiceNo && invoice.vendor === String(body.vendor ?? "").trim())) return `invoice ${quoteTyped(invoiceNo)} from ${quoteTyped(body.vendor)} is already added.`;
   const links: [string, string, string][] = [["chargeId", "charges", "charge"], ["accountId", "accounts", "account"], ["statementLineId", "lines", "statement line"]];
   for (const [key, list, name] of links) {
     if (isSet(body[key]) && listMissing([body[key]], asRows(billing[list]), "id").length) return `there is no ${name} ${String(body[key])}.`;
   }
   const paid = isSet(body.statementLineId) ? asRows(billing.invoices).find((invoice) => isOther(invoice) && invoice.statementLineId === body.statementLineId) : undefined;
-  return paid ? `statement line ${String(body.statementLineId)} already pays invoice ${String(paid.invoiceNo)}.` : null;
+  return paid ? `statement line ${String(body.statementLineId)} already pays invoice ${quoteTyped(paid.invoiceNo)}.` : null;
 }
 
 function findTimeProblem(body: Values, record: Values | null): string | null {
@@ -133,7 +134,7 @@ async function findMeetingProblem(entry: CatalogEntry, body: Values, record: Val
   if (!reply) return null;
   if (needsLink && !reply.meetConnected) return "Google Meet is not connected, so the hub cannot make the link. Give videoUrl, or pick a room.";
   const missingRooms = listMissing(rooms, asRows(reply.rooms), "id");
-  if (missingRooms.length) return `there is no meeting room ${missingRooms.join(", ")}. Rooms: ${asRows(reply.rooms).map((room) => `${String(room.id)} ${String(room.name)}`).join(", ") || "none"}.`;
+  if (missingRooms.length) return `there is no meeting room ${missingRooms.join(", ")}. Rooms: ${asRows(reply.rooms).map((room) => `${String(room.id)} ${quoteTyped(room.name)}`).join(", ") || "none"}.`;
   // Someone who has left stays on a meeting they were already in.
   const already = asList(record?.attendees).map(String);
   const missingPeople = listMissing(people.filter((key) => !already.includes(String(key))), asRows(reply.people), "key");
@@ -180,7 +181,7 @@ export function describeClash(replyBody: unknown): string | null {
     ...(busyCount ? [`${busyCount} of the people in it ${busyCount === 1 ? "is" : "are"} already in another meeting at that time`] : []),
     ...asList(conflict.rules).map(String),
   ];
-  const rooms = asRows(reply.suggestRooms).map((room) => String(room.name));
+  const rooms = asRows(reply.suggestRooms).map((room) => quoteTyped(room.name));
   const ideas = [...(reply.suggestTime ? [`Next free time: ${formatTime(reply.suggestTime)}.`] : []), ...(rooms.length ? [`Free rooms at that time: ${rooms.join(", ")}.`] : [])];
   return [`${reasons.join("; ") || "that time clashes with another meeting"} (Malaysia time).`, ...ideas].join(" ");
 }

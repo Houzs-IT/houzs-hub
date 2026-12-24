@@ -99,7 +99,14 @@ export function auditEntryOut(row: AuditLogRow) {
 // What the room calendar shows everyone. The rest of a meeting's history is for the people in it, a room manager included.
 const OPEN_MEETING_FIELDS = new Set(["id", "start", "end", "roomId", "organizer", "bookedBy", "status", "startedAt", "endedAt", "seriesId", "createdIn"]);
 export const HIDDEN_CHANGE = "(only for people in the meeting)";
-export const hideMeetingContent = <T extends { changes: { field: string; before: unknown; after: unknown }[] }>(entry: T): T => ({
+type AuditEntry = ReturnType<typeof auditEntryOut>;
+// An address is for its owner only, so a meeting's history names who acted without it.
+export function hideMeetingAddress(entry: AuditEntry): AuditEntry {
+  const { email: _email, ...onBehalfOf } = entry.who.onBehalfOf ?? {};
+  return { ...entry, who: { ...entry.who, onBehalfOf: entry.who.onBehalfOf && onBehalfOf } };
+}
+export const hideMeetingContent = (entry: AuditEntry): AuditEntry => ({
   ...entry,
+  ip: null,
   changes: entry.changes.map((change) => (OPEN_MEETING_FIELDS.has(change.field) ? change : { field: change.field, before: HIDDEN_CHANGE, after: HIDDEN_CHANGE })),
 });
