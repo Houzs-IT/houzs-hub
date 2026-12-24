@@ -668,7 +668,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
       { do: "Open \"Users\" under Admin.", page: "/users", highlight: "Users" },
       { do: "Roles: in the person's row, tick or untick roles in the roles picker.", role: "Holder of Manage roles", then: "Saved at once." },
       { do: "One-off permissions: click \"Permissions\" on the row and set each to inherit, allow or deny; \"Reset to\" the role clears overrides.", role: "Holder of Manage roles", then: "\"Changes save automatically\"." },
-      { do: "Password: click \"More actions\" → \"Reset password\" → \"Reset password\"; copy the new password shown once.", role: "Holder of Manage users" },
+      { do: "Password: click \"More actions\" → \"Reset password\" → \"Reset password\"; the hub emails it to them, or shows it once for you to copy if they have no email.", role: "Holder of Manage users" },
       { do: "Switch off: \"More actions\" → \"Deactivate user\" → \"Deactivate\". Back on: \"Reactivate user\".", role: "Holder of Manage users" },
       { do: "Delete (inactive users only): \"More actions\" → \"Delete user\" → \"Delete user\".", role: "Holder of Manage users" },
     ],
