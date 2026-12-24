@@ -129,7 +129,7 @@ export const TOOLS = [
       properties: {
         date: { type: "string", description: "YYYY-MM-DD. Default: today." },
         from: { type: "string", description: "Start time as HH:MM, 24-hour, Malaysia time. Give it with to." },
-        to: { type: "string", description: "End time as HH:MM, 24-hour, Malaysia time." },
+        to: { type: "string", description: "End time as HH:MM, 24-hour, Malaysia time; 24:00 is the end of the day." },
         seats: { type: "number", description: "How many people must fit" },
       },
       additionalProperties: false,
@@ -555,13 +555,15 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     case "free_rooms": {
       const date = String(args.date ?? "").trim() || myToday();
       if (!isRealDate(date)) return refuseBuild("Give the date as YYYY-MM-DD, or leave it out for today.", name);
-      const [from, to] = [args.from, args.to].map((clock) => String(clock ?? "").trim().replace(/^(\d):/, "0$1:"));
+      const [from, until] = [args.from, args.to].map((clock) => String(clock ?? "").trim().replace(/^(\d):/, "0$1:"));
+      // The day's last slot ends at midnight, which the answer shows as 24:00.
+      const to = until === "00:00" ? "24:00" : until;
       const isClock = (clock: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(clock);
-      if ((from || to) && (!isClock(from) || !isClock(to) || to <= from)) return refuseBuild("Give from and to together as HH:MM, 24-hour, Malaysia time, with to after from (e.g. 14:00 and 15:00).", name);
+      if ((from || to) && (!isClock(from) || !(isClock(to) || to === "24:00") || to <= from)) return refuseBuild("Give from and to together as HH:MM, 24-hour, Malaysia time, with to after from (e.g. 14:00 and 15:00).", name);
       const seats = readWholeNumber("seats", args.seats, 0, 500);
       if (typeof seats !== "number") return refuseBuild(seats.error, name);
       const target = `free_rooms:${date}${from ? `:${from}-${to}` : ""}`;
-      const reply = await readValue(c, token, "/api/v1/meetings/rooms/free", dropEmpty({ date, start: from && `${date}T${from}:00+08:00`, end: to && `${date}T${to}:00+08:00`, seats: seats || "" }));
+      const reply = await readValue(c, token, "/api/v1/meetings/rooms/free", dropEmpty({ date, start: from && `${date}T${from}:00+08:00`, end: to && new Date(Date.parse(`${date}T00:00:00+08:00`) + (Number(to.slice(0, 2)) * 60 + Number(to.slice(3))) * 60_000).toISOString(), seats: seats || "" }));
       return reply.ok ? ok(summariseFreeRooms(reply.value, { date, from, to, seats }), target) : failed(reply, target);
     }
     case "daily_brief": {
@@ -637,7 +639,7 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const searchText = String(args.query ?? args.q ?? "").trim().slice(0, 100);
       const target = `search:${searchText}`;
       if (!searchText) return refuseBuild("Give a ticket code or a few words to search for.", target);
-      const find = (words: string) => readValue(c, token, "/api/v1/dev/tickets", { q: words, status: "all", sort: "relevance", page_size: SEARCH_ROWS, page: 1 });
+      const find = (words: string, pageSize = SEARCH_ROWS) => readValue(c, token, "/api/v1/dev/tickets", { q: words, status: "all", sort: "relevance", page_size: pageSize, page: 1 });
       // hc-42 is HC-0042, but covid-19 is only words: the code is tried first, then what was typed.
       let words = isTicketCode(searchText) ? cleanTicketCode(searchText) : searchText;
       let readResult = await find(words);
@@ -645,13 +647,14 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       const found = ticketSearchReply(readResult.value, originOf(c), words);
       if (words === searchText.toUpperCase() || words === searchText) return ok(found, target);
       words = searchText;
-      readResult = await find(words);
+      // Tickets whose own code starts the same come first and are left out below, so read past them.
+      readResult = await find(words, found.shown ? 100 : SEARCH_ROWS);
       if (!readResult.ok) return failed(readResult, target);
       const asTyped = ticketSearchReply(readResult.value, originOf(c), words);
       if (!found.shown) return ok(asTyped, target);
       // The ticket itself first; tickets that carry the code as it was typed are listed apart.
       const others = asTyped.results.filter((result) => !result.id.toUpperCase().includes(searchText.toUpperCase()) && !found.results.some((ticket) => ticket.id === result.id));
-      return ok({ ...found, ...(others.length ? { alsoMentioning: { words, results: others } } : {}) }, target);
+      return ok({ ...found, ...(others.length ? { alsoMentioning: { words, results: others.slice(0, SEARCH_ROWS), ...(others.length > SEARCH_ROWS ? { more: `${others.length - SEARCH_ROWS} more: export_excel with q "${words}" has them all.` } : {}) } } : {}) }, target);
     }
     case "get_document": {
       const code = cleanTicketCode(args.number ?? args.code);
