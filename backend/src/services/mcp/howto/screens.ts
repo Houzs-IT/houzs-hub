@@ -248,7 +248,7 @@ export const SCREENS: Screen[] = [
     purpose: "Connect Claude / ChatGPT with your own permissions, morning brief and alert emails, your connected apps; admins (Manage users) also approve access, switch AI actions, run a leak check, see recent lookups and questions with no guide yet.",
     parts: [
       { name: "Your connector address", what: "The address to paste into your AI app, or Request access." },
-      { name: "AI actions waiting for your approval", what: "High-risk changes an AI app proposed for you (delete, cancel, money, users, roles): before and after in full, which app, when, when it lapses; Approve or Reject." },
+      { name: "AI actions waiting for your approval", what: "High-risk changes an AI app proposed for you (system billing, cancelling a meeting, switching a user account on or off): before and after in full, which app, when, when it lapses; Approve or Reject." },
       { name: "Emails from the AI Connector", what: "Morning brief and Urgent alerts switches, Save, Preview my brief, Send me a test brief." },
       { name: "Admin sections", what: "Waiting for your approval, Connected people, Allowed to connect, AI actions, Leak check, Questions with no guide yet, Recent lookups." },
     ],
