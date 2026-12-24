@@ -23,7 +23,7 @@ The ERP vouches for the person who is using it:
 
 A person is the same person across every system: they are matched by email, or by `<system>:<id>` when there is no email.
 
-`PUT /directory` takes the ERP's whole staff list, so people in other companies can be invited.
+`PUT /directory` takes the ERP's whole staff list, so people in other companies can be invited. Once a person is in the directory, only this list changes their email address or switches them back on. The headers above never do.
 
 ### IT Support's own Meetings page
 
@@ -55,9 +55,10 @@ Saving a booking locks:
 
 ### Who can see what
 
-- **The time slot** of a room booking shows on everyone's room calendar.
-- **Files, notes and history** of a meeting are only for the people in it: organiser, booker and attendees. The rule is `mayReadMeetingContent` / `inMeetingSql`, the same rule that decides who may add files.
-- `backend/test/meeting-access.test.mjs` pins this rule.
+- **The time slot** of a room booking shows on everyone's room calendar, with who booked it. Someone outside the meeting sees the title as "Booked".
+- **Everything else** (title, people, guest, video link, files, notes and history) is only for the people in the meeting: organiser, booker and attendees. A "can't book" reply follows the same rule: it says when someone is busy, not with what or in which meeting. "Find a time" asks `GET /busy`, which answers with busy times only (so someone who compares them with the room calendar can still work out who is probably in a booked slot; that is the price of finding a common time). The change history a room manager can open follows it too. The rule is `mayReadMeetingContent` / `inMeetingSql`, the same rule that decides who may add files.
+- **Email addresses** in the staff directory go only to their owner. Colleagues are picked by name, and invitations use the stored address. The organiser sees which colleague an email went to by name.
+- `backend/test/meeting-access.test.mjs` and `backend/test/meeting-privacy.test.mjs` pin these rules.
 
 ## Guest booking links
 

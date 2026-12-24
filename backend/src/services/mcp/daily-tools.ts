@@ -188,8 +188,9 @@ const briefMeeting = (meeting: UnknownRecord) => ({
   status: asText(meeting.status),
   roomId: meeting.roomId ?? null,
   organizer: asText(meeting.organizer) || null,
-  attendees: Array.isArray(meeting.attendees) ? (meeting.attendees as unknown[]).length : 0,
-  video: asRecord(meeting.video).url ? "yes" : "no",
+  ...(meeting.detailsHidden
+    ? { details: "only for people in the meeting" }
+    : { attendees: Array.isArray(meeting.attendees) ? (meeting.attendees as unknown[]).length : 0, video: asRecord(meeting.video).url ? "yes" : "no" }),
 });
 
 const onDay = (meeting: UnknownRecord, range: { from: string; to: string }) => asText(meeting.start) < range.to && asText(meeting.end) > range.from;

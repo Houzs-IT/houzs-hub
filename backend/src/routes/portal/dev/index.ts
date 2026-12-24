@@ -131,7 +131,7 @@ dev.post("/presence", async (c) => {
 dev.get("/users", async (c) => {
   const db = c.get("db");
   const rows = await db
-    .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email })
+    .select({ id: schema.users.id, name: schema.users.name })
     .from(schema.users)
     .where(eq(schema.users.active, 1))
     .orderBy(asc(schema.users.name));

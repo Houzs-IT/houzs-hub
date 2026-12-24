@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SysApp } from "../../../types";
-import { getDb } from "../../../db/client";
+import { getDb, type DB } from "../../../db/client";
 import { MEETING_LIMITS, effStatus, history, isEnded, forViewer, inMeetingSql, mayReadMeetingContent, rows, seriesStarts, type MeetingRow } from "../../../services/meetings";
 import { cancelMeeting } from "../../../services/meetings/cancel-meeting";
 import { fillMeetLink } from "../../../services/meetings/google-meet";
@@ -18,6 +18,19 @@ const auditedMeeting = (meeting: MeetingWithPeople | null) => {
   return { ...kept, status: meeting.status, startedAt, endedAt };
 };
 
+const ADDRESS = /[^\s@<>"'(),;:]+@[^\s@<>"'(),;:]+\.[^\s@<>"'(),;:]+/g;
+// Who each email went to: a colleague by name, since their address is theirs; an outside guest by the address typed in.
+async function nameRecipients<T extends { to: string[]; error: string | null }>(db: DB, emails: T[], guestAddresses: string[]): Promise<T[]> {
+  const addresses = [...new Set(emails.flatMap((email) => email.to))];
+  if (!addresses.length) return emails;
+  const known = await rows<{ email: string; name: string }>(db, sql`SELECT lower(email) AS email, name FROM meeting_people WHERE lower(email) IN ${addresses.map((address) => address.toLowerCase())}`);
+  const nameOf = new Map(known.map((person) => [person.email, person.name]));
+  const guests = new Set(guestAddresses.map((address) => address.toLowerCase()));
+  // An address on neither list was a colleague's before it changed, or a guest's who was taken off.
+  const showRecipient = (address: string) => nameOf.get(address.toLowerCase()) ?? (guests.has(address.toLowerCase()) ? address : "someone whose address has changed");
+  return emails.map((email) => ({ ...email, to: email.to.map(showRecipient), error: email.error?.replace(ADDRESS, showRecipient) ?? null }));
+}
+
 router.get("/meetings/:id{[0-9]+}", async (c) => {
   const db = getDb(c.env);
   const loaded = await loadMeetingFor(c, db, Number(c.req.param("id")), maySee);
@@ -32,10 +45,10 @@ router.get("/meetings/:id{[0-9]+}", async (c) => {
       ])
     : [[], []];
   const emails = mayChange(meeting, actor)
-    ? (await rows<{ kind: string; to_emails: string[]; sent_at: Date | null; attempts: number; last_error: string | null }>(
+    ? await nameRecipients(db, (await rows<{ kind: string; to_emails: string[]; sent_at: Date | null; attempts: number; last_error: string | null }>(
         db,
         sql`SELECT kind, to_emails, sent_at, attempts, last_error FROM meeting_mail WHERE meeting_id = ${meeting.id} ORDER BY id`,
-      )).map((e) => ({ kind: e.kind, to: e.to_emails, sentAt: e.sent_at ? new Date(e.sent_at).toISOString() : null, attempts: e.attempts, error: e.last_error }))
+      )).map((e) => ({ kind: e.kind, to: e.to_emails, sentAt: e.sent_at ? new Date(e.sent_at).toISOString() : null, attempts: e.attempts, error: e.last_error })), [...meeting.guest_emails, ...(meeting.guest?.email ? [meeting.guest.email] : [])])
     : undefined;
   return c.json({ meeting: { ...forViewer(publicMeeting(meeting, Date.now()), inside), emails }, history: historyRows.map((h) => ({ at: h.at.toISOString(), who: h.who, text: h.text })), files });
 });
@@ -64,7 +77,7 @@ router.post("/meetings", async (c) => {
   const seriesId = starts.length > 1 ? crypto.randomUUID() : null;
 
   // The first meeting must be clear; later ones in a series that clash are skipped and counted.
-  const blocked = await conflictReply(c, db, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now);
+  const blocked = await conflictReply(c, db, actor, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now);
   if (blocked) return blocked;
   const meet = await fillMeetLink(c.env, meetingDraft.videoType, meetingDraft.videoUrl);
   meetingDraft.videoUrl = meet.videoUrl;
@@ -72,7 +85,7 @@ router.post("/meetings", async (c) => {
   if (joinLinkError) return c.json({ error: joinLinkError }, 400);
 
   const created = await createMeetings(c.env, db, { draft: meetingDraft, actor, organizer, people, starts, seriesId, createdIn: c.get("systemCode"), now });
-  if (created.status === "clash") return (await conflictReply(c, db, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
+  if (created.status === "clash") return (await conflictReply(c, db, actor, { id: null, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
   const createdMeetings = created.ids.length ? await withPeople(db, await rows<MeetingRow>(db, sql`SELECT ${MEETING_COLS} FROM meetings WHERE id IN ${created.ids}`)) : [];
   await auditMany(c, createdMeetings.map((createdMeeting) => ({ entity: "meeting", entityId: createdMeeting.id, action: "create", after: auditedMeeting(createdMeeting), note: seriesId ? `Series ${seriesId}` : null })), db);
   return c.json({ ok: true, ids: created.ids, created: created.ids.length, skipped: created.skipped, meetError: meet.meetError }, 201);
@@ -93,7 +106,7 @@ router.patch("/meetings/:id{[0-9]+}", async (c) => {
   const scope = body.scope === "following" && meeting.series_id ? "following" : "one";
   const people = [meeting.organizer, ...meetingDraft.attendees.filter((a) => a !== meeting.organizer)];
 
-  const blocked = await conflictReply(c, db, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now);
+  const blocked = await conflictReply(c, db, actor, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now);
   if (blocked) return blocked;
   const meet = await fillMeetLink(c.env, meetingDraft.videoType, meetingDraft.videoUrl);
   meetingDraft.videoUrl = meet.videoUrl;
@@ -103,7 +116,7 @@ router.patch("/meetings/:id{[0-9]+}", async (c) => {
   const targets = scope === "following" ? await loadSeriesFollowing(db, meeting) : [meeting];
 
   const updated = await updateMeeting(c.env, db, { meeting, targets, draft: meetingDraft, actor, scope, people, now });
-  if (updated.status === "clash") return (await conflictReply(c, db, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
+  if (updated.status === "clash") return (await conflictReply(c, db, actor, { id: meeting.id, start: meetingDraft.start, end: meetingDraft.end, roomId: meetingDraft.roomId, people }, now)) ?? c.json({ error: "conflict" }, 409);
   await audit(c, { entity: "meeting", entityId: meeting.id, action: "update", before: auditedMeeting(meeting), after: auditedMeeting(await getMeeting(db, meeting.id)), note: scope === "following" ? `This and following: ${updated.changed} changed` : null }, db);
   return c.json({ ok: true, changed: updated.changed, skipped: updated.skipped, meetError: meet.meetError });
 });
