@@ -5,6 +5,7 @@ import type { DevUser } from "../../../types";
 import { borrowDb, lendDb, markApprovedAction, markFileRead, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
 import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchReply, ticketSearchResults } from "../../../services/mcp/quick";
 import { buildDailyBrief, DAILY_BRIEF_PROMPT, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OLD_TICKET_DAYS, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, readRoomNames, summariseFreeRooms, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
+import { BILLING_SUMMARY_TOOL, runBillingSummary } from "../../../services/mcp/billing-summary";
 import { PERIODS, ROUND4_TOOLS, runRound4Tool, ticketPeriod, type Span } from "../../../services/mcp/period-tools";
 import { isBlank, readDirectQuery, readSystemFilter, readTicketFilters, readWholeNumber } from "../../../services/mcp/ticket-filters";
 import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
@@ -181,6 +182,7 @@ export const TOOLS = [
     annotations: RO,
   },
   ...ROUND4_TOOLS,
+  BILLING_SUMMARY_TOOL,
   ...GENERIC_ACTION_TOOLS,
   {
     name: "get_document",
@@ -746,7 +748,8 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     }
     default: {
       if (Object.hasOwn(WRAPPER_ENTRY, name)) return proposed(await runWrapper(actionDeps(c, store, id, token), name, args));
-      const round4Answer = await runRound4Tool(name, args, { read: (path, query) => readValue(c, token, path, query), origin: originOf(c), today: myToday(), nowMs: Date.now() });
+      const deps = { read: (path: string, query?: Record<string, unknown>) => readValue(c, token, path, query), origin: originOf(c), today: myToday(), nowMs: Date.now() };
+      const round4Answer = name === BILLING_SUMMARY_TOOL.name ? await runBillingSummary(args, deps) : await runRound4Tool(name, args, deps);
       if (!round4Answer) return refuseBuild(`Unknown tool: ${name}`);
       return round4Answer.ok ? ok(round4Answer.body, round4Answer.target) : { result: text(round4Answer.message, true), status: round4Answer.status, note: round4Answer.note, target: round4Answer.target };
     }

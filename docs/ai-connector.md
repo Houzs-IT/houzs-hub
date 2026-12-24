@@ -31,7 +31,7 @@ It also sends **morning brief emails** and **urgent alerts**, builds a **group m
 **Permissions.** The connector adds no permission rules of its own. Each part reads as the person; a part they can't read answers "You do not have access to X in the hub." The tool list is also filtered per person (`TOOL_NEEDS` in `mcp/visibility.ts` mirrors the routes' guards):
 
 - Ticket tools need **IT tickets** (`it`).
-- `health_summary` needs `health_view` or `health_edit`.
+- `health_summary` needs `health_view` or `health_edit`; `billing_summary` needs `billing_view` or `billing_edit`.
 - `data_gaps` needs any of `it`, billing view/edit, or accounts view/edit.
 - `daily_brief`, `meetings_today`, `free_rooms`, `whoami`, `list_modules`, `list_endpoints`, `erp_get` and the help tools are for everyone (their parts refuse on their own).
 
@@ -44,6 +44,7 @@ Ordered fastest first. "Reads" is the hub endpoint the tool calls as the person,
 | Tool | Reads | Answers |
 | --- | --- | --- |
 | `ticket_summary {period?, from?, to?, system?}` | `/dev/tickets/report` + `/dev/tickets/stats` + `/dev/tickets/flow` (this period and the previous one) | Open now by status / system / assignee, new vs resolved in the range by system and person beside the previous period, median time to resolve, oldest open, every high-priority open ticket |
+| `billing_summary {month?, system?}` | `/dev/billing` | One month by system and service: paid on the cards (RM), billed, and fixed plans, never added together, against the month before; card lines matched to nothing. Same rules as the System billing page |
 | `health_summary` | `/dev/health` | Systems down (since when) or slow (over 2000 ms, as on the System health page), 24 h uptime, systems whose own reports show problems |
 | `search {query}` / `fetch {id}` | `/dev/tickets?q=` / `/dev/tickets/:code` | The shape ChatGPT requires. `search` gives the 10 best matches and says how many there are in all. Every tool that takes a ticket code reads `hc-42` as `HC-0042`. `id` is the ticket code. `fetch` is also the ticket lookup: status, assignee, whole history |
 | `tickets_overdue {system?}` | `/dev/tickets/report?range=this` | Tickets past SLA by system / assignee / priority, most overdue first; every high-priority ticket nobody is assigned to |
@@ -92,7 +93,7 @@ The AI app shows these as suggested questions (`prompts/list`). A prompt only sh
 
 ### Structured output and links
 
-- The eleven summary tools (`ticket_summary`, `tickets_today`, `daily_brief`, `open_tickets`, `my_tickets`, `meetings_today`, `free_rooms`, `health_summary`, `tickets_overdue`, `ticket_digest`, `data_gaps`) also return `structuredContent` (the same JSON as the text) and declare an `outputSchema`.
+- The twelve summary tools (`ticket_summary`, `tickets_today`, `daily_brief`, `open_tickets`, `my_tickets`, `meetings_today`, `free_rooms`, `health_summary`, `billing_summary`, `tickets_overdue`, `ticket_digest`, `data_gaps`) also return `structuredContent` (the same JSON as the text) and declare an `outputSchema`.
 - Every summary answer has a `hubLink` to its portal page, and every row with a ticket `code` gets a `url` to `/tickets/:code`.
 
 ### Common questions and the tool that answers them
@@ -103,6 +104,7 @@ The AI app shows these as suggested questions (`prompts/list`). A prompt only sh
 | Which tickets are overdue or urgent? Which are mine? | `tickets_overdue`, `tickets_today`, `open_tickets {olderThanDays}`, `my_tickets` |
 | What meetings or room bookings are there today? | `meetings_today` |
 | Which meeting room is free? | `free_rooms` |
+| What did our systems cost last month? | `billing_summary {month: "last_month"}` |
 | What do I need to look at today? | `daily_brief` |
 | Export tickets to Excel | `export_excel {list: "tickets", ...}` |
 | What have recent IT tickets been about? | `ticket_digest {period: "week"}` |
