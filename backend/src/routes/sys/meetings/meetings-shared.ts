@@ -52,7 +52,7 @@ export async function loadActorKey(c: RouteContext, db: DB): Promise<string> {
   const key = personKey(system, externalId);
   await db.execute(sql`INSERT INTO meeting_people (system_code, external_id, person_key, name, email, company, department, active, synced_at)
     VALUES (${system}, ${externalId}, ${key}, ${name}, ${email}, ${readHeader(c, "X-Person-Company")}, ${readHeader(c, "X-Person-Department")}, true, now())
-    ON CONFLICT (system_code, external_id) DO UPDATE SET person_key = EXCLUDED.person_key, name = EXCLUDED.name, email = COALESCE(NULLIF(meeting_people.email, ''), EXCLUDED.email),
+    ON CONFLICT (system_code, external_id) DO UPDATE SET person_key = EXCLUDED.person_key, name = EXCLUDED.name,
       company = CASE WHEN EXCLUDED.company <> '' THEN EXCLUDED.company ELSE meeting_people.company END,
       department = CASE WHEN EXCLUDED.department <> '' THEN EXCLUDED.department ELSE meeting_people.department END,
       synced_at = now()`);
@@ -68,7 +68,7 @@ export async function directory(db: DB, actor: string): Promise<Person[]> {
   return rows<Person>(
     db,
     sql`SELECT DISTINCT ON (person_key) person_key AS key, name, CASE WHEN person_key = ${actor} THEN email END AS email, company, department
-        FROM meeting_people WHERE active ORDER BY person_key, synced_at DESC`,
+        FROM meeting_people WHERE active OR person_key = ${actor} ORDER BY person_key, synced_at DESC`,
   );
 }
 

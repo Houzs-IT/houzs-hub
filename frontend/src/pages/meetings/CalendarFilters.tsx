@@ -46,6 +46,7 @@ export function CalendarFilters({ rooms, roomFilter, onRoomFilterChange, colorBy
         <label className="flex min-h-10 cursor-pointer lg:min-h-[30px] items-center gap-2.5 text-body"><input type="checkbox" checked={onlyMine} onChange={(event) => onOnlyMineChange(event.target.checked)} />Only my meetings</label>
         {overlay.map((o) => <label key={o} className="flex min-h-10 cursor-pointer lg:min-h-[30px] items-center gap-2.5 text-body"><input type="checkbox" checked onChange={() => onOverlayChange(overlay.filter((x) => x !== o))} />{people.get(o)?.name ?? o}'s meetings</label>)}
         <PersonSearch people={personList} exclude={[me, ...overlay]} placeholder="Add a colleague's calendar" onPick={(k) => { onOverlayChange([...overlay, k]); onOnlyMineChange(true); }} />
+        {overlay.length > 0 && <p className="mt-1 text-meta text-ink-muted">Shows what they booked and what you are both in. To see when they are busy, use Find a time in a new meeting.</p>}
       </div>
       <button type="button" className={cn(BTN, "justify-center max-lg:h-11")} onClick={onMakeLink}><Link2 size={15} />Make a guest booking link</button>
     </>

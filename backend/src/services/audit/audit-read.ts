@@ -94,3 +94,11 @@ export function auditEntryOut(row: AuditLogRow) {
     ip: row.ip,
   };
 }
+
+// What the room calendar shows everyone. The rest of a meeting's history is for the people in it, a room manager included.
+const OPEN_MEETING_FIELDS = new Set(["id", "start", "end", "roomId", "organizer", "bookedBy", "status", "startedAt", "endedAt", "seriesId", "createdIn"]);
+export const HIDDEN_CHANGE = "(only for people in the meeting)";
+export const hideMeetingContent = <T extends { changes: { field: string; before: unknown; after: unknown }[] }>(entry: T): T => ({
+  ...entry,
+  changes: entry.changes.map((change) => (OPEN_MEETING_FIELDS.has(change.field) ? change : { field: change.field, before: HIDDEN_CHANGE, after: HIDDEN_CHANGE })),
+});

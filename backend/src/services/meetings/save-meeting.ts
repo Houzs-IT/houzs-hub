@@ -51,7 +51,7 @@ async function insertSeries(tx: Exec, input: CreateInput, rooms: RoomList): Prom
     );
     await insertAttendees(tx, row.id, draft.attendees, organizer);
     await history(tx, row.id, actor, organizer === actor ? "booked it" : `booked it for ${organizer}`);
-    busy.push({ id: row.id, title: draft.title, start: startMs, end: startMs + durationMs, room_id: draft.roomId, organizer, people });
+    busy.push({ id: row.id, title: draft.title, start: startMs, end: startMs + durationMs, room_id: draft.roomId, organizer, booked_by: actor, people });
     ids.push(row.id);
   }
   return { ids, skipped };
