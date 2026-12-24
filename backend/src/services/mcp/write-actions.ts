@@ -36,7 +36,7 @@ import {
   type WriteSwitches,
 } from "./write-catalog.ts";
 import { describeClash, findValueProblem } from "./write-values.ts";
-import { WALK_IN_REPORTER_ID } from "../walk-in-reporter.ts";
+import { canReporterSeeTicket } from "../walk-in-reporter.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
 // A high-risk proposal waits this long for the person's Approve in the hub, then lapses and never runs.
@@ -448,16 +448,16 @@ function seenFields(entry: CatalogEntry, record: UnknownRecord, body: UnknownRec
   return Object.fromEntries([...fields].filter((key) => readFieldAt(record, key) !== undefined).map((key) => [key, readFieldAt(record, key)]));
 }
 
-// Only the reporter's own app shows them a ticket, and a ticket logged in the hub belongs to no reporter there.
+// Only the reporter's own app shows them a ticket, and a ticket logged in the hub or imported belongs to no reporter there.
 function warnAboutReporter(entry: CatalogEntry, body: UnknownRecord, record: UnknownRecord | null): string[] {
   if (entry.id === "tickets_create") return ["The reporter cannot see this ticket or its replies in their own system. Tell them yourself."];
   const isPublicReply = entry.id === "tickets_comment_add" && body.visibility === "public";
   const movesStatus = ["tickets_comment_add", "tickets_update"].includes(entry.id) && body.status !== undefined && body.status !== record?.status;
   if (!isPublicReply && !movesStatus) return [];
   const what = [isPublicReply ? "this reply" : "", movesStatus ? "the new status" : ""].filter(Boolean).join(" or ");
-  if (record?.reporterExternalId !== WALK_IN_REPORTER_ID) return [`Public: the reporter sees ${what.replace(" or ", " and ")} in their system.`];
+  if (canReporterSeeTicket(record?.reporterExternalId)) return [`Public: the reporter sees ${what.replace(" or ", " and ")} in their system.`];
   const waiting = movesStatus && body.status === "waiting_reporter" ? " Waiting Reporter will wait for an answer they do not know about." : "";
-  return [`The reporter cannot see ${what} in their own system: this ticket was logged in the hub. Contact them directly.${waiting}`];
+  return [`The reporter cannot see ${what} in their own system: this ticket is not linked to their account there. Contact them directly.${waiting}`];
 }
 
 const RECORD_NAME_FIELDS = ["code", "title", "name", "nickname", "vendor", "username", "invoiceNo", "body"];

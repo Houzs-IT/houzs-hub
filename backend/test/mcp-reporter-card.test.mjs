@@ -50,6 +50,16 @@ describe("a card never promises a reply the reporter cannot see", () => {
     });
   }
 
+  test("a ticket imported from the old Sheet and not yet linked: said not to reach its reporter", async () => {
+    const ticket = await makeTicket(hub.sql);
+    await hub.sql`UPDATE tickets SET reporter_external_id = 'sheet:zztest reporter' WHERE id = ${ticket.id}`;
+    for (const [, tool, argsFor] of PUBLIC_MOVES) {
+      const card = await readCard(tool, argsFor(ticket.code));
+      assert.match(card.text, CANNOT_SEE);
+      assert.doesNotMatch(card.text, PROMISE);
+    }
+  });
+
   test("a new ticket: said not to be seen by its reporter", async () => {
     for (const [tool, args] of [["propose_ticket", { system: "ZZ", title: "ZZTEST", reporterName: "ZZTEST Reporter" }], ["propose_change", { action_id: "tickets_create", changes: { system_code: "ZZ", title: "ZZTEST", reporter_name: "ZZTEST Reporter" } }]]) {
       assert.match((await readCard(tool, args)).text, CANNOT_SEE);
