@@ -103,6 +103,11 @@ test("the organiser sees which colleague was emailed, not the address", async ()
   assert.doesNotMatch(sentTo.join(" "), /guestinside@/);
   assert.ok(sentTo.includes("ZZTEST guestinside"));
   assert.ok(sentTo.includes("outside@zztest.example"), "a guest's address is the one the organiser typed");
+  await sql`UPDATE meeting_people SET email = 'newaddress@zztest.example' WHERE person_key = 'HC:guestinside'`;
+  await sql`UPDATE meeting_mail SET last_error = 'refused guestinside@zztest.example' WHERE meeting_id = ${created.reply.ids[0]}`;
+  const later = await callAs("HC:boss", `/meetings/${created.reply.ids[0]}`);
+  assert.doesNotMatch(JSON.stringify(later.reply.meeting.emails), /guestinside@|newaddress@/, "nor an address the colleague had before, nor one in an error");
+  await sql`UPDATE meeting_people SET email = 'guestinside@zztest.example' WHERE person_key = 'HC:guestinside'`;
 });
 
 test("a room manager outside the meeting reads its history without what it is about", async () => {
@@ -124,6 +129,8 @@ test("a room manager outside the meeting reads its history without what it is ab
   assert.doesNotMatch(slotHistory.said, SECRET_WORDS);
   assert.match(slotHistory.said, /only for people in the meeting/);
   assert.match(slotHistory.said, /"roomId"/);
+  assert.match(slotHistory.said, /ZZTEST boss/);
+  assert.doesNotMatch(slotHistory.said, /boss@zztest|"ip":"/);
   assert.equal((await read(online.id, 8)).status, 404);
   assert.match((await read(online.id, 7)).said, /ZZTEST secret online/);
 });
