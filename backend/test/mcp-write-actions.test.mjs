@@ -557,3 +557,19 @@ test("P4: 60 s per person + permissions + arguments; dropped after a write", () 
   for (let i = 0; i < 5; i++) cache.set(`9|x|${i}`, i, 0);
   assert.ok(cache.get("9|x|4", 1) === 4);
 });
+
+test("a Meet link: a second yes still gives it, and a failure never says to check a meeting", async () => {
+  const url = "https://meet.google.com/zzz-test-zzz";
+  const confirmWith = async (reply) => {
+    const store = memStore();
+    const actionDeps = deps(store, fakeHub(), { write: async () => reply });
+    const proposal = await proposeChange(actionDeps, "meetings_meet_link", undefined, {});
+    assert.equal(proposal.ok, true, proposal.text);
+    return [await confirmAction(actionDeps, proposal.confirmationId), await confirmAction(actionDeps, proposal.confirmationId)];
+  };
+  for (const outcome of await confirmWith({ status: 200, body: { url } })) assert.ok(outcome.text.includes(url), outcome.text);
+  for (const outcome of await confirmWith({ status: 502, body: { error: "zztest" } })) {
+    assert.match(outcome.text, /Not done - Google Meet did not give a link/);
+    assert.doesNotMatch(outcome.text, /not known|Open the/);
+  }
+});

@@ -59,8 +59,9 @@ export async function startLiveHub() {
     return Response.json({ ok: true });
   };
 
+  const storedFiles = [];
   const liveRoom = { idFromName: () => "zztest", get: () => ({ fetch: async () => new Response("ok"), broadcast: async () => {} }) };
-  const env = { HYPERDRIVE: { connectionString: `${url}?idle_timeout=1` }, SESSION_SECRET, LIVE: liveRoom, FILES: { put: async () => null, get: async () => null, delete: async () => null } };
+  const env = { HYPERDRIVE: { connectionString: `${url}?idle_timeout=1` }, SESSION_SECRET, LIVE: liveRoom, FILES: { put: async (key) => void storedFiles.push(key), get: async () => null, delete: async () => null } };
   const cookies = {};
   const tokens = {};
   for (const [key, [id, name, perms]] of Object.entries(PEOPLE)) {
@@ -92,6 +93,7 @@ export async function startLiveHub() {
   const hub = {
     sql,
     outsideCalls,
+    storedFiles,
     async setSwitch(key, isOn) {
       await sql`INSERT INTO mcp_settings (key, enabled) VALUES (${key}, ${isOn ? 1 : 0}) ON CONFLICT (key) DO UPDATE SET enabled = EXCLUDED.enabled`;
     },
@@ -117,7 +119,7 @@ export async function startLiveHub() {
     cancel: (person, id) => hub.callTool(person, "cancel_action", { confirmationId: id }),
     // The person's own click or form in the hub's screens.
     byHand: (person, method, target, body) =>
-      request(target, { method, headers: { cookie: cookies[person], origin: ORIGIN, "sec-fetch-site": "same-origin", ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
+      request(target, { method, headers: { cookie: cookies[person], origin: ORIGIN, "sec-fetch-site": "same-origin", ...(body === undefined || body instanceof FormData ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }) }),
     // The reporter's own app, which calls with its system's key. makeTicket's tickets belong to the reporter "zztest".
     asReporter: (method, target, body) =>
       request(target, { method, headers: { authorization: `Bearer ${SYSTEM_KEY}`, "x-reporter-id": "zztest", "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),

@@ -625,6 +625,8 @@ export const redactedReply = (body: unknown): UnknownRecord => asRecord(redactDe
 const UNKNOWN_OUTCOME = "It is not known whether this was saved.";
 // Sent to the hub, then an error or no answer: some of it may be there. 501 means the hub never started.
 export const isUnknownOutcome = (status: number): boolean => status >= 500 && status !== 501;
+// A failed Meet link leaves nothing in the hub to open and check.
+const mayBeSaved = (entry: CatalogEntry, status: number): boolean => entry.id !== "meetings_meet_link" && isUnknownOutcome(status);
 const describeUnknown = (targetName: string): string => `${UNKNOWN_OUTCOME} Open the ${targetName} in the hub and check before trying again.`;
 
 function describeWrite(entry: CatalogEntry, entryParams: Readonly<Record<string, string>>, reply: Reply): { ok: boolean; text: string } {
@@ -632,12 +634,15 @@ function describeWrite(entry: CatalogEntry, entryParams: Readonly<Record<string,
   if (reply.status >= 200 && reply.status < 300) {
     const created = asRecord(reply.body);
     const createdName = asText(created.code ?? created.id ?? asRecord(created[entry.entity]).id);
-    return { ok: true, text: `Done: ${entry.id} on ${nameTarget(entry, entry.kind === "create" && createdName ? createdName : ids, null)}.` };
+    // The link is kept in the answer, so a second yes still gives it.
+    const link = entry.id === "meetings_meet_link" ? ` Link: ${asText(created.url)}` : "";
+    return { ok: true, text: `Done: ${entry.id} on ${nameTarget(entry, entry.kind === "create" && createdName ? createdName : ids, null)}.${link}` };
   }
   if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the hub refused: ${readErrorText(reply.body, reply.status)}` };
   if (reply.status === 404) return { ok: false, text: `Not done - ${nameTarget(entry, ids, null)} was not found.` };
   if (reply.status === 501) return { ok: false, text: "Not done - this is not set up in the hub yet." };
-  if (isUnknownOutcome(reply.status)) return { ok: false, text: describeUnknown(nameTarget(entry, ids, null)) };
+  if (mayBeSaved(entry, reply.status)) return { ok: false, text: describeUnknown(nameTarget(entry, ids, null)) };
+  if (reply.status >= 500) return { ok: false, text: "Not done - Google Meet did not give a link. Try again, or paste a link of your own." };
   const clash = describeClash(reply.body);
   if (clash) return { ok: false, text: `Not done - ${clash}` };
   return { ok: false, text: `Not done - the hub answered: ${readErrorText(reply.body, reply.status)}` };
@@ -650,7 +655,7 @@ async function describeEnd(deps: ActionDeps, confirmationId: string, target: str
   const end = await deps.store.readEnd(confirmationId, deps.tokenId, deps.userId, nowIso);
   if (!end) return answer("The IT Hub has no such confirmation from you in this AI app. Nothing was done.", 404);
   const action = `This action (${end.kind})`;
-  if (end.isCancelled) return answer(end.wasWaiting ? `${action} was rejected in the hub. Nothing was changed.` : `${action} was cancelled. Nothing was changed.`, 409);
+  if (end.isCancelled) return answer(end.wasWaiting ? `${action} was cancelled or rejected before it was approved. Nothing was changed.` : `${action} was cancelled. Nothing was changed.`, 409);
   if (end.isUsed) {
     if (end.resultStatus === null) return answer(`${action} was already started and its result is not in yet. Check the record in the hub before trying again.`, 409);
     if (end.resultStatus < 300) return answer(`${action} was already carried out and was not done again. The result was: ${end.resultText}`, 200, { alreadyDone: true });
@@ -763,7 +768,8 @@ async function carryOut(deps: ActionDeps, confirmationId: string, entry: Catalog
   if (entry.read && (entry.kind !== "create" || Object.keys(seenAtProposal).length > 0)) {
     const fresh = await readRecord(deps, entry, targetOf);
     if (!fresh.ok) {
-      return fail(`Not done - ${fresh.text}`, fresh.status);
+      // Nothing was sent yet, so a server error here must not be kept as "not known if it was saved".
+      return fail(`Not done - ${fresh.text}`, isUnknownOutcome(fresh.status) ? 424 : fresh.status);
     }
     const onFileNow = await childrenOnFile(deps, entry, params, fresh.record);
     const keptNow = keepChildren(entry.id, body, onFileNow);
@@ -786,7 +792,7 @@ async function carryOut(deps: ActionDeps, confirmationId: string, entry: Catalog
   }
   const written = describeWrite(entry, params, writeReply);
   if (!written.ok) {
-    if (isUnknownOutcome(writeReply.status)) {
+    if (mayBeSaved(entry, writeReply.status)) {
       console.error(`[mcp] ${entry.id} ended with ${writeReply.status}:`, readErrorText(writeReply.body, writeReply.status).slice(0, 500));
       await deps.audit({ entity: entry.entity, entityId: label, action: "ai_outcome_unknown", before: null, after: { actionId: entry.id, confirmationId, responseStatus: writeReply.status }, note: `AI connector sent ${entry.id}; it is not known whether it was saved` });
     }

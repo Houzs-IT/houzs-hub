@@ -182,6 +182,10 @@ export async function createTicket(env: Env, db: DB, input: NewTicketInput): Pro
   const reporterName = str(fields.reporter_name, 120);
   if (!title) throw new InputError("title is required");
   if (!reporterName) throw new InputError("reporter_name is required");
+  // Checked before any file is stored, so a refused ticket leaves none behind.
+  const type = oneOf(fields.type, TICKET_TYPES, "bug");
+  // Urgent was dropped; a system still on an older build may send it.
+  const priority = oneOf(fields.priority === "urgent" ? "high" : fields.priority, TICKET_PRIORITIES, "medium");
 
   const now = nowIso();
   const code = await nextTicketCode(db, systemCode);
@@ -192,9 +196,8 @@ export async function createTicket(env: Env, db: DB, input: NewTicketInput): Pro
       .values({
         code,
         systemCode,
-        type: oneOf(fields.type, TICKET_TYPES, "bug"),
-        // Urgent was dropped; a system still on an older build may send it.
-        priority: oneOf(fields.priority === "urgent" ? "high" : fields.priority, TICKET_PRIORITIES, "medium"),
+        type,
+        priority,
         status: "open",
         title,
         description: str(fields.description, 10000) ?? "",
