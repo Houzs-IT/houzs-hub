@@ -16,9 +16,12 @@ import {
   GROUP_SYSTEMS,
   monthLabel,
   monthlyDue,
+  movedRefusal,
   renderReportHtml,
   renderReportText,
+  OFF_NOTE,
   systemByKey,
+  systemsInReport,
   validReportMonth,
   type GroupReport,
   type GroupSystem,
@@ -39,7 +42,8 @@ type Conn = { system: string; userId: number; mcpUrl: string; clientId: string; 
 
 async function connections(db: McpDb): Promise<Conn[]> {
   const connectionRows = await db.prepare("SELECT * FROM group_report_connections").all<Row>();
-  return connectionRows.results.map((x) => ({
+  const usedKeys = new Set(systemsInReport().map((sys) => sys.key));
+  return connectionRows.results.filter((x) => usedKeys.has(readText(x, "system"))).map((x) => ({
     system: readText(x, "system"),
     userId: Number(x.user_id),
     mcpUrl: readText(x, "mcp_url"),
@@ -70,6 +74,8 @@ async function accessToken(env: Env, db: McpDb, connection: Conn, force = false)
 async function askSystem(env: Env, db: McpDb, sys: GroupSystem, conn: Conn, month: string): Promise<Record<string, Outcome>> {
   const out: Record<string, Outcome> = {};
   try {
+    const moved = movedRefusal(sys, conn.mcpUrl);
+    if (moved) throw new McpClientError(moved, "invalid_grant");
     let token = await accessToken(env, db, conn);
     for (const call of sys.calls) {
       try {
@@ -100,7 +106,7 @@ async function buildReport(env: Env, db: McpDb, month: string): Promise<GroupRep
   const conns = await connections(db);
   const outcomes: Record<string, Record<string, Outcome>> = {};
   await Promise.all(
-    GROUP_SYSTEMS.map(async (sys) => {
+    systemsInReport().map(async (sys) => {
       const conn = conns.find((x) => x.system === sys.key);
       if (conn) outcomes[sys.key] = await askSystem(env, db, sys, conn, month);
     }),
@@ -170,7 +176,7 @@ const NOT_CONFIGURED = "The group report is not configured: the GROUP_REPORT_KEY
 admin.get("/", async (c) => {
   const db = storeOf(c);
   const [conns, reports] = await Promise.all([
-    db.prepare("SELECT g.system, g.connected_at, g.last_used_at, g.last_error, u.name FROM group_report_connections g LEFT JOIN users u ON u.id = g.user_id").all<Row>(),
+    db.prepare("SELECT g.system, g.mcp_url, g.connected_at, g.last_used_at, g.last_error, u.name FROM group_report_connections g LEFT JOIN users u ON u.id = g.user_id").all<Row>(),
     db.prepare("SELECT r.id, r.month, r.kind, r.built_at, r.status_json, r.emailed_to, r.emailed_at, r.note, u.name FROM group_reports r LEFT JOIN users u ON u.id = r.built_by ORDER BY r.built_at DESC LIMIT 36").all<Row>(),
   ]);
   return c.json({
@@ -178,8 +184,8 @@ admin.get("/", async (c) => {
     mailReady: mailConfigured(c.env),
     schedule: "On the 1st of each month at 09:00 Malaysia time: last month's report, emailed to the admin who connected the systems.",
     systems: GROUP_SYSTEMS.map((sys) => {
-      const connectionRow = conns.results.find((x) => readText(x, "system") === sys.key);
-      return { key: sys.key, name: sys.name, mcpUrl: sys.mcpUrl, companies: sys.calls.map((x) => x.company), connected: !!connectionRow, connectedBy: readText(connectionRow, "name") || null, connectedAt: readText(connectionRow, "connected_at") || null, lastUsedAt: readText(connectionRow, "last_used_at") || null, lastError: readText(connectionRow, "last_error") || null };
+      const connectionRow = sys.isOff ? undefined : conns.results.find((x) => readText(x, "system") === sys.key);
+      return { offNote: sys.isOff ? OFF_NOTE : null, key: sys.key, name: sys.name, mcpUrl: sys.mcpUrl, companies: sys.calls.map((x) => x.company), connected: !!connectionRow, connectedBy: readText(connectionRow, "name") || null, connectedAt: readText(connectionRow, "connected_at") || null, lastUsedAt: readText(connectionRow, "last_used_at") || null, lastError: (connectionRow && movedRefusal(sys, readText(connectionRow, "mcp_url"))) || readText(connectionRow, "last_error") || null };
     }),
     reports: reports.results.map((reportRow) => {
       let systems: unknown = [];
@@ -196,6 +202,7 @@ admin.get("/", async (c) => {
 admin.post("/connect/:system", async (c) => {
   const sys = systemByKey(c.req.param("system"));
   if (!sys) return c.json({ error: "Unknown system." }, 404);
+  if (sys.isOff) return c.json({ error: `${sys.name} cannot be connected to the group report for now.` }, 409);
   const key = c.env.GROUP_REPORT_KEY;
   if (!keyConfigured(key)) return c.json({ error: NOT_CONFIGURED }, 503);
   try {
