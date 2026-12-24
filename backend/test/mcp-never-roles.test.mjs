@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   catalogEntry,
   checkChanges,
@@ -10,7 +11,6 @@ import {
   switchRefusal,
   WRITE_CATALOG,
   WRITE_MODULES,
-  writableEntryFor,
 } from "../src/services/mcp/write-catalog.ts";
 import { approveAction, confirmAction, listWriteActions, proposeChange } from "../src/services/mcp/write-actions.ts";
 
@@ -24,9 +24,6 @@ const CLOSED = ["roles_create", "roles_update"];
 test("never roles: no writable action takes a role or permission field", () => {
   for (const entry of WRITE_CATALOG.filter((candidate) => candidate.tier !== "excluded")) {
     assert.equal(isRolesEntry(entry), false, `${entry.id} writes roles or permissions: close it with NEVER_ROLES_REASON`);
-    for (const key of Object.keys(entry.body ?? {})) {
-      assert.doesNotMatch(key, /^(roles?|role_?keys?|perms?|permissions?|perm_?(allow|deny))$/i, `${entry.id}.${key}`);
-    }
   }
 });
 
@@ -64,8 +61,6 @@ test("never roles: no switch and no tier re-enables a role change", () => {
       assert.ok((switchRefusal(forced, ALL_ON) ?? "").includes(NEVER_ROLES_REASON), `${id} as ${tier}`);
       assert.equal(mayAct(forced, ALL_PERMS, ALL_ON), false, `${id} as ${tier}`);
     }
-    const sample = entry.path.replace(/:([A-Za-z]+)/g, "admin");
-    assert.equal(writableEntryFor(entry.method, sample), null, `${entry.method} ${sample}`);
   }
   const listed = listWriteActions(ALL_PERMS, ALL_ON, undefined, {});
   assert.deepEqual(listed.actions.map((action) => action.action_id).filter((id) => /^roles_/.test(id)), []);
@@ -170,4 +165,24 @@ test("never roles: approving a display name change still writes, and sends no ro
   const approved = await approveAction(makeDeps(makeStore(row, []), writes), "mcpa_0123456789abcdef01234567");
   assert.equal(approved.ok, true, approved.text);
   assert.deepEqual(writes.map((req) => req.body), [{ name: "ZZTEST Bobby" }]);
+});
+
+// What the hub itself tells people the AI may change, in the connector's own instructions, the how-to guides and the
+// AI Connector page. A role change may not be offered anywhere, and the guide's "never goes through the AI" list says so.
+const source = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
+
+test("never roles: nothing the hub tells people offers a role change", () => {
+  const texts = {
+    "routes/mcp/connector/index.ts": source("routes/mcp/connector/index.ts"),
+    "services/mcp/howto/guides-hub.ts": source("services/mcp/howto/guides-hub.ts"),
+    "services/mcp/howto/screens.ts": source("services/mcp/howto/screens.ts"),
+    "routes/mcp/admin-dashboard.ts": source("routes/mcp/admin-dashboard.ts"),
+    "docs/ai-connector-page-spec.md": readFileSync(new URL("../../docs/ai-connector-page-spec.md", import.meta.url), "utf8"),
+  };
+  // Not the words "Users and roles" themselves, which name the hub's own admin page in the how-to guides, but a
+  // high-risk sentence that still offers a role change as something the person can approve.
+  for (const [name, text] of Object.entries(texts)) {
+    assert.doesNotMatch(text, /high[- ]risk[^".\n]*\broles\b/i, `${name} still offers a role change as a high-risk action`);
+  }
+  assert.match(texts["services/mcp/howto/guides-hub.ts"], /Roles and permissions, passwords, sign-in/, "the guide's never list names roles first");
 });

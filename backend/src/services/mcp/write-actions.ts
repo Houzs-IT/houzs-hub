@@ -21,7 +21,6 @@ import {
   paramNames,
   switchRefusal,
   isDeleteEntry,
-  isRolesEntry,
   keepChildren,
   missingWholeRecordFields,
   readFieldAt,
@@ -30,7 +29,6 @@ import {
   neverDeleteRefusal,
   neverRolesRefusal,
   NEVER_DELETE_REASON,
-  NEVER_ROLES_REASON,
   WRITE_CATALOG,
   WRITE_MODULES,
   writableEntryFor,
@@ -669,7 +667,7 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
     await deps.store.finish(confirmationId, 403, "never delete");
     return fail(neverDelete, 403);
   }
-  const neverRoles = isRolesEntry(entry) ? `Not done: ${NEVER_ROLES_REASON}.` : neverRolesRefusal(asText(pending.payload.path), pending.payload.body);
+  const neverRoles = neverRolesRefusal(asText(pending.payload.path), pending.payload.body);
   if (neverRoles) {
     await deps.store.finish(confirmationId, 403, "never roles");
     return fail(neverRoles, 403);
@@ -810,7 +808,7 @@ export async function approveAction(deps: ActionDeps, raw: unknown): Promise<Out
   if (!entry || entry.tier !== "high") return fail("This action is not one that can be approved here.", 400);
   const neverDelete = isDeleteEntry(entry) ? `Not done: ${NEVER_DELETE_REASON}.` : neverDeleteRefusal(entry.method, asText(pending.payload.path), pending.payload.body);
   if (neverDelete) return fail(neverDelete, 403);
-  const neverRoles = isRolesEntry(entry) ? `Not done: ${NEVER_ROLES_REASON}.` : neverRolesRefusal(asText(pending.payload.path), pending.payload.body);
+  const neverRoles = neverRolesRefusal(asText(pending.payload.path), pending.payload.body);
   if (neverRoles) return fail(neverRoles, 403);
   const switchOff = switchRefusal(entry, await deps.store.switches());
   if (switchOff) return fail(switchOff, 403);

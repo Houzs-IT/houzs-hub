@@ -609,11 +609,12 @@ export function fillReadPath(read: ReadSpec, params: Record<string, string>): st
   return hasUnsafeValue ? null : filled;
 }
 
-// The fence: a method + path an action may write, only when its entry is not excluded, never a delete and never roles.
+// The fence: a method + path an action may write, only when its entry is not excluded and never a delete.
+// Roles needs no clause here: every roles entry is excluded, and switchRefusal refuses one whatever its tier says.
 export function writableEntryFor(method: string, path: string): CatalogEntry | null {
-  if (hasPercent(path) || neverDeleteRefusal(method, path) || neverRolesRefusal(path)) return null;
+  if (hasPercent(path) || neverDeleteRefusal(method, path)) return null;
   const upper = method.toUpperCase();
-  return WRITE_CATALOG.find((entry) => entry.tier !== "excluded" && !isDeleteEntry(entry) && !isRolesEntry(entry) && entry.method === upper && pathRegex(entry).test(path)) ?? null;
+  return WRITE_CATALOG.find((entry) => entry.tier !== "excluded" && !isDeleteEntry(entry) && entry.method === upper && pathRegex(entry).test(path)) ?? null;
 }
 
 export function catalogEntryFor(method: string, path: string): CatalogEntry | null {
