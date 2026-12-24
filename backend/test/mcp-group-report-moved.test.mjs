@@ -53,7 +53,8 @@ describe("group report after the HR system moved", () => {
     systemByKey("hris").isOff = false;
     const { default: groupReport } = await import("../src/routes/mcp/group-report.ts");
     databaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "zztest-group-report-"));
-    const port = 55000 + Math.floor(Math.random() * 4000);
+    // Below the ports Linux hands out for outgoing calls, or another test's connection could be sitting on it.
+    const port = 20_000 + Math.floor(Math.random() * 12_000);
     database = new EmbeddedPostgres({ databaseDir, port, user: "postgres", password: "postgres", persistent: false, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {} });
     await database.initialise();
     await database.start();
