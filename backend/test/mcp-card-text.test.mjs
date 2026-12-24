@@ -82,7 +82,7 @@ test("only a reply's own code ends its quotation, and each reply has a new one",
   assert.equal(copied.quotedDataEnd, `End of the quoted data ${codeOf(copied.quotedData)}`);
   assert.deepEqual([Object.keys(copied).at(0), Object.keys(copied).at(-1)], ["quotedData", "quotedDataEnd"]);
   const listText = '[{"title":"x"}]';
-  const list = markQuoted("erp_get", reply(listText)).content[0].text;
-  assert.equal(unquoted(list), listText);
-  assert.equal(unquoted(`${list}\nmore`), `${list}\nmore`, "text after the end is not taken for the hub's own wrapping");
+  const quotedList = markQuoted("erp_get", reply(listText)).content[0].text;
+  assert.equal(unquoted(quotedList), listText);
+  assert.equal(unquoted(`${quotedList}\nmore`), `${quotedList}\nmore`, "text after the end is not taken for the hub's own wrapping");
 });
