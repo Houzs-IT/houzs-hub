@@ -150,7 +150,8 @@ export function MeetingDetail(props: {
           {meeting.guest && row(<Users size={17} />, <><b>{meeting.guest.name}</b>{meeting.guest.company ? ` · ${meeting.guest.company}` : ""}<br /><span className="text-body text-ink-secondary">{meeting.guest.phone} · {meeting.guest.email}</span></>)}
         </div>
         <div className={cn("mt-3 grid min-h-0 flex-1 grid-cols-[22px_minmax(0,1fr)] content-start gap-x-3.5 gap-y-3 overflow-y-auto overscroll-contain pr-2 text-body", SHEET_ITEM_IN.body)}>
-          {row(<Users size={17} />, <>
+          {meeting.detailsHidden && row(<Users size={17} />, <span className="text-ink-secondary">You are not in this meeting, so its title, people, notes and files are not shown.</span>)}
+          {!meeting.detailsHidden && row(<Users size={17} />, <>
             <b className="font-medium">{peopleOf(meeting).length} {peopleOf(meeting).length === 1 ? "person" : "people"}</b>
             <div className="mt-1 space-y-1.5 text-body">
               {peopleOf(meeting).map((personKey) => <div key={personKey}>{personName(personKey, people)}{personRoleLabel(personKey === meeting.organizer, personKey === props.me) && <span className="ml-1 rounded-full bg-primary-soft px-1.5 py-0.5 text-label font-semibold text-primary-ink">{personRoleLabel(personKey === meeting.organizer, personKey === props.me)}</span>} <span className="text-ink-muted">· {[people.get(personKey)?.company, people.get(personKey)?.department].filter(Boolean).join(" · ")}</span></div>)}

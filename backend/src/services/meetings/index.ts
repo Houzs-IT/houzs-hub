@@ -239,9 +239,23 @@ export const meetingVisibleSql = (key: string): SQL =>
 export const inMeetingSql = (key: string): SQL =>
   sql`(m.organizer = ${key} OR m.booked_by = ${key} OR EXISTS (SELECT 1 FROM meeting_attendees a WHERE a.meeting_id = m.id AND a.person_key = ${key}))`;
 
-// A meeting as someone outside it sees it on the room calendar: the slot, not its notes.
-export function forViewer<T extends { notes: string | null }>(publicMeeting: T, inside: boolean): T {
-  return inside ? publicMeeting : { ...publicMeeting, notes: null };
+type MeetingDetails = { title: string; notes: string | null; attendees: string[]; video: { type: string; url: string }; guest: unknown; guestEmails: string[]; reminders: unknown; linkId: unknown };
+
+export const TAKEN_SLOT_TITLE = "Booked";
+
+// A meeting as someone outside it sees it on the room calendar: when the room is taken and who booked it, nothing else.
+export function forViewer<T extends MeetingDetails>(publicMeeting: T, inside: boolean): T & { detailsHidden?: true } {
+  return inside ? publicMeeting : { ...publicMeeting, detailsHidden: true, title: TAKEN_SLOT_TITLE, notes: null, attendees: [], video: { type: "none", url: "" }, guest: null, guestEmails: [], reminders: [], linkId: null };
+}
+
+// A clash says when someone is busy; what they are busy with is only for people in that meeting.
+export function hideClashTitles(conflict: Conflict, busy: readonly Busy[], actor: string): Conflict {
+  const titleFor = (clash: { id: number; title: string }) => (busy.find((slot) => slot.id === clash.id)?.people.includes(actor) ? clash.title : TAKEN_SLOT_TITLE);
+  return {
+    ...conflict,
+    room: conflict.room && { ...conflict.room, title: titleFor(conflict.room) },
+    people: conflict.people.map((person) => ({ ...person, meeting: { ...person.meeting, title: titleFor(person.meeting) } })),
+  };
 }
 
 export const hasConflict = (conflict: Conflict) => Boolean(conflict.room || conflict.people.length || conflict.rules.length);
