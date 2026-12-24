@@ -97,4 +97,6 @@ function renderRow(row: CardRow): string {
   return "now" in row ? `${row.label} (now): ${renderValue(row.now)}` : `${row.label}: ${renderValue(row.before)} → ${renderValue(row.after)}`;
 }
 
+// A typed name inside a plain answer in the chat, such as a refusal.
+export const quoteTyped = (typed: unknown): string => renderSentence(say`${String(typed ?? "")}`);
 export const renderCardText = (rows: readonly CardRow[]): string => rows.map(renderRow).join("\n");
