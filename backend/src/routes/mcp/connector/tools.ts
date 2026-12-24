@@ -6,7 +6,7 @@ import { borrowDb, forgetVerified, lendDb, markApprovedAction, markFileRead, MCP
 import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchReply, ticketSearchResults } from "../../../services/mcp/quick";
 import { buildDailyBrief, DAILY_BRIEF_PROMPT, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OLD_TICKET_DAYS, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, readRoomNames, summariseFreeRooms, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, myDayRange, type BriefPart } from "../../../services/mcp/daily-tools";
 import { BILLING_SUMMARY_TOOL, runBillingSummary } from "../../../services/mcp/billing-summary";
-import { PERIODS, ROUND4_TOOLS, runRound4Tool, ticketPeriod, type Span } from "../../../services/mcp/period-tools";
+import { ROUND4_TOOLS, runRound4Tool, ticketPeriod, type Span } from "../../../services/mcp/period-tools";
 import { isBlank, readDirectQuery, readSystemFilter, readTicketFilters, readWholeNumber } from "../../../services/mcp/ticket-filters";
 import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
 import { scrubExportRows, scrubReplyText, scrubToolResult } from "../../../services/mcp/link-scrub";
@@ -24,6 +24,7 @@ import { logCall, takeSlots } from "../../../services/mcp/store";
 import { filesNote, fillFromStorage, sizeFromHeaders, ticketFileReply, ticketFiles, type StoredCheck } from "../../../services/mcp/get-document";
 import { filePart, partArg, toBase64 } from "../../../services/mcp/file-parts";
 import { cleanTicketCode, describeNoTicket, isTicketCode } from "../../../services/mcp/ticket-code";
+import { declareSecondNames, refuseUnknownArguments } from "../../../services/mcp/tool-arguments";
 import { AUDIT_TRAIL_TOOL, auditTrailQuery } from "../../../services/mcp/audit-trail";
 import { RECORD_FILE_TOOLS, runRecordFileTool } from "../../../services/mcp/record-files";
 import { isRealDate } from "../../../services/mcp/coerce";
@@ -54,7 +55,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        period: { type: "string", enum: [...PERIODS], description: "today | week (Monday to today) | last_week | month | last_month | quarter | year | custom (with from / to). Overrides from / to unless custom." },
+        period: { type: "string", description: "A month as YYYY-MM, or today | week (Monday to today) | last_week | month | last_month | quarter | year | custom (with from / to). Give either period or from and to, not both." },
         from: { type: "string", description: "YYYY-MM-DD. Default: the 1st of this month. Up to 12 months back." },
         to: { type: "string", description: "YYYY-MM-DD. Default: today." },
         system: { type: "string", description: "One system, by code or name (e.g. HK or Hookka). Default: all systems." },
@@ -233,7 +234,7 @@ export const TOOLS = [
   ...HOWTO_TOOLS,
   SHOW_ME_TOOL,
   AUDIT_TRAIL_TOOL,
-];
+].map(declareSecondNames);
 
 // A write path the router will see exactly as written: passes the read check and is not reshaped by it.
 const isExactPath = (path: string): boolean => {
@@ -811,10 +812,13 @@ export async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, 
       outcome = { result: text(refused, true), status: refused === LIMITER_DOWN ? 503 : 429, note: refused === LIMITER_DOWN ? "limiter down" : "rate limited", target: "" };
     } else {
       // A tool hidden from tools/list answers "no access" by the same check; action tools give their own plain refusals (which switch, which permission).
-      const known = TOOLS.some((tool) => tool.name === name);
+      const known = TOOLS.find((tool) => tool.name === name);
+      const unknownArgument = known ? refuseUnknownArguments(known, args) : null;
       const isAction = Object.hasOwn(WRAPPER_ENTRY, name) || name === "propose_change" || name === "confirm_action" || name === "cancel_action";
       if (known && !isAction && !allowedFor(id.user, NO_SWITCHES)(name)) {
         outcome = { result: text(`You do not have access to this in the hub (${name} needs the "${needLabel(name)}" permission).`, true), status: 403, note: "no permission", target: name };
+      } else if (unknownArgument) {
+        outcome = { result: text(unknownArgument, true), status: 400, note: "unknown argument", target: name };
       } else {
         // Heavy summaries are reused for 60 s per person + permissions + arguments.
         const key = CACHEABLE_TOOLS.has(name) ? AnswerCache.key(id.user.id, id.user.perms, name, args) : "";
