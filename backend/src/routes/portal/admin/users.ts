@@ -1,11 +1,11 @@
 import { asc, eq } from "drizzle-orm";
 import { Hono } from "hono";
-import { schema } from "../../../db/client";
+import { schema, type DB } from "../../../db/client";
 import { EMAIL_RE, USERNAME_RE, hashPassword, randomPassword } from "../../../services/crypto";
 import { need } from "../../../middleware/dev-auth";
 import { NEXT_SESSION_VERSION, TEMPORARY_PASSWORD_DAYS, endAiConnections, temporaryPasswordExpiry } from "../../../services/account-sessions";
 import { forgetVerified } from "../../../services/mcp/inner";
-import { joinPerms } from "../../../services/perms";
+import { effective, joinPerms } from "../../../services/perms";
 import { sendMail } from "../../../services/mailer";
 import { escapeHtml } from "../../../services/mcp/html";
 import { hubOrigin } from "../../../services/hub-origin";
@@ -21,6 +21,7 @@ import {
   outranksCaller,
   parseRoles,
   rolesOf,
+  rolesTable,
   userOut,
   userRolesTable,
   usersTable,
@@ -35,13 +36,27 @@ const auditedUser = <T extends { permAllow: string; permDeny: string; lastSeenAt
   return kept;
 };
 
+// Nobody else could let this person back in if they forgot their own password.
+async function isOnlyPasswordResetter(db: DB, userId: number): Promise<boolean> {
+  const [accounts, roleRows] = await Promise.all([
+    db.select({ id: usersTable.id, active: usersTable.active, roles: rolesOf(usersTable.id), permAllow: usersTable.permAllow, permDeny: usersTable.permDeny }).from(usersTable),
+    db.select({ key: rolesTable.key, permissions: rolesTable.permissions }).from(rolesTable),
+  ]);
+  const rolePerms = Object.fromEntries(roleRows.map((role) => [role.key, role.permissions]));
+  const resetters = accounts.filter((account) => account.active && effective(account.roles.map((key) => rolePerms[key] ?? ""), account.permAllow, account.permDeny).includes("users"));
+  return resetters.length === 1 && resetters[0]?.id === userId;
+}
+
 // Inactive users too, unlike /users which feeds the assignee picker.
 // ponytail: whole table on purpose; users is bounded by IT staff headcount. Paginate if that stops being true.
 users.get("/users", need("users", "roles"), async (c) => {
   const db = c.get("db");
   const rows = await db.select({ ...USER_COLS, roles: rolesOf(usersTable.id) }).from(usersTable).orderBy(asc(usersTable.name));
   const held = await findGroupReportSystems(db);
-  return c.json({ users: rows.map((row) => ({ ...userOut(row), groupReportSystems: held.get(row.id) ?? [] })) });
+  return c.json({
+    users: rows.map((row) => ({ ...userOut(row), groupReportSystems: held.get(row.id) ?? [] })),
+    isOnlyPasswordResetter: await isOnlyPasswordResetter(db, c.get("user").id),
+  });
 });
 
 // The temporary password is returned once in this response and never stored in plain text.

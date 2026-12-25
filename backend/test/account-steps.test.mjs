@@ -69,3 +69,10 @@ test("the Users page is told which systems an admin connected to the group repor
   assert.deepEqual(users.find((user) => user.id === id).groupReportSystems, ["Houzs ERP"]);
   assert.deepEqual(users.find((user) => user.id === 901).groupReportSystems, []);
 });
+
+test("only the one person who can reset passwords is told they are the only one", async () => {
+  const isToldOnlyOne = async (person) => (await hub.byHand(person, "GET", "/api/v1/dev/admin/users")).body.isOnlyPasswordResetter;
+  assert.equal(await isToldOnlyOne("admin"), false);
+  await hub.sql`UPDATE users SET active = 0 WHERE id <> 901`;
+  assert.equal(await isToldOnlyOne("admin"), true);
+});

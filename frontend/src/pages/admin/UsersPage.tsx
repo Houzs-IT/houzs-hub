@@ -48,6 +48,7 @@ function Status({ u }: { u: UserRow }) {
 export default function UsersPage() {
   const { me, setMe } = useHub();
   const [users, setUsers] = useState<UserRow[] | null>(null);
+  const [isOnlyResetter, setIsOnlyResetter] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ email: "", username: "", name: "", roles: ["developer"] });
@@ -66,8 +67,11 @@ export default function UsersPage() {
   const signInDetails = issued?.password ? `Sign in at: ${signInUrl}\nSign in as: ${issued.who}\nTemporary password: ${issued.password}` : "";
 
   const load = useCallback(() => {
-    api<{ users: UserRow[] }>("/admin/users")
-      .then((usersResponse) => setUsers(usersResponse.users))
+    api<{ users: UserRow[]; isOnlyPasswordResetter: boolean }>("/admin/users")
+      .then((usersResponse) => {
+        setUsers(usersResponse.users);
+        setIsOnlyResetter(usersResponse.isOnlyPasswordResetter);
+      })
       .catch((error: Error) => setError(error.message));
     api<{ roles: RoleRow[]; permissions: PermDef[] }>("/admin/roles")
       .then((rolesResponse) => {
@@ -238,6 +242,12 @@ export default function UsersPage() {
       </div>
 
       {error && <div ref={errorBox} tabIndex={-1} role="alert" className="mt-4 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">{error}</div>}
+
+      {isOnlyResetter && (
+        <p className="mt-4 rounded bg-loz-orange px-3 py-2 text-sm text-loz-orange-ink">
+          You are the only one who can reset passwords. Give one more person Manage users, so you are not locked out if you forget yours.
+        </p>
+      )}
 
       <dialog
         ref={confirmDialog}
