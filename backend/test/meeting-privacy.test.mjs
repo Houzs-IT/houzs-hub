@@ -1,6 +1,7 @@
 // Meetings against a throwaway Postgres with every migration: someone outside a meeting sees only that the slot is taken,
 // addresses stay with their owner, and a call's headers never change where a person's mail goes. Synthetic zztest rows only.
 import "./support/load-app.mjs";
+import { findFreePort } from "./support/free-port.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -15,8 +16,7 @@ const { default: auditRoute } = await import("../src/routes/portal/dev/audit.ts"
 const { getDb } = await import("../src/db/client.ts");
 const MIGRATIONS = new URL("../src/db/migrations/", import.meta.url);
 const databaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "zztest-pg-"));
-// Below the ports Linux hands out for outgoing calls, or another test's connection could be sitting on it.
-const port = 20_000 + Math.floor(Math.random() * 12_000);
+const port = await findFreePort();
 const database = new EmbeddedPostgres({ databaseDir, port, user: "postgres", password: "postgres", persistent: false, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {} });
 await database.initialise();
 await database.start();
