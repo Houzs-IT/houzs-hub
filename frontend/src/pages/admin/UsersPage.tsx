@@ -9,6 +9,7 @@ import ConfirmNotes from "./users/ConfirmNotes";
 import Overrides from "./users/Overrides";
 import RolePicker from "./users/RolePicker";
 import RowMenu from "./users/RowMenu";
+import { useBroughtIntoView } from "./users/use-brought-into-view";
 import type { UserRow } from "./users/user-types";
 
 const CONFIRM = {
@@ -59,6 +60,8 @@ export default function UsersPage() {
   const [issued, setIssued] = useState<{ who: string; password?: string; emailedTo?: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const errorBox = useBroughtIntoView<HTMLDivElement>(error);
+  const issuedBox = useBroughtIntoView<HTMLDivElement>(issued);
   const signInUrl = `${location.origin}/login`;
   const signInDetails = issued?.password ? `Sign in at: ${signInUrl}\nSign in as: ${issued.who}\nTemporary password: ${issued.password}` : "";
 
@@ -226,7 +229,7 @@ export default function UsersPage() {
         )}
       </div>
 
-      {error && <div className="mt-4 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">{error}</div>}
+      {error && <div ref={errorBox} tabIndex={-1} role="alert" className="mt-4 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">{error}</div>}
 
       <dialog
         ref={confirmDialog}
@@ -258,7 +261,7 @@ export default function UsersPage() {
       </dialog>
 
       {issued && (
-        <div className="card mt-4 flex flex-wrap items-center gap-3 border-primary/40 bg-primary-soft p-4">
+        <div ref={issuedBox} tabIndex={-1} className="card mt-4 flex flex-wrap items-center gap-3 border-primary/40 bg-primary-soft p-4">
           <KeyRound className="h-5 w-5 text-primary" />
           <div className="min-w-[14rem] flex-1">
             <div className="text-body font-semibold text-primary-ink">{issued.password ? `Password for ${issued.who}` : `New password sent to ${issued.who}`}</div>
