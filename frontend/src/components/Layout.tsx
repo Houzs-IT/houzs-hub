@@ -16,6 +16,7 @@ import { HubContext, type HubContextValue, type Stats } from "./hub-context";
 import NewTicketDialog from "./NewTicketDialog";
 import NewTicketToasts from "./NewTicketToasts";
 import { NotificationBell } from "./Notifications";
+import { useHubNotices } from "./use-hub-notices";
 import SearchPalette from "./SearchPalette";
 import ProfileMenu from "./layout/ProfileMenu";
 import TeamActivity from "./layout/TeamActivity";
@@ -89,6 +90,7 @@ export default function Layout() {
   const [stats, setStats] = useState<Stats>({ active_by_system: {}, my_active: 0, unread_notifications: 0 });
   const [version, setVersion] = useState(0);
   const meetingsUnread = useMeetingsUnread();
+  const hubNotices = useHubNotices();
   const [error, setError] = useState<string | null>(null);
   // Set while the handed-out password is unchanged; the server refuses all but /me and /me/password.
   const [firstLogin, setFirstLogin] = useState<string | null>(null);
@@ -213,7 +215,7 @@ export default function Layout() {
     );
   }
   if (!base) return <div className="p-10 text-center text-ink-subtle">Loading...</div>;
-  const unread = stats.unread_notifications;
+  const unread = (hasNotifications ? stats.unread_notifications : 0) + hubNotices.unread;
   const activeSystems = base.systems.filter((system) => system.active === 1);
   const viewedSystemCode = new URLSearchParams(search).get("system");
   const defaultSystemCode = activeSystems.find((system) => system.code === viewedSystemCode)?.code ?? activeSystems[0]?.code;
@@ -378,33 +380,27 @@ export default function Layout() {
             </button>
             <div className="flex-1" />
             <TeamActivity teammates={online} canManage={can("users", "roles")} />
-            {hasNotifications && (
-              <div className="hidden lg:block">
-                <NotificationBell />
-              </div>
-            )}
+            <div className="hidden lg:block">
+              <NotificationBell />
+            </div>
             {/* Phones open the full page; the popover would not fit beside the menu. */}
-            {hasNotifications && (
-              <Link
-                to="/notifications"
-                className="relative grid h-10 w-10 place-items-center rounded-md text-ink-subtle lg:hidden"
-                aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
-              >
-                <Bell className="h-5 w-5" />
-                {unread > 0 && (
-                  <span className="absolute left-1/2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-loz-red-ink px-1 text-micro font-bold leading-none text-surface">
-                    {unread > 99 ? "99+" : unread}
-                  </span>
-                )}
-              </Link>
-            )}
+            <Link
+              to="/notifications"
+              className="relative grid h-10 w-10 place-items-center rounded-md text-ink-subtle lg:hidden"
+              aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
+            >
+              <Bell className="h-5 w-5" />
+              {unread > 0 && (
+                <span className="absolute left-1/2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-loz-red-ink px-1 text-micro font-bold leading-none text-surface">
+                  {unread > 99 ? "99+" : unread}
+                </span>
+              )}
+            </Link>
             <ProfileMenu me={base.me} onSignOut={leave} />
           </header>
           <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
             {!can("it") && IT_PATH.test(pathname) ? (
               <Navigate to={landing} replace />
-            ) : !hasNotifications && pathname.startsWith("/notifications") ? (
-              <Navigate to="/tickets" replace />
             ) : (
               <Outlet />
             )}

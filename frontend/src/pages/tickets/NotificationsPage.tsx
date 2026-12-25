@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type Notification, type NotificationsResponse } from "../../api/client";
 import { useHub } from "../../components/hub-context";
+import HubNoticeList from "../../components/HubNoticeList";
+import { markHubRead, useHubNotices } from "../../components/use-hub-notices";
 import { MarkReadButton, NotificationIcon, describeNotification, kindStyle, markRead } from "../../components/Notifications";
 import { fmtAgo, fmtDateTime } from "../../lib/format";
 import { useFilters } from "../../lib/use-filters";
@@ -24,7 +26,10 @@ function dayLabel(iso: string) {
 }
 
 export default function NotificationsPage() {
-  const { version, refresh } = useHub();
+  const { me, version, refresh } = useHub();
+  // Ticket activity only for those who get ticket notifications; hub notices are for everyone.
+  const hasTickets = !!me.perms?.includes("it") && me.perms.includes("notifications");
+  const hub = useHubNotices();
   const filters = useFilters();
   const tab = filters.get("filter") ?? "all";
   const isUnreadOnly = filters.get("unread") === "1";
@@ -33,6 +38,7 @@ export default function NotificationsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
+    if (!hasTickets) return;
     const query = new URLSearchParams({ page: String(page) });
     if (tab !== "all") query.set("filter", tab);
     if (isUnreadOnly) query.set("unread", "1");
@@ -42,8 +48,13 @@ export default function NotificationsPage() {
         setError(null);
       })
       .catch((error: Error) => setError(error.message));
-  }, [page, tab, isUnreadOnly]);
+  }, [hasTickets, page, tab, isUnreadOnly]);
   useEffect(load, [load, version]);
+
+  function markAll() {
+    if (hasTickets) markAndRefresh();
+    markHubRead().catch((error: Error) => setError(error.message));
+  }
 
   function markAndRefresh(id?: number) {
     markRead(id)
@@ -66,32 +77,43 @@ export default function NotificationsPage() {
           <h1 className="text-display font-extrabold tracking-tight text-ink">
             Notifications {notificationsPage && <span className="text-title font-semibold text-ink-subtle">({notificationsPage.total_capped ? "1000+" : notificationsPage.total})</span>}
           </h1>
-          <button className="btn-default" onClick={() => markAndRefresh()}>
+          <button className="btn-default" onClick={markAll}>
             Mark all as read
           </button>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {TABS.map((item) => (
+        {hub.notices.length > 0 && (
+          <section className="mt-4">
+            <div className="section-title mb-2">From the hub</div>
+            <div className="card">
+              <HubNoticeList notices={hub.notices} />
+            </div>
+          </section>
+        )}
+
+        {hasTickets && (
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {TABS.map((item) => (
+              <button
+                key={item.key}
+                onClick={() => filters.set({ filter: item.key === "all" ? null : item.key })}
+                aria-pressed={tab === item.key}
+                className={`tap h-9 rounded-md px-3 text-body font-semibold ${tab === item.key ? "bg-primary text-primary-on" : "text-ink-subtle hover:bg-hover"}`}
+              >
+                {item.label}
+              </button>
+            ))}
             <button
-              key={item.key}
-              onClick={() => filters.set({ filter: item.key === "all" ? null : item.key })}
-              aria-pressed={tab === item.key}
-              className={`tap h-9 rounded-md px-3 text-body font-semibold ${tab === item.key ? "bg-primary text-primary-on" : "text-ink-subtle hover:bg-hover"}`}
+              onClick={() => filters.set({ unread: isUnreadOnly ? null : "1" })}
+              aria-pressed={isUnreadOnly}
+              className={`tap ml-auto h-9 rounded-full border px-3 text-body font-semibold ${
+                isUnreadOnly ? "border-primary bg-primary-soft text-primary" : "border-line text-ink-subtle hover:bg-hover"
+              }`}
             >
-              {item.label}
+              Unread only
             </button>
-          ))}
-          <button
-            onClick={() => filters.set({ unread: isUnreadOnly ? null : "1" })}
-            aria-pressed={isUnreadOnly}
-            className={`tap ml-auto h-9 rounded-full border px-3 text-body font-semibold ${
-              isUnreadOnly ? "border-primary bg-primary-soft text-primary" : "border-line text-ink-subtle hover:bg-hover"
-            }`}
-          >
-            Unread only
-          </button>
-        </div>
+          </div>
+        )}
 
         {error && (
           <div role="alert" className="mt-4 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">
@@ -142,7 +164,9 @@ export default function NotificationsPage() {
         {notificationsPage && notificationsPage.notifications.length === 0 && (
           <div className="py-16 text-center text-sm text-ink-subtle">{isUnreadOnly ? "No unread notifications" : "No notifications yet"}</div>
         )}
-        {!notificationsPage && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
+        {hasTickets && !notificationsPage && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
+
+        {!hasTickets && hub.notices.length === 0 && <div className="py-16 text-center text-sm text-ink-subtle">No notifications yet</div>}
 
         {pages > 1 && (
           <div className="flex items-center justify-end gap-1 py-4 text-sm text-ink-subtle">

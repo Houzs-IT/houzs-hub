@@ -21,6 +21,9 @@ import dashboardRoute, { INTERNAL_CLIENT_SQL_LIST } from "./admin-dashboard";
 import switchHistoryRoute from "./admin-switch-history";
 import approvalsRoute from "./approvals";
 import { connectorUrl, iso, readText, type HonoEnv } from "./admin-shared";
+import { addHubNotice } from "../../services/hub-notices";
+import { findUsersWith } from "../../services/users-with-perm";
+import { MCP_ADMIN_PERMISSION } from "../../services/mcp/store";
 
 const app = new Hono<HonoEnv>();
 // The connector's own token never manages the connector.
@@ -67,6 +70,8 @@ app.post("/me/request", async (c) => {
     .prepare("INSERT INTO mcp_access_requests (id, user_id, reason, status, created_at) VALUES (?, ?, ?, 'pending', ?)")
     .bind(id, user.id, typeof body.reason === "string" ? body.reason.slice(0, 300) : null, new Date().toISOString())
     .run();
+  const approvers = (await findUsersWith(c.get("db"), MCP_ADMIN_PERMISSION)).filter((approverId) => approverId !== user.id);
+  await addHubNotice(db, approvers, `${user.name} asked for AI Connector access. Approve or reject it on the AI Connector page.`, "/ai-connector");
   return c.json({ ok: true, id });
 });
 

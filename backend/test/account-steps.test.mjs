@@ -76,3 +76,22 @@ test("only the one person who can reset passwords is told they are the only one"
   await hub.sql`UPDATE users SET active = 0 WHERE id <> 901`;
   assert.equal(await isToldOnlyOne("admin"), true);
 });
+
+test("an AI access request reaches those who may approve it, and the answer reaches the person", async () => {
+  const id = await makePerson("zzasker");
+  const askerSession = await sign({ sub: id, exp: Math.floor(Date.now() / 1000) + 3600 }, hub.env.SESSION_SECRET, "HS256");
+  const asAsker = (path, init = {}) => hub.request(path, { ...init, headers: { cookie: `hub_session=${askerSession}`, origin: "https://support.example", "sec-fetch-site": "same-origin", "content-type": "application/json" } });
+  await hub.sql`UPDATE users SET active = 1 WHERE id = 901`;
+  const asked = await asAsker("/api/v1/ai-connector/me/request", { method: "POST", body: "{}" });
+  assert.equal(asked.status, 200);
+  const approverNotices = (await hub.byHand("admin", "GET", "/api/v1/dev/notices")).body.notices;
+  assert.match(approverNotices[0].text, /ZZTEST zzasker asked for AI Connector access/);
+  assert.equal((await asAsker("/api/v1/dev/notices")).body.unread, 0);
+  assert.equal((await hub.byHand("admin", "POST", `/api/v1/ai-connector/admin/requests/${asked.body.id}/reject`, {})).status, 200);
+  const told = (await asAsker("/api/v1/dev/notices")).body;
+  assert.deepEqual([told.unread, told.notices[0].link], [1, "/ai-connector"]);
+  assert.match(told.notices[0].text, /not approved/);
+  assert.equal((await asAsker("/api/v1/meetings/unread")).body.unread, 0);
+  await asAsker("/api/v1/dev/notices/read", { method: "POST", body: "{}" });
+  assert.equal((await asAsker("/api/v1/dev/notices")).body.unread, 0);
+});

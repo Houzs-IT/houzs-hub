@@ -6,6 +6,8 @@ import { fmtAgo } from "../lib/format";
 import { STATUS_LABEL } from "../lib/labels";
 import { useOutside } from "./FilterButton";
 import { useHub } from "./hub-context";
+import HubNoticeList from "./HubNoticeList";
+import { markHubRead, useHubNotices } from "./use-hub-notices";
 
 // Neutral and petrol only: the lozenge colours belong to ticket status (DESIGN.md).
 const KIND_STYLE = {
@@ -50,13 +52,17 @@ export function MarkReadButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+// Ticket activity for those who get ticket notifications, hub notices for everyone.
 export function NotificationBell() {
-  const { stats, version, refresh } = useHub();
+  const { me, stats, version, refresh } = useHub();
+  const hasTickets = !!me.perms?.includes("it") && me.perms.includes("notifications");
+  const hub = useHubNotices();
   const [isOpen, setIsOpen] = useState(false);
   const [latest, setLatest] = useState<NotificationsResponse | null>(null);
   const close = useCallback(() => setIsOpen(false), []);
   const ref = useOutside<HTMLDivElement>(isOpen, close);
-  const unread = stats.unread_notifications;
+  const unread = (hasTickets ? stats.unread_notifications : 0) + hub.unread;
+  const hubShown = (hasTickets ? hub.notices.filter((notice) => !notice.isRead) : hub.notices).slice(0, 5);
 
   function markAndRefresh(id?: number) {
     markRead(id)
@@ -69,9 +75,14 @@ export function NotificationBell() {
     if (!notification.is_read) markAndRefresh(notification.id);
   }
 
+  function markAll() {
+    if (hasTickets) markAndRefresh();
+    markHubRead().catch(() => {});
+  }
+
   useEffect(() => {
-    if (isOpen) api<NotificationsResponse>("/notifications?page_size=5").then(setLatest).catch(() => {});
-  }, [isOpen, version]);
+    if (isOpen && hasTickets) api<NotificationsResponse>("/notifications?page_size=5").then(setLatest).catch(() => {});
+  }, [isOpen, hasTickets, version]);
 
   return (
     <div ref={ref} className="relative">
@@ -94,12 +105,13 @@ export function NotificationBell() {
           <div className="flex min-h-10 items-center justify-between border-b border-line px-4 py-1">
             <span className="text-body font-bold">Notifications</span>
             {unread > 0 && (
-              <button type="button" onClick={() => markAndRefresh()} className="btn-subtle px-2 text-xs font-semibold text-primary">
+              <button type="button" onClick={markAll} className="btn-subtle px-2 text-xs font-semibold text-primary">
                 Mark all as read
               </button>
             )}
           </div>
           <div className="max-h-[60vh] overflow-y-auto overscroll-contain">
+            <HubNoticeList notices={hubShown} onOpen={close} />
             {latest?.notifications.map((notification) => (
               <div key={notification.id} className="flex items-center pr-2 hover:bg-hover">
                 <Link
@@ -121,11 +133,11 @@ export function NotificationBell() {
                 {!notification.is_read && <MarkReadButton onClick={() => markAndRefresh(notification.id)} />}
               </div>
             ))}
-            {latest && latest.notifications.length === 0 && <div className="px-4 py-8 text-center text-sm text-ink-subtle">Nothing yet</div>}
-            {!latest && <div className="px-4 py-8 text-center text-sm text-ink-subtle">Loading...</div>}
+            {hubShown.length === 0 && (hasTickets ? latest?.notifications.length === 0 : true) && <div className="px-4 py-8 text-center text-sm text-ink-subtle">Nothing yet</div>}
+            {hasTickets && !latest && <div className="px-4 py-8 text-center text-sm text-ink-subtle">Loading...</div>}
           </div>
           <Link to="/notifications" onClick={close} className="block border-t border-line px-4 py-2.5 text-center text-body font-semibold text-primary hover:bg-hover">
-            View all activity history
+            View all notifications
           </Link>
         </div>
       )}

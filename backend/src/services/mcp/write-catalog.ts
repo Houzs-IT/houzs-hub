@@ -391,6 +391,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("ai_connector_remove", "DELETE", "/api/v1/ai-connector/admin/access/:userId", "ai_connector", "Take AI connector access away.", CONNECTOR_ITSELF),
   excluded("ai_connector_revoke", "POST", "/api/v1/ai-connector/admin/revoke", "ai_connector", "Disconnect someone's AI app.", CONNECTOR_ITSELF),
   excluded("ai_connector_leak_check", "POST", "/api/v1/ai-connector/admin/leak-check", "ai_connector", "Run the leak check for a person.", CONNECTOR_ITSELF),
+  excluded("hub_notices_read", "POST", "/api/v1/dev/notices/read", "ai_connector", "Mark my hub notices as read.", "Reading is the person's own act in the hub."),
   excluded("ai_brief_tick", "POST", "/api/v1/ai-brief/tick", "ai_connector", "Send due morning briefs.", CRON),
   excluded("ai_brief_unsubscribe", "POST", "/api/v1/ai-brief/unsubscribe", "ai_connector", "Unsubscribe from the brief by email link.", "Email link with its own signed token."),
   excluded("ai_brief_settings", "PUT", "/api/v1/ai-brief/me", "ai_connector", "My morning brief settings.", CONNECTOR_ITSELF),
