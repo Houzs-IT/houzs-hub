@@ -26,7 +26,7 @@ describe("meeting tools take names", () => {
   test("a booking by names is the booking those ids would make", async () => {
     const card = await book({ room: "big room", attendees: ["Ben Lim", "dan", "me"] });
     assert.equal(card.ok, true, card.text);
-    assert.match(card.value.summary, /Room: \(none\) → ZZTEST Big Room/);
+    assert.match(card.value.summary, /Room: ZZTEST Big Room/);
     assert.match(card.value.summary, /ZZTEST Ben Lim/);
     assert.equal((await hub.confirm("admin", card.value.confirmationId)).ok, true);
     const [meeting] = await hub.sql`SELECT id, room_id FROM meetings WHERE title = 'ZZTEST by name'`;
@@ -55,7 +55,7 @@ describe("meeting tools take names", () => {
     assert.match(card.value.summary, /ZZTEST Ben Ong/);
     for (const extra of [{ room: `id ${roomIds["ZZTEST Small Room"]}` }, { room: "small room", roomId: null }, { room: "small room", roomId: "" }]) {
       const again = await book(extra);
-      assert.match(again.value?.summary ?? again.text, /→ ZZTEST Small Room/, JSON.stringify(extra));
+      assert.match(again.value?.summary ?? again.text, /Room: ZZTEST Small Room/, JSON.stringify(extra));
     }
   });
 
@@ -64,7 +64,7 @@ describe("meeting tools take names", () => {
     const [{ id }] = await hub.sql`INSERT INTO meeting_rooms (name, seats, open_days, open_from, open_to, active) VALUES (${number}, 6, ${[0, 1, 2, 3, 4, 5, 6]}, 8, 20, true) RETURNING id`;
     await hub.sql`INSERT INTO meeting_people (system_code, external_id, person_key, name, active) VALUES ('HC', 'zz1', 'HC:zz1', 'Dan', true)`;
     const card = await book({ room: number });
-    assert.match(card.value?.summary ?? card.text, new RegExp(`Room: \\(none\\) → ${number}\\b`));
+    assert.match(card.value?.summary ?? card.text, new RegExp(`Room: ${number}\\b`));
     assert.match((await book({ room: "big room", attendees: ["Dan"] })).text, /"Dan" fits 2 people/);
     await hub.sql`DELETE FROM meeting_rooms WHERE id = ${id}`;
     await hub.sql`DELETE FROM meeting_people WHERE person_key = 'HC:zz1'`;

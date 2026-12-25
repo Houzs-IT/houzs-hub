@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { viewableType } from "./viewable-type";
+import { NO_ANSWER_TO_READ, NO_ANSWER_TO_WRITE, sayError } from "../../lib/error-words";
 
 export const cn = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 
@@ -30,15 +31,10 @@ const url = (path: string) => path.replace(/^\/api\/meetings/, "/api/v1/meetings
 
 function messageOf(status: number, raw: string): string {
   try {
-    const parsedBody = JSON.parse(raw) as { error?: unknown };
-    if (parsedBody.error === "conflict") return "That time is taken.";
-    if (typeof parsedBody.error === "string" && parsedBody.error) return parsedBody.error;
+    return sayError(status, (JSON.parse(raw) as { error?: unknown }).error);
   } catch {
-    /* not JSON: the plain sentence for the status */
+    return sayError(status, ""); // not JSON: the plain sentence for the status
   }
-  if (status === 401) return "You are signed out. Sign in again.";
-  if (status === 403) return "You do not have permission for this.";
-  return "Something went wrong. Please try again.";
 }
 
 async function call<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
@@ -51,7 +47,7 @@ async function call<T>(method: string, path: string, body?: unknown, form?: Form
       body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
     });
   } catch {
-    throw new MeetingsApiError(method === "GET" ? "Could not reach the server. Check your internet connection and try again." : "No answer came back from the server, so this may still have been saved. Refresh and check before trying again.", 0, "");
+    throw new MeetingsApiError(method === "GET" ? NO_ANSWER_TO_READ : NO_ANSWER_TO_WRITE, 0, "");
   }
   const raw = await response.text();
   if (!response.ok) throw new MeetingsApiError(messageOf(response.status, raw), response.status, raw);

@@ -36,7 +36,7 @@ test("switch off: propose_change refuses with the switch an admin must turn on",
   const offHigh = await proposeChange(deps(memStore(switchesOn()), hub), "meetings_cancel", "40", {});
   assert.match(offHigh.text, /turn on "High-risk actions"/);
   const excluded = await proposeChange(deps(memStore(switchesOn({ high: true })), hub), "account_password", undefined, {});
-  assert.match(excluded.text, /never available through the AI connector/);
+  assert.match(excluded.text, /cannot be done through the AI app/);
   assert.equal(hub.writes.length, 0);
 });
 
@@ -49,7 +49,7 @@ test("normal: propose writes nothing and answers before → after with a confirm
   assert.equal(proposal.tier, "normal");
   assert.deepEqual(proposal.before, { status: "open", assignee_id: null });
   assert.deepEqual(proposal.after, { status: "in_progress", assignee_id: 7 });
-  assert.match(proposal.summary, /status: open → in_progress/);
+  assert.match(proposal.summary, /Status: Open → On Going/);
   assert.match(proposal.summary, /Assignee: nobody → /);
   assert.equal(hub.writes.length, 0, "nothing written");
   assert.equal(store.rows.size, 1, "only the proposal row");
@@ -58,14 +58,14 @@ test("normal: propose writes nothing and answers before → after with a confirm
 
   const create = await proposeChange(deps(store, hub), "tickets_create", undefined, { system_code: "ZZ", title: "ZZTEST VPN down", reporter_name: "ZZTEST Reporter" });
   assert.equal(create.before, null);
-  assert.match(create.summary, /title: \(none\) → ZZTEST VPN down/);
+  assert.match(create.summary, /Title: ZZTEST VPN down/);
   const unchanged = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { status: "open" });
   assert.match(unchanged.text, /Nothing to change/);
   const badField = await proposeChange(deps(store, hub), "tickets_update", "ZZ-0042", { reporter_external_id: "x" });
-  assert.match(badField.text, /Not a field/);
+  assert.match(badField.text, /cannot change Reporter external id/);
   const noTarget = await proposeChange(deps(store, hub), "tickets_update", undefined, { status: "closed" });
-  assert.match(noTarget.text, /needs a target: code/);
-  assert.match((await proposeChange(deps(store, hub), "nope", "x", {})).text, /Unknown action/);
+  assert.match(noTarget.text, /Say which ticket you mean/);
+  assert.match((await proposeChange(deps(store, hub), "nope", "x", {})).text, /cannot make that change through the AI app/);
 });
 
 test("normal: confirm runs ONE call through the hub's route; the same id again gets the first result", async () => {
@@ -91,7 +91,7 @@ test("normal: refused when the record changed since the summary (stale before)",
   hub.tickets.get("ZZ-0042").assigneeId = 9;
   const confirmation = await confirmAction(deps(store, hub), proposal.confirmationId);
   assert.equal(confirmation.status, 409);
-  assert.match(confirmation.text, /changed by someone since the summary.*assigneeId/);
+  assert.match(confirmation.text, /changed by someone after you saw the summary.*Assignee/);
   assert.equal(hub.writes.length, 0);
 });
 
@@ -109,7 +109,7 @@ test("normal: a person without the permission is refused, and the route's own ch
   const noIt = fakeHub([]);
   const refused = await proposeChange(deps(memStore(), noIt), "tickets_update", "ZZ-0042", { status: "closed" });
   assert.equal(refused.status, 403);
-  assert.match(refused.text, /needs the it permission/);
+  assert.match(refused.text, /Ask your IT Hub admin for the "IT tickets" permission/);
 
   // The catalog lets any signed-in person start a meeting, but the route allows only its organiser.
   const store = memStore();
@@ -128,7 +128,7 @@ test("normal: a person without the permission is refused, and the route's own ch
   later.perms = [];
   const outcome = await confirmAction(deps(store, later, { perms: ["it"] }), q.confirmationId);
   assert.equal(outcome.status, 403);
-  assert.equal(outcome.text, "Not done - the hub refused: You do not have permission for this");
+  assert.equal(outcome.text, "Not done - the IT Hub did not allow it. You do not have permission for this");
 });
 
 // Round 2, item A: a high-risk action is never completed from the chat.
@@ -142,7 +142,7 @@ test("high: confirm_action writes nothing, returns no code or phrase, and leaves
   assert.ok(!("secondConfirmation" in proposal));
   const reply = await confirmAction(d, proposal.confirmationId);
   assert.equal(reply.status, 202);
-  assert.match(reply.text, /never carried out from the chat/);
+  assert.match(reply.text, /never done from the chat/);
   assert.match(reply.text, /click Approve within 24 hours/);
   const said = JSON.stringify(reply);
   assert.doesNotMatch(said, /phrase|second_confirmation|CANCEL MEETING/i, "nothing the model could send back to approve it");
@@ -323,7 +323,7 @@ test("review: wrapper ids and codes are checked whole, never cut to fit", async 
   for (const tool of ["propose_meeting_change", "propose_meeting_cancel"]) {
     const longId = await runWrapper(d, tool, { id: "1234567890123" });
     assert.equal(longId.ok, false, `${tool}: a 13-digit id is not read as its first 12 digits`);
-    assert.match(longId.text, /meeting id/);
+    assert.match(longId.text, /which meeting/);
   }
   assert.equal((await runWrapper(d, "propose_meeting_start_end", { id: "4000000000001", act: "start" })).ok, false);
   assert.equal((await runWrapper(d, "propose_meeting_start_end", { id: "40", act: "start_and_more" })).ok, false);
@@ -362,9 +362,9 @@ test("summaries show every value whole; a value too long or binary is refused, n
   assert.doesNotMatch(proposal.summary, /…/);
   const tooLong = await proposeChange(deps(store, hub), "tickets_comment_add", "ZZ-0042", { body: "y".repeat(MAX_SHOWN_VALUE + 1), visibility: "internal" });
   assert.equal(tooLong.ok, false);
-  assert.match(tooLong.text, /more than the 4000 that can be shown whole/);
+  assert.match(tooLong.text, /too long to show here in full \(4001 characters/);
   const binary = await proposeChange(deps(store, hub), "tickets_comment_add", "ZZ-0042", { body: "ZZ\u0000\u0001", visibility: "internal" });
-  assert.match(binary.text, /binary/);
+  assert.match(binary.text, /cannot be shown for you to check/);
   assert.doesNotMatch(src("../src/services/mcp/write-actions.ts"), /clip\((?:display|asText\(record)/, "no clipping of shown values");
 });
 
@@ -414,13 +414,13 @@ test("wrappers: thin calls into propose_change with the screen's fields", async 
   const d = deps(store, hub);
   const ticket = await runWrapper(d, "propose_ticket", { system: "zz", title: "ZZTEST VPN down", description: "since 9", priority: "high" });
   assert.equal(ticket.ok, true, JSON.stringify(ticket));
-  assert.match(ticket.summary, /"ZZTEST System" \(ZZ\)/);
+  assert.match(ticket.summary, /System: ZZTEST System/);
   await confirmAction(d, ticket.confirmationId);
   const comment = await runWrapper(d, "propose_ticket_comment", { code: "zz-0042", body: "On it" });
-  assert.match(comment.summary, /internal \(IT only\)/);
+  assert.match(comment.summary, /Who can see it: Internal \(IT only\)/);
   await confirmAction(d, comment.confirmationId);
   const assign = await runWrapper(d, "propose_ticket_update", { code: "ZZ-0042", status: "close", assignee: "Alice" });
-  assert.match(assign.summary, /status: open → closed/);
+  assert.match(assign.summary, /Status: Open → Closed/);
   await confirmAction(d, assign.confirmationId);
   assert.deepEqual(hub.writes, [
     { method: "POST", path: "/api/v1/dev/tickets", body: { system_code: "ZZ", title: "ZZTEST VPN down", description: "since 9", type: "bug", priority: "high", reporter_name: "ZZTEST Alice" } },

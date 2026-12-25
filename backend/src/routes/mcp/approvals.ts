@@ -2,10 +2,10 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { mcpDbOf } from "../../services/mcp/db";
 import { appLabel } from "../../services/mcp/store";
-import { aiConnectorActor, APPROVAL_TTL_MS, approveAction, mcpActionStore, rejectAction, type ActionDeps } from "../../services/mcp/write-actions";
-import { approvalState, readApprovals } from "../../services/mcp/own-approvals";
+import { aiConnectorActor, APPROVAL_TTL_MS, CARD_FORMAT, approveAction, mcpActionStore, rejectAction, type ActionDeps } from "../../services/mcp/write-actions";
+import { readCardRows } from "../../services/mcp/card-frame";
+import { approvalState, nameApproval, readApprovals } from "../../services/mcp/own-approvals";
 import { showName } from "../../services/mcp/card-text";
-import { catalogEntry } from "../../services/mcp/write-catalog";
 import { auditAs } from "../../services/audit";
 import { innerAsPerson } from "./connector/tools";
 import { executionCtxOf } from "./connector/shared";
@@ -38,17 +38,16 @@ app.get("/", async (c) => {
   return c.json({
     hoursToApprove: APPROVAL_TTL_MS / 3_600_000,
     actions: rows.map((row) => {
-      const entry = catalogEntry(row.kind);
       const state = approvalState(row, nowMs);
       return {
         id: row.id,
         action: row.kind,
-        what: entry?.summary ?? row.kind,
-        target: showName(String(row.payload.label ?? "")),
-        summary: row.summary,
-        // Every value whole: a proposal with one too long to show was refused when it was proposed.
-        card: Array.isArray(row.payload.card) ? row.payload.card : null,
-        warnings: Array.isArray(row.payload.warnings) ? row.payload.warnings : [],
+        what: nameApproval(row),
+        summary: readCardRows(row.summary),
+        // Every value whole: a proposal with one too long to show was refused when it was proposed. The first line is the heading.
+        card: Array.isArray(row.payload.card) ? row.payload.card.slice(row.payload.cardFormat === CARD_FORMAT ? 1 : 0) : null,
+        // A card in today's format already ends with its warnings.
+        warnings: row.payload.cardFormat !== CARD_FORMAT && Array.isArray(row.payload.warnings) ? row.payload.warnings : [],
         app: showName(appLabel(row.clientName, row.redirectUris)),
         proposedAt: row.proposedAt,
         waitingSince: row.waitingSince,

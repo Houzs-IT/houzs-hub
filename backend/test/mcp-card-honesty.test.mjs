@@ -28,7 +28,7 @@ test("rooms_update: the card reads the room's own hours, not (none)", async () =
   const hub = fakeHub(["it", "meeting_rooms"]);
   const proposal = await proposeChange(deps(memStore(), hub), "rooms_update", "1", ROOM_SETTINGS);
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.match(proposal.summary, /openFrom: 9 → 8/, proposal.summary);
+  assert.match(proposal.summary, /Opens at: 9:00 AM → 8:00 AM/, proposal.summary);
   assert.equal(proposal.before.openFrom, 9);
   // Only the hour really changed: a field already on that value is left off the card.
   assert.ok(!("openTo" in proposal.after), `openTo is unchanged: ${proposal.summary}`);
@@ -53,8 +53,8 @@ test("meetings_update: the card reads the meeting's own video link, not (none)",
   const hub = fakeHub(["it"]);
   const proposal = await proposeChange(deps(memStore(), hub), "meetings_update", "40", { videoType: "zoom", videoUrl: "https://zoom.example/zztest" });
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.match(proposal.summary, /videoType: meet → zoom/, proposal.summary);
-  assert.match(proposal.summary, /videoUrl: https:\/\/meet\.example\/zztest → https:\/\/zoom\.example\/zztest/, proposal.summary);
+  assert.match(proposal.summary, /Video: Google Meet → Zoom/, proposal.summary);
+  assert.match(proposal.summary, /Video link: https:\/\/meet\.example\/zztest → https:\/\/zoom\.example\/zztest/, proposal.summary);
 });
 
 test("meetings_update: the card never offers repeat, which the change route ignores", () => {
@@ -69,7 +69,7 @@ test("tickets_comment_add: a status riding on a comment shows the ticket's real 
   const hub = fakeHub();
   const proposal = await proposeChange(deps(store, hub), "tickets_comment_add", "ZZ-0042", { body: "ZZTEST fixed", visibility: "internal", status: "resolved" });
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.match(proposal.summary, /status: open → resolved/, proposal.summary);
+  assert.match(proposal.summary, /Status: Open → Done/, proposal.summary);
   assert.equal(proposal.before.status, "open");
 });
 
@@ -90,7 +90,7 @@ test("tickets_comment_add: a comment with no status still proposes and carries o
   const hub = fakeHub();
   const proposal = await proposeChange(deps(store, hub), "tickets_comment_add", "ZZ-0042", { body: "ZZTEST note", visibility: "internal" });
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.match(proposal.summary, /body: \(none\) → ZZTEST note/, proposal.summary);
+  assert.match(proposal.summary, /Comment: ZZTEST note/, proposal.summary);
   const outcome = await confirmAction(deps(store, hub), proposal.confirmationId);
   assert.equal(outcome.ok, true, JSON.stringify(outcome));
   assert.equal(hub.tickets.get("ZZ-0042").status, "open", "a comment alone moves nothing");
@@ -100,8 +100,8 @@ test("tickets_pickup: the card names the assignee and status it will leave behin
   const hub = fakeHub();
   const proposal = await proposeChange(deps(memStore(), hub), "tickets_pickup", "ZZ-0042", {});
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.match(proposal.summary, /status \(now\): open/, proposal.summary);
-  assert.match(proposal.summary, /assigneeId \(now\): \(empty\)/, proposal.summary);
+  assert.match(proposal.summary, /Status \(now\): Open/, proposal.summary);
+  assert.match(proposal.summary, /Assignee \(now\): \(empty\)/, proposal.summary);
 });
 
 test("ratchet: every field an action can change names a key its before read really returns", () => {
@@ -145,9 +145,9 @@ test("rooms_update: a part of the room's settings is refused, naming what the wr
   const proposal = await proposeChange(deps(memStore(), hub), "rooms_update", "1", { name: "ZZTEST Boardroom", seats: 12 });
   assert.equal(proposal.ok, false, JSON.stringify(proposal));
   assert.equal(proposal.status, 400);
-  assert.match(proposal.text, /replaces the whole meeting room/, proposal.text);
-  assert.match(proposal.text, /openFrom \(now 9\)/, proposal.text);
-  assert.match(proposal.text, /bufferMin \(now 10\)/, proposal.text);
+  assert.match(proposal.text, /replace the whole meeting room/, proposal.text);
+  assert.match(proposal.text, /Opens at \(now 9:00 AM\)/, proposal.text);
+  assert.match(proposal.text, /Gap between meetings \(minutes\) \(now 10\)/, proposal.text);
   assert.equal(hub.rooms.get(1).open_from, 9, "nothing written");
 });
 
@@ -156,7 +156,7 @@ test("rooms_update: every field sent, so the card can show the whole change", as
   const hub = fakeHub(["it", "meeting_rooms"]);
   const proposal = await proposeChange(deps(store, hub), "rooms_update", "1", { ...ROOM_SETTINGS, seats: 12 });
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.match(proposal.summary, /seats: 10 → 12/, proposal.summary);
+  assert.match(proposal.summary, /Seats: 10 → 12/, proposal.summary);
   const outcome = await confirmAction(deps(store, hub), proposal.confirmationId);
   assert.equal(outcome.ok, true, JSON.stringify(outcome));
   assert.equal(hub.rooms.get(1).seats, 12);
@@ -168,7 +168,7 @@ test("rooms_update: every field sent, so the card can show the whole change", as
 test("the card names the record, not the id it already shows twice", async () => {
   const proposal = await proposeChange(deps(memStore(), fakeHub()), "tickets_pickup", "ZZ-0042", {});
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.match(proposal.summary, /ticket ZZ-0042 "ZZTEST printer offline"/, proposal.summary);
+  assert.match(proposal.summary, /ticket ZZ-0042 \("ZZTEST printer offline"\)/, proposal.summary);
   assert.ok(!/ZZ-0042 "ZZ-0042"/.test(proposal.summary), proposal.summary);
 });
 
@@ -181,7 +181,7 @@ test("billing_invoice_update: the card reads the invoice's own lines, not (none)
   const lines = [{ description: "ZZTEST seat", projectRef: "", amount: 100, kind: "charge" }, { description: "ZZTEST extra seat", projectRef: "", amount: 50, kind: "charge" }];
   const proposal = await proposeChange(deps(store, hub), "billing_invoice_update", "8", { ...INVOICE_SETTINGS, notes: "ZZTEST note", lines });
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.ok(!/lines: \(none\)/.test(proposal.summary), proposal.summary);
+  assert.ok(!/Lines: (none|\(empty\))/.test(proposal.summary), proposal.summary);
   assert.match(proposal.summary, /ZZTEST seat/, proposal.summary);
   assert.equal(Array.isArray(proposal.before.lines), true, JSON.stringify(proposal.before));
 });
@@ -206,7 +206,7 @@ test("rooms_update: a room with no closures is proposed without restating closur
   const { closures, ...settingsWithoutClosures } = ROOM_SETTINGS;
   const proposal = await proposeChange(deps(memStore(), hub), "rooms_update", "2", { ...settingsWithoutClosures, name: "ZZTEST Huddle", seats: 6 });
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.match(proposal.summary, /seats: 4 → 6/, proposal.summary);
+  assert.match(proposal.summary, /Seats: 4 → 6/, proposal.summary);
 });
 
 test("rooms_update: closures kept for the person show no change on the card", async () => {
@@ -215,7 +215,7 @@ test("rooms_update: closures kept for the person show no change on the card", as
   const { closures, ...settingsWithoutClosures } = ROOM_SETTINGS;
   const proposal = await proposeChange(deps(store, hub), "rooms_update", "1", { ...settingsWithoutClosures, seats: 12 });
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.ok(!/closures:/.test(proposal.summary), proposal.summary);
+  assert.ok(!/Closed dates:/.test(proposal.summary), proposal.summary);
   const outcome = await confirmAction(deps(store, hub), proposal.confirmationId);
   assert.equal(outcome.ok, true, JSON.stringify(outcome));
   assert.deepEqual(hub.rooms.get(1).closures, [{ id: 1, from: "2026-12-25", to: "2026-12-25", reason: "ZZTEST holiday" }]);
@@ -225,7 +225,7 @@ test("meetings_start_end: the card says start or end in words, and that ending c
   const hub = fakeHub(["it", "meeting_rooms"]);
   const ending = await proposeChange(deps(memStore(), hub), "meetings_start_end", { id: "40", act: "end" }, {});
   assert.equal(ending.ok, true, JSON.stringify(ending));
-  assert.match(ending.summary, /^End meeting 40 "ZZTEST standup"\.$/m, ending.summary);
+  assert.match(ending.summary, /^End meeting "ZZTEST standup", /m, ending.summary);
   assert.ok(!/40\/end/.test(ending.summary), "the act is not part of the meeting's name");
   assert.ok(ending.warnings.some((warning) => /cannot be started again/.test(warning)), JSON.stringify(ending.warnings));
   assert.ok(ending.warnings.some((warning) => /first five minutes/.test(warning)), "the room is not freed for a meeting ended in its first five minutes");
@@ -249,7 +249,7 @@ test("notifications_read: the card says all of them when no id is given", async 
   const hub = fakeHub(["it", "notifications"]);
   const all = await proposeChange(deps(memStore(), hub), "notifications_read", "me", {});
   assert.equal(all.ok, true, JSON.stringify(all));
-  assert.match(all.summary, /Every unread notification of mine, not one\./, all.summary);
+  assert.match(all.summary, /Every unread notification of yours, not one\./, all.summary);
   const one = await proposeChange(deps(memStore(), hub), "notifications_read", "me", { id: 12 });
   assert.equal(one.ok, true, JSON.stringify(one));
   assert.ok(!/Every unread notification/.test(one.summary), one.summary);
@@ -258,13 +258,13 @@ test("notifications_read: the card says all of them when no id is given", async 
 test("meetings_notifications_read: the card says every meeting notification, not one", async () => {
   const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "meeting_rooms"])), "meetings_notifications_read", "me", {});
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.match(proposal.summary, /Every unread meeting notification of mine, not one\./, proposal.summary);
+  assert.match(proposal.summary, /Every unread meeting notification of yours, not one\./, proposal.summary);
 });
 
 test("health_check_now: calling every system from outside is warned about as leaving the hub", async () => {
   const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "health_edit"])), "health_check_now", "all", {});
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.ok(proposal.warnings.some((warning) => /outside the hub/.test(warning)), JSON.stringify(proposal.warnings));
+  assert.ok(proposal.warnings.some((warning) => /outside the IT Hub/.test(warning)), JSON.stringify(proposal.warnings));
 });
 
 test("an email is never promised for a change that sends none, and never promised back", async () => {
@@ -285,14 +285,14 @@ test("a route with no target of its own does not repeat its module as if it were
   const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "notifications"])), "notifications_read", "me", {});
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
   assert.ok(!/notification notifications/.test(proposal.summary), proposal.summary);
-  assert.match(proposal.summary, /Target: notification\./, proposal.summary);
+  assert.match(proposal.summary, /^Mark ticket notifications as read$/m, proposal.summary);
 });
 
 test("meetings_create: a repeating booking says it makes one meeting per occurrence", async () => {
   const body = { title: "ZZTEST weekly sync", start: "2027-01-04T02:00:00.000Z", end: "2027-01-04T03:00:00.000Z", roomId: 1, repeat: "weekly", repeatUntil: "2027-06-30" };
   const proposal = await proposeChange(deps(memStore(), fakeHub(["it", "meeting_rooms"])), "meetings_create", "new", body);
   assert.equal(proposal.ok, true, JSON.stringify(proposal));
-  assert.match(proposal.summary, /One meeting for every weekly occurrence up to "2027-06-30", not one meeting/, proposal.summary);
+  assert.match(proposal.summary, /One meeting is booked for each repeat \(Every week\) up to 30 Jun 2027, not one meeting/, proposal.summary);
 });
 
 // Driven off the catalogue, so a new action that carries one of these fields cannot stay silent about its reach.
@@ -308,7 +308,7 @@ test("ratchet: every action whose body widens its reach says so on the card", as
       const target = names.length ? "42" : "new";
       const changes = { ...(field === "repeat" ? { title: "ZZTEST", start: "2027-01-04T02:00:00.000Z", end: "2027-01-04T03:00:00.000Z", repeatUntil: "2027-06-30" } : {}), [field]: widenTo };
       const proposal = await proposeChange(deps(memStore(switchesOn({ high: true })), fakeHub(["it", "notifications", "meeting_rooms"])), entry.id, target, changes);
-      if (proposal.ok && !/(every later meeting|One meeting for every)/.test(proposal.summary)) quiet.push(`${entry.id}.${field}`);
+      if (proposal.ok && !/(every later meeting|booked for each repeat)/.test(proposal.summary)) quiet.push(`${entry.id}.${field}`);
     }
   }
   assert.deepEqual(quiet, [], "these reach more rows than the card names");

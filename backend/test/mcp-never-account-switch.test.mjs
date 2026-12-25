@@ -25,7 +25,7 @@ test("never account switch: users_update offers the display name alone", () => {
   assert.deepEqual(entry.needs, [["users"]]);
   const refused = checkChanges(entry, { active: false });
   assert.equal(refused.ok, false);
-  assert.match(refused.message, /Not a field of users_update: active/);
+  assert.match(refused.message, /cannot change Switched on\. It can change: Name\./);
   assert.equal(checkChanges(entry, { name: "ZZTEST Bob", active: true }).ok, false, "active alongside a name change is refused");
   assert.deepEqual(checkChanges(entry, { name: "ZZTEST Bob" }), { ok: true, body: { name: "ZZTEST Bob" } });
 });
@@ -155,7 +155,7 @@ test("never account switch: propose_change refuses active and stores nothing", a
     const outcome = await proposeChange(makeDeps(makeStore(null, created), writes), "users_update", "9", changes);
     assert.equal(outcome.ok, false, JSON.stringify(changes));
     assert.equal(outcome.status, 400, JSON.stringify(changes));
-    assert.match(outcome.text, /Not a field of users_update: active/, JSON.stringify(changes));
+    assert.match(outcome.text, /cannot change Switched on\. It can change: Name\./, JSON.stringify(changes));
     assert.equal(created.length, 0, "nothing is stored");
     assert.equal(writes.length, 0, "nothing reaches the route");
   }
@@ -171,7 +171,7 @@ test("never account switch: a proposal already waiting with active in it is refu
     const outcome = await run({ ...makeDeps(store, writes), audit: async (entry) => audits.push(entry) }, "mcpa_0123456789abcdef01234567");
     assert.equal(outcome.ok, false, run.name);
     assert.equal(outcome.status, 400, run.name);
-    assert.match(outcome.text, /no longer offers this change, so do it in the hub\. Not a field of users_update: active/, run.name);
+    assert.match(outcome.text, /can no longer make this change, so do it in the IT Hub\. "Change the display name of user" cannot change Switched on/, run.name);
     assert.deepEqual({ claims, audits: audits.length, writes: writes.length }, { claims: 0, audits: 0, writes: 0 }, run.name);
   }
 });

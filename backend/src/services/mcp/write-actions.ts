@@ -40,9 +40,12 @@ import {
 } from "./write-catalog.ts";
 import { describeClash, findValueProblem } from "./write-values.ts";
 import { describeInvoiceEffects } from "./invoice-effects.ts";
-import { describeTakeover, loadCardWords, readMoment } from "./card-words.ts";
+import { APPROVALS_PLACE, describeClosing, describeOwner, describeTitle } from "./card-frame.ts";
+import { labelField, listFieldLabels, nameAction, nameRecordType } from "./staff-words.ts";
+import { PERMISSIONS } from "../perms.ts";
+import { describeTakeover, loadCardWords, readMoment, type Side } from "./card-words.ts";
 import { canReporterSeeTicket } from "../walk-in-reporter.ts";
-import { own, readCardValue, renderCardText, renderSentence, say, showValue, type CardRow, type CardValue, type Sentence } from "./card-text.ts";
+import { own, readCardValue, renderCardText, renderSentence, say, type CardRow, type CardValue, type Sentence } from "./card-text.ts";
 
 export const ACTION_TTL_MS = 10 * 60 * 1000;
 // A high-risk proposal waits this long for the person's Approve in the hub, then lapses and never runs.
@@ -365,11 +368,17 @@ const readErrorText = (body: unknown, status: number): string => {
   return typeof message === "string" && message ? message : `HTTP ${status}`;
 };
 
+// The hub's own refusals are mostly sentences already; a bare code or a status number is not shown to anyone.
+export function findHubSentence(body: unknown): string | null {
+  const message = asRecord(body).error;
+  return typeof message === "string" && /^[A-Z].* .*/.test(message) && !/HTTP \d|[_{}]/.test(message) ? message : null;
+}
+
 export function readRefusal(reply: Reply, what: string): string {
-  if (reply.status >= 500) return `The hub could not read the ${what} just now.`;
-  if (reply.status === 401 || reply.status === 403) return `Not available to your role: you do not have permission for ${what} in the hub.`;
-  if (reply.status === 404) return `No ${what} found. Check the code or id with search.`;
-  return `The hub answered: ${readErrorText(reply.body, reply.status)}`;
+  if (reply.status >= 500) return `The IT Hub could not read the ${what} just now. Try again in a minute.`;
+  if (reply.status === 401 || reply.status === 403) return `You do not have permission to see the ${what} in the IT Hub. Ask your IT Hub admin.`;
+  if (reply.status === 404) return `No ${what} found. Check the number and search again.`;
+  return findHubSentence(reply.body) ?? `The IT Hub could not read the ${what}. Try again, or open it in the IT Hub.`;
 }
 
 // Columns that change on every touch (a view, the Board order) and say nothing about the record itself.
@@ -381,8 +390,8 @@ const BINARY = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/;
 function unshowable(key: string, fieldValue: unknown): string | null {
   if (fieldValue === undefined || fieldValue === null) return null;
   const shown = typeof fieldValue === "string" ? fieldValue : JSON.stringify(fieldValue);
-  if (BINARY.test(shown)) return `${key} holds binary data, which cannot be shown for confirmation. Make this change in the hub instead.`;
-  if (shown.length > MAX_SHOWN_VALUE) return `${key} is ${shown.length} characters, more than the ${MAX_SHOWN_VALUE} that can be shown whole for confirmation. Make this change in the hub instead.`;
+  if (BINARY.test(shown)) return `${labelField(key)} holds a file or other data that cannot be shown for you to check. Make this change in the IT Hub instead.`;
+  if (shown.length > MAX_SHOWN_VALUE) return `${labelField(key)} is too long to show here in full (${shown.length} characters; the most is ${MAX_SHOWN_VALUE}). Make this change in the IT Hub instead.`;
   return null;
 }
 // A record keeps a switch as 0 / 1 while the body sends true / false, and those mean the same thing.
@@ -404,11 +413,11 @@ function parseTarget(entry: CatalogEntry, raw: unknown): Target | { error: strin
   }
   if (entry.entity === "ticket" && params.code) params.code = cleanTicketCode(params.code);
   const missing = names.filter((name) => !params[name]);
-  if (missing.length) return { error: `${entry.id} needs a target: ${names.join(" + ")} (give "target" as ${names.length === 1 ? `"${names[0]}"` : `{${names.map((name) => `"${name}": ...`).join(", ")}}`}).` };
+  if (missing.length) return { error: `Say which ${nameRecordType(entry.entity)} you mean: "${nameAction(entry.id)}" needs it. Search for it first.` };
   return { params, label: names.map((name) => params[name]).join("/") };
 }
 
-const entityLabel = (entry: CatalogEntry): string => entry.entity.replace(/_/g, " ");
+const entityLabel = (entry: CatalogEntry): string => nameRecordType(entry.entity);
 
 // The ids that find the record, as the card says them: a path with none has nothing to name, and a path part
 // that picks what to do (start or end) is no part of the record's name.
@@ -419,9 +428,6 @@ const recordIds = (entry: CatalogEntry, params: Readonly<Record<string, string>>
     .filter(Boolean)
     .join("/");
 
-// An id of plain characters reads as the hub's own word; any other is shown as typed.
-const showIds = (ids: string) => (/^[\w./-]+$/.test(ids) ? own(ids) : ids);
-const nameTarget = (entry: CatalogEntry, ids: string, record: UnknownRecord | null): Sentence => (ids ? say`${own(entityLabel(entry))} ${showIds(ids)}${recordName(record, ids)}` : say`${own(entityLabel(entry))}`);
 const nowMsOf = (deps: ActionDeps): number => deps.now?.() ?? Date.now();
 const storableTier = (entry: CatalogEntry): "high" | "normal" => (entry.tier === "high" ? "high" : "normal");
 
@@ -430,15 +436,15 @@ type BeforeRead = { ok: true; record: UnknownRecord | null } | { ok: false; text
 async function readRecord(deps: ActionDeps, entry: CatalogEntry, target: Target): Promise<BeforeRead> {
   if (!entry.read) return { ok: true, record: null };
   const readPath = fillReadPath(entry.read, target.params);
-  const what = `${entityLabel(entry)} ${target.label}`;
-  if (!readPath) return { ok: false, text: `That target is not a valid ${paramNames(entry.path).join(" / ")} for ${entry.id}.`, status: 400 };
+  const what = `${entityLabel(entry)} ${recordIds(entry, target.params)}`;
+  if (!readPath) return { ok: false, text: `That is not a valid ${entityLabel(entry)} number. Search for it and try again.`, status: 400 };
   const reply = await deps.read(readPath);
   if (reply.status !== 200) return { ok: false, text: readRefusal(reply, what), status: reply.status };
   const held = asRecord(reply.body)[entry.read.key];
   if (!entry.read.listBy) return { ok: true, record: asRecord(held) };
   const { field, param } = entry.read.listBy;
   const found = asRecordList(held).find((row) => asText(row[field]) === target.params[param]);
-  return found ? { ok: true, record: found } : { ok: false, text: `No ${what} found that you can see in the hub.`, status: 404 };
+  return found ? { ok: true, record: found } : { ok: false, text: `No ${what} found that you can see in the IT Hub. Search for it and try again.`, status: 404 };
 }
 
 const readBodyFieldName = (entry: CatalogEntry, key: string): string => entry.body?.[key]?.field ?? key;
@@ -472,15 +478,6 @@ function warnAboutReporter(entry: CatalogEntry, body: UnknownRecord, record: Unk
   return [say`The reporter cannot see ${own(what)} in their own system: this ticket is not linked to their account there. Contact them directly.${own(waiting)}`];
 }
 
-const RECORD_NAME_FIELDS = ["code", "title", "name", "nickname", "vendor", "username", "invoiceNo", "body"];
-// What to call the record beside its id, skipping a name that only repeats the id the card already shows.
-const recordName = (record: UnknownRecord | null, label: string): Sentence => {
-  if (!record) return say``;
-  const key = RECORD_NAME_FIELDS.find((name) => typeof record[name] === "string" && record[name] && asText(record[name]) !== label);
-  // A long name is left out rather than cut; the values below are always whole.
-  return key && asText(record[key]).length <= 200 ? say` ${asText(record[key])}` : say``;
-};
-
 // The child rows on file for an entry in CHILD_LISTS (invoice lines are a separate list in the billing read).
 async function childrenOnFile(deps: ActionDeps, entry: CatalogEntry, params: Record<string, string>, record: UnknownRecord | null): Promise<unknown[] | null> {
   const spec = CHILD_LISTS[entry.id];
@@ -510,17 +507,17 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   const id = asText(actionId).trim();
   const refuse = (text: string, status: number, target = `${id.slice(0, 60)}:propose`): ProposeOutcome => ({ ok: false, text, status, target });
   const entry = catalogEntry(id);
-  if (!entry) return refuse(`Unknown action "${clip(id, 60)}". Call list_write_actions for the ones you can use.`, 400);
+  if (!entry) return refuse("The IT Hub cannot make that change through the AI app. Nothing was done.", 400);
   const switchOff = switchRefusal(entry, await deps.store.switches());
   if (switchOff) return refuse(switchOff, 403);
-  if (!holdsNeeds(deps.perms, entry.needs)) return refuse(`Not available to your role: ${entry.id} needs the ${(entry.needs ?? []).map((group) => group.join(" + ")).join(" or ")} permission in the hub.`, 403);
+  if (!holdsNeeds(deps.perms, entry.needs)) return refuse(describeNoPermission(entry), 403);
   const target = parseTarget(entry, rawTarget);
   if ("error" in target) return refuse(target.error, 400);
   const targetName = `${entry.id}:${target.label}`;
   const checked = checkChanges(entry, changes);
   if (!checked.ok) return refuse(checked.message, 400, targetName);
   const path = fillPath(entry, target.params);
-  if (!path) return refuse(`That target is not a valid ${paramNames(entry.path).join(" / ")} for ${entry.id}.`, 400, targetName);
+  if (!path) return refuse(`That is not a valid ${entityLabel(entry)} number. Search for it and try again.`, 400, targetName);
   const neverDelete = neverDeleteRefusal(entry.method, path, checked.body);
   if (neverDelete) return refuse(neverDelete, 403, targetName);
   const neverRoles = neverRolesRefusal(path, checked.body);
@@ -540,30 +537,30 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
   if (valueProblem) return refuse(`Not proposed: ${valueProblem}`, 400, targetName);
   const reach = describeReach(entry, target.params, body, record);
   const effects = await describeInvoiceEffects(entry, target.params, body, deps.read);
-  if (!effects.ok) return refuse("Not proposed: the hub could not read the linked charge just now, so the card could not say what else would change. Try again in a minute.", effects.status, targetName);
+  if (!effects.ok) return refuse("Not proposed: the IT Hub could not read the linked charge just now, so the card could not say what else would change. Try again in a minute.", effects.status, targetName);
   const words = await loadCardWords(entry, body, record, deps.read);
-  const valueOf = (key: string, fieldValue: unknown): CardValue => (fieldValue === undefined ? undefined : words.show(key, fieldValue)) ?? readCardValue(fieldValue);
-  const targetWords = nameTarget(entry, recordIds(entry, target.params), record);
+  const valueOf = (key: string, fieldValue: unknown, side: Side = "after"): CardValue => (fieldValue === undefined ? undefined : words.show(key, fieldValue, side)) ?? readCardValue(fieldValue);
+  const title = describeTitle({ entry, ids: recordIds(entry, target.params), params: target.params, record, body, words });
   const rows: CardRow[] = reach.lines.map((note) => ({ note }));
   let before: UnknownRecord | null = null;
   let after: UnknownRecord | "deleted";
   if (entry.kind === "delete") {
     // What is deleted is the whole record; a field too long to show is named with its length (it is not a value being set).
-    before = record ? Object.fromEntries(Object.entries(seenFields(entry, record, {})).map(([key, previousValue]) => [key, unshowable(key, previousValue) ? `(${showValue(previousValue).length} characters, deleted with the record)` : previousValue])) : null;
+    before = record ? seenFields(entry, record, {}) : null;
     after = "deleted";
-    rows.push({ note: say`Delete ${targetWords}: it will be gone for good.` });
+    rows.push({ note: say`It will be gone for good.` });
   } else if (entry.kind === "create") {
     after = body;
     // A new row can still move a field of the record it hangs on (a comment that resolves its ticket): that field's real before is shown.
     for (const [key, fieldValue] of Object.entries(body)) {
       const previousValue = readFieldAt(record, readBodyFieldName(entry, key));
       if (previousValue === undefined) {
-        rows.push({ label: words.labelOf(key), before: readCardValue(undefined), after: valueOf(key, fieldValue) });
+        rows.push({ label: words.labelOf(key), set: valueOf(key, fieldValue) });
         continue;
       }
       if (isSameValue(previousValue, fieldValue)) continue;
       before = { ...(before ?? {}), [key]: previousValue };
-      rows.push({ label: words.labelOf(key), before: valueOf(key, previousValue), after: valueOf(key, fieldValue) });
+      rows.push({ label: words.labelOf(key), before: valueOf(key, previousValue, "before"), after: valueOf(key, fieldValue) });
     }
   } else {
     before = {};
@@ -576,17 +573,18 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
       shownFields.add(field);
       before[key] = previousValue ?? null;
       after[key] = fieldValue;
-      rows.push({ label: words.labelOf(key), before: record ? valueOf(key, previousValue) : { blank: "not readable before" }, after: valueOf(key, fieldValue) });
+      // A choice made for this change alone, such as which meetings, is no field of the record and has no before.
+      const hasBefore = record !== null && previousValue !== undefined;
+      rows.push(hasBefore ? { label: words.labelOf(key), before: valueOf(key, previousValue, "before"), after: valueOf(key, fieldValue) } : { label: words.labelOf(key), set: valueOf(key, fieldValue) });
     }
-    if (entry.kind === "update" && Object.keys(body).length && !shownFields.size) return refuse(`Nothing to change: ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
+    if (entry.kind === "update" && Object.keys(body).length && !shownFields.size) return refuse(`Nothing to change: the ${entityLabel(entry)} ${target.label} already has those values.`, 400, targetName);
     // An action's new values come from the route's own rule, so the card names the record as it stands for the person to judge it against.
     if (entry.kind === "action" && record) {
       for (const watched of entry.read?.watch ?? []) {
         const nowValue = readFieldAt(record, watched);
-        if (nowValue !== undefined && !shownFields.has(watched)) rows.push({ label: words.labelOf(watched), now: valueOf(watched, nowValue) });
+        if (nowValue !== undefined && !shownFields.has(watched)) rows.push({ label: words.labelOf(watched), now: valueOf(watched, nowValue, "before") });
       }
     }
-    if (entry.kind === "action") rows.unshift({ note: say`${own(reach.verb.replace(/^./, (first) => first.toUpperCase()))} ${targetWords}.` });
   }
   // A value the change leaves as it is has no line on the card, so its length does not matter.
   const shownValues: [string, unknown][] = [...Object.entries(after === "deleted" ? body : after), ...Object.entries(before ?? {}).map(([key, previousValue]): [string, unknown] => [`${key} (now)`, previousValue])];
@@ -595,18 +593,16 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     if (tooBig) return refuse(`Not proposed: ${tooBig}`, 400, targetName);
   }
   const warnings: Sentence[] = [...reach.warnings, ...warnAboutReporter(entry, body, record)];
-  if (entry.openWorld) warnings.push(say`This reaches a service outside the hub.`);
-  if (entry.tier === "high") {
-    warnings.push(say`High risk: confirming in the chat does not carry it out. The person approves it in the hub (AI Connector > Waiting for your approval) within ${own(String(APPROVAL_TTL_MS / 3_600_000))} hours.`);
-  }
+  if (entry.openWorld) warnings.push(say`This also uses a service outside the IT Hub.`);
   const card: CardRow[] = [
-    { note: say`${own(entry.summary)} As ${deps.userName}.` },
-    { note: say`Action: ${own(entry.id)} (${own(entry.tier)} risk). Target: ${targetWords}.` },
+    { note: title },
+    ...describeOwner(entry, record, body, words).map((note) => ({ note })),
+    { note: say`Asked by: ${deps.userName}` },
     ...(extras.lines ?? []).map((note) => ({ note })),
     ...rows,
-    ...[...effects.lines, ...describeTakeover(body, record, words)].map((note) => ({ note })),
+    ...[...effects.lines, ...describeTakeover(body, record, words), ...warnings].map((note) => ({ note })),
   ];
-  const summary = renderCardText(card);
+  const summary = `${renderCardText(card)}\n${describeClosing(entry.tier === "high", APPROVAL_TTL_MS / 3_600_000)}`;
 
   const confirmationId = newActionId();
   const now = nowMsOf(deps);
@@ -620,7 +616,7 @@ export async function proposeChange(deps: ActionDeps, actionId: unknown, rawTarg
     kind: entry.id,
     tier: storableTier(entry),
     // before / after ride along whole, for the approval screen.
-    payload: { cardFormat: CARD_FORMAT, card, warnings, path, params: target.params, label: target.label, body, before, after, ...(effects.lines.length ? { effects: effects.lines } : {}), ...(seen ? { seen } : {}) },
+    payload: { cardFormat: CARD_FORMAT, card, warnings, title: renderSentence(title), path, params: target.params, label: target.label, body, before, after, ...(effects.lines.length ? { effects: effects.lines } : {}), ...(seen ? { seen } : {}) },
     summary,
     expiresAt: new Date(now + ACTION_TTL_MS).toISOString(),
   });
@@ -642,29 +638,34 @@ export function redactDeep(node: unknown, depth = 0): unknown {
 export const redactedReply = (body: unknown): UnknownRecord => asRecord(redactDeep(asRecord(body)));
 
 const UNKNOWN_OUTCOME = "It is not known whether this was saved.";
+const PERMISSION_NAMES: Readonly<Record<string, string>> = Object.fromEntries(PERMISSIONS.map((permission) => [permission.key, permission.label]));
+function describeNoPermission(entry: CatalogEntry): string {
+  const wanted = (entry.needs ?? []).map((group) => group.map((key) => `"${PERMISSION_NAMES[key] ?? key}"`).join(" and ")).join(" or ");
+  return `You do not have permission to do this: ${nameAction(entry.id)}. Ask your IT Hub admin for the ${wanted} permission.`;
+}
 // Sent to the hub, then an error or no answer: some of it may be there. 501 means the hub never started.
 export const isUnknownOutcome = (status: number): boolean => status >= 500 && status !== 501;
 // A failed Meet link leaves nothing in the hub to open and check.
 const mayBeSaved = (entry: CatalogEntry, status: number): boolean => entry.id !== "meetings_meet_link" && isUnknownOutcome(status);
-const describeUnknown = (targetName: string): string => `${UNKNOWN_OUTCOME} Open the ${targetName} in the hub and check before trying again.`;
+const describeUnknown = (title: string): string => `${UNKNOWN_OUTCOME} Check it in the IT Hub before trying again: ${title}.`;
 
-function describeWrite(entry: CatalogEntry, entryParams: Readonly<Record<string, string>>, reply: Reply): { ok: boolean; text: string } {
-  const ids = recordIds(entry, entryParams);
+function describeWrite(entry: CatalogEntry, title: string, reply: Reply): { ok: boolean; text: string } {
   if (reply.status >= 200 && reply.status < 300) {
     const created = asRecord(reply.body);
-    const createdName = asText(created.code ?? created.id ?? asRecord(created[entry.entity]).id);
+    const createdCode = asText(created.code ?? asRecord(created[entry.entity]).code);
     // The link is kept in the answer, so a second yes still gives it.
     const link = entry.id === "meetings_meet_link" ? ` Link: ${asText(created.url)}` : "";
-    return { ok: true, text: `Done: ${entry.id} on ${renderSentence(nameTarget(entry, entry.kind === "create" && createdName ? createdName : ids, null))}.${link}` };
+    const number = entry.id === "tickets_create" && createdCode ? ` Ticket number: ${createdCode}.` : "";
+    return { ok: true, text: `Done in the IT Hub: ${title}.${number}${link}` };
   }
-  if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the hub refused: ${readErrorText(reply.body, reply.status)}` };
-  if (reply.status === 404) return { ok: false, text: `Not done - ${renderSentence(nameTarget(entry, ids, null))} was not found.` };
-  if (reply.status === 501) return { ok: false, text: "Not done - this is not set up in the hub yet." };
-  if (mayBeSaved(entry, reply.status)) return { ok: false, text: describeUnknown(renderSentence(nameTarget(entry, ids, null))) };
+  if (reply.status === 401 || reply.status === 403) return { ok: false, text: `Not done - the IT Hub did not allow it. ${findHubSentence(reply.body) ?? "Ask your IT Hub admin."}` };
+  if (reply.status === 404) return { ok: false, text: `Not done - the IT Hub could not find the ${entityLabel(entry)}. It may have been removed. Nothing was changed.` };
+  if (reply.status === 501) return { ok: false, text: "Not done - this is not set up in the IT Hub yet." };
+  if (mayBeSaved(entry, reply.status)) return { ok: false, text: describeUnknown(title) };
   if (reply.status >= 500) return { ok: false, text: "Not done - Google Meet did not give a link. Try again, or paste a link of your own." };
   const clash = describeClash(reply.body);
   if (clash) return { ok: false, text: `Not done - ${clash}` };
-  return { ok: false, text: `Not done - the hub answered: ${readErrorText(reply.body, reply.status)}` };
+  return { ok: false, text: `Not done - ${findHubSentence(reply.body) ?? "the IT Hub could not accept this change. Do it in the IT Hub, or tell IT."}` };
 }
 
 // What a yes, or a cancel, on a proposal that is no longer open is told. Nothing runs a second time. A proposal that
@@ -673,10 +674,10 @@ async function describeEnd(deps: ActionDeps, confirmationId: string, target: str
   const answer = (text: string, status: number, details?: UnknownRecord): Outcome => ({ ok: status < 300, text, status, target, ...(details ? { details } : {}) });
   const end = await deps.store.readEnd(confirmationId, deps.tokenId, deps.userId, nowIso);
   if (!end) return answer("The IT Hub has no such confirmation from you in this AI app. Nothing was done.", 404);
-  const action = `This action (${end.kind})`;
+  const action = `The change "${nameAction(end.kind)}"`;
   if (end.isCancelled) return answer(end.wasWaiting ? `${action} was cancelled or rejected before it was approved. Nothing was changed.` : `${action} was cancelled. Nothing was changed.`, 409);
   if (end.isUsed) {
-    if (end.resultStatus === null) return answer(`${action} was already started and its result is not in yet. Check the record in the hub before trying again.`, 409);
+    if (end.resultStatus === null) return answer(`${action} was already started and its result is not in yet. Check the record in the IT Hub before trying again.`, 409);
     if (end.resultStatus < 300) return answer(`${action} was already carried out and was not done again. The result was: ${end.resultText}`, 200, { alreadyDone: true });
     return answer(`${action} was already tried and was not tried again. The result was: ${end.resultText}`, 409);
   }
@@ -688,7 +689,7 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
   const confirmationId = asText(raw).trim();
   let target = `confirm:${confirmationId.slice(0, 40)}`;
   const fail = (text: string, status: number): Outcome => ({ ok: false, text, status, target });
-  if (!ACTION_ID.test(confirmationId)) return fail("Give the confirmationId from propose_change or a propose_… tool.", 400);
+  if (!ACTION_ID.test(confirmationId)) return fail("There is nothing to confirm: the proposal number is missing or wrong. Ask the AI app to propose the change again.", 400);
   const now = nowMsOf(deps);
   const nowIso = new Date(now).toISOString();
   // A refusal here ends the proposal, so a second yes hears the same reason.
@@ -702,7 +703,7 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
     return switches.main ? describeEnd(deps, confirmationId, target, nowIso) : fail(MAIN_SWITCH_OFF, 403);
   }
   const entry = catalogEntry(pending.kind);
-  if (!entry || entry.tier === "excluded") return refuse("Not done - that action is not in the AI connector's write catalog.", 400);
+  if (!entry || entry.tier === "excluded") return refuse("Not done - the AI app cannot make this change. Do it in the IT Hub.", 400);
   // A proposal made before the rule, or a row changed in the database, is refused again here.
   const neverDelete = isDeleteEntry(entry) ? `Not done: ${NEVER_DELETE_REASON}.` : neverDeleteRefusal(entry.method, asText(pending.payload.path), pending.payload.body);
   if (neverDelete) return refuse(neverDelete, 403);
@@ -714,7 +715,7 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
   target = `${entry.id}:${label}`;
   const switchOff = switchRefusal(entry, await deps.store.switches());
   if (switchOff) return fail(switchOff, 403);
-  if (!holdsNeeds(deps.perms, entry.needs)) return fail(`Not available to your role: ${entry.id} needs a permission you no longer have.`, 403);
+  if (!holdsNeeds(deps.perms, entry.needs)) return fail(describeNoPermission(entry), 403);
 
   // High risk is never carried out from the chat: it waits for the person's own click in the hub. No code or phrase
   // comes back here, so the AI app cannot approve it on its own.
@@ -736,7 +737,7 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
       ok: true,
       status: 202,
       target,
-      text: `Not done yet, and nothing was changed: ${entry.id} is high risk, so it is never carried out from the chat. ${deps.userName} must open the hub (${deps.origin}${APPROVALS_PAGE}: AI Connector > Waiting for your approval) and click Approve within ${APPROVAL_TTL_MS / 3_600_000} hours. Reject, or letting it lapse, changes nothing.`,
+      text: `Not done yet, and nothing was changed: this is a high-risk change, so it is never done from the chat. ${deps.userName} must open ${APPROVALS_PLACE} and click Approve within ${APPROVAL_TTL_MS / 3_600_000} hours. Reject, or doing nothing, changes nothing.`,
       details: { awaitingApproval: true, where: `${deps.origin}${APPROVALS_PAGE}` },
     };
   }
@@ -748,11 +749,11 @@ export async function confirmAction(deps: ActionDeps, raw: unknown): Promise<Out
 
 // A proposal stored before its action was narrowed is refused before it is claimed or logged as approved.
 // Raised when the card's own rules change: a proposal shown under older rules is proposed again, never approved.
-export const CARD_FORMAT = 2;
+export const CARD_FORMAT = 3;
 
 function outdatedRefusal(entry: CatalogEntry, pending: PendingRow): string | null {
   const checked = checkChanges(entry, asRecord(pending.payload.body));
-  if (!checked.ok) return `Not done: the AI connector no longer offers this change, so do it in the hub. ${checked.message}`;
+  if (!checked.ok) return `Not done: the AI app can no longer make this change, so do it in the IT Hub. ${checked.message}`;
   return pending.payload.cardFormat === CARD_FORMAT ? null : "Not done: this was prepared before the approval card changed. Ask the AI app to propose it again.";
 }
 
@@ -762,7 +763,7 @@ async function claimProposal(deps: ActionDeps, confirmationId: string, mode: Cla
     return claim.ok ? claim : { ok: false, reason: "gone", text: "", status: 404 };
   } catch (error) {
     console.error("[mcp] claim failed:", error);
-    return { ok: false, reason: "down", text: "Not done - the AI connector could not reach its records just now. Try again in a minute.", status: 503 };
+    return { ok: false, reason: "down", text: "Not done - the IT Hub could not reach its records just now. Try again in a minute.", status: 503 };
   }
 }
 
@@ -782,7 +783,7 @@ async function carryOut(deps: ActionDeps, confirmationId: string, entry: Catalog
   const body = asRecord(claimed.payload.body);
   const path = fillPath(entry, params);
   if (!path || path !== asText(claimed.payload.path) || !checkChanges(entry, body).ok) {
-    return fail("Not done - the request was blocked by the AI connector's write fence.", 400);
+    return fail("Not done - this change could not be checked safely, so nothing was sent. Ask the AI app to propose it again, or do it in the IT Hub.", 400);
   }
 
   const targetOf: Target = { params, label };
@@ -797,20 +798,20 @@ async function carryOut(deps: ActionDeps, confirmationId: string, entry: Catalog
     const onFileNow = await childrenOnFile(deps, entry, params, fresh.record);
     const keptNow = keepChildren(entry.id, body, onFileNow);
     if (!keptNow.ok || !isSameValue(keptNow.body, body)) {
-      return fail(keptNow.ok ? `Not done: ${NEVER_DELETE_REASON} (rows were added since the proposal; propose it again).` : keptNow.refusal, 403);
+      return fail(keptNow.ok ? `Not done: ${NEVER_DELETE_REASON}, and rows were added after you saw the summary. Ask the AI app to propose it again.` : keptNow.refusal, 403);
     }
     const freshRecord = hangChildren(entry, fresh.record, onFileNow);
     before = freshRecord ? seenFields(entry, freshRecord, body) : null;
     const changed = Object.keys(seenAtProposal).filter((key) => !isSameValue(seenAtProposal[key], readFieldAt(freshRecord, key)));
     if (changed.length) {
-      return fail(`Not done - ${entityLabel(entry)} ${label} was changed by someone since the summary was shown (${changed.join(", ")}). Look at it again and propose the change again.`, 409);
+      return fail(`Not done - the ${entityLabel(entry)}${entry.entity === "ticket" ? ` ${recordIds(entry, params)}` : ""} was changed by someone after you saw the summary (${listFieldLabels(changed)}). Look at it again and ask the AI app to propose it again.`, 409);
     }
   }
 
   if (Array.isArray(claimed.payload.effects)) {
     const effectsNow = await describeInvoiceEffects(entry, params, body, deps.read);
-    if (!effectsNow.ok) return fail("Not done - the hub could not read the linked charge just now. Nothing was changed. Propose it again.", 424);
-    if (!isSameValue(effectsNow.lines, claimed.payload.effects)) return fail("Not done - the linked charge was changed by someone since the summary was shown. Look at it again and propose the change again.", 409);
+    if (!effectsNow.ok) return fail("Not done - the IT Hub could not read the linked charge just now. Nothing was changed. Propose it again.", 424);
+    if (!isSameValue(effectsNow.lines, claimed.payload.effects)) return fail("Not done - the linked charge was changed by someone after you saw the summary. Look at it again and ask the AI app to propose it again.", 409);
   }
 
   let writeReply: Reply;
@@ -819,10 +820,10 @@ async function carryOut(deps: ActionDeps, confirmationId: string, entry: Catalog
   } catch (error) {
     writeReply = { status: 502, body: { error: error instanceof Error ? error.message : String(error) } };
   }
-  const written = describeWrite(entry, params, writeReply);
+  const written = describeWrite(entry, asText(claimed.payload.title) || nameAction(entry.id), writeReply);
   if (!written.ok) {
     if (mayBeSaved(entry, writeReply.status)) {
-      console.error(`[mcp] ${entry.id} ended with ${writeReply.status}:`, readErrorText(writeReply.body, writeReply.status).slice(0, 500));
+      console.error(`[mcp] ${entry.id} ended with ${writeReply.status}:`, String(asRecord(writeReply.body).error ?? "").slice(0, 500));
       await deps.audit({ entity: entry.entity, entityId: label, action: "ai_outcome_unknown", before: null, after: { actionId: entry.id, confirmationId, responseStatus: writeReply.status }, note: `AI connector sent ${entry.id}; it is not known whether it was saved` });
     }
     return { ok: false, text: written.text, status: writeReply.status, target };
@@ -856,7 +857,7 @@ async function carryOut(deps: ActionDeps, confirmationId: string, entry: Catalog
 export async function approveAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
   const confirmationId = asText(raw).trim();
   const fail = (text: string, status: number): Outcome => ({ ok: false, text, status, target: `approve:${confirmationId.slice(0, 40)}` });
-  if (!ACTION_ID.test(confirmationId)) return fail("Unknown AI action.", 400);
+  if (!ACTION_ID.test(confirmationId)) return fail("This AI action was not found. Refresh the page.", 400);
   const now = nowMsOf(deps);
   const pending = await deps.store.peekAwaiting(confirmationId, deps.userId, new Date(now).toISOString());
   const gone = "This AI action is not waiting for your approval: it was already approved or rejected, it lapsed, or someone else proposed it.";
@@ -871,7 +872,7 @@ export async function approveAction(deps: ActionDeps, raw: unknown): Promise<Out
   if (outdated) return fail(outdated, 400);
   const switchOff = switchRefusal(entry, await deps.store.switches());
   if (switchOff) return fail(switchOff, 403);
-  if (!holdsNeeds(deps.perms, entry.needs)) return fail(`You no longer have the permission ${entry.id} needs.`, 403);
+  if (!holdsNeeds(deps.perms, entry.needs)) return fail(describeNoPermission(entry), 403);
   const claimed = await claimProposal(deps, confirmationId, { by: "app" }, now);
   if (!claimed.ok) return fail(claimed.reason === "gone" ? gone : claimed.text, claimed.status);
   const label = asText(claimed.row.payload.label);
@@ -882,7 +883,7 @@ export async function approveAction(deps: ActionDeps, raw: unknown): Promise<Out
 export async function rejectAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
   const confirmationId = asText(raw).trim();
   const target = `reject:${confirmationId.slice(0, 40)}`;
-  if (!ACTION_ID.test(confirmationId)) return { ok: false, text: "Unknown AI action.", status: 400, target };
+  if (!ACTION_ID.test(confirmationId)) return { ok: false, text: "This AI action was not found. Refresh the page.", status: 400, target };
   const rejected = await deps.store.reject(confirmationId, deps.userId, new Date(nowMsOf(deps)).toISOString());
   if (!rejected) return { ok: false, text: "This AI action is not waiting for your approval.", status: 404, target };
   const entry = catalogEntry(rejected.kind);
@@ -911,7 +912,7 @@ export function createdIdOf(replyBody: unknown): string | null {
 export async function cancelAction(deps: ActionDeps, raw: unknown): Promise<Outcome> {
   const confirmationId = asText(raw).trim();
   const target = `cancel:${confirmationId.slice(0, 40)}`;
-  if (!ACTION_ID.test(confirmationId)) return { ok: false, text: "Give the confirmationId from propose_change or a propose_… tool.", status: 400, target };
+  if (!ACTION_ID.test(confirmationId)) return { ok: false, text: "There is nothing to cancel: the proposal number is missing or wrong.", status: 400, target };
   const nowIso = new Date(nowMsOf(deps)).toISOString();
   if (await deps.store.cancel(confirmationId, deps.tokenId, deps.userId, nowIso)) return { ok: true, text: "Cancelled. Nothing was changed.", status: 200, target };
   const end = await describeEnd(deps, confirmationId, target, nowIso);

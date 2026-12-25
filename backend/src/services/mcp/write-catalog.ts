@@ -1,7 +1,8 @@
 // Every non-GET route of the hub, one entry each: the single source of truth for what the AI connector may write.
 // A test loads the assembled app and fails when a registered write route has no entry here (test/mcp-write-catalog.test.mjs).
-// Imports card-text.ts alone, which imports nothing, so the fence in dev-auth.ts and the tests can load it as is.
+// Imports card-text.ts and staff-words.ts alone, which import nothing else, so the fence in dev-auth.ts and the tests can load it as is.
 import { own, say, type Sentence } from "./card-text.ts";
+import { findCodeWord, formatDay, formatHour, formatYesNo, labelField, listChoices, listFieldLabels, nameAction, nameRecordType, WEEKDAY_NAMES } from "./staff-words.ts";
 
 export type Tier = "normal" | "high" | "excluded";
 export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
@@ -250,13 +251,13 @@ const CONNECTOR_ITSELF = "The AI connector's own setup: the connector never mana
 const CRON = "Cron tick: in-process with this isolate's secret only.";
 // The owner's rule: the AI connector never deletes anything (delete, remove, trash, discard, archive or hide). No switch
 // or tier turns it back on: the entries are excluded and neverDeleteRefusal refuses them again at propose and confirm.
-export const NEVER_DELETE_REASON = "delete is never offered through the AI connector";
+export const NEVER_DELETE_REASON = "the AI app never deletes, removes, archives or hides anything";
 
 // The owner's rule, his answer on 2026-12-24 in his own words: close changing role permissions. So the AI connector
 // never changes who may do what, neither a user's roles nor a role's own permissions. Same shape as the delete rule:
 // the role entries are excluded, no switch turns them back on, and roles is left out of users_update's body, which
 // checkChanges then refuses at propose and again at confirm, a proposal that was already waiting included.
-export const NEVER_ROLES_REASON = "the AI connector never changes roles or permissions (the owner closed this on 2026-12-24)";
+export const NEVER_ROLES_REASON = "the AI app never changes roles or permissions";
 
 type ExcludedArgs = [id: string, method: WriteMethod, path: string, module: string, summary: string, reason: string];
 const excluded = (...[id, method, path, module, summary, reason]: ExcludedArgs): CatalogEntry => ({ id, method, path, module, tier: "excluded", summary, needs: null, entity: module, kind: "action", reason });
@@ -504,9 +505,8 @@ export function isRolesEntry(entry: CatalogEntry): boolean {
 
 // The run-time refusal: by the roles register in the path, or by a role or permission field in the body.
 export function neverRolesRefusal(path: string, body?: unknown): string | null {
-  if (ROLE_PATH.test(path)) return `Not done: ${NEVER_ROLES_REASON} (the roles register is changed in the hub only).`;
-  const field = findRoleFieldIn(body);
-  if (field) return `Not done: ${NEVER_ROLES_REASON} (${field} in the changes).`;
+  if (ROLE_PATH.test(path)) return `Not done: ${NEVER_ROLES_REASON}. Change roles in the IT Hub.`;
+  if (findRoleFieldIn(body)) return `Not done: ${NEVER_ROLES_REASON}. Change roles in the IT Hub.`;
   return null;
 }
 
@@ -519,11 +519,7 @@ export function isDeleteEntry(entry: CatalogEntry): boolean {
 
 // The run-time refusal: by method DELETE, by a delete word in the path, or by a delete / hide flag in the body.
 export function neverDeleteRefusal(method: string, path: string, body?: unknown): string | null {
-  if (method.toUpperCase() === "DELETE") return `Not done: ${NEVER_DELETE_REASON} (method DELETE).`;
-  const word = path.match(DELETE_WORDS);
-  if (word) return `Not done: ${NEVER_DELETE_REASON} ("${word[0]}" in the path).`;
-  const deleteFlag = deleteFlagIn(body);
-  if (deleteFlag) return `Not done: ${NEVER_DELETE_REASON} (${deleteFlag} in the changes).`;
+  if (method.toUpperCase() === "DELETE" || DELETE_WORDS.test(path) || deleteFlagIn(body)) return `Not done: ${NEVER_DELETE_REASON}. Do it in the IT Hub.`;
   return null;
 }
 
@@ -552,14 +548,15 @@ export function describeReach(
       lines.push(
         record?.seriesId
           ? say`This meeting and every later meeting in its series, not this one alone${own(entry.id === "meetings_update" ? " (a later one whose room or people are busy by then is left as it is)" : "")}.`
-          : say`This meeting only: it is not part of a repeating series, so the route ignores the following scope.`,
+          : say`This meeting only: it is not part of a repeating series, so no later meeting is touched.`,
       );
     }
   }
   // bookings.ts:58 turns repeat and repeatUntil into one meeting per occurrence, and save-meeting.ts:33 skips the ones that clash.
   const repeat = HUB_LISTS.meetingRepeat.find((choice) => choice === body.repeat);
   if (entry.id === "meetings_create" && repeat && repeat !== "none") {
-    lines.push(say`One meeting for every ${own(repeat)} occurrence up to ${body.repeatUntil ? String(body.repeatUntil) : own("the repeat end date")}, not one meeting (an occurrence whose room or people are busy is skipped).`);
+    const until = formatDay(body.repeatUntil);
+    lines.push(say`One meeting is booked for each repeat (${own(findCodeWord("", "repeat", repeat) ?? repeat)}) up to ${own(until ?? "the last repeat date")}, not one meeting. A date whose room or people are busy is skipped.`);
   }
   // save-meeting.ts:141 mails people newly invited, and the rest only when the time, the room or the video link moved;
   // cancel-meeting.ts mails the others. So the card states the rule, never a promise that an email will go out.
@@ -567,8 +564,8 @@ export function describeReach(
   if (entry.id === "meetings_update") warnings.push(say`Anyone newly invited is emailed, and so is everyone else if this changes the time, the room or the video link. An email that has gone out cannot be called back.`);
   if (entry.id === "meetings_cancel") warnings.push(say`Anyone else in the meeting is emailed the cancellation. An email that has gone out cannot be called back.`);
   // Both routes mark every unread notification of the person's read; neither takes one id.
-  if (entry.id === "notifications_read" && body.id === undefined) lines.push(say`Every unread notification of mine, not one.`);
-  if (entry.id === "meetings_notifications_read") lines.push(say`Every unread meeting notification of mine, not one.`);
+  if (entry.id === "notifications_read" && body.id === undefined) lines.push(say`Every unread notification of yours, not one.`);
+  if (entry.id === "meetings_notifications_read") lines.push(say`Every unread meeting notification of yours, not one.`);
   return { verb, lines, warnings };
 }
 
@@ -599,17 +596,17 @@ export function keepChildren(entryId: string, body: Readonly<Record<string, unkn
   if (!spec) return { ok: true, body: { ...body } };
   // A route that replaces the whole record wants the list even when there is nothing on file to keep.
   if (onFile.length === 0) return { ok: true, body: spec.keepWhenMissing ? { [spec.field]: [], ...body } : { ...body } };
-  const refuse = (why: string) => ({ ok: false as const, refusal: `Not done: ${NEVER_DELETE_REASON} (${why}).` });
+  const refuse = (why: string) => ({ ok: false as const, refusal: `Not done: ${NEVER_DELETE_REASON}, and ${why}.` });
   // A charge split by usage, or given one system with no split list, has its splits cleared by the route.
   if (entryId === "billing_charge_update" && (body.splitByUsage === true || body.splitByUsage === 1 || (!(spec.field in body) && typeof body.systemCode === "string" && body.systemCode))) {
-    return refuse(`it would clear the charge's ${onFile.length} ${spec.label}`);
+    return refuse(`this would clear the charge's ${onFile.length} ${spec.label}`);
   }
   if (!(spec.field in body)) return spec.keepWhenMissing ? { ok: true, body: { ...body, [spec.field]: onFile.map(spec.keepWhenMissing) } } : { ok: true, body: { ...body } };
   const proposed = Array.isArray(body[spec.field]) ? (body[spec.field] as unknown[]).filter((row): row is Record<string, unknown> => !!row && typeof row === "object") : [];
-  if (!spec.keyOf) return proposed.length < onFile.length ? refuse(`${onFile.length} ${spec.label} on file, ${proposed.length} sent: lines would be lost`) : { ok: true, body: { ...body } };
+  if (!spec.keyOf) return proposed.length < onFile.length ? refuse(`this would drop lines: ${onFile.length} ${spec.label} are on file and only ${proposed.length} were sent`) : { ok: true, body: { ...body } };
   const sent = new Set(proposed.map(spec.keyOf));
   const lost = onFile.map(spec.keyOf).filter((key) => !sent.has(key));
-  return lost.length ? refuse(`${spec.label} on file left out: ${lost.join(", ")}`) : { ok: true, body: { ...body } };
+  return lost.length ? refuse(`this would drop ${spec.label} that are on file: ${lost.map((key) => key.split("..").map((part) => formatDay(part) ?? part).join(" to ")).join(", ")}`) : { ok: true, body: { ...body } };
 }
 
 // A value longer than this is named by its length in a refusal, the way the card names one it cannot show.
@@ -623,21 +620,25 @@ export function missingWholeRecordFields(entry: CatalogEntry, body: Readonly<Rec
   const keptChildField = CHILD_LISTS[entry.id]?.field;
   const missing = Object.keys(entry.body ?? {}).filter((key) => !(key in body) && key !== keptChildField);
   if (!missing.length) return null;
-  const naming = missing.map((key) => {
-    const held = JSON.stringify(readFieldAt(record, entry.body?.[key]?.field ?? key) ?? null);
-    return `${key} (now ${held.length > MAX_NAMED_VALUE ? `${held.length} characters` : held})`;
-  });
-  return `${entry.id} replaces the whole ${entry.entity.replace(/_/g, " ")}: a field left out goes back to its default. Send these too, or the values they hold now: ${naming.join(", ")}.`;
+  const naming = missing.map((key) => `${labelField(key)} (now ${showHeld(entry.entity, key, readFieldAt(record, entry.body?.[key]?.field ?? key))})`);
+  return `This would replace the whole ${nameRecordType(entry.entity)}, and anything left out goes back to its default. Say these too, or keep what they are now: ${naming.join(", ")}.`;
+}
+
+function showHeld(entity: string, key: string, held: unknown): string {
+  if (held === undefined || held === null || held === "") return "empty";
+  const written = Array.isArray(held) ? held.map((value) => (key === "days" ? (WEEKDAY_NAMES[Number(value)] ?? value) : typeof value === "object" ? "1 row" : value)).join(", ") || "none" : (findCodeWord(entity, key, held) ?? (key === "active" ? formatYesNo(held) : null) ?? (key === "openFrom" || key === "openTo" ? formatHour(held) : null) ?? String(held));
+  return written.length > MAX_NAMED_VALUE ? `${written.length} characters` : written;
 }
 
 // The plain refusal naming the switch an admin must turn on, or null when every switch the entry needs is on.
 export function switchRefusal(entry: CatalogEntry, switches: WriteSwitches): string | null {
-  if (isDeleteEntry(entry)) return `${entry.id} is never available through the AI connector: ${NEVER_DELETE_REASON}.`;
-  if (isRolesEntry(entry)) return `${entry.id} is never available through the AI connector: ${NEVER_ROLES_REASON}.`;
-  if (entry.tier === "excluded") return `${entry.id} is never available through the AI connector: ${entry.reason ?? "excluded"}`;
+  const never = (why: string) => `${nameAction(entry.id)} cannot be done through the AI app: ${why}. Do it in the IT Hub.`;
+  if (isDeleteEntry(entry)) return never(NEVER_DELETE_REASON);
+  if (isRolesEntry(entry)) return never(NEVER_ROLES_REASON);
+  if (entry.tier === "excluded") return "This cannot be done through the AI app. Do it in the IT Hub.";
   if (!switches.main) return MAIN_SWITCH_OFF;
   if (!switches.modules[entry.module]) return `AI actions on ${moduleName(entry.module)} are switched off. ${askForSwitch(moduleName(entry.module))}`;
-  if (entry.tier === "high" && !switches.high) return `${entry.id} is a high-risk action and high-risk AI actions are switched off. ${askForSwitch(HIGH_SWITCH_NAME)}`;
+  if (entry.tier === "high" && !switches.high) return `${nameAction(entry.id)} is a high-risk change and high-risk AI actions are switched off. ${askForSwitch(HIGH_SWITCH_NAME)}`;
   return null;
 }
 
@@ -704,68 +705,74 @@ const isRealDay = (day: string): boolean => {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;
 };
 
-function numberProblem(key: string, spec: FieldSpec, amount: number): string | null {
+// A field as a person calls it: its label, and for a row of a list also which row.
+type Named = { key: string; label: string; entity: string };
+
+function numberProblem({ label }: Named, spec: FieldSpec, amount: number): string | null {
   const { least, most } = spec;
   if ((least === undefined || amount >= least) && (most === undefined || amount <= most)) return null;
-  return least === undefined ? `${key} must be ${most} or less.` : most === undefined ? `${key} must be ${least} or more.` : `${key} must be from ${least} to ${most}.`;
+  return least === undefined ? `${label} must be ${most} or less.` : most === undefined ? `${label} must be ${least} or more.` : `${label} must be from ${least} to ${most}.`;
 }
 
-function textProblem(key: string, spec: FieldSpec, words: string): string | null {
-  if (spec.max !== undefined && words.length > spec.max) return `${key} is longer than ${spec.max} characters.`;
-  if (spec.options && !spec.options.includes(words)) return `${key} is one of: ${spec.options.map((option) => option || "(blank)").join(", ")}.`;
-  if (spec.filled && !words.trim()) return `${key} cannot be blank.`;
-  return spec.pattern && !spec.pattern.test(words) ? `${key} must be ${spec.example}.` : null;
+function textProblem({ key, label, entity }: Named, spec: FieldSpec, words: string): string | null {
+  if (spec.max !== undefined && words.length > spec.max) return `${label} is longer than ${spec.max} characters.`;
+  if (spec.options && !spec.options.includes(words)) return `${label} must be one of: ${listChoices(entity, key, spec.options)}.`;
+  if (spec.filled && !words.trim()) return `${label} cannot be left empty.`;
+  return spec.pattern && !spec.pattern.test(words) ? `${label} must be ${spec.example}.` : null;
 }
 
-function listProblem(key: string, spec: FieldSpec, list: readonly unknown[]): string | null {
-  if (spec.max !== undefined && list.length > spec.max) return `${key} has more than ${spec.max} entries.`;
-  if (spec.filled && !list.length) return `${key} cannot be empty.`;
+function listProblem(named: Named, spec: FieldSpec, list: readonly unknown[]): string | null {
+  const { label } = named;
+  if (spec.max !== undefined && list.length > spec.max) return `${label} has more than ${spec.max} entries.`;
+  if (spec.filled && !list.length) return `${label} cannot be empty.`;
   for (const [i, value] of list.entries()) {
-    const name = `${key} ${i + 1}`;
-    const problem = spec.row ? rowProblem(name, spec.row, value) : spec.each ? fieldProblem(name, spec.each, value) : null;
+    const entry = { ...named, label: `${label} ${i + 1}` };
+    const problem = spec.row ? rowProblem(entry, spec.row, value) : spec.each ? fieldProblem(entry, spec.each, value) : null;
     if (problem) return problem;
   }
   return null;
 }
 
-function rowProblem(name: string, fields: Readonly<Record<string, FieldSpec>>, row: unknown): string | null {
-  if (!row || typeof row !== "object" || Array.isArray(row)) return `${name} must be an object with: ${Object.keys(fields).join(", ")}.`;
+function rowProblem(named: Named, fields: Readonly<Record<string, FieldSpec>>, row: unknown): string | null {
+  const { label } = named;
+  if (!row || typeof row !== "object" || Array.isArray(row)) return `${label} must have: ${listFieldLabels(Object.keys(fields))}.`;
   const values = row as Record<string, unknown>;
   const unknownKeys = Object.keys(values).filter((key) => !(key in fields));
-  if (unknownKeys.length) return `${name}: ${unknownKeys.join(", ")} is not a field. Allowed: ${Object.keys(fields).join(", ")}.`;
+  if (unknownKeys.length) return `${label}: there is no ${listFieldLabels(unknownKeys)} here. It can have: ${listFieldLabels(Object.keys(fields))}.`;
   for (const [key, spec] of Object.entries(fields)) {
     if (values[key] === undefined) {
-      if (spec.required) return `${name}: ${key} is required.`;
+      if (spec.required) return `${label}: ${labelField(key)} is needed.`;
       continue;
     }
-    const problem = fieldProblem(`${name}: ${key}`, spec, values[key]);
+    const problem = fieldProblem({ ...named, key, label: `${label}: ${labelField(key)}` }, spec, values[key]);
     if (problem) return problem;
   }
   return null;
 }
 
-function fieldProblem(key: string, spec: FieldSpec, fieldValue: unknown): string | null {
-  if (fieldValue === null) return spec.nullable ? null : `${key} cannot be empty (null).`;
+function fieldProblem(named: Named, spec: FieldSpec, fieldValue: unknown): string | null {
+  const { label } = named;
+  if (fieldValue === null) return spec.nullable ? null : `${label} cannot be left empty.`;
   switch (spec.type) {
     case "text":
-      return typeof fieldValue === "string" ? textProblem(key, spec, fieldValue) : `${key} must be text.`;
+      return typeof fieldValue === "string" ? textProblem(named, spec, fieldValue) : `${label} must be text.`;
     case "int":
-      return Number.isInteger(fieldValue) ? numberProblem(key, spec, fieldValue as number) : `${key} must be a whole number.`;
+      return Number.isInteger(fieldValue) ? numberProblem(named, spec, fieldValue as number) : `${label} must be a whole number.`;
     case "number":
-      return typeof fieldValue === "number" && Number.isFinite(fieldValue) ? numberProblem(key, spec, fieldValue) : `${key} must be a number.`;
+      return typeof fieldValue === "number" && Number.isFinite(fieldValue) ? numberProblem(named, spec, fieldValue) : `${label} must be a number.`;
     case "bool":
-      return typeof fieldValue === "boolean" ? null : `${key} must be true or false.`;
+      return typeof fieldValue === "boolean" ? null : `${label} must be Yes or No.`;
     case "date":
       if (spec.blank && fieldValue === "") return null;
-      return typeof fieldValue === "string" && ISO_DATE.test(fieldValue) && isRealDay(fieldValue) ? null : `${key} must be a real date, YYYY-MM-DD.`;
+      return typeof fieldValue === "string" && ISO_DATE.test(fieldValue) && isRealDay(fieldValue) ? null : `${label} must be a real date, such as 2026-12-14.`;
     case "datetime":
       return typeof fieldValue === "string" && ISO_TIME.test(fieldValue) && isRealDay(fieldValue.slice(0, 10)) && !Number.isNaN(Date.parse(fieldValue))
         ? null
-        : `${key} must be a real time with its zone, e.g. 2026-12-14T10:00:00+08:00.`;
+        : `${label} must be a real date and time, with its time zone (Malaysia is +08:00).`;
     case "list":
-      return Array.isArray(fieldValue) ? listProblem(key, spec, fieldValue) : `${key} must be a list.`;
+      return Array.isArray(fieldValue) ? listProblem(named, spec, fieldValue) : `${label} must be a list.`;
     case "json":
-      return JSON.stringify(fieldValue).length > (spec.max ?? 50_000) ? `${key} is too large.` : null;
+      return JSON.stringify(fieldValue).length > (spec.max ?? 50_000) ? `${label} is too large.` : null;
   }
 }
 
@@ -781,19 +788,19 @@ export function describeField(spec: FieldSpec): string {
 export function checkChanges(entry: CatalogEntry, changes: unknown): { ok: true; body: Record<string, unknown> } | { ok: false; message: string } {
   const spec = entry.body ?? {};
   if (changes === undefined || changes === null) changes = {};
-  if (typeof changes !== "object" || Array.isArray(changes)) return { ok: false, message: "changes must be an object of field: value." };
+  if (typeof changes !== "object" || Array.isArray(changes)) return { ok: false, message: "Say which fields to change and their new values." };
   const body = changes as Record<string, unknown>;
   const allowed = Object.keys(spec);
   const unknownKeys = Object.keys(body).filter((key) => !allowed.includes(key));
-  if (unknownKeys.length) return { ok: false, message: `Not a field of ${entry.id}: ${unknownKeys.join(", ")}. Allowed: ${allowed.join(", ") || "none (send no changes)"}.` };
+  if (unknownKeys.length) return { ok: false, message: `"${nameAction(entry.id)}" cannot change ${listFieldLabels(unknownKeys)}. ${allowed.length ? `It can change: ${listFieldLabels(allowed)}.` : "It takes no changes."}` };
   for (const [key, fieldSpec] of Object.entries(spec)) {
     if (!(key in body) || body[key] === undefined) {
-      if (fieldSpec.required) return { ok: false, message: `${key} is required for ${entry.id}.` };
+      if (fieldSpec.required) return { ok: false, message: `${labelField(key)} is needed for "${nameAction(entry.id)}".` };
       continue;
     }
-    const problem = fieldProblem(key, fieldSpec, body[key]);
+    const problem = fieldProblem({ key, label: labelField(key), entity: entry.entity }, fieldSpec, body[key]);
     if (problem) return { ok: false, message: problem };
   }
-  if (entry.kind === "update" && allowed.length && Object.keys(body).length === 0) return { ok: false, message: `Give at least one field to change: ${allowed.join(", ")}.` };
+  if (entry.kind === "update" && allowed.length && Object.keys(body).length === 0) return { ok: false, message: `Say at least one thing to change: ${listFieldLabels(allowed)}.` };
   return { ok: true, body: Object.fromEntries(Object.entries(body).filter(([, fieldValue]) => fieldValue !== undefined)) };
 }

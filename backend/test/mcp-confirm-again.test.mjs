@@ -77,7 +77,7 @@ describe("a second yes, and an answer that never came", () => {
     const id = await proposeId("it", "tickets_comment_add", ticket.code, REPLY);
     const failed = await whileFailing("ticket_events", "INSERT", "NEW.kind = 'status'", () => hub.confirm("it", id));
     assert.equal(failed.ok, false);
-    assert.match(failed.text, new RegExp(`It is not known whether this was saved. Open the ticket ${ticket.code}`));
+    assert.match(failed.text, new RegExp(`It is not known whether this was saved. Check it in the IT Hub before trying again: .*${ticket.code}`));
     assert.doesNotMatch(failed.text, /Not done|secret detail/);
     assert.deepEqual(await eventsOf(), []);
     const second = await hub.confirm("it", id);

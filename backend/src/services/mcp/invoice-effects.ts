@@ -2,6 +2,7 @@
 // says so, and the same lines are worked out again before the save: if they differ, someone changed the charge since.
 import { joinSentences, own, say, type Sentence } from "./card-text.ts";
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
+import { formatDay, formatMoney } from "./staff-words.ts";
 import type { CatalogEntry } from "./write-catalog.ts";
 
 type Read = (path: string) => Promise<{ status: number; body: unknown }>;
@@ -9,19 +10,20 @@ export type InvoiceEffects = { ok: true; lines: Sentence[] } | { ok: false; stat
 
 // Stored to the cent, rounded the way the route does it.
 const roundAsSaved = (amount: unknown): number => Number(Number(amount).toFixed(2));
-const showDay = (day: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(asText(day)) ? own(asText(day)) : asText(day));
-const CURRENCY = /^[A-Z]{3}$/;
+const showDay = (day: unknown) => {
+  const written = formatDay(day);
+  return written ? own(written) : asText(day);
+};
 function showMoney(amount: unknown, currency: unknown): Sentence {
-  if (amount === null || amount === undefined || amount === "") return say`(empty)`;
-  const code = asText(currency);
-  const figure = own(roundAsSaved(amount).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-  return say`${code === "MYR" ? own("RM") : CURRENCY.test(code) ? own(code) : code} ${figure}`;
+  const isFigure = amount !== null && amount !== undefined && amount !== "";
+  const written = isFigure ? formatMoney(roundAsSaved(amount), currency) : null;
+  return written ? say`${own(written)}` : say`(empty)`;
 }
 // Two charges may share a vendor, a service and even a sheet ID, so the charge's own number is always there.
 function describeCharge(charge: UnknownRecord): Sentence {
   const name = [charge.vendor, charge.serviceType || charge.plan].map(asText).filter(Boolean).join(" ");
   const registerId = asText(charge.registerId);
-  return say`${name} (${registerId ? say`${registerId}, ` : say``}no. ${own(String(Number(charge.id)))})`;
+  return say`${name} (${registerId ? say`${registerId}, ` : say``}number ${own(String(Number(charge.id)))})`;
 }
 
 // The route takes the newest by date, then by id; a new invoice always has the highest id.

@@ -139,7 +139,7 @@ describe("drills: what state the record is in", () => {
     await makeMeeting(hub.sql, { ...slot(7, 10, 11), organizer: "other", roomId: room.id });
     const outcome = await hub.confirm("none", proposal.value.confirmationId);
     assert.equal(outcome.ok, false);
-    assert.match(outcome.text, /the room is already booked from \d{4}-\d{2}-\d{2} 10:00 to \d{4}-\d{2}-\d{2} 11:00 \(Malaysia time\)/);
+    assert.match(outcome.text, /the room is already booked from \d{1,2} \w{3} \d{4} 10:00 to \d{1,2} \w{3} \d{4} 11:00 \(Malaysia time\)/);
     assert.doesNotMatch(outcome.text, /ZZTEST meeting/, "someone else's meeting title stays out");
   });
 
@@ -176,11 +176,11 @@ describe("drills: what state the record is in", () => {
   };
   test("what the hub would refuse is refused before the person is asked", async () => {
     await refusedAtAsk("tickets_pickup", (await makeTicket(hub.sql, { assigneeId: PEOPLE.other[0] })).code, undefined, /someone else has already picked/);
-    await refusedAtAsk("tickets_pickup", (await makeTicket(hub.sql, { status: "closed" })).code, undefined, /is closed/);
+    await refusedAtAsk("tickets_pickup", (await makeTicket(hub.sql, { status: "closed" })).code, undefined, /is Closed/);
     const booking = { title: "ZZTEST", ...slot(9, 10, 11), videoType: "link", videoUrl: "https://meet.example/zztest" };
     await refusedAtAsk("meetings_create", undefined, { ...booking, ...slot(-3, 10, 11) }, /that time has passed/);
     await refusedAtAsk("meetings_create", undefined, { ...booking, repeat: "daily", repeatUntil: "2020-01-01" }, /ends before the first meeting/);
-    await refusedAtAsk("meetings_create", undefined, { ...booking, repeatUntil: meetingTime(20).slice(0, 10) }, /repeatUntil needs repeat/);
+    await refusedAtAsk("meetings_create", undefined, { ...booking, repeatUntil: meetingTime(20).slice(0, 10) }, /there is a date to repeat until but no repeat/);
     const byHand = await hub.byHand("it", "POST", "/api/v1/meetings/meetings", { ...booking, repeat: "daily", repeatUntil: "2020-01-01" });
     assert.equal(byHand.status, 400);
   });

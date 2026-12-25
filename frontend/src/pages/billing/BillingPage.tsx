@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { api, json, type BillingData as Data, type CardRow, type ChargeRow, type ChargeStatus, type Perm } from "../../api/client";
 import { BILLED, NO_CARD, NONE, partIn, Pill, STATUS, STATUS_ORDER, systemLabel, useChargeEditor } from "./BillingCharge";
 import { EditDialog, Field } from "../../components/EditForm";
+import { sayError } from "../../lib/error-words";
 import { money } from "../../lib/format";
 import { useHub } from "../../components/hub-context";
 import AccountsPage from "./AccountsPage";
@@ -102,9 +103,9 @@ export default function BillingPage() {
         ))}
       </div>
 
-      {error && (
+      {(error || !tabs.length) && (
         <div role="alert" className="mt-4 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">
-          {error}
+          {error ?? sayError(403, null)}
         </div>
       )}
       {tab === "accounts" && <AccountsPage />}

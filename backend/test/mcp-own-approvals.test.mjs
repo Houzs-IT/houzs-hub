@@ -20,7 +20,7 @@ describe("what became of my requests, and what the AI may change", () => {
     const meeting = await makeMeeting(hub.sql);
     const { value } = await hub.callTool("admin", "propose_meeting_cancel", { id: String(meeting.id) });
     const reply = await hub.confirm("admin", value.confirmationId);
-    assert.match(reply.text, /high risk/);
+    assert.match(reply.text, /high-risk/);
     return { id: value.confirmationId, meetingId: String(meeting.id) };
   };
   const read = async (person = "admin") => {
@@ -45,7 +45,7 @@ describe("what became of my requests, and what the AI may change", () => {
     // Finished ones too: "which one was approved?" needs the record's name.
     for (const [state, sent] of [["waiting", waiting], ["approved", approved], ["rejected", rejected], ["expired", lapsed]]) {
       const [title] = await hub.sql`SELECT title FROM meetings WHERE id = ${sent.meetingId}`;
-      assert.ok(summary.requests.find((request) => request.state === state).summary.includes(title.title), state);
+      assert.ok(summary.requests.find((request) => request.state === state).what.includes(title.title), state);
     }
     assert.deepEqual(summary.requests.map((request) => request.state), page.actions.map((action) => action.state), "the hub's page says the same");
     assert.match(summary.page, /\/ai-connector#approvals$/);

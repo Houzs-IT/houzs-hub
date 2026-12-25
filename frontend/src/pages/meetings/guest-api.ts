@@ -6,6 +6,7 @@ export async function callGuestApi<T>(path: string, init?: RequestInit): Promise
   } catch {
     // Not JSON (a gateway page): a failure, never an empty result.
   }
-  if (!response.ok || !body) throw new Error(body?.error ?? "Something went wrong. Please try again.");
+  // A guest has no IT to tell and no menu, so anything that is not a sentence from the booking page stays general.
+  if (!response.ok || !body) throw new Error(body?.error?.includes(" ") ? body.error : "Something went wrong. Please try again.");
   return body;
 }

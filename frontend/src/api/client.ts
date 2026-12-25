@@ -1,3 +1,4 @@
+import { NO_ANSWER_TO_READ, NO_ANSWER_TO_WRITE, sayError } from "../lib/error-words";
 export type Status = "open" | "in_progress" | "on_hold" | "testing" | "waiting_reporter" | "resolved" | "closed" | "rejected";
 export type Priority = "high" | "medium" | "low";
 export type TicketType = "bug" | "development";
@@ -352,11 +353,14 @@ export async function signOut(): Promise<boolean> {
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(BASE + path, { credentials: "same-origin", ...init });
+  const response = await fetch(BASE + path, { credentials: "same-origin", ...init }).catch((error: unknown) => {
+    if (init?.signal?.aborted) throw error;
+    throw new ApiError(0, !init?.method || init.method === "GET" ? NO_ANSWER_TO_READ : NO_ANSWER_TO_WRITE);
+  });
   // Every call goes through here, so an expired session redirects to login in one place.
   const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
   if (response.status === 401) return goToSignIn<T>(body.code);
-  if (!response.ok) throw new ApiError(response.status, body.error ?? `Request failed (${response.status})`);
+  if (!response.ok) throw new ApiError(response.status, sayError(response.status, body.error));
   return body as T;
 }
 

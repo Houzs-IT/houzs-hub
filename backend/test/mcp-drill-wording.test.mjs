@@ -26,7 +26,7 @@ describe("drills: names, wording and values", () => {
     test(`${language} words are shown on the card and saved exactly`, async () => {
       const proposal = await hub.callTool("it", "propose_ticket", { system: "zz", title: words, description: words, reporterName: words });
       assert.equal(proposal.ok, true, proposal.text);
-      assert.ok([words, JSON.stringify(words)].some((shown) => proposal.value.summary.includes(`title: (none) → ${shown}`)), proposal.value.summary);
+      assert.ok([words, JSON.stringify(words)].some((shown) => proposal.value.summary.includes(`Title: ${shown}`)), proposal.value.summary);
       const outcome = await hub.confirm("it", proposal.value.confirmationId);
       assert.equal(outcome.ok, true, outcome.text);
       const [row] = await hub.sql`SELECT title, description, reporter_name FROM tickets ORDER BY id DESC LIMIT 1`;

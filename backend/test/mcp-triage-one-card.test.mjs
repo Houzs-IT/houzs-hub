@@ -22,7 +22,7 @@ describe("triage in one card", () => {
   };
   const MOVES = { status: "waiting", assignee: "Ben Lim", priority: "high", type: "development", module: "Printing" };
   const MOVED = { status: "waiting_reporter", priority: "high", type: "development", module: "Printing", assignee_id: 905 };
-  const LINES = [/status: open → waiting_reporter/, /Assignee: nobody → ZZTEST Ben Lim/, /priority: medium → high/, /type: bug → development/, /module: .* → Printing/];
+  const LINES = [/Status: Open → Waiting Reporter/, /Assignee: nobody → ZZTEST Ben Lim/, /Priority: Medium → High/, /Type: Bug → Development/, /Module: .* → Printing/];
 
   test("status, assignee, priority, type and module go in one ticket card", async () => {
     const ticket = await makeTicket(hub.sql);
