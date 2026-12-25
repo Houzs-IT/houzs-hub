@@ -59,7 +59,7 @@ Saving a booking locks:
 - **Everything else** (title, people, guest, video link, files, notes and history) is only for the people in the meeting: organiser, booker and attendees. A "can't book" reply follows the same rule: it says when someone is busy, not with what or in which meeting. "Find a time" asks `GET /busy`, which answers with busy times only (so someone who compares them with the room calendar can still work out who is probably in a booked slot; that is the price of finding a common time). The change history a room manager can open follows it too. The rule is `mayReadMeetingContent` / `inMeetingSql`, the same rule that decides who may add files.
 - **Email addresses** in the staff directory go only to their owner. Colleagues are picked by name, and invitations use the stored address. The organiser sees which colleague an email went to by name.
 - `backend/test/meeting-access.test.mjs` and `backend/test/meeting-privacy.test.mjs` pin these rules.
-- On a phone, the calendar for today names the rooms that are free now (no booking over this minute and not on a closed date).
+- On a phone, the calendar for today names the rooms that are free now: open that day and hour, not on a closed date, and no booking (with the gap the room needs) over this minute. The line shows only once the meetings of today have arrived.
 
 ## Guest booking links
 
