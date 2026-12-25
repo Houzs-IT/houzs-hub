@@ -151,6 +151,6 @@ describe("through the connector, on a real database", () => {
   test("propose_ticket takes the system's name", async () => {
     const proposal = await ask("propose_ticket", { system: "Hookka", title: "ZZTEST printer" });
     assert.equal(proposal.ok, true, proposal.text);
-    assert.match(proposal.value.summary, /"Hookka ERP" \(HK\)/);
+    assert.match(proposal.value.summary, /System: Hookka ERP/);
   });
 });

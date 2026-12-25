@@ -1,5 +1,6 @@
 // Whether the values in a proposal can work in the hub, asked before the person is: does the room, person, system or
 // charge exist, and do the values fit each other. The hub's own route still decides when the action is carried out.
+import { findCodeWord, formatDay } from "./staff-words.ts";
 import { quoteTyped } from "./card-text.ts";
 import { seriesStarts } from "../meetings/index.ts";
 import { readFieldAt, type CatalogEntry } from "./write-catalog.ts";
@@ -9,6 +10,7 @@ type Read = (path: string, query?: Record<string, unknown>) => Promise<{ status:
 
 const HOUR = 3_600_000;
 const MALAYSIA_OFFSET = 8 * HOUR;
+const nameSystem = (system: Values): string => quoteTyped(system.name || system.code);
 const asValues = (value: unknown): Values => (value && typeof value === "object" && !Array.isArray(value) ? (value as Values) : {});
 const asRows = (value: unknown): Values[] => (Array.isArray(value) ? value.map(asValues) : []);
 const asList = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
@@ -29,23 +31,23 @@ const listMissing = (wanted: readonly unknown[], rows: readonly Values[], field:
 async function findTicketProblem(entry: CatalogEntry, body: Values, record: Values | null, read: Read, userId: number): Promise<string | null> {
   if (entry.id === "tickets_pickup" && record) {
     if (isSet(record.assigneeId) && record.assigneeId !== userId) return "someone else has already picked this ticket up.";
-    if (record.status === "closed" || record.status === "rejected") return `this ticket is ${record.status}, so it cannot be picked up.`;
+    if (record.status === "closed" || record.status === "rejected") return `this ticket is ${findCodeWord("ticket", "status", record.status)}, so it cannot be picked up.`;
   }
   if (isSet(body.system_code)) {
     const reply = await readLists(read, "/api/v1/dev/systems", "systems");
     const active = asRows(reply?.systems).filter((system) => system.active);
-    if (reply && listMissing([body.system_code], active, "code").length) return `there is no active system ${String(body.system_code)}. Systems: ${active.map((system) => String(system.code)).join(", ")}.`;
+    if (reply && listMissing([body.system_code], active, "code").length) return `there is no system ${quoteTyped(body.system_code)}. Systems: ${active.map(nameSystem).join(", ")}.`;
   }
   // Someone who has left stays on a ticket they already had.
   if (isSet(body.assignee_id) && body.assignee_id !== record?.assigneeId) {
     const reply = await readLists(read, "/api/v1/dev/users", "users");
-    if (reply && listMissing([body.assignee_id], asRows(reply.users), "id").length) return `no active hub user has the id ${String(body.assignee_id)}.`;
+    if (reply && listMissing([body.assignee_id], asRows(reply.users), "id").length) return "that person is not an active IT Hub user. Pick someone from the team list.";
   }
   if (entry.id === "tickets_reorder") {
     const codes = asList(body.codes);
     const reply = await readLists(read, "/api/v1/dev/tickets", "tickets", { codes: codes.join(","), page_size: codes.length });
     const missing = reply ? listMissing(codes, asRows(reply.tickets), "code") : [];
-    if (missing.length) return `no ticket ${missing.join(", ")}.`;
+    if (missing.length) return `no ticket ${missing.join(", ")} was found.`;
   }
   return null;
 }
@@ -54,7 +56,7 @@ async function findHealthProblem(body: Values, read: Read): Promise<string | nul
   if (!isSet(body.systemCode)) return null;
   const reply = await readLists(read, "/api/v1/dev/systems", "systems");
   const systems = asRows(reply?.systems);
-  return reply && listMissing([body.systemCode], systems, "code").length ? `there is no system ${String(body.systemCode)}. Systems: ${systems.map((system) => String(system.code)).join(", ")}.` : null;
+  return reply && listMissing([body.systemCode], systems, "code").length ? `there is no system ${quoteTyped(body.systemCode)}. Systems: ${systems.map(nameSystem).join(", ")}.` : null;
 }
 
 const toCents = (amount: unknown): number => Math.round(Number(amount) * 100);
@@ -81,7 +83,7 @@ async function findBillingProblem(entry: CatalogEntry, params: Readonly<Record<s
   if (!billing) return null;
   if (isWorkspace) {
     const isKnown = asRows(billing.workspaces).some((workspace) => workspace.vendor === body.vendor && workspace.workspaceId === body.workspaceId);
-    return isKnown ? null : `there is no ${String(body.vendor)} workspace ${String(body.workspaceId)}.`;
+    return isKnown ? null : `there is no ${quoteTyped(body.vendor)} workspace ${quoteTyped(body.workspaceId)}.`;
   }
   const isOther = (row: Values) => String(row.id) !== params.id;
   const nickname = String(body.nickname ?? "").trim();
@@ -90,10 +92,10 @@ async function findBillingProblem(entry: CatalogEntry, params: Readonly<Record<s
   if (invoiceNo && asRows(billing.invoices).some((invoice) => isOther(invoice) && invoice.invoiceNo === invoiceNo && invoice.vendor === String(body.vendor ?? "").trim())) return `invoice ${quoteTyped(invoiceNo)} from ${quoteTyped(body.vendor)} is already added.`;
   const links: [string, string, string][] = [["chargeId", "charges", "charge"], ["accountId", "accounts", "account"], ["statementLineId", "lines", "statement line"]];
   for (const [key, list, name] of links) {
-    if (isSet(body[key]) && listMissing([body[key]], asRows(billing[list]), "id").length) return `there is no ${name} ${String(body[key])}.`;
+    if (isSet(body[key]) && listMissing([body[key]], asRows(billing[list]), "id").length) return `no ${name} number ${String(body[key])} was found. Search for it first.`;
   }
   const paid = isSet(body.statementLineId) ? asRows(billing.invoices).find((invoice) => isOther(invoice) && invoice.statementLineId === body.statementLineId) : undefined;
-  return paid ? `statement line ${String(body.statementLineId)} already pays invoice ${quoteTyped(paid.invoiceNo)}.` : null;
+  return paid ? `that statement line already pays invoice ${quoteTyped(paid.invoiceNo)}.` : null;
 }
 
 function findTimeProblem(body: Values, record: Values | null): string | null {
@@ -106,7 +108,7 @@ function findTimeProblem(body: Values, record: Values | null): string | null {
 
 function findRepeatProblem(body: Values): string | null {
   const repeat = String(body.repeat ?? "none");
-  if (repeat === "none") return isSet(body.repeatUntil) ? "repeatUntil needs repeat: say how often the meeting repeats." : null;
+  if (repeat === "none") return isSet(body.repeatUntil) ? "there is a date to repeat until but no repeat. Say how often the meeting repeats." : null;
   try {
     seriesStarts(Date.parse(String(body.start)), repeat, isSet(body.repeatUntil) ? String(body.repeatUntil) : null);
     return null;
@@ -127,24 +129,24 @@ async function findMeetingProblem(entry: CatalogEntry, body: Values, record: Val
   const videoUrl = body.videoUrl ?? readFieldAt(record, "video.url");
   const videoType = body.videoType ?? readFieldAt(record, "video.type");
   const needsLink = isBooking && !isSet(roomId) && !isSet(videoUrl);
-  if (needsLink && videoType !== "meet") return "an online meeting needs a video link. Give videoUrl, or pick a room.";
+  if (needsLink && videoType !== "meet") return "an online meeting needs a video link. Give one, or pick a room.";
   if (!needsLink && !rooms.length && !people.length) return null;
 
   const reply = await readLists(read, "/api/v1/meetings/bootstrap", "rooms");
   if (!reply) return null;
-  if (needsLink && !reply.meetConnected) return "Google Meet is not connected, so the hub cannot make the link. Give videoUrl, or pick a room.";
+  if (needsLink && !reply.meetConnected) return "Google Meet is not connected, so the IT Hub cannot make the link. Give a video link, or pick a room.";
   const missingRooms = listMissing(rooms, asRows(reply.rooms), "id");
-  if (missingRooms.length) return `there is no meeting room ${missingRooms.join(", ")}. Rooms: ${asRows(reply.rooms).map((room) => `${String(room.id)} ${quoteTyped(room.name)}`).join(", ") || "none"}.`;
+  if (missingRooms.length) return `that meeting room was not found. Rooms: ${asRows(reply.rooms).map((room) => quoteTyped(room.name)).join(", ") || "none"}.`;
   // Someone who has left stays on a meeting they were already in.
   const already = asList(record?.attendees).map(String);
   const missingPeople = listMissing(people.filter((key) => !already.includes(String(key))), asRows(reply.people), "key");
-  return missingPeople.length ? `no one in the meetings directory has the key ${missingPeople.join(", ")}. Look the person up first and send their key, not their name.` : null;
+  return missingPeople.length ? `${missingPeople.length === 1 ? "one of the people is" : "some of the people are"} not in the meetings directory. Search for the person and pick them from it.` : null;
 }
 
 const findRoomProblem = (body: Values): string | null => {
   if (Number(body.openTo ?? 18) <= Number(body.openFrom ?? 9)) return "the room must close after it opens.";
   const backwards = asRows(body.closures).find((closure) => isSet(closure.to) && String(closure.to) < String(closure.from));
-  return backwards ? `the closed dates ${String(backwards.from)} to ${String(backwards.to)} end before they start.` : null;
+  return backwards ? `the closed dates ${formatDay(backwards.from) ?? ""} to ${formatDay(backwards.to) ?? ""} end before they start.` : null;
 };
 
 // The plain reason a proposal could never work, or null.
@@ -167,7 +169,9 @@ export async function findValueProblem(entry: CatalogEntry, params: Readonly<Rec
 
 const formatTime = (time: unknown): string => {
   const at = typeof time === "number" ? time : Date.parse(String(time));
-  return Number.isNaN(at) ? "" : new Date(at + MALAYSIA_OFFSET).toISOString().slice(0, 16).replace("T", " ");
+  if (Number.isNaN(at)) return "";
+  const local = new Date(at + MALAYSIA_OFFSET).toISOString();
+  return `${formatDay(local.slice(0, 10)) ?? ""} ${local.slice(11, 16)}`;
 };
 
 // The booking route answers a clash with "conflict" and the details beside it; other people's meeting titles stay out.

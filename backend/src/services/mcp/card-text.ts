@@ -3,14 +3,15 @@
 // The approval page draws each typed piece in its own box; only renderCardText joins them, for the chat, from these same pieces.
 // No imports, so write-catalog.ts can use it wherever it is loaded.
 export type Typed = { typed: string; isJson?: true };
-export type CardValue = { blank: "none" | "empty" | "not readable before" } | Typed | { said: Sentence };
+export type CardValue = { blank: "none" | "empty" | "not known" } | Typed | { said: Sentence };
 declare const madeBySay: unique symbol;
 // Only say`...` makes one, so no text reaches the card without being told apart first.
 export type Sentence = readonly (string | Typed)[] & { readonly [madeBySay]: true };
 // The hub's words for a value it looked up: a name spelled like one of them is quoted.
 const OWN_WORDS = ["nobody", "no room", "every room"];
 type OwnWords = { own: string };
-export type CardRow = { note: Sentence } | { label: string; before: CardValue; after: CardValue } | { label: string; now: CardValue };
+// set: a value that has no before (a new record, or a choice made for this change only).
+export type CardRow = { note: Sentence } | { label: string; before: CardValue; after: CardValue } | { label: string; now: CardValue } | { label: string; set: CardValue };
 
 // In the chat, what follows a line break inside a value carries this mark, which no line of the hub's own has.
 export const VALUE_LINE = "  | ";
@@ -94,6 +95,7 @@ export const renderSentence = (sentence: Sentence): string => sentence.map((piec
 
 function renderRow(row: CardRow): string {
   if ("note" in row) return renderSentence(row.note);
+  if ("set" in row) return `${row.label}: ${renderValue(row.set)}`;
   return "now" in row ? `${row.label} (now): ${renderValue(row.now)}` : `${row.label}: ${renderValue(row.before)} → ${renderValue(row.after)}`;
 }
 

@@ -4,12 +4,11 @@ import { Button, Empty, Section, hub, when } from "./connector-kit";
 type ApprovalState = "waiting" | "expired" | "approved" | "failed" | "unknown" | "rejected";
 type Sentence = (string | { typed: string })[];
 type CardValue = { blank: string } | { typed: string } | { said: Sentence };
-type CardRow = { note: Sentence } | { label: string; before: CardValue; after: CardValue } | { label: string; now: CardValue };
+type CardRow = { note: Sentence } | { label: string; before: CardValue; after: CardValue } | { label: string; now: CardValue } | { label: string; set: CardValue };
 type Approval = {
   id: string;
   action: string;
   what: string;
-  target: string;
   summary: string;
   card: CardRow[] | null;
   warnings: Sentence[];
@@ -21,7 +20,7 @@ type Approval = {
   result: string;
 };
 
-const STATE_LABEL: Record<ApprovalState, string> = { waiting: "Waiting for you", expired: "Lapsed, not done", approved: "Approved and done", failed: "Approved, but the hub refused it", unknown: "Approved, but not known if it was saved", rejected: "Rejected, not done" };
+const STATE_LABEL: Record<ApprovalState, string> = { waiting: "Waiting for you", expired: "Lapsed, not done", approved: "Approved and done", failed: "Approved, but not saved", unknown: "Approved, but not known if it was saved", rejected: "Rejected, not done" };
 
 // Every value whole: the connector refuses a proposal it cannot show in full.
 function Values({ label, values }: { label: string; values: unknown }) {
@@ -59,7 +58,7 @@ function Card({ rows }: { rows: CardRow[] }) {
           <div key={i} className="border-t border-line pt-2">
             <div className="mb-1 break-words text-sm font-medium text-ink">{row.label}</div>
             <div className="grid gap-2 sm:grid-cols-2">
-              {"now" in row ? <ValueBox heading="Now" value={row.now} /> : <><ValueBox heading="Before" value={row.before} /><ValueBox heading="After" value={row.after} /></>}
+              {"set" in row ? <ValueBox heading="New" value={row.set} /> : "now" in row ? <ValueBox heading="Now" value={row.now} /> : <><ValueBox heading="Before" value={row.before} /><ValueBox heading="After" value={row.after} /></>}
             </div>
           </div>
         ),
@@ -123,9 +122,7 @@ export default function AiApprovals({ showEmpty = false }: { showEmpty?: boolean
           {shownApprovals.map((approval) => (
             <li key={approval.id} className="space-y-2 px-4 py-3 sm:px-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <div className="font-medium text-ink">
-                  {approval.what} <span className="text-ink-subtle">({approval.action}, <TypedText text={approval.target} />)</span>
-                </div>
+                <div className="break-words font-medium text-ink">{approval.what}</div>
                 <span className="text-xs text-ink-subtle">{STATE_LABEL[approval.state]}</span>
               </div>
               <div className="text-xs text-ink-subtle">
@@ -140,7 +137,7 @@ export default function AiApprovals({ showEmpty = false }: { showEmpty?: boolean
               {approval.warnings.map((warning, i) => (
                 <p key={i} className="text-sm text-ink-subtle"><Words sentence={warning} /></p>
               ))}
-              {approval.result && <p className="text-xs text-ink-subtle">The hub answered: <TypedText text={approval.result} /></p>}
+              {approval.result && <p className="text-xs text-ink-subtle">Result: <TypedText text={approval.result} /></p>}
               {approval.state === "waiting" && (
                 <div className="flex flex-wrap gap-2">
                   <Button disabled={busyId !== null} onClick={() => void decide(approval, "approve")}>

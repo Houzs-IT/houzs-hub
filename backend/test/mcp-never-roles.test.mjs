@@ -49,7 +49,7 @@ test("never roles: users_update offers the display name only, and names the perm
   assert.doesNotMatch(entry.summary, /\broles?\b(?!.*in the hub only)/i, "the summary may not offer a role change");
   const refused = checkChanges(entry, { roles: ["admin"] });
   assert.equal(refused.ok, false);
-  assert.match(refused.message, /Not a field of users_update: roles/);
+  assert.match(refused.message, /cannot change Roles\. It can change: Name\./);
   assert.deepEqual(checkChanges(entry, { name: "ZZTEST Bob" }), { ok: true, body: { name: "ZZTEST Bob" } });
 });
 
@@ -68,10 +68,10 @@ test("never roles: no switch and no tier re-enables a role change", () => {
 });
 
 test("never roles: the run-time refusal catches the roles path and a role field anywhere in the changes", () => {
-  assert.match(neverRolesRefusal("/api/v1/dev/admin/roles/admin") ?? "", /roles register/);
-  assert.match(neverRolesRefusal("/api/v1/dev/admin/roles") ?? "", /roles register/);
+  assert.match(neverRolesRefusal("/api/v1/dev/admin/roles/admin") ?? "", /never changes roles or permissions/);
+  assert.match(neverRolesRefusal("/api/v1/dev/admin/roles") ?? "", /never changes roles or permissions/);
   for (const body of [{ roles: ["admin"] }, { permissions: ["users"] }, { permAllow: "billing_edit" }, { perm_deny: "it" }, { perms: [] }, { role: "admin" }, { user: { roles: ["admin"] } }, { rows: [{ permissions: ["it"] }] }]) {
-    assert.match(neverRolesRefusal("/api/v1/dev/admin/users/7", body) ?? "", /in the changes/, JSON.stringify(body));
+    assert.match(neverRolesRefusal("/api/v1/dev/admin/users/7", body) ?? "", /never changes roles or permissions/, JSON.stringify(body));
   }
   for (const body of [{ name: "ZZTEST Bob" }, { active: false }, { title: "roles are wrong" }, { hosts: [4] }]) {
     assert.equal(neverRolesRefusal("/api/v1/dev/admin/users/7", body), null, JSON.stringify(body));

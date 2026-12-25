@@ -1,12 +1,13 @@
 // Named wrappers for what staff do most: each turns friendly arguments into ONE propose_change call (write-actions.ts).
 import { cleanTicketCode } from "./ticket-code.ts";
-import { own, say, type Sentence } from "./card-text.ts";
+import type { Sentence } from "./card-text.ts";
 import { TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES } from "../../db/schema.ts";
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
 import { clip, proposeChange, readRefusal, type ActionDeps, type ProposeOutcome } from "./write-actions.ts";
 import { readMeetingNames } from "./meeting-names.ts";
 import { resolvePerson, resolveSystem } from "./ticket-filters.ts";
 import { catalogEntry, type CatalogEntry } from "./write-catalog.ts";
+import { listChoices } from "./staff-words.ts";
 
 export { TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES };
 const MAX_TITLE = 200;
@@ -14,10 +15,10 @@ const MAX_TEXT = 10_000;
 const MAX_REPORTER = 120;
 
 const CODE_RE = /^[A-Za-z0-9]{1,12}-[A-Za-z0-9-]{1,20}$/;
-const CODE_MESSAGE = "Give a ticket code, e.g. HC-0042.";
+const CODE_MESSAGE = "Say which ticket, by its number, e.g. HC-0042.";
 const CODE_PROPERTY = { type: "string", description: "Ticket code, e.g. HC-0042" };
 const MEETING_ID_RE = /^\d{1,12}$/;
-const MEETING_ID_MESSAGE = "Give the meeting id.";
+const MEETING_ID_MESSAGE = "Say which meeting. Search for it first.";
 // Never cut: a cut id or code names a different record. Each value is checked whole (pattern, list or length) below.
 const collapseSpaces = (value: unknown): string => asText(value).replace(/\s+/g, " ").trim();
 // A refused value too long to be a code stays out of the call log's target label.
@@ -48,11 +49,11 @@ async function readMoves(deps: ActionDeps, args: UnknownRecord): Promise<Moves> 
   const changes: UnknownRecord = {};
   const rawStatus = collapseSpaces(args.status).toLowerCase();
   const status = rawStatus ? (STATUS_ALIASES[rawStatus] ?? rawStatus.replace(/\s+/g, "_")) : "";
-  if (status && !(TICKET_STATUSES as readonly string[]).includes(status)) return refuse(`Status is one of: ${TICKET_STATUSES.join(", ")}.`);
+  if (status && !(TICKET_STATUSES as readonly string[]).includes(status)) return refuse(`Status must be one of: ${listChoices("ticket", "status", TICKET_STATUSES)}.`);
   const priority = collapseSpaces(args.priority).toLowerCase();
-  if (priority && !(TICKET_PRIORITIES as readonly string[]).includes(priority)) return refuse("Priority is high, medium or low.");
+  if (priority && !(TICKET_PRIORITIES as readonly string[]).includes(priority)) return refuse("Priority is High, Medium or Low.");
   const type = collapseSpaces(args.type).toLowerCase();
-  if (type && !(TICKET_TYPES as readonly string[]).includes(type)) return refuse("Type is bug or development.");
+  if (type && !(TICKET_TYPES as readonly string[]).includes(type)) return refuse("Type is Bug or Development.");
   if (collapseSpaces(args.assignee)) {
     const usersReply = await deps.read("/api/v1/dev/users");
     if (usersReply.status !== 200) return { ok: false, text: readRefusal(usersReply, "the user list"), status: usersReply.status };
@@ -96,8 +97,8 @@ export const WRAPPERS: readonly Wrapper[] = [
       if (title.length > MAX_TITLE) return refuseBuild(`The title is longer than ${MAX_TITLE} characters.`, target);
       if (description.length > MAX_TEXT) return refuseBuild(`The description is longer than ${MAX_TEXT} characters.`, target);
       if (reporter.length > MAX_REPORTER) return refuseBuild(`The reporter name is longer than ${MAX_REPORTER} characters.`, target);
-      if (!(TICKET_PRIORITIES as readonly string[]).includes(priority)) return refuseBuild("Priority is high, medium or low.", target);
-      if (!(TICKET_TYPES as readonly string[]).includes(type)) return refuseBuild("Type is bug or development.", target);
+      if (!(TICKET_PRIORITIES as readonly string[]).includes(priority)) return refuseBuild("Priority is High, Medium or Low.", target);
+      if (!(TICKET_TYPES as readonly string[]).includes(type)) return refuseBuild("Type is Bug or Development.", target);
       const systemsReply = await deps.read("/api/v1/dev/systems");
       if (systemsReply.status !== 200) return { ok: false, text: readRefusal(systemsReply, "systems"), status: systemsReply.status, target };
       const activeSystems = asRecordList(asRecord(systemsReply.body).systems).filter((candidate) => Number(candidate.active) === 1);
@@ -108,8 +109,7 @@ export const WRAPPERS: readonly Wrapper[] = [
         ok: true,
         actionId: "tickets_create",
         changes: { system_code: asText(matchedSystem.code), title, description, type, priority, reporter_name: reporter },
-        lines: [say`New ticket in ${asText(matchedSystem.name)} (${own(asText(matchedSystem.code))}), logged by ${deps.userName}.`],
-      };
+              };
     },
   },
   {
@@ -132,7 +132,7 @@ export const WRAPPERS: readonly Wrapper[] = [
       if (!CODE_RE.test(code)) return refuseBuild(CODE_MESSAGE, target);
       if (!text) return refuseBuild("Give the comment text.", target);
       if (text.length > MAX_TEXT) return refuseBuild(`The comment is longer than ${MAX_TEXT} characters.`, target);
-      if (visibility !== "public" && visibility !== "internal") return refuseBuild("Visibility is internal (IT only, the default) or public (for the reporter).", target);
+      if (visibility !== "public" && visibility !== "internal") return refuseBuild("Say whether the comment is internal (IT only, the usual choice) or public (the reporter sees it).", target);
       const moves = await readMoves(deps, args);
       if (!moves.ok) return { ...moves, target };
       return {
@@ -140,7 +140,6 @@ export const WRAPPERS: readonly Wrapper[] = [
         actionId: "tickets_comment_add",
         target: code,
         changes: { body: text, visibility, ...moves.changes },
-        lines: [say`A ${own(visibility === "public" ? "PUBLIC (for the reporter)" : "internal (IT only)")} comment.`],
       };
     },
   },
@@ -173,7 +172,7 @@ export const WRAPPERS: readonly Wrapper[] = [
       const priority = collapseSpaces(args.priority).toLowerCase();
       const target = `tickets_update:${labelOf(code)}`;
       if (!CODE_RE.test(code)) return refuseBuild(CODE_MESSAGE, target);
-      if (!(TICKET_PRIORITIES as readonly string[]).includes(priority)) return refuseBuild("Priority is high, medium or low.", target);
+      if (!(TICKET_PRIORITIES as readonly string[]).includes(priority)) return refuseBuild("Priority is High, Medium or Low.", target);
       return { ok: true, actionId: "tickets_update", target: code, changes: { priority } };
     },
   },
@@ -197,7 +196,7 @@ export const WRAPPERS: readonly Wrapper[] = [
     description: "Prepare marking one ticket notification (id) or all of mine as read.",
     properties: { id: { type: "number", description: "One notification id. Leave out for all." } },
     build(_deps, args) {
-      if (args.id !== undefined && !(Number.isInteger(args.id) && (args.id as number) > 0)) return refuseBuild("id is a notification id (a whole number), or leave it out for all.", "notifications_read");
+      if (args.id !== undefined && !(Number.isInteger(args.id) && (args.id as number) > 0)) return refuseBuild("Say which notification, or nothing to mark all of them as read.", "notifications_read");
       return { ok: true, actionId: "notifications_read", changes: args.id === undefined ? {} : { id: args.id } };
     },
   },
@@ -277,7 +276,7 @@ export const WRAPPERS: readonly Wrapper[] = [
       const id = meetingId(args);
       const startOrEnd = collapseSpaces(args.act).toLowerCase();
       if (!MEETING_ID_RE.test(id)) return refuseBuild(MEETING_ID_MESSAGE, "meetings_start_end");
-      if (startOrEnd !== "start" && startOrEnd !== "end") return refuseBuild("act is start or end.", `meetings_start_end:${id}`);
+      if (startOrEnd !== "start" && startOrEnd !== "end") return refuseBuild("Say whether to start or end the meeting.", `meetings_start_end:${id}`);
       return { ok: true, actionId: "meetings_start_end", target: { id, act: startOrEnd }, changes: {} };
     },
   },
@@ -299,7 +298,7 @@ export const WRAPPER_FOR_ACTION: Record<string, string> = Object.fromEntries([..
 
 export async function runWrapper(deps: ActionDeps, tool: string, args: UnknownRecord): Promise<ProposeOutcome> {
   const wrapper = WRAPPERS.find((candidate) => candidate.tool === tool);
-  if (!wrapper) return { ok: false, text: `Unknown tool: ${clip(tool, 60)}`, status: 400, target: tool };
+  if (!wrapper) return { ok: false, text: "The IT Hub cannot make that change through the AI app. Nothing was done.", status: 400, target: tool };
   const built = await wrapper.build(deps, args);
   if (!built.ok) return built;
   return proposeChange(deps, built.actionId, built.target, built.changes, { lines: built.lines });

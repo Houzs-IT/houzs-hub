@@ -65,13 +65,13 @@ test("never delete: every switch and the high tier on cannot re-enable one, even
 });
 
 test("never delete: the run-time refusal catches method DELETE, path words and body flags", () => {
-  assert.match(neverDeleteRefusal("DELETE", "/api/v1/dev/tickets/ZZ-1"), /method DELETE/);
-  assert.match(neverDeleteRefusal("delete", "/api/v1/dev/tickets/ZZ-1"), /method DELETE/);
+  assert.match(neverDeleteRefusal("DELETE", "/api/v1/dev/tickets/ZZ-1"), /never deletes/);
+  assert.match(neverDeleteRefusal("delete", "/api/v1/dev/tickets/ZZ-1"), /never deletes/);
   for (const path of ["/api/v1/dev/tickets/ZZ-1/delete", "/api/v1/dev/x/remove", "/a/trash", "/a/discard", "/a/archive", "/a/hide", "/a/purge"]) {
-    assert.match(neverDeleteRefusal("POST", path) ?? "", /in the path/, path);
+    assert.match(neverDeleteRefusal("POST", path) ?? "", /never deletes/, path);
   }
   for (const body of [{ deleted: true }, { trashed: true }, { is_deleted: 1 }, { isArchived: true }, { archived_at: "2026-12-15" }, { hidden: true }, { visible: false }, { status: "deleted" }, { state: "Archived" }, { lines: [{ deleted: true }] }, { nested: { trashed: "yes" } }]) {
-    assert.match(neverDeleteRefusal("PATCH", "/api/v1/dev/tickets/ZZ-1", body) ?? "", /in the changes/, JSON.stringify(body));
+    assert.match(neverDeleteRefusal("PATCH", "/api/v1/dev/tickets/ZZ-1", body) ?? "", /never deletes/, JSON.stringify(body));
   }
   for (const body of [{ deleted: false }, { status: "closed" }, { active: false }, { visible: true }, { title: "delete me" }]) {
     assert.equal(neverDeleteRefusal("PATCH", "/api/v1/dev/tickets/ZZ-1", body), null, JSON.stringify(body));
@@ -199,6 +199,6 @@ test("never delete: propose / confirm refuse an invoice update that drops its li
   const approveStore = { ...fakeStore(row), async markAwaiting() {}, async claim() { return { ok: true, row }; } };
   const approved = await approveAction({ ...fakeDeps(approveStore, writes), read: async () => ({ status: 200, body: billing }) }, "mcpa_0123456789abcdef01234567");
   assert.equal(approved.ok, false);
-  assert.match(approved.text, /never offered through the AI connector \(invoice lines|1 sent/);
+  assert.match(approved.text, /would drop lines|only 1 were sent/);
   assert.equal(writes.length, 0);
 });

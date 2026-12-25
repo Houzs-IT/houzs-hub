@@ -328,3 +328,13 @@ These parts are unit-tested but have **not** been seen working end to end on pro
 - `show_me`'s screenshot read from the Worker's assets; its pieces are unit-tested and the annotated page was checked in a browser.
 
 Why: local dev runs against the live database, so these weren't exercised locally.
+
+## What people read is words
+
+Cards, refusals, results, the approval page and failed requests on screen use the words the hub's screens use. `backend/src/services/mcp/staff-words.ts` is the one place codes become words (action names, field labels, status and choice codes, money, dates); a new write action or field is named there, and `backend/test/mcp-card-plain-words.test.mjs` fails when one is missing.
+
+- A card reads in this order: the action and the record by name, the system or company it belongs to, who asked, one line per field (old value, then new), what else happens by itself, and in the chat a closing line saying nothing is saved yet and what to do. The approval page shows the same lines, with the first one as its heading.
+- Text somebody typed still stands in quotes or in its own box, so it cannot pass for a line of the card.
+- Addresses, action ids, field codes, status numbers and permission keys are not part of anything a person reads. The structured reply fields the AI app uses (`action`, `before`, `after`, `tier`, `approval`) are unchanged.
+- On screen, `frontend/src/lib/error-words.ts` turns a failed request into a sentence that says what to do next.
+

@@ -1,7 +1,7 @@
 // What became of the high-risk actions a person sent for approval. The hub's page and the AI's read-only answer share this;
 // Approve and Reject exist only on the page.
 import { APPROVALS_PAGE, isUnknownOutcome, type ActionStore, type ApprovalRow } from "./write-actions.ts";
-import { catalogEntry } from "./write-catalog.ts";
+import { nameAction } from "./staff-words.ts";
 
 export const APPROVAL_HISTORY_DAYS = 7;
 export type ApprovalState = "waiting" | "expired" | "approved" | "failed" | "unknown" | "rejected";
@@ -18,6 +18,9 @@ export function approvalState(row: ApprovalRow, nowMs: number): ApprovalState {
 export const readApprovals = (store: Pick<ActionStore, "awaiting">, userId: number, nowMs: number): Promise<ApprovalRow[]> =>
   store.awaiting(userId, new Date(nowMs - APPROVAL_HISTORY_DAYS * 86_400_000).toISOString());
 
+// The card's own first line: the action and the record by name.
+export const nameApproval = (row: Pick<ApprovalRow, "summary" | "kind">): string => row.summary.split("\n")[0] || nameAction(row.kind);
+
 const MEANINGS: Record<ApprovalState, string> = {
   waiting: "Not done yet: it waits for this person to click Approve in the hub.",
   expired: "Not done: nobody approved it in time, so it lapsed. Propose it again if it is still wanted.",
@@ -33,7 +36,7 @@ export function describeApprovals(rows: readonly ApprovalRow[], origin: string, 
     return {
       state,
       meaning: MEANINGS[state],
-      what: catalogEntry(row.kind)?.summary ?? row.kind,
+      what: nameApproval(row),
       // The stored details are emptied once a request ends; the summary the person saw stays and names the record.
       summary: row.summary,
       sentAt: row.waitingSince,

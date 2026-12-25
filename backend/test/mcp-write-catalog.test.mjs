@@ -121,14 +121,14 @@ test("fence: only non-excluded catalog routes, with safe targets", () => {
 test("catalog: changes are checked against the entry's own fields and types", () => {
   const update = WRITE_CATALOG.find((entry) => entry.id === "tickets_update");
   assert.deepEqual(checkChanges(update, { status: "closed", assignee_id: null }), { ok: true, body: { status: "closed", assignee_id: null } });
-  assert.match(checkChanges(update, { reporter_external_id: "x" }).message, /Not a field/);
+  assert.match(checkChanges(update, { reporter_external_id: "x" }).message, /cannot change Reporter external id/);
   assert.match(checkChanges(update, { status: "gone" }).message, /one of/);
   assert.match(checkChanges(update, { assignee_id: "7" }).message, /whole number/);
-  assert.match(checkChanges(update, {}).message, /at least one field/);
-  assert.match(checkChanges(update, ["x"]).message, /object/);
+  assert.match(checkChanges(update, {}).message, /at least one thing/);
+  assert.match(checkChanges(update, ["x"]).message, /which fields to change/);
   const meeting = WRITE_CATALOG.find((entry) => entry.id === "meetings_create");
-  assert.match(checkChanges(meeting, { title: "ZZTEST", start: "2026-12-14T10:00:00+08:00", end: "2026-12-14T11:00:00+08:00", guestEmails: ["a@example.com"] }).message, /guestEmails/);
-  assert.match(checkChanges(meeting, { title: "ZZTEST", start: "tomorrow", end: "2026-12-14T11:00:00+08:00" }).message, /zone/);
+  assert.match(checkChanges(meeting, { title: "ZZTEST", start: "2026-12-14T10:00:00+08:00", end: "2026-12-14T11:00:00+08:00", guestEmails: ["a@example.com"] }).message, /Guest emails/);
+  assert.match(checkChanges(meeting, { title: "ZZTEST", start: "tomorrow", end: "2026-12-14T11:00:00+08:00" }).message, /time zone/);
 });
 
 test("switches: one per module plus one for high risk, all keys known to the admin route", () => {

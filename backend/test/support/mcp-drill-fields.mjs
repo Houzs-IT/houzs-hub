@@ -26,7 +26,7 @@ const fillPath = (path, target) => {
 };
 const readKey = (record, field) => field.split(".").reduce((value, key) => value?.[key], record);
 // Refused on purpose although the hub takes it: a day that does not exist, a value too long to show whole, a change that changes nothing.
-const STRICTER = /must be a real date|can be shown whole|already has those values/;
+const STRICTER = /must be a real date|too long to show here in full|already has those values/;
 const isScalar = (value) => value === null || typeof value !== "object";
 
 // The record as the hub's own screen reads it back; a create has no target, so its record is the newest one in the list.

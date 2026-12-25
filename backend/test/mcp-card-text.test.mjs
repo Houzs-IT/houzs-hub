@@ -155,9 +155,9 @@ test("the card is kept as fields: a typed value only ever fills its own place, w
   for (const typed of ["one\ntwo\nthree", "(none)", "a → b", '{"typed":"x"}', '{"note":"x"}']) {
     const { rows, summary } = await rowsFor(typed);
     assert.equal(rows.length, plain.rows.length, "no extra row");
-    assert.deepEqual(rows.filter((row) => row.label !== "notes"), plain.rows.filter((row) => row.label !== "notes"), "no other row changes");
-    assert.deepEqual(rows.find((row) => row.label === "notes"), { label: "notes", before: { blank: "none" }, after: { typed } });
-    assert.equal(renderCardText(rows), summary, "the chat text is made from the same fields");
+    assert.deepEqual(rows.filter((row) => row.label !== "Notes"), plain.rows.filter((row) => row.label !== "Notes"), "no other row changes");
+    assert.deepEqual(rows.find((row) => row.label === "Notes"), { label: "Notes", set: { typed } });
+    assert.equal(renderCardText(rows), summary.slice(0, summary.lastIndexOf("\n")), "the chat text is made from the same fields, then the closing line");
   }
 });
 

@@ -20,7 +20,7 @@ describe("what became of my requests, and what the AI may change", () => {
     const meeting = await makeMeeting(hub.sql);
     const { value } = await hub.callTool("admin", "propose_meeting_cancel", { id: String(meeting.id) });
     const reply = await hub.confirm("admin", value.confirmationId);
-    assert.match(reply.text, /high risk/);
+    assert.match(reply.text, /high-risk/);
     return { id: value.confirmationId, meetingId: String(meeting.id) };
   };
   const read = async (person = "admin") => {

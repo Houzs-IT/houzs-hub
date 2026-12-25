@@ -36,8 +36,8 @@ describe("what an invoice does to its charge", () => {
   test("the newest invoice: the card shows the charge before and after, and that is what happens", async () => {
     const chargeId = await makeCharge();
     const card = await propose(invoice(chargeId));
-    assert.ok(card.summary.includes(`the charge "ZZTEST Vendor seats" ("ZZ${chargeId}", no. ${chargeId})`), card.summary);
-    assert.match(card.summary, /Also changes the charge .*amount RM 100\.00 → RM 1,250\.50, checked on 2026-10-01 → 2026-12-02/);
+    assert.ok(card.summary.includes(`the charge "ZZTEST Vendor seats" ("ZZ${chargeId}", number ${chargeId})`), card.summary);
+    assert.match(card.summary, /Also changes the charge .*amount RM 100\.00 → RM 1,250\.50, checked on 1 Oct 2026 → 2 Dec 2026/);
     assert.equal((await sayYes(card.confirmationId)).status, 200);
     assert.deepEqual(await readCharge(chargeId), { amount: "1250.50", currency: "MYR", checked_on: "2026-12-02" });
   });
@@ -80,7 +80,7 @@ describe("what an invoice does to its charge", () => {
     const at = new Date().toISOString();
     const [line] = await hub.sql`INSERT INTO statement_lines (txn_date, description, amount_myr, created_at, updated_at) VALUES ('2026-12-03', 'ZZTEST CARD', 1250.5, ${at}, ${at}) RETURNING id`;
     const card = await propose(invoice(chargeId, { statementLineId: line.id, lines: [{ description: "ZZTEST", amount: 1250.5, kind: "charge", projectRef: "zztest-ref" }] }));
-    assert.match(card.summary, /matches the card statement line of 2026-12-03, "ZZTEST CARD", RM 1,250\.50 to that charge/);
+    assert.match(card.summary, /matches the card statement line of 3 Dec 2026, "ZZTEST CARD", RM 1,250\.50 to that charge/);
     assert.match(card.summary, /adds the project ID "zztest-ref" under that charge/);
     assert.equal((await sayYes(card.confirmationId)).status, 200);
     assert.equal((await hub.sql`SELECT register_id FROM statement_lines WHERE id = ${line.id}`)[0].register_id, `ZZ${chargeId}`);

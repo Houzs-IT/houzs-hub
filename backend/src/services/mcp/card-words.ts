@@ -1,15 +1,23 @@
-// How a card prints a value a person cannot read as stored: staff and room numbers become names, and meeting times are
-// shown in Malaysia time. The proposal itself keeps the stored values.
+// How a card prints a value a person cannot read as stored: codes become the screens' words, ids become names, money and
+// dates read as the screens show them, and lists are written out row by row. The proposal itself keeps the stored values.
 import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
 import { joinSentences, own, readCardValue, say, type CardValue, type Sentence } from "./card-text.ts";
 import { asRecord, asRecordList, asText, type UnknownRecord } from "./coerce.ts";
+import { findCodeWord, formatDay, formatHour, formatMoney, formatYesNo, labelField, WEEKDAY_NAMES } from "./staff-words.ts";
 import type { CatalogEntry } from "./write-catalog.ts";
 
 type Read = (path: string) => Promise<{ status: number; body: unknown }>;
 type ShowValue = (value: unknown) => Sentence;
-export type CardWords = { labelOf: (field: string) => string; show: (field: string, value: unknown) => CardValue | null };
+export type Side = "before" | "after";
+export type CardWords = { labelOf: (field: string) => string; show: (field: string, value: unknown, side?: Side) => CardValue | null };
 
-const LABELS: Record<string, string> = { assignee_id: "Assignee", assigneeId: "Assignee", start: "Start", end: "End", roomId: "Room", rooms: "Rooms", attendees: "People", hosts: "Hosts" };
+const BOOL_FIELDS = new Set(["active", "splitByUsage", "checkedByHand", "inUse"]);
+const DAY_FIELDS = new Set(["checkedOn", "invoiceDate", "periodFrom", "periodTo", "txnDate", "repeatUntil", "until", "from", "to"]);
+const MONEY_FIELDS = new Set(["amount", "total", "amountMyr"]);
+const HOUR_FIELDS = new Set(["openFrom", "openTo", "open_from", "open_to", "from", "to"]);
+const DAY_LIST_FIELDS = new Set(["days", "open_days"]);
+// Row keys that only say which stored row it was: the routes ignore them.
+const ROW_IDS = new Set(["id", "invoiceId"]);
 const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:?\d{2})$/;
 
 export const readMoment = (value: unknown): number | null => {
@@ -45,6 +53,100 @@ function nameFrom(rows: readonly UnknownRecord[], key: string, tellApart: (row: 
 
 const isEmpty = (value: unknown): boolean => value === null || value === undefined || value === "";
 
+type Lookups = { system: ShowValue | null; charge: ShowValue | null; account: ShowValue | null; line: ShowValue | null };
+type Sides = { entity: string; currency: unknown };
+
+function formatOne(field: string, value: unknown, sides: Sides, lookups: Lookups): Sentence | null {
+  if (field === "billed" && value === "") return say`${own(findCodeWord("", "billed", "") ?? "")}`;
+  if (isEmpty(value)) return null;
+  const word = findCodeWord(sides.entity, field, value);
+  if (word !== null) return say`${own(word)}`;
+  if (BOOL_FIELDS.has(field)) {
+    const answer = formatYesNo(value);
+    if (answer !== null) return say`${own(answer)}`;
+  }
+  const day = DAY_FIELDS.has(field) ? formatDay(value) : null;
+  if (day !== null) return say`${own(day)}`;
+  if (MONEY_FIELDS.has(field)) {
+    const money = formatMoney(value, field === "amountMyr" ? "MYR" : sides.currency);
+    if (money !== null) return say`${own(money)}`;
+  }
+  if (field === "percent" && typeof value === "number") return say`${own(String(value))}%`;
+  if (HOUR_FIELDS.has(field)) {
+    const hour = formatHour(value);
+    if (hour !== null) return say`${own(hour)}`;
+  }
+  if (field === "min" && typeof value === "number") return say`${own(String(value))} minutes`;
+  if ((field === "systemCode" || field === "system_code") && lookups.system) return lookups.system(value);
+  if (field === "chargeId" && lookups.charge) return lookups.charge(value);
+  if (field === "accountId" && lookups.account) return lookups.account(value);
+  if (field === "statementLineId" && lookups.line) return lookups.line(value);
+  return Array.isArray(value) ? formatList(field, value, sides, lookups) : null;
+}
+
+// A reminder reads as one phrase: "10 minutes before, by Email, WhatsApp".
+function formatReminder(row: UnknownRecord, sides: Sides, lookups: Lookups): Sentence | null {
+  if (typeof row.min !== "number" || !Array.isArray(row.ch) || Object.keys(row).length > 2) return null;
+  return say`${own(String(row.min))} minutes before, by ${formatList("ch", row.ch, sides, lookups)}`;
+}
+
+const formatRow = (row: UnknownRecord, sides: Sides, lookups: Lookups): Sentence =>
+  formatReminder(row, sides, lookups) ??
+  joinSentences(
+    Object.entries(row)
+      .filter(([key]) => !ROW_IDS.has(key))
+      .map(([key, value]) => say`${own(labelField(key))} ${formatOne(key, value, sides, lookups) ?? (isEmpty(value) ? say`(empty)` : say`${typeof value === "object" ? JSON.stringify(value) : String(value)}`)}`),
+  );
+
+function formatList(field: string, list: readonly unknown[], sides: Sides, lookups: Lookups): Sentence {
+  if (!list.length) return say`none`;
+  if (DAY_LIST_FIELDS.has(field)) return joinSentences(list.map((day) => say`${own(WEEKDAY_NAMES[Number(day)] ?? String(Number(day)))}`));
+  if (list.every((row) => row !== null && typeof row === "object" && !Array.isArray(row))) {
+    return list.map((row, i) => say`${own(`${i + 1})`)} ${formatRow(asRecord(row), sides, lookups)}`).reduce((joined, row, i) => (i ? say`${joined}; ${row}` : row), say``);
+  }
+  return joinSentences(list.map((value) => formatOne(field === "ch" ? "ch" : "", value, sides, lookups) ?? say`${String(value)}`));
+}
+
+const needs = (body: UnknownRecord, record: UnknownRecord | null, ...fields: string[]): boolean => {
+  const rows = [body, record ?? {}, ...asRecordList(body.lines), ...asRecordList(body.splits)];
+  return rows.some((row) => fields.some((field) => !isEmpty(row[field])));
+};
+
+async function loadLookups(body: UnknownRecord, record: UnknownRecord | null, read: Read): Promise<Lookups> {
+  const lookups: Lookups = { system: null, charge: null, account: null, line: null };
+  if (needs(body, record, "systemCode", "system_code", "splits")) {
+    const reply = await read("/api/v1/dev/systems");
+    if (reply.status === 200) {
+      const systems = asRecordList(asRecord(reply.body).systems);
+      lookups.system = (code) => {
+        const system = systems.find((candidate) => asText(candidate.code) === asText(code));
+        return system?.name ? say`${asText(system.name)}` : say`${asText(code)}`;
+      };
+    }
+  }
+  if (needs(body, null, "chargeId", "accountId", "statementLineId")) {
+    const reply = await read("/api/v1/dev/billing");
+    if (reply.status === 200) {
+      const billing = asRecord(reply.body);
+      const find = (list: unknown, id: unknown) => asRecordList(list).find((row) => Number(row.id) === Number(id));
+      lookups.charge = (id) => {
+        const charge = find(billing.charges, id);
+        const name = [charge?.vendor, charge?.serviceType || charge?.plan].map(asText).filter(Boolean).join(" ");
+        return name ? say`${name} (number ${own(String(Number(id)))})` : say`number ${own(String(Number(id)))}`;
+      };
+      lookups.account = (id) => {
+        const account = find(billing.accounts, id);
+        return account?.name ? say`${asText(account.name)}` : say`number ${own(String(Number(id)))}`;
+      };
+      lookups.line = (id) => {
+        const line = find(billing.lines, id);
+        return line ? say`${own(formatDay(line.txnDate) ?? "")} ${asText(line.description)} ${own(formatMoney(line.amountMyr, "MYR") ?? "")}` : say`number ${own(String(Number(id)))}`;
+      };
+    }
+  }
+  return lookups;
+}
+
 export async function loadCardWords(entry: CatalogEntry, body: UnknownRecord, record: UnknownRecord | null, read: Read): Promise<CardWords> {
   const shows: Record<string, (value: unknown) => CardValue> = {};
   if (body.assignee_id !== undefined || (entry.id === "tickets_pickup" && !isEmpty(record?.assigneeId))) {
@@ -68,9 +170,16 @@ export async function loadCardWords(entry: CatalogEntry, body: UnknownRecord, re
       shows.attendees = shows.hosts = showAll(showPerson, say`nobody`);
     }
   }
+  const lookups = await loadLookups(body, record, read);
   return {
-    labelOf: (field) => (shows[field] ? (LABELS[field] ?? field) : field),
-    show: (field, value) => shows[field]?.(value) ?? null,
+    labelOf: labelField,
+    show: (field, value, side = "after") => {
+      const named = shows[field]?.(value);
+      if (named) return named;
+      const currency = side === "before" ? record?.currency : (body.currency ?? record?.currency);
+      const sentence = formatOne(field, value, { entity: entry.entity, currency }, lookups);
+      return sentence ? { said: sentence } : null;
+    },
   };
 }
 

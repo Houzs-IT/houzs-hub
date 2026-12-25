@@ -100,8 +100,8 @@ describe("a card a person can read", () => {
     const room = await makeRoom(hub.sql);
     const meeting = await makeMeeting(hub.sql, { organizer: "other", roomId: room.id, start: at("14:00"), end: at("15:00") });
     const booking = await readCard("admin", "propose_meeting_booking", { title: "ZZTEST", start: at("16:00"), end: at("17:00"), roomId: room.id, attendees: ["IT:902"] });
-    assert.ok(booking.summary.includes(`Room: (none) → ${room.name}`), booking.summary);
-    assert.match(booking.summary, /People: \(none\) → ZZTEST Dan/);
+    assert.ok(booking.summary.includes(`Room: ${room.name}`), booking.summary);
+    assert.match(booking.summary, /People: ZZTEST Dan/);
     const cancel = await readCard("other", "propose_meeting_cancel", { id: meeting.id });
     assert.ok(cancel.summary.includes(`Room (now): ${room.name}`), cancel.summary);
     assert.match(cancel.summary, /Start \(now\): .*2:00.PM \(Malaysia time\)/);
