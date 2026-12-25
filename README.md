@@ -6,7 +6,7 @@ In one sentence: **staff report IT problems from inside the system they already 
 
 The hub also does a few other jobs for IT:
 
-- Checks every 5 minutes that each system is up, and emails IT when one goes down.
+- Checks every 5 minutes that each system is up. Each problem and fix shows in the hub notifications; IT gets at most one email per system per day.
 - Keeps the Finance records: which outside accounts we own, what each service costs, and which card pays.
 - Runs the meeting rooms and guest booking links that every ERP shares.
 - Lets IT staff ask Claude or ChatGPT questions about the hub (the "AI Connector").

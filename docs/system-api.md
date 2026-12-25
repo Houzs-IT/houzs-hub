@@ -156,7 +156,7 @@ The shape is the one Theconts ERP's `GET /api/system/health` already returns (`m
 
 The hub answers `201 { ok: true }`, or `401` for a wrong key.
 
-**Alert emails** (only when `RESEND_API_KEY` is set): the hub emails `HEALTH_ALERT_TO` when a system goes down (two failed checks in a row), stops sending reports, or sends a report with a failed database, failed storage or a `critical` check. Warnings send no email.
+**Alerts**: a problem is a system going down (two failed checks in a row), stopping its reports, or sending a report with a failed database, failed storage or a `critical` check. Warnings are not problems. Every problem that starts and every one that is fixed goes to the hub notifications of people who may see or edit System health. When `RESEND_API_KEY` is set, `HEALTH_ALERT_TO` also gets at most one email per system per day (Malaysia time), for the first new problem of that day; a system that stays down sends no more.
 
 ## AI usage: `POST /ai-usage`
 

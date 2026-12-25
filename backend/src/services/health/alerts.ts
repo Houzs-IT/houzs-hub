@@ -2,10 +2,15 @@ import { asc, desc, gte, inArray } from "drizzle-orm";
 import { schema, type DB } from "../../db/client";
 import type { HealthReport } from "../../db/schema";
 import type { Env } from "../../types";
+import { addHubNotice } from "../hub-notices";
+import { mcpDbOf, type McpDb } from "../mcp/db";
+import { mytNow } from "../mcp/proactive";
+import { findUsersWith } from "../users-with-perm";
 
 const STALE_MS = 15 * 60_000; // the same as the System health page
 const RECENT_CHECKS_MS = 30 * 60_000;
 const MAIL_TIMEOUT_MS = 10_000;
+const CLAIM_KEPT_MS = 48 * 60 * 60_000;
 const HEALTH_PAGE = "https://support.houzscentury.com/health";
 
 export type Problem = { key: string; system: string; what: string };
@@ -38,32 +43,24 @@ export function findProblems(targets: Target[], checks: Check[], reports: Report
   return problems;
 }
 
-// An alert whose email failed stays unsent and goes out next run; one fixed before any email goes quietly.
+// An alert whose email failed stays unsent and goes out on a later run.
 export function alertChanges(open: OpenAlert[], problems: Problem[], at: string) {
   const openKeys = new Set(open.map((alert) => alert.key));
   const nowKeys = new Set(problems.map((problem) => problem.key));
   const fresh: OpenAlert[] = problems.filter((problem) => !openKeys.has(problem.key)).map((problem) => ({ ...problem, since: at, emailedAt: null }));
-  const gone = open.filter((alert) => !nowKeys.has(alert.key));
   return {
     fresh,
-    started: [...open.filter((alert) => !alert.emailedAt && nowKeys.has(alert.key)), ...fresh],
-    fixed: gone.filter((alert) => alert.emailedAt),
-    dropped: gone.filter((alert) => !alert.emailedAt),
+    unsent: [...open.filter((alert) => !alert.emailedAt && nowKeys.has(alert.key)), ...fresh],
+    fixed: open.filter((alert) => !nowKeys.has(alert.key)),
   };
 }
 
-export function alertEmail(started: OpenAlert[], fixed: OpenAlert[], nowMs: number) {
-  const line = (alert: OpenAlert) => `- ${alert.system}: ${alert.what}`;
-  const fixedLine = (alert: OpenAlert) => `${line(alert)} (${Math.max(1, Math.round((nowMs - Date.parse(alert.since)) / 60_000))} min)`;
-  const first = started[0] ?? fixed[0]!;
-  const more = started.length ? started.length - 1 : fixed.length - 1;
-  const subject = `${started.length ? "Problem" : "Fixed"}: ${first.system}${more ? ` and ${more} more` : ""}`;
-  const parts = [
-    started.length ? `New problems:\n${started.map(line).join("\n")}` : "",
-    fixed.length ? `Fixed:\n${fixed.map(fixedLine).join("\n")}` : "",
-    `System health: ${HEALTH_PAGE}`,
-  ];
-  return { subject, text: parts.filter(Boolean).join("\n\n") };
+export function alertEmail(started: OpenAlert[]) {
+  const first = started[0]!;
+  const more = started.length - 1;
+  const subject = `Problem: ${first.system}${more ? ` and ${more} more` : ""}`;
+  const text = `New problems:\n${started.map((alert) => `- ${alert.system}: ${alert.what}`).join("\n")}\n\nOnly the first problem of the day is emailed for each system. Later ones, and what gets fixed, are in the hub's notifications.\n\nSystem health: ${HEALTH_PAGE}`;
+  return { subject, text };
 }
 
 async function readProblems(db: DB, nowMs: number) {
@@ -82,29 +79,72 @@ async function readProblems(db: DB, nowMs: number) {
       .orderBy(asc(healthReports.systemCode), desc(healthReports.receivedAt)),
     db.select({ code: schema.systems.code, name: schema.systems.name }).from(schema.systems),
   ]);
-  return findProblems(targets, checks, reports, new Map(systems.map((system) => [system.code, system.name])), nowMs);
+  const targetCodes = new Map(targets.flatMap((target) => (target.systemCode ? [[target.id, target.systemCode] as const] : [])));
+  return { problems: findProblems(targets, checks, reports, new Map(systems.map((system) => [system.code, system.name])), nowMs), targetCodes };
 }
 
-// One email per run at most. Without the mail key nothing is recorded, so setting it up later starts clean.
-export async function sendHealthAlerts(env: Env, db: DB, nowMs = Date.now()) {
-  const { RESEND_API_KEY: key, HEALTH_ALERT_TO: to, HEALTH_ALERT_FROM: from } = env;
-  if (!key || !to || !from) return;
+// One system may have several checked addresses and a report of its own: its code counts them as one.
+export function systemOfAlert(alert: { key: string; system: string }, targetCodes: Map<number, string>): string {
+  const [kind, id = ""] = alert.key.split(":");
+  return kind === "report" ? id : (targetCodes.get(Number(id)) ?? alert.system);
+}
 
+const lasted = (alert: OpenAlert, nowMs: number) => `${Math.max(1, Math.round((nowMs - Date.parse(alert.since)) / 60_000))} min`;
+
+// Every start and every fix is a hub notice for those who look after system health.
+async function tellHealthHandlers(db: DB, started: OpenAlert[], fixed: OpenAlert[], nowMs: number) {
+  if (!started.length && !fixed.length) return;
+  const handlers = await findUsersWith(db, "health_view", "health_edit");
+  const lines = [
+    ...started.map((alert) => `Problem: ${alert.system}: ${alert.what}`),
+    ...fixed.map((alert) => `Fixed: ${alert.system}: ${alert.what} (${lasted(alert, nowMs)})`),
+  ];
+  for (const line of lines) await addHubNotice(mcpDbOf(db), handlers, line, "/health");
+}
+
+// A system gets one email a day: whoever takes the day's claim for it sends it.
+async function claimDailyMail(db: McpDb, system: string, nowMs: number): Promise<string | null> {
+  const claimKey = `health-mail:${mytNow(nowMs).day}:${system}`;
+  const claimed = await db.prepare("INSERT INTO mcp_counters (key, n, expires_at) VALUES (?, 1, ?) ON CONFLICT DO NOTHING RETURNING key").bind(claimKey, new Date(nowMs + CLAIM_KEPT_MS).toISOString()).first();
+  return claimed ? claimKey : null;
+}
+
+async function mailFirstProblems(env: Env, db: DB, unsent: OpenAlert[], targetCodes: Map<number, string>, nowMs: number) {
+  const { RESEND_API_KEY: key, HEALTH_ALERT_TO: to, HEALTH_ALERT_FROM: from } = env;
+  if (!key || !to || !from || !unsent.length) return;
+  const store = mcpDbOf(db);
+  const claims = new Map<string, string>();
+  for (const system of new Set(unsent.map((alert) => systemOfAlert(alert, targetCodes)))) {
+    const claimKey = await claimDailyMail(store, system, nowMs);
+    if (claimKey) claims.set(system, claimKey);
+  }
+  const started = unsent.filter((alert) => claims.has(systemOfAlert(alert, targetCodes)));
+  if (started.length) {
+    try {
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({ from, to: [to], ...alertEmail(started) }),
+        signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error(`Resend answered ${response.status}`);
+    } catch (error) {
+      for (const claimKey of claims.values()) await store.prepare("DELETE FROM mcp_counters WHERE key = ?").bind(claimKey).run();
+      throw error;
+    }
+  }
+  await db.update(schema.healthAlerts).set({ emailedAt: new Date(nowMs).toISOString() }).where(inArray(schema.healthAlerts.key, unsent.map((alert) => alert.key)));
+}
+
+export async function sendHealthAlerts(env: Env, db: DB, nowMs = Date.now()) {
   const healthAlerts = schema.healthAlerts;
   const at = new Date(nowMs).toISOString();
-  const { fresh, started, fixed, dropped } = alertChanges(await db.select().from(healthAlerts), await readProblems(db, nowMs), at);
-  if (fresh.length) await db.insert(healthAlerts).values(fresh).onConflictDoNothing();
-  if (dropped.length) await db.delete(healthAlerts).where(inArray(healthAlerts.key, dropped.map((alert) => alert.key)));
-  if (!started.length && !fixed.length) return;
-
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ from, to: [to], ...alertEmail(started, fixed, nowMs) }),
-    signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error(`Resend answered ${response.status}`);
-
-  if (started.length) await db.update(healthAlerts).set({ emailedAt: at }).where(inArray(healthAlerts.key, started.map((alert) => alert.key)));
-  if (fixed.length) await db.delete(healthAlerts).where(inArray(healthAlerts.key, fixed.map((alert) => alert.key)));
+  const { problems, targetCodes } = await readProblems(db, nowMs);
+  const { fresh, unsent, fixed } = alertChanges(await db.select().from(healthAlerts), problems, at);
+  // Without mail set up nothing waits to be sent, so setting it up later starts clean.
+  const isMailSetUp = Boolean(env.RESEND_API_KEY && env.HEALTH_ALERT_TO && env.HEALTH_ALERT_FROM);
+  const added = fresh.length ? await db.insert(healthAlerts).values(fresh.map((alert) => ({ ...alert, emailedAt: isMailSetUp ? null : at }))).onConflictDoNothing().returning() : [];
+  const cleared = fixed.length ? await db.delete(healthAlerts).where(inArray(healthAlerts.key, fixed.map((alert) => alert.key))).returning() : [];
+  await tellHealthHandlers(db, added, cleared, nowMs);
+  await mailFirstProblems(env, db, unsent, targetCodes, nowMs);
 }
