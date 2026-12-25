@@ -46,7 +46,7 @@ function Status({ u }: { u: UserRow }) {
 }
 
 export default function UsersPage() {
-  const { me } = useHub();
+  const { me, setMe } = useHub();
   const [users, setUsers] = useState<UserRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -106,7 +106,9 @@ export default function UsersPage() {
   }
 
   async function patch(user: UserRow, body: Partial<Pick<UserRow, "roles" | "active" | "permAllow" | "permDeny" | "email">>) {
-    if (await run(() => api(`/admin/users/${user.id}`, json("PATCH", body)))) load();
+    if (!(await run(() => api(`/admin/users/${user.id}`, json("PATCH", body))))) return;
+    if (user.id === me.id && body.email !== undefined) setMe({ ...me, email: body.email });
+    load();
   }
 
   const confirmDialog = useRef<HTMLDialogElement>(null);
@@ -188,7 +190,7 @@ export default function UsersPage() {
       canUsers && (
         <RowMenu
           disabled={busy}
-          items={[
+          items={user.id === me.id ? [{ label: "Change email", onClick: () => changeEmail(user) }] : [
             { label: "Reset password", onClick: () => ask("reset", user) },
             { label: "Change email", onClick: () => changeEmail(user) },
             ...(user.active
@@ -365,7 +367,7 @@ export default function UsersPage() {
                   {user.email && <div className="break-all text-xs text-ink-subtle">{user.email}</div>}
                   <div className="text-xs text-ink-subtlest">Last seen {user.lastSeenAt ? fmtAgo(user.lastSeenAt) : "never"}</div>
                 </div>
-                {!self && rowMenu(user)}
+                {rowMenu(user)}
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <div className="min-w-0 flex-1">
@@ -435,11 +437,9 @@ export default function UsersPage() {
                             Change my password
                           </Link>
                         ) : (
-                          <>
-                            {permissionsButton(user)}
-                            {rowMenu(user)}
-                          </>
+                          permissionsButton(user)
                         )}
+                        {rowMenu(user)}
                       </div>
                     </td>
                   </tr>
