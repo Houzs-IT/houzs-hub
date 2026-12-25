@@ -1,6 +1,7 @@
 // The HR system moved from api.hris to api.hrms. The real group report routes, against a real Postgres (embedded-postgres):
 // a sign-in made at the old address is never sent to the new one, and the page and the report ask for a reconnect.
 import "./support/load-app.mjs";
+import { findFreePort } from "./support/free-port.mjs";
 import { after, before, beforeEach, describe, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -53,8 +54,7 @@ describe("group report after the HR system moved", () => {
     systemByKey("hris").isOff = false;
     const { default: groupReport } = await import("../src/routes/mcp/group-report.ts");
     databaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "zztest-group-report-"));
-    // Below the ports Linux hands out for outgoing calls, or another test's connection could be sitting on it.
-    const port = 20_000 + Math.floor(Math.random() * 12_000);
+    const port = await findFreePort();
     database = new EmbeddedPostgres({ databaseDir, port, user: "postgres", password: "postgres", persistent: false, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {} });
     await database.initialise();
     await database.start();

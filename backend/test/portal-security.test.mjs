@@ -12,6 +12,7 @@ import EmbeddedPostgres from "embedded-postgres";
 import postgres from "postgres";
 import { sign } from "hono/jwt";
 import "./support/load-app.mjs";
+import { findFreePort } from "./support/free-port.mjs";
 import { hashPassword } from "../src/services/crypto.ts";
 
 const { default: worker } = await import("../src/index.ts");
@@ -29,7 +30,7 @@ const PASSWORD = "zztest-Password-1";
 const SAME_ORIGIN = { "Sec-Fetch-Site": "same-origin" };
 
 const databaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "zztest-pg-"));
-const port = 51000 + Math.floor(Math.random() * 4000);
+const port = await findFreePort();
 const database = new EmbeddedPostgres({ databaseDir, port, user: "postgres", password: "postgres", persistent: false, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {} });
 await database.initialise();
 await database.start();

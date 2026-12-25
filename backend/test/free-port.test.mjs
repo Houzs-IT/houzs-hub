@@ -19,28 +19,3 @@ test("every test database takes its port from findFreePort", () => {
 test("findFreePort stays below the ports handed out for outgoing connections", async () => {
   for (let i = 0; i < 50; i++) assert.ok((await findFreePort()) < LOWEST_OUTGOING_PORT);
 });
-
-test("one-off proof of the cause, removed by the next commit", { skip: process.platform !== "linux" }, async (t) => {
-  const { default: net } = await import("node:net");
-  const { default: os } = await import("node:os");
-  const { default: EmbeddedPostgres } = await import("embedded-postgres");
-  const { default: postgres } = await import("postgres");
-  const server = net.createServer(() => {});
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const outgoing = net.connect(server.address().port, "127.0.0.1");
-  await new Promise((resolve) => outgoing.once("connect", resolve));
-  const port = outgoing.localPort;
-  const messages = [];
-  const database = new EmbeddedPostgres({ databaseDir: fs.mkdtempSync(`${os.tmpdir()}/zztest-port-`), port, user: "postgres", password: "postgres", persistent: false, onLog: (message) => messages.push(message) });
-  await database.initialise();
-  await database.start();
-  const sql = postgres(`postgres://postgres:postgres@127.0.0.1:${port}/postgres`, { max: 1 });
-  const code = await sql`SELECT 1`.then(() => "connected", (error) => error.code);
-  t.diagnostic(`PORTPROOF start said ready, then: ${code}`);
-  for (const line of messages.join("").split("\n").filter((text) => /bind|listening|ready/.test(text))) t.diagnostic(`PORTPROOF ${line}`);
-  await sql.end({ timeout: 1 });
-  await database.stop();
-  outgoing.destroy();
-  server.close();
-  assert.equal(code, "ECONNREFUSED");
-});
