@@ -133,8 +133,10 @@ export const devAuth = createMiddleware<DevApp>(async (c, next) => {
 
   const db = getDb(c.env);
   const user = await loadUser(db, session.userId);
-  if (!user || user.sessionVersion !== session.version || (await isSessionRevoked(db, session.jti))) return c.json({ error: "Not signed in" }, 401);
+  if (!user || (await isSessionRevoked(db, session.jti))) return c.json({ error: "Not signed in" }, 401);
+  // Before the version check: switching off also raises the version, and the person has to hear why they are out.
   if (!user.active) return c.json({ error: ACCOUNT_DISABLED, code: "account_disabled" }, 401);
+  if (user.sessionVersion !== session.version) return c.json({ error: "Not signed in" }, 401);
   // With a handed-out password, only reading who you are and setting your own password are allowed.
   const path = c.req.path;
   if (user.mustChangePassword && !(path.endsWith("/me") && c.req.method === "GET") && !path.endsWith("/me/password")) {

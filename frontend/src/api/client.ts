@@ -334,15 +334,18 @@ export class ApiError extends Error {
   }
 }
 
+// Back to the sign-in page, which says so when the account was switched off.
+export function goToSignIn<T>(code?: string): Promise<T> {
+  const reason = code === "account_disabled" ? "&disabled=1" : "";
+  location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}${reason}`);
+  return new Promise<T>(() => {});
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(BASE + path, { credentials: "same-origin", ...init });
   // Every call goes through here, so an expired session redirects to login in one place.
   const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
-  if (response.status === 401) {
-    const reason = body.code === "account_disabled" ? "&disabled=1" : "";
-    location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}${reason}`);
-    return new Promise<T>(() => {});
-  }
+  if (response.status === 401) return goToSignIn<T>(body.code);
   if (!response.ok) throw new ApiError(response.status, body.error ?? `Request failed (${response.status})`);
   return body as T;
 }

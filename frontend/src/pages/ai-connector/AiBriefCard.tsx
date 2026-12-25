@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Eye, Mail, Send } from "lucide-react";
+import { goToSignIn } from "../../api/client";
 
 type Sub = { briefEnabled: boolean; briefTime: string; briefDays: "weekdays" | "daily"; alertsEnabled: boolean };
 type Sent = { kind: string; day: string; items: number; status: string; note: string; at: string };
@@ -7,11 +8,8 @@ type State = { allowed: boolean; email: string; mailReady: boolean; saved: boole
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1/ai-brief/me${path}`, { credentials: "same-origin", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
-  const payload = (await response.json().catch(() => ({}))) as { error?: string };
-  if (response.status === 401) {
-    location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
-    return new Promise<T>(() => {});
-  }
+  const payload = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
+  if (response.status === 401) return goToSignIn<T>(payload.code);
   if (!response.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
   return payload as T;
 }

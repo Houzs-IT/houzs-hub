@@ -2,6 +2,7 @@
 // The whole app on a throwaway Postgres, test records only; nothing leaves this machine.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { sign } from "hono/jwt";
 import { startLiveHub } from "./support/mcp-live-hub.mjs";
 
 const hub = await startLiveHub();
@@ -32,6 +33,12 @@ async function captureMail(run) {
   return mails;
 }
 
+// A browser holding this person's session cookie, as sign-in would have left it.
+async function signedIn(id) {
+  const session = await sign({ sub: id, exp: Math.floor(Date.now() / 1000) + 3600 }, hub.env.SESSION_SECRET, "HS256");
+  return () => hub.request("/api/v1/dev/me", { headers: { cookie: `hub_session=${session}` } });
+}
+
 test("the reset mail says where to sign in, as a link", async () => {
   const id = await makePerson("zzmail", { email: "zzmail@example.test" });
   const mails = await captureMail(async () => {
@@ -40,4 +47,15 @@ test("the reset mail says where to sign in, as a link", async () => {
   assert.equal(mails.length, 1);
   assert.match(mails[0].text, /Sign in at: https:\/\/support\.example\/login\n/);
   assert.match(mails[0].html, /<a href="https:\/\/support\.example\/login">/);
+});
+
+test("someone switched off while signed in is told so; an old session of an active account is not", async () => {
+  const id = await makePerson("zzoff");
+  const askWho = await signedIn(id);
+  assert.equal((await askWho()).status, 200);
+  await hub.byHand("admin", "PATCH", `/api/v1/dev/admin/users/${id}`, { active: false });
+  assert.equal((await askWho()).body.code, "account_disabled");
+  await hub.byHand("admin", "PATCH", `/api/v1/dev/admin/users/${id}`, { active: true });
+  const after = await askWho();
+  assert.deepEqual([after.status, after.body], [401, { error: "Not signed in" }]);
 });

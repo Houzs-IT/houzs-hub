@@ -1,3 +1,5 @@
+import { goToSignIn } from "../../api/client";
+
 // Lives beside /api/v1/dev, so it has its own fetch; an expired session goes back to login.
 export async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1/ai-connector${path}`, {
@@ -5,11 +7,8 @@ export async function call<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
-  const payload = (await response.json().catch(() => ({}))) as { error?: string };
-  if (response.status === 401) {
-    location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
-    return new Promise<T>(() => {});
-  }
+  const payload = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
+  if (response.status === 401) return goToSignIn<T>(payload.code);
   if (!response.ok) throw Object.assign(new Error(payload.error ?? `Request failed (${response.status})`), { status: response.status });
   return payload as T;
 }

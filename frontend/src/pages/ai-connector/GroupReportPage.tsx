@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { FileBarChart, Link2, RefreshCw, Unlink } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
+import { goToSignIn } from "../../api/client";
 
 type SystemState = { key: string; name: string; mcpUrl: string; companies: string[]; connected: boolean; connectedBy: string | null; connectedAt: string | null; lastUsedAt: string | null; lastError: string | null; offNote?: string | null };
 type Report = { id: number; month: string; kind: string; builtAt: string; builtBy: string | null; systems: { key: string; name: string; status: string }[]; emailedTo: string | null; emailedAt: string | null; note: string | null };
@@ -8,11 +9,8 @@ type State = { configured: boolean; mailReady: boolean; schedule: string; system
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1/group-report${path}`, { credentials: "same-origin", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
-  const payload = (await response.json().catch(() => ({}))) as { error?: string };
-  if (response.status === 401) {
-    location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
-    return new Promise<T>(() => {});
-  }
+  const payload = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
+  if (response.status === 401) return goToSignIn<T>(payload.code);
   if (!response.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
   return payload as T;
 }
