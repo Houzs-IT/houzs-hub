@@ -169,7 +169,7 @@ export default function AiConnectPage() {
               </li>
               <li className="flex gap-2.5">
                 <Info size={18} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
-                <span>What it reads is sent to {consent.app} to answer you. Stop any time in Admin &gt; AI Connector.</span>
+                <span>What it reads is sent to {consent.app} to answer you. Stop any time in AI Connector &gt; My connected apps.</span>
               </li>
             </ul>
             <div className="flex flex-wrap gap-3">
