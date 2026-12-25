@@ -72,3 +72,11 @@ test("the migration gives people still waiting 7 days, touches nobody else, and 
   const [others] = await hub.sql`SELECT count(*)::int AS filled FROM users WHERE temporary_password_expires_at IS NOT NULL`;
   assert.equal(others.filled, 1);
 });
+
+test("the deploy runs the migration again, so a password handed out while it was going on also ends", () => {
+  const script = fs.readFileSync(new URL("../scripts/post-deploy.mjs", import.meta.url), "utf8");
+  const reruns = /RERUN_AFTER_DEPLOY = \[(.*?)\]/.exec(script)[1].match(/[\w.]+\.sql/g);
+  const files = fs.readdirSync(new URL("../src/db/migrations/", import.meta.url));
+  assert.ok(reruns.some((name) => name.endsWith("_temporary_password_expiry.sql")));
+  for (const name of reruns) assert.ok(files.includes(name), `${name} is not a migration file`);
+});

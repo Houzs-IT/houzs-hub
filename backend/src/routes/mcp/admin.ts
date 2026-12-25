@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { mcpDbOf } from "../../services/mcp/db";
+import { withAccountLocked } from "../../services/account-sessions";
 import { audit } from "../../services/audit";
 import { forgetVerified } from "../../services/mcp/inner";
 import {
@@ -122,7 +123,11 @@ app.post("/consent/:id", async (c) => {
     back.searchParams.set("error", "access_denied");
     return c.json({ redirect: back.toString() });
   }
-  const code = await createCode(mcpDbOf(c.get("db")), { clientId: req.clientId, userId: user.id, redirectUri: req.redirectUri, codeChallenge: req.codeChallenge });
+  const code = await withAccountLocked(c.get("db"), user.id, async (lockedStore, sessionVersion) =>
+    sessionVersion === user.sessionVersion ? createCode(lockedStore, { clientId: req.clientId, userId: user.id, redirectUri: req.redirectUri, codeChallenge: req.codeChallenge }) : null,
+  );
+  // The password changed or the account was switched off since this page's request came in.
+  if (code === null) return c.json({ error: "Not signed in" }, 401);
   back.searchParams.set("code", code);
   const oauthClient = await getClient(mcpDbOf(c.get("db")), req.clientId);
   const identity = appIdentity(oauthClient?.redirectUris ?? [], oauthClient?.clientName ?? "");

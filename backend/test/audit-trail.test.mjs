@@ -66,9 +66,8 @@ test("a ticket from an ERP records the real person behind the API key", () => {
 test("sign-in, failed sign-in and sign-out are recorded", () => {
   const auth = source("routes/portal/auth.ts");
   assert.match(auth, /await signIn\("sign_in"\)/);
-  assert.match(auth, /await signIn\("sign_in_failed", "Unknown username or email"\)/);
-  assert.match(auth, /await signIn\("sign_in_failed", locked \?/);
-  assert.match(auth, /await signIn\("sign_in_failed", "Account locked"\)/);
+  assert.match(auth, /await signIn\("sign_in_failed", note\)/);
+  for (const reason of ["Unknown username or email", "Account locked", "Wrong password"]) assert.ok(auth.includes(`"${reason}"`), reason);
   assert.match(auth, /action: "sign_out"/);
 });
 

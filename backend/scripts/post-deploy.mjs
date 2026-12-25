@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs after the Worker deploy. Migrations run before it, so until the new Worker takes over the old one can
-// still write rows in the old shape (email meeting keys, uploader-sent file types). These files are idempotent
+// still write rows in the old shape (email meeting keys, uploader-sent file types, a temporary password with no end date). These files are idempotent
 // and put such rows right. Only right after the deploy that applied them: later, an unclaimed email key must not
 // go to whoever holds that email by then (e.g. a successor given a departed person's address).
 import { readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { connect } from "./db.mjs";
 
 const DIR = "src/db/migrations";
-const RERUN_AFTER_DEPLOY = ["030_meeting_person_per_company.sql", "031_meeting_file_types.sql"];
+const RERUN_AFTER_DEPLOY = ["030_meeting_person_per_company.sql", "031_meeting_file_types.sql", "035_temporary_password_expiry.sql"];
 const WINDOW = "1 hour";
 const { sql, target } = connect();
 

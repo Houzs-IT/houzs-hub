@@ -145,6 +145,8 @@ describe("group report after the HR system moved", () => {
     assert.ok(asked.every((address) => address.startsWith(new URL(NEW_HR).origin)), asked.join(", "));
     const [saved] = await sql`SELECT mcp_url, token_endpoint, last_error FROM group_report_connections WHERE system = 'hris'`;
     assert.deepEqual({ ...saved }, { mcp_url: NEW_HR, token_endpoint: `${new URL(NEW_HR).origin}/token`, last_error: null });
+    const [connected] = await sql`SELECT actor_user_id FROM audit_log WHERE entity_id = '/api/v1/group-report/connect/hris' AND action = 'connected'`;
+    assert.ok(connected?.actor_user_id, "who connected it is in the history");
     asked = [];
     await send("/build", { month: "2026-11" });
     assert.deepEqual([...new Set(asked)], [NEW_HR]);
