@@ -105,7 +105,7 @@ export default function UsersPage() {
     load();
   }
 
-  async function patch(user: UserRow, body: Partial<Pick<UserRow, "roles" | "active" | "permAllow" | "permDeny" | "email">>) {
+  async function patch(user: UserRow, body: Partial<Pick<UserRow, "roles" | "active" | "permAllow" | "permDeny" | "email" | "name">>) {
     if (!(await run(() => api(`/admin/users/${user.id}`, json("PATCH", body))))) return;
     if (user.id === me.id && body.email !== undefined) setMe({ ...me, email: body.email });
     load();
@@ -126,6 +126,11 @@ export default function UsersPage() {
     if (kind === "reset") reset(user);
     else if (kind === "deactivate") patch(user, { active: 0 });
     else remove(user);
+  }
+
+  function changeName(user: UserRow) {
+    const typed = window.prompt(`Name for ${user.name}`, user.name)?.trim();
+    if (typed && typed !== user.name) patch(user, { name: typed });
   }
 
   // Staff cannot change their own email: it names them in Meetings across every company.
@@ -193,6 +198,7 @@ export default function UsersPage() {
           items={user.id === me.id ? [{ label: "Change email", onClick: () => changeEmail(user) }] : [
             { label: "Reset password", onClick: () => ask("reset", user) },
             { label: "Change email", onClick: () => changeEmail(user) },
+            { label: "Change name", onClick: () => changeName(user) },
             ...(user.active
               ? [{ label: "Deactivate user", danger: true, onClick: () => ask("deactivate", user) }]
               : [
