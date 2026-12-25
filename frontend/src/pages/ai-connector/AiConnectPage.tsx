@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { sayError } from "../../lib/error-words";
 import { Check, Info, ShieldCheck } from "lucide-react";
 import { goToSignIn } from "../../api/client";
 
@@ -11,7 +12,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const payload = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
   if (response.status === 401) return goToSignIn<T>(payload.code);
-  if (!response.ok) throw Object.assign(new Error(payload.error ?? `Request failed (${response.status})`), { code: payload.code });
+  if (!response.ok) throw Object.assign(new Error(sayError(response.status, payload.error)), { code: payload.code });
   return payload as T;
 }
 const hub = {

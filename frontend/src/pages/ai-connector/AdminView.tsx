@@ -168,7 +168,7 @@ export default function AdminView({ ov, reload }: { ov: Overview; reload: () => 
                 {(ov.noGuide ?? []).map((q) => (
                   <tr key={`${q.tool}:${q.question}`} className="border-t border-line">
                     <td className={TD}>{q.question}</td>
-                    <td className={cn(TD, "font-mono text-meta")}>{q.tool}</td>
+                    <td className={TD}>{q.toolTitle}</td>
                     <td className={TD}>{q.times}</td>
                     <td className={cn(TD, "whitespace-nowrap text-ink-subtle")}>{when(q.lastAt)}</td>
                   </tr>
@@ -200,11 +200,8 @@ export default function AdminView({ ov, reload }: { ov: Overview; reload: () => 
                     <td className={TD}>
                       {lookup.name} <span className="text-ink-subtle">· {lookup.app}</span>
                     </td>
-                    <td className={cn(TD, "font-mono text-meta")}>
-                      {lookup.tool}
-                      {lookup.target ? ` ${lookup.target}` : ""}
-                    </td>
-                    <td className={cn(TD, lookup.ok ? "text-synced" : "text-err")}>{lookup.ok ? "OK" : lookup.note || `Refused (${lookup.status})`}</td>
+                    <td className={TD}>{lookup.what}</td>
+                    <td className={cn(TD, lookup.ok ? "text-synced" : "text-err")}>{lookup.outcome}</td>
                   </tr>
                 ))}
               </tbody>

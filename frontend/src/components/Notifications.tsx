@@ -81,7 +81,7 @@ export function NotificationBell() {
   }
 
   useEffect(() => {
-    if (isOpen && hasTickets) api<NotificationsResponse>("/notifications?page_size=5").then(setLatest).catch(() => {});
+    if (isOpen && hasTickets) api<NotificationsResponse>("/notifications?page_size=5", { background: true }).then(setLatest).catch(() => {});
   }, [isOpen, hasTickets, version]);
 
   return (

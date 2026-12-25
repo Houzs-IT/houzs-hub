@@ -30,7 +30,7 @@ function Hint({ s }: { s: SystemRow }) {
   if (!s.hasKey) {
     return (
       <>
-        Issue a key from the repo:
+        To give this system a key, IT runs this in the project folder:
         <code className="mt-1 block select-all break-all rounded-md border border-line bg-surface-2 px-2 py-1 font-docno text-meta text-ink">
           npm --prefix backend run key:issue -- {s.code}
         </code>
@@ -69,7 +69,7 @@ export default function IntegrationsPage() {
       <div className="eyebrow">Houzs Hub · Admin</div>
       <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">Integrations</h1>
       <p className="mt-1 max-w-2xl text-body text-ink-subtle">
-        Whether each system is linked to the hub, based on its last call with a valid API key. Refreshes every minute.
+        Whether each system is linked to the hub, based on the last time it reached the hub with a working key. Refreshes every minute.
       </p>
 
       {error && (

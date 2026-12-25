@@ -12,6 +12,7 @@ import { useSwipeMenu } from "../lib/use-swipe-menu";
 import { usePoll } from "../lib/use-poll";
 import FirstPasswordPage from "../pages/account/FirstPasswordPage";
 import { HighlightFromUrl } from "./HighlightFromUrl";
+import LoadNotice from "./LoadNotice";
 import { HubContext, type HubContextValue, type Stats } from "./hub-context";
 import NewTicketDialog from "./NewTicketDialog";
 import NewTicketToasts from "./NewTicketToasts";
@@ -89,6 +90,7 @@ export default function Layout() {
   const [base, setBase] = useState<Omit<HubContextValue, "stats" | "version" | "changedCode" | "refresh" | "setMe"> | null>(null);
   const [stats, setStats] = useState<Stats>({ active_by_system: {}, my_active: 0, unread_notifications: 0 });
   const [version, setVersion] = useState(0);
+  const [attempt, setAttempt] = useState(0); // "Try again" mounts the page afresh
   const meetingsUnread = useMeetingsUnread();
   const hubNotices = useHubNotices();
   const [error, setError] = useState<string | null>(null);
@@ -148,7 +150,7 @@ export default function Layout() {
   }, []);
 
   const loadStats = useCallback(() => {
-    if (base?.me.perms?.includes("it")) api<Stats>("/tickets/stats").then(setStats).catch(() => {});
+    if (base?.me.perms?.includes("it")) api<Stats>("/tickets/stats", { background: true }).then(setStats).catch(() => {});
   }, [base]);
   useEffect(loadStats, [loadStats, version]);
   usePoll(loadStats, 60_000);
@@ -398,12 +400,15 @@ export default function Layout() {
             </Link>
             <ProfileMenu me={base.me} onSignOut={leave} />
           </header>
-          <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
-            {!can("it") && IT_PATH.test(pathname) ? (
-              <Navigate to={landing} replace />
-            ) : (
-              <Outlet />
-            )}
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <LoadNotice onRetry={() => setAttempt((previousAttempt) => previousAttempt + 1)} />
+            <div key={attempt} className="min-h-0 flex-1">
+              {!can("it") && IT_PATH.test(pathname) ? (
+                <Navigate to={landing} replace />
+              ) : (
+                <Outlet />
+              )}
+            </div>
           </main>
         </div>
       </div>

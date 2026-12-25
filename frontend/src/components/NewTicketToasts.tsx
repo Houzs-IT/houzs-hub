@@ -39,7 +39,7 @@ export default function NewTicketToasts() {
 
   const checkForNewTickets = useCallback(
     () =>
-      api<{ tickets: TicketRow[] }>("/tickets?sort=created&dir=desc&page_size=5")
+      api<{ tickets: TicketRow[] }>("/tickets?sort=created&dir=desc&page_size=5", { background: true })
         .then(({ tickets }) => {
           if (newestSeenAt.current === null) newestSeenAt.current = tickets[0]?.created_at ?? "";
           else showNewTickets(tickets);

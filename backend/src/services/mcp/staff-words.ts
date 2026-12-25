@@ -238,3 +238,19 @@ export function formatHour(hour: unknown): string | null {
 }
 
 export const formatYesNo = (value: unknown): string | null => (value === true || value === 1 ? "Yes" : value === false || value === 0 ? "No" : null);
+
+// One row of the admin's lookups list: the tool's own title, then what it was about. The stored codes stay in the row.
+export function describeLookup(toolTitle: string, target: string): string {
+  const title = toolTitle.replace(/ \(quick answer\)$/, "");
+  const [, actionId, reference] = /^(\w+):([^\s]+)$/.exec(target) ?? [];
+  if (actionId && hasActionName(actionId)) return `${title}: ${nameAction(actionId)}${/^[A-Z]+-\d+$/.test(reference) ? ` ${reference}` : ""}`;
+  // Addresses, ids and codes say nothing to a reader; a question somebody typed does.
+  return target && !/[/_:=]/.test(target) ? `${title}: ${target}` : title;
+}
+
+export function describeOutcome(isDone: boolean, note: string, status: number): string {
+  if (isDone) return "OK";
+  if (note === "no permission") return "Refused: no permission";
+  if (status >= 500) return "Failed: the hub had a problem";
+  return "Refused";
+}

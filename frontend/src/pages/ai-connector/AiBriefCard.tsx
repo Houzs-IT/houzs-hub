@@ -2,16 +2,20 @@ import { useCallback, useEffect, useState } from "react";
 import { Bell, Eye } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { goToSignIn } from "../../api/client";
+import { NO_ANSWER_TO_READ, NO_ANSWER_TO_WRITE, sayError } from "../../lib/error-words";
+import { fetchNoted } from "../../lib/load-failures";
 
 type Sub = { briefEnabled: boolean; briefTime: string; briefDays: "weekdays" | "daily"; alertsEnabled: boolean };
 type Sent = { kind: string; day: string; items: number; status: string; note: string; at: string };
 type State = { allowed: boolean; saved: boolean; subscription: Sub; thresholds: string[]; schedule: string; recent: Sent[] };
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/v1/ai-brief/me${path}`, { credentials: "same-origin", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
+  const response = await fetchNoted(`/api/v1/ai-brief/me${path}`, { credentials: "same-origin", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } }).catch(() => {
+    throw new Error(!init?.method || init.method === "GET" ? NO_ANSWER_TO_READ : NO_ANSWER_TO_WRITE);
+  });
   const payload = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
   if (response.status === 401) return goToSignIn<T>(payload.code);
-  if (!response.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
+  if (!response.ok) throw new Error(sayError(response.status, payload.error));
   return payload as T;
 }
 
