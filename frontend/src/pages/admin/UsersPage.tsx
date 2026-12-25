@@ -13,7 +13,7 @@ import type { UserRow } from "./users/user-types";
 const CONFIRM = {
   reset: {
     title: "Reset password",
-    message: "gets a new password. Their old one stops working. The new one is emailed to them; if that is not possible, you see it once to send them.",
+    message: "gets a new password. Their old one stops working, they are signed out everywhere and their AI apps are disconnected. The new one is emailed to them; if that is not possible, you see it once to send them.",
     action: "Reset password",
     isDanger: false,
   },

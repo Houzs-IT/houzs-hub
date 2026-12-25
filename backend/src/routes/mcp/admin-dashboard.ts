@@ -16,7 +16,7 @@ import { isMcpAdmin, mcpAppRoutes, readEndpoint } from "./connector";
 import { NO_GUIDE_NOTE } from "../../services/mcp/howto";
 import { EXPORT_ROW_CAP, RATE_LIMITS } from "../../services/mcp/daily-tools";
 import { ACTION_TTL_MS, mcpActionStore, setActionSwitches, SWITCH_KEYS } from "../../services/mcp/write-actions";
-import { actorOf, clientIp, markAudited } from "../../services/audit";
+import { actorOf, audit, clientIp, markAudited } from "../../services/audit";
 import { HIGH_SWITCH, MODULE_CHANGES, MODULE_LABELS, moduleSwitchKey, WRITE_CATALOG, WRITE_MODULES } from "../../services/mcp/write-catalog";
 import { connectorUrl, denyUnlessAdmin, denyUnlessSwitchAdmin, HIGH_SWITCH_NAME, iso, moduleName, moduleNeedsText, num, readText, sameOriginWrites, type HonoEnv } from "./admin-shared";
 
@@ -165,10 +165,12 @@ dashboard.post("/admin/actions/all", async (c) => {
 });
 
 async function grant(c: Context<HonoEnv>, userId: number): Promise<void> {
-  await mcpDbOf(c.get("db"))
+  const granted = await mcpDbOf(c.get("db"))
     .prepare("INSERT INTO mcp_access (user_id, approved_by, approved_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO NOTHING")
     .bind(userId, c.get("user").id, new Date().toISOString())
     .run();
+  if (granted.count === 0) return markAudited(c);
+  await audit(c, { entity: "user", entityId: userId, action: "ai_access_on", after: { aiAccess: true } });
 }
 
 dashboard.post("/admin/requests/:id/:decision", async (c) => {
@@ -209,6 +211,7 @@ dashboard.delete("/admin/access/:userId", async (c) => {
   await db.prepare("DELETE FROM mcp_access WHERE user_id = ?").bind(userId).run();
   const revoked = await revokeUserTokens(db, userId);
   forgetVerified();
+  await audit(c, { entity: "user", entityId: userId, action: "ai_access_off", after: { aiAccess: false, aiAppsDisconnected: revoked } });
   return c.json({ ok: true, revoked });
 });
 
@@ -216,11 +219,17 @@ dashboard.post("/admin/revoke", async (c) => {
   const denied = denyUnlessAdmin(c);
   if (denied) return denied;
   const body = (await c.req.json().catch(() => ({}))) as { tokenId?: unknown; userId?: unknown };
+  const db = mcpDbOf(c.get("db"));
+  let userId = Number(body.userId);
   let revokedCount = 0;
-  if (typeof body.tokenId === "string") revokedCount = await revokeToken(mcpDbOf(c.get("db")), body.tokenId, null);
-  else if (Number.isInteger(Number(body.userId)) && Number(body.userId) > 0) revokedCount = await revokeUserTokens(mcpDbOf(c.get("db")), Number(body.userId));
+  if (typeof body.tokenId === "string") {
+    const connectedApp = await db.prepare("SELECT user_id FROM mcp_tokens WHERE id = ?").bind(body.tokenId).first<Record<string, unknown>>();
+    userId = connectedApp ? num(connectedApp, "user_id") : 0;
+    revokedCount = await revokeToken(db, body.tokenId, null);
+  } else if (Number.isInteger(userId) && userId > 0) revokedCount = await revokeUserTokens(db, userId);
   else return c.json({ error: "tokenId or userId required" }, 400);
   forgetVerified();
+  if (revokedCount) await audit(c, { entity: "user", entityId: userId, action: "ai_app_disconnected", after: { aiAppsDisconnected: revokedCount } });
   return c.json({ ok: true, revoked: revokedCount });
 });
 

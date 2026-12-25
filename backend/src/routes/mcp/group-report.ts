@@ -8,6 +8,7 @@ import type { DevApp, Env } from "../../types";
 import { mcpDbOf, type McpDb } from "../../services/mcp/db";
 import { isMcpInner, MCP_INNER_HEADER } from "../../services/mcp/inner";
 import { sha256Hex } from "../../services/mcp/store";
+import { audit } from "../../services/audit";
 import { mailConfigured, sendMail } from "../../services/mailer";
 import { keyConfigured, seal, unseal } from "../../services/mcp/group-crypto";
 import { authorizeUrl, callTool, discover, exchangeCode, McpClientError, pkcePair, randomString, refreshAccess, registerClient } from "../../services/mcp/client";
@@ -253,6 +254,7 @@ admin.get("/callback", async (c) => {
       )
       .bind(system, c.get("user").id, readText(pendingRow, "mcp_url"), readText(pendingRow, "client_id"), readText(pendingRow, "token_endpoint"), await seal(key, tokens.accessToken, `${system}:access`), tokens.expiresAt, tokens.refreshToken ? await seal(key, tokens.refreshToken, `${system}:refresh`) : null, now)
       .run();
+    await audit(c, { entity: "request", entityId: `/api/v1/group-report/connect/${system}`, action: "connected" });
     return back(`connected=${encodeURIComponent(system)}`);
   } catch (error) {
     console.warn("[group-report] connect failed:", system, error instanceof McpClientError ? error.code : "error");

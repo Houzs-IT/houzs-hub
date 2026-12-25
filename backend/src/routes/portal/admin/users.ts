@@ -1,8 +1,10 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { schema } from "../../../db/client";
 import { EMAIL_RE, USERNAME_RE, hashPassword, randomPassword } from "../../../services/crypto";
 import { need } from "../../../middleware/dev-auth";
+import { NEXT_SESSION_VERSION, endAiConnections } from "../../../services/account-sessions";
+import { forgetVerified } from "../../../services/mcp/inner";
 import { joinPerms } from "../../../services/perms";
 import { sendMail } from "../../../services/mailer";
 import { escapeHtml } from "../../../services/mcp/html";
@@ -115,7 +117,7 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
     return c.json({ error: "You cannot change your own roles, permissions or switch yourself off" }, 400);
   }
   // An email is a sign-in name and where a new password goes, so it is guarded like the account itself.
-  if ((set.active === 0 || set.email !== undefined) && (await outranksCaller(db, id, me.perms))) return c.json({ error: OUTRANKED }, 403);
+  if ((set.active !== undefined || set.email !== undefined) && (await outranksCaller(db, id, me.perms))) return c.json({ error: OUTRANKED }, 403);
   const change = roles ? { id, ...set, roles } : { id, ...set };
   if ((touchesAccess || set.active !== undefined) && (await lockout(db, { user: change }))) {
     return c.json({ error: LOCKOUT }, 400);
@@ -123,10 +125,14 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
 
   const [before] = await db.select({ ...USER_COLS, roles: rolesOf(usersTable.id) }).from(usersTable).where(eq(usersTable.id, id));
   if (set.email === null && before && !before.username) return c.json({ error: "This user has no username, so their email cannot be removed" }, 400);
+  // Off or on again, the person signs in afresh: nothing from before the switch comes back with the account.
+  const isSwitched = before !== undefined && set.active !== undefined && set.active !== before.active;
+  let aiAppsDisconnected = 0;
   const saveUser = () => db.transaction(async (tx) => {
     const [updated] = hasUserFields
-      ? await tx.update(usersTable).set(set).where(eq(usersTable.id, id)).returning({ ...USER_COLS, roles: rolesOf(usersTable.id) })
+      ? await tx.update(usersTable).set(isSwitched ? { ...set, sessionVersion: NEXT_SESSION_VERSION } : set).where(eq(usersTable.id, id)).returning({ ...USER_COLS, roles: rolesOf(usersTable.id) })
       : await tx.select({ ...USER_COLS, roles: rolesOf(usersTable.id) }).from(usersTable).where(eq(usersTable.id, id));
+    if (isSwitched) aiAppsDisconnected = await endAiConnections(tx, id);
     if (!updated || !roles) return updated;
     await tx.delete(userRolesTable).where(eq(userRolesTable.userId, id));
     await tx.insert(userRolesTable).values(roles.map((roleKey) => ({ userId: id, roleKey })));
@@ -140,11 +146,12 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
     throw error;
   }
   if (!user) return c.json({ error: "User not found" }, 404);
+  if (isSwitched) forgetVerified();
   if (before) {
     const action = touchesAccess ? "permission_change" : set.active !== undefined ? (set.active ? "switch_on" : "switch_off") : "update";
     const lostAddress = before.email !== user.email ? before.email : null;
     const notice = lostAddress ? { oldAddressNotice: (await tellOldAddress(c.env, lostAddress, before.name)) ? "sent" : "not sent" } : {};
-    await audit(c, { entity: "user", entityId: id, action, before: auditedUser(before), after: { ...auditedUser(user), ...notice } });
+    await audit(c, { entity: "user", entityId: id, action, before: auditedUser(before), after: { ...auditedUser(user), ...notice, ...(isSwitched ? { sessions: "signed out", aiAppsDisconnected } : {}) } });
   }
   return c.json({ user: userOut(user) });
 });
@@ -166,7 +173,7 @@ function mailNewPassword(env: Env, email: string, signInName: string, password: 
   return isMailSent(env, { to: email, subject: "Your Houzs IT Hub password was reset", text, html: `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` });
 }
 
-// The user's existing sessions end (session_version goes up). Whoever pressed Reset sees the password only when it could
+// The user's browsers are signed out (session_version goes up) and their AI apps disconnected. Whoever pressed Reset sees the password only when it could
 // never be emailed: no address, or no mail service. A mail that fails changes nothing, or a hiccup would hand them the password.
 users.post("/users/:id/reset-password", need("users"), async (c) => {
   const db = c.get("db");
@@ -181,11 +188,15 @@ users.post("/users/:id/reset-password", need("users"), async (c) => {
   if (mailTo && !(await mailNewPassword(c.env, mailTo, user.username ?? mailTo, password))) {
     return c.json({ error: `The new password could not be emailed to ${mailTo}, so nothing was changed. Try again in a minute, or correct their email first.` }, 502);
   }
-  await db
-    .update(usersTable)
-    .set({ passwordHash, mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessionVersion: sql`${usersTable.sessionVersion} + 1` })
-    .where(eq(usersTable.id, id));
-  await audit(c, { entity: "user", entityId: id, action: "password_reset", after: { handover: mailTo ? `emailed to ${mailTo}` : "shown once to the admin", mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessions: "signed out" } });
+  const aiAppsDisconnected = await db.transaction(async (tx) => {
+    await tx
+      .update(usersTable)
+      .set({ passwordHash, mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessionVersion: NEXT_SESSION_VERSION })
+      .where(eq(usersTable.id, id));
+    return endAiConnections(tx, id);
+  });
+  forgetVerified();
+  await audit(c, { entity: "user", entityId: id, action: "password_reset", after: { handover: mailTo ? `emailed to ${mailTo}` : "shown once to the admin", mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessions: "signed out", aiAppsDisconnected } });
   return c.json(mailTo ? { emailedTo: mailTo } : { password });
 });
 

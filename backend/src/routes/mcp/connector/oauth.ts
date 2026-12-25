@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { getDb } from "../../../db/client";
 import { loadUser } from "../../../middleware/dev-auth";
 import { mcpDbOf } from "../../../services/mcp/db";
-import { consumeCode, createAuthRequest, getClient, hasMcpAccess, issueTokens, pkceS256, refreshTokens, registerClient, registerSlots, takeSlots, validRedirectUri } from "../../../services/mcp/store";
+import { withAccountLocked } from "../../../services/account-sessions";
+import { consumeCode, createAuthRequest, getClient, hasMcpAccess, issueTokens, pkceS256, readCodeOwner, refreshTokens, registerClient, registerSlots, takeSlots, validRedirectUri } from "../../../services/mcp/store";
 import { originOf, isMcpAdmin, plain, type HonoEnv } from "./shared";
 
 export function protectedResourceMetadata(origin: string) {
@@ -102,12 +103,19 @@ oauthRoutes.post("/oauth/token", async (c) => {
   let issued: Awaited<ReturnType<typeof issueTokens>>;
   if (form.grant_type === "authorization_code") {
     if (!form.code || !form.code_verifier) return oauthError("invalid_request", "code and code_verifier are required");
-    const authCode = await consumeCode(store, form.code);
-    if (!authCode || authCode.clientId !== clientId) return oauthError("invalid_grant", "Code is invalid, used or expired");
-    if (form.redirect_uri && form.redirect_uri !== authCode.redirectUri) return oauthError("invalid_grant", "redirect_uri mismatch");
-    if ((await pkceS256(form.code_verifier)) !== authCode.codeChallenge) return oauthError("invalid_grant", "PKCE check failed");
-    userId = authCode.userId;
-    issued = await issueTokens(store, userId, clientId);
+    const { code, code_verifier: codeVerifier, redirect_uri: redirectUri } = form;
+    const codeOwner = await readCodeOwner(store, code);
+    if (codeOwner === null) return oauthError("invalid_grant", "Code is invalid, used or expired");
+    const exchanged = await withAccountLocked(orm, codeOwner, async (lockedStore) => {
+      const authCode = await consumeCode(lockedStore, code);
+      if (!authCode || authCode.clientId !== clientId) return "Code is invalid, used or expired";
+      if (redirectUri && redirectUri !== authCode.redirectUri) return "redirect_uri mismatch";
+      if ((await pkceS256(codeVerifier)) !== authCode.codeChallenge) return "PKCE check failed";
+      return issueTokens(lockedStore, codeOwner, clientId);
+    });
+    if (typeof exchanged === "string") return oauthError("invalid_grant", exchanged);
+    userId = codeOwner;
+    issued = exchanged;
   } else if (form.grant_type === "refresh_token") {
     if (!form.refresh_token) return oauthError("invalid_request", "refresh_token is required");
     const refreshed = await refreshTokens(store, form.refresh_token, clientId);
@@ -118,7 +126,7 @@ oauthRoutes.post("/oauth/token", async (c) => {
     return oauthError("unsupported_grant_type", "Use authorization_code or refresh_token");
   }
   const user = await loadUser(orm, userId);
-  if (!user || !user.active || !(await hasMcpAccess(store, userId, isMcpAdmin(user)))) {
+  if (!user || !user.active || user.mustChangePassword || !(await hasMcpAccess(store, userId, isMcpAdmin(user)))) {
     return oauthError("invalid_grant", "This account may not use the AI connector");
   }
   return c.json(
