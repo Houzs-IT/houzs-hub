@@ -15,7 +15,8 @@ import health from "../health";
 import notifications from "../notifications";
 import ticketsRouter from "./tickets";
 import auditRoute from "./audit";
-import { audit } from "../../../services/audit";
+import { audit, clientIp } from "../../../services/audit";
+import { returnPasswordChangeGuess, takePasswordChangeGuess } from "../../../services/rate-limit";
 
 const dev = new Hono<DevApp>();
 dev.use("/tickets", need("it"));
@@ -90,11 +91,25 @@ dev.post("/me/password", async (c) => {
   const next = typeof body.next === "string" ? body.next : "";
   // A first sign-in just proved the handed-out password, and that session can do nothing else.
   const isFirstPassword = Boolean(me.mustChangePassword);
-  if (!isFirstPassword && (!me.passwordHash || !(await verifyPassword(current, me.passwordHash)))) {
-    return c.json({ error: "Your current password is wrong" }, 400);
+  if (!isFirstPassword) {
+    const refuseGuess = (note: string) => audit(c, { entity: "user", entityId: me.id, action: "password_change_failed", note, ip: clientIp(c) });
+    const nowMs = Date.now();
+    if (!(await takePasswordChangeGuess(c.get("db"), me.id, nowMs))) {
+      await refuseGuess("Too many wrong current passwords");
+      return c.json({ error: "Too many wrong passwords. Try again in 15 minutes, or ask an IT admin to reset it." }, 429);
+    }
+    if (!me.passwordHash || !(await verifyPassword(current, me.passwordHash))) {
+      await refuseGuess("Wrong current password");
+      return c.json({ error: "Your current password is wrong" }, 400);
+    }
+    await returnPasswordChangeGuess(c.get("db"), me.id, nowMs);
   }
   if (next.length < MIN_PASSWORD || next.length > 200) {
     return c.json({ error: `The new password needs at least ${MIN_PASSWORD} characters` }, 400);
+  }
+  // Whoever handed out the old one still knows it.
+  if (me.passwordHash && (await verifyPassword(next, me.passwordHash))) {
+    return c.json({ error: "The new password must be different from the one you have now" }, 400);
   }
   // Every other signed-in browser is signed out and every AI app disconnected; this browser gets a fresh session.
   const nextHash = await hashPassword(next);
