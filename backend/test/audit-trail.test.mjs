@@ -42,7 +42,8 @@ test("status changes, assignment and the reporter's confirm are recorded", () =>
   const portal = source("routes/portal/dev/tickets.ts");
   assert.match(portal, /auditChange\("status", \{ status: ticket\.status \}, \{ status: changes\.status \}\)/);
   assert.match(portal, /auditChange\(\s*"assign"/);
-  assert.match(portal, /if \(auditEntries\.length\) await auditMany\(c, auditEntries, db\)/);
+  assert.match(portal, /if \(auditEntries\.length\) await recordChanges\(c, db, ticket\.code, auditEntries\)/);
+  assert.match(portal, /async function recordChanges[^}]*await auditMany\(c, auditEntries, db\)/);
   const sys = source("routes/sys/tickets.ts");
   assert.match(sys, /action: "confirm", before: \{ status: "resolved" \}, after: \{ status: "closed" \}/);
   assert.match(source("index.ts"), /auditManyAs\(db, CRON_ACTOR, closedTickets\.map/);

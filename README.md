@@ -188,6 +188,7 @@ Other roles are created on the **Roles** page.
 - A new ticket shows on the bell of everyone with Get notifications until somebody has it.
 - After that, comments, reporter replies and status changes show on the assignee's bell only. When nobody has the ticket, or the assignee is switched off, everyone with Get notifications sees them.
 - Nobody is told about their own action.
+- Whoever is given a ticket by someone else gets a hub notice with its code, title and priority. If it was taken from another person, they get one line saying who has it now.
 
 ### Account rules
 
