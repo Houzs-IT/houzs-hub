@@ -97,10 +97,10 @@ export function HealthReportView(props: {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {healthReport.db && (
           <Tile
-            label="DB latency"
+            label="Database answer time"
             value={healthReport.db.ok ? `${healthReport.db.latency_ms ?? "-"} ms` : "Down"}
             status={healthReport.db.ok ? ((healthReport.db.latency_ms ?? 0) > 1500 ? "warning" : "ok") : "critical"}
-            summary={healthReport.db.ok ? "answered a live query" : healthReport.db.error ?? "did not answer"}
+            summary={healthReport.db.ok ? "answered a test question" : healthReport.db.error ?? "did not answer"}
           />
         )}
         {healthReport.storage && (

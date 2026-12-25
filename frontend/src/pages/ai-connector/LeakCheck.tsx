@@ -76,7 +76,7 @@ export default function LeakCheck({ people }: { people: Person[] }) {
               {sub && <div className="text-label text-ink-subtle">{sub}</div>}
             </div>
           ))}
-          {errors > 0 && <div className="col-span-full text-xs text-ink-subtle">{errors} endpoint(s) answered with an error (usually a required filter is missing). Not a leak.</div>}
+          {errors > 0 && <div className="col-span-full text-xs text-ink-subtle">{errors} of the lists could not be read, usually because a filter is needed. This is not a leak.</div>}
         </div>
       )}
       {opened.length > 0 && (

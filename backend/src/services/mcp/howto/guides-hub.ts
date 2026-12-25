@@ -219,7 +219,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     approvals: [],
     deadlines: [],
     commonMistakes: [{ mistake: "Treating \"No data yet\" as down.", fix: "It means the first check has not run; wait 5 minutes or press \"Check now\"." }],
-    workedExample: "An outlet says Houzs ERP is slow: \"System health\" → Houzs card shows Slow, avg speed up → open its tab, see DB latency high → log a High ticket.",
+    workedExample: "An outlet says Houzs ERP is slow: \"System health\" → Houzs card shows Slow, avg speed up → open its tab, see a high database answer time → log a High ticket.",
     related: ["add-health-check", "report-it-problem"],
     nextStep: null,
     contact: IT_CONTACT,
