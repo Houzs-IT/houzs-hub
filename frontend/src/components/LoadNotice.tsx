@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import { forgetPage, hasFailedReads, watchReads } from "../lib/load-failures";
 
 // When the page's own message already says it, only the button is added.
-const ALREADY_SAID = /could not be (loaded|read|reached)|could not reach/i;
+const ALREADY_SAID = /could not be (loaded|read|reached)|could not reach|something went wrong/i;
 
 export default function LoadNotice({ onRetry }: { onRetry: () => void }) {
   const { pathname } = useLocation();
