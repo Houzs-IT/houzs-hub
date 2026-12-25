@@ -61,7 +61,7 @@ export default function GroupReportPage() {
 
   const load = useCallback(async () => {
     try {
-      setGroupState(await call<State>("/"));
+      setGroupState(await call<State>(""));
     } catch (error) {
       setErr(error instanceof Error ? error.message : String(error));
     }
