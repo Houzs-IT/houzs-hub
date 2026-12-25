@@ -91,10 +91,11 @@ export function systemOfAlert(alert: { key: string; system: string }, targetCode
 
 const lasted = (alert: OpenAlert, nowMs: number) => `${Math.max(1, Math.round((nowMs - Date.parse(alert.since)) / 60_000))} min`;
 
-// Every start and every fix is a hub notice for those who look after system health.
+// Every start and every fix is a hub notice for those who can fix it; those who only watch hear when nobody can.
 async function tellHealthHandlers(db: DB, started: OpenAlert[], fixed: OpenAlert[], nowMs: number) {
   if (!started.length && !fixed.length) return;
-  const handlers = await findUsersWith(db, "health_view", "health_edit");
+  const fixers = await findUsersWith(db, "health_edit");
+  const handlers = fixers.length ? fixers : await findUsersWith(db, "health_view");
   const lines = [
     ...started.map((alert) => `Problem: ${alert.system}: ${alert.what}`),
     ...fixed.map((alert) => `Fixed: ${alert.system}: ${alert.what} (${lasted(alert, nowMs)})`),

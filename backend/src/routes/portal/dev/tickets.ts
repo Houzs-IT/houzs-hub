@@ -30,6 +30,7 @@ import { audit, auditMany, type AuditEntry } from "../../../services/audit";
 import type { DevApp } from "../../../types";
 import { countUnread } from "../notifications";
 import { WALK_IN_REPORTER_ID } from "../../../services/walk-in-reporter";
+import { tellAssignment } from "../../../services/ticket-notices";
 
 const tickets = new Hono<DevApp>();
 
@@ -208,7 +209,7 @@ tickets.get("/tickets/stats", async (c) => {
       .select({ n: count() })
       .from(ticketsTable)
       .where(and(eq(ticketsTable.assigneeId, c.get("user").id), inArray(ticketsTable.status, [...ACTIVE_STATUSES]))),
-    c.get("user").perms.includes("notifications") ? countUnread(db, c.get("user")) : 0,
+    countUnread(db, c.get("user")),
   ]);
   return c.json({
     active_by_system: Object.fromEntries(bySystem.map((r) => [r.system, r.n])),
@@ -245,7 +246,7 @@ tickets.post("/tickets", async (c) => {
     files,
   });
   await audit(c, { entity: "ticket", entityId: ticket.code, action: "create", after: auditedTicket(ticket), note: files.length ? `${files.length} file(s)` : null });
-  c.executionCtx.waitUntil(announceNewTicket(c.env, ticket));
+  c.executionCtx.waitUntil(announceNewTicket(c.env, ticket, me.id));
   return c.json({ code: ticket.code }, 201);
 });
 
@@ -451,6 +452,12 @@ async function applyChanges(db: DbOrTransaction, ticket: Ticket, actor: User, ch
   return auditEntries;
 }
 
+// Every saved change to a ticket is logged here, and whoever it was given to is told.
+async function recordChanges(c: Context<DevApp>, db: DB, code: string, auditEntries: AuditEntry[]) {
+  await auditMany(c, auditEntries, db);
+  await tellAssignment(db, c.get("user"), code, auditEntries);
+}
+
 function parseChanges(fields: Record<string, string | undefined>): Changes {
   const changes: Changes = {};
   if (fields.status) changes.status = oneOf(fields.status, TICKET_STATUSES);
@@ -486,7 +493,7 @@ tickets.post("/tickets/:code/pickup", async (c) => {
     return claimed ? applyChanges(tx, ticket, me, { assigneeId: me.id, status: ticket.status === "open" ? "in_progress" : undefined }, nowIso()) : null;
   });
   if (!auditEntries) return c.json({ error: "Already picked up by someone else" }, 409);
-  if (auditEntries.length) await auditMany(c, auditEntries, db);
+  if (auditEntries.length) await recordChanges(c, db, ticket.code, auditEntries);
   return c.json({ ok: true });
 });
 
@@ -498,7 +505,7 @@ tickets.patch("/tickets/:code", async (c) => {
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(body)) fields[key] = value === null ? "null" : String(value);
   const auditEntries = await db.transaction((tx) => applyChanges(tx, ticket, c.get("user"), parseChanges(fields), nowIso()));
-  if (auditEntries.length) await auditMany(c, auditEntries, db);
+  if (auditEntries.length) await recordChanges(c, db, ticket.code, auditEntries);
   return c.json({ ok: true });
 });
 
@@ -559,11 +566,10 @@ tickets.post("/tickets/:code/comments", async (c) => {
     const fresh = Object.keys(changes).length ? await findTicket(tx, ticket.code) : null;
     return { commentId: commentEvent.id, changeEntries: fresh ? await applyChanges(tx, fresh, me, changes, at) : [] };
   });
-  await auditMany(
-    c,
-    [{ entity: "ticket", entityId: ticket.code, action: "comment_add", after: { commentId, visibility, body, files: files.map((file) => file.name) } }, ...changeEntries],
-    db,
-  );
+  await recordChanges(c, db, ticket.code, [
+    { entity: "ticket", entityId: ticket.code, action: "comment_add", after: { commentId, visibility, body, files: files.map((file) => file.name) } },
+    ...changeEntries,
+  ]);
   return c.json({ ok: true, event_id: commentId }, 201);
 });
 

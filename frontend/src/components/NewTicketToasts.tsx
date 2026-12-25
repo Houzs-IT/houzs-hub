@@ -16,20 +16,22 @@ const MAX_TOASTS = 3;
 
 // Ticket news arrives over the live socket; the backup check catches anything sent while it was down.
 export default function NewTicketToasts() {
-  const { systems, refresh } = useHub();
+  const { me, systems, refresh } = useHub();
   const navigate = useNavigate();
   const [toasts, setToasts] = useState<TicketRow[]>([]);
   const newestSeenAt = useRef<string | null>(null);
 
   const showNewTickets = useCallback(
-    (tickets: TicketRow[]) => {
+    (tickets: TicketRow[], isMine = false) => {
       const seenUpTo = newestSeenAt.current;
       if (seenUpTo === null) return;
       const newTickets = tickets.filter((ticket) => ticket.created_at > seenUpTo);
       if (!newTickets.length) return;
       newestSeenAt.current = newTickets.reduce((newest, ticket) => (ticket.created_at > newest ? ticket.created_at : newest), seenUpTo);
-      setToasts((current) => [...newTickets, ...current].slice(0, MAX_TOASTS));
-      playSound();
+      if (!isMine) {
+        setToasts((current) => [...newTickets, ...current].slice(0, MAX_TOASTS));
+        playSound();
+      }
       refresh();
     },
     [refresh],
@@ -74,7 +76,7 @@ export default function NewTicketToasts() {
       socket.onmessage = (event) => {
         try {
           const message = JSON.parse(event.data);
-          if (message.type === "ticket.created") showNewTickets([message.ticket]);
+          if (message.type === "ticket.created") showNewTickets([message.ticket], message.creator_id === me.id);
           if (message.type === "tickets.changed") queueRefresh(message.code ?? null);
         } catch {}
       };
@@ -95,7 +97,7 @@ export default function NewTicketToasts() {
       clearTimeout(refreshTimer);
       socket?.close();
     };
-  }, [showNewTickets, checkForNewTickets, refresh]);
+  }, [showNewTickets, checkForNewTickets, refresh, me.id]);
 
   const dismiss = (code: string) => setToasts((current) => current.filter((ticket) => ticket.code !== code));
 

@@ -52,10 +52,10 @@ export function MarkReadButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-// Ticket activity for those who get ticket notifications, hub notices for everyone.
+// Ticket activity for the IT desk, hub notices for everyone.
 export function NotificationBell() {
   const { me, stats, version, refresh } = useHub();
-  const hasTickets = !!me.perms?.includes("it") && me.perms.includes("notifications");
+  const hasTickets = !!me.perms?.includes("it");
   const hub = useHubNotices();
   const [isOpen, setIsOpen] = useState(false);
   const [latest, setLatest] = useState<NotificationsResponse | null>(null);

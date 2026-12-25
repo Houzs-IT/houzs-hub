@@ -231,7 +231,7 @@ export async function createTicket(env: Env, db: DB, input: NewTicketInput): Pro
   });
 }
 
-export async function announceNewTicket(env: Env, ticket: Ticket): Promise<void> {
+export async function announceNewTicket(env: Env, ticket: Ticket, creatorId: number | null): Promise<void> {
   const ticketRow = {
     code: ticket.code,
     legacy_code: ticket.legacyCode,
@@ -248,7 +248,7 @@ export async function announceNewTicket(env: Env, ticket: Ticket): Promise<void>
     created_at: ticket.createdAt,
     updated_at: ticket.updatedAt,
   };
-  await getLiveRoom(env.LIVE).broadcast(JSON.stringify({ type: "ticket.created", ticket: ticketRow }));
+  await getLiveRoom(env.LIVE).broadcast(JSON.stringify({ type: "ticket.created", ticket: ticketRow, creator_id: creatorId }));
 }
 
 export const ACTIVE_STATUSES =["open", "in_progress", "on_hold", "testing", "waiting_reporter"] as const;

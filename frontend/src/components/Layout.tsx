@@ -215,7 +215,7 @@ export default function Layout() {
     );
   }
   if (!base) return <div className="p-10 text-center text-ink-subtle">Loading...</div>;
-  const unread = (hasNotifications ? stats.unread_notifications : 0) + hubNotices.unread;
+  const unread = stats.unread_notifications + hubNotices.unread;
   const activeSystems = base.systems.filter((system) => system.active === 1);
   const viewedSystemCode = new URLSearchParams(search).get("system");
   const defaultSystemCode = activeSystems.find((system) => system.code === viewedSystemCode)?.code ?? activeSystems[0]?.code;

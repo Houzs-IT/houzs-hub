@@ -2,10 +2,11 @@ import { and, count, desc, eq, gt, inArray, isNull, lte, max, ne, not, or, sql, 
 import { Hono } from "hono";
 import { schema, type DB } from "../../db/client";
 import { need } from "../../middleware/dev-auth";
+import { findUsersWith } from "../../services/users-with-perm";
 import type { DevApp, DevVars } from "../../types";
 
 const notifications = new Hono<DevApp>();
-notifications.use("*", need("it"), need("notifications"));
+notifications.use("*", need("it"));
 
 const events = schema.ticketEvents;
 const tickets = schema.tickets;
@@ -18,15 +19,32 @@ const FILTERS: Record<string, SQL> = {
   closed: and(eq(events.kind, "status"), inArray(events.toValue, ["resolved", "closed"]))!,
 };
 
+// A reporter's reply moves a waiting ticket on by itself: the reply is the notice, not the move.
+const isMoveByReply = sql`(${events.kind} = 'status' AND ${events.authorKind} = 'system' AND ${events.fromValue} = 'waiting_reporter')`;
+const EVERY_KIND = or(eq(events.kind, "created"), eq(events.kind, "comment"), and(eq(events.kind, "status"), not(isMoveByReply)))!;
+
+function isHeldBy(userIds: number[]) {
+  return userIds.length ? sql`EXISTS (SELECT 1 FROM ${tickets} WHERE ${tickets.id} = ${events.ticketId} AND ${inArray(tickets.assigneeId, userIds)})` : sql`false`;
+}
+
+// What happens on a ticket is its assignee's. A new ticket, or one nobody has, is the desk's: everyone with Get notifications.
+// An assignee who can no longer open tickets counts as nobody, so the desk does not lose theirs.
+async function isForUser(db: DB, user: DevVars["user"]) {
+  const isOwn = and(ne(events.kind, "created"), isHeldBy([user.id]));
+  if (!user.perms.includes("notifications")) return isOwn;
+  return or(isOwn, not(isHeldBy(await findUsersWith(db, "it"))));
+}
+
 function readOneByOne(userId: number) {
   return sql<boolean>`EXISTS (SELECT 1 FROM ${reads} WHERE ${reads.userId} = ${userId} AND ${reads.eventId} = ${events.id})`;
 }
 
-function notificationWhere(userId: number, filter?: string, unreadAfter?: number) {
+async function notificationWhere(db: DB, user: DevVars["user"], filter?: string, unreadAfter?: number) {
   return and(
-    FILTERS[filter ?? ""] ?? or(...Object.values(FILTERS)),
-    or(isNull(events.userId), ne(events.userId, userId)),
-    unreadAfter !== undefined ? and(gt(events.id, unreadAfter), not(readOneByOne(userId))) : undefined,
+    FILTERS[filter ?? ""] ?? EVERY_KIND,
+    await isForUser(db, user),
+    or(isNull(events.userId), ne(events.userId, user.id)),
+    unreadAfter !== undefined ? and(gt(events.id, unreadAfter), not(readOneByOne(user.id))) : undefined,
   );
 }
 
@@ -55,7 +73,7 @@ const TOTAL_CAP = 1001;
 
 export async function countUnread(db: DB, user: DevVars["user"]) {
   const seenId = await getSeenId(db, user);
-  return cappedCount(db, notificationWhere(user.id, undefined, seenId), UNREAD_CAP);
+  return cappedCount(db, await notificationWhere(db, user, undefined, seenId), UNREAD_CAP);
 }
 
 notifications.get("/", async (c) => {
@@ -65,7 +83,7 @@ notifications.get("/", async (c) => {
   const page = Math.max(1, Number(query.page) || 1);
   const pageSize = Math.min(50, Math.max(1, Number(query.page_size) || PAGE_SIZE));
   const seenId = await getSeenId(db, me);
-  const where = notificationWhere(me.id, query.filter, query.unread === "1" ? seenId : undefined);
+  const where = await notificationWhere(db, me, query.filter, query.unread === "1" ? seenId : undefined);
 
   const [rows, total] = await Promise.all([
     db

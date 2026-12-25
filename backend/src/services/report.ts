@@ -14,7 +14,7 @@ const DONE_AT = sql`(CASE WHEN t.status IN ('resolved', 'closed') THEN COALESCE(
 const ENDED_AT = sql`(CASE WHEN t.status IN ('resolved', 'closed', 'rejected') THEN COALESCE(t.resolved_at, t.closed_at, t.updated_at)::timestamptz END)`;
 const ACTIVE = sql`t.status IN ('open', 'in_progress', 'on_hold', 'testing', 'waiting_reporter')`;
 // Hours in Waiting Reporter (still waiting = until now); the SLA clock stops while IT waits on the reporter.
-const WAITING_H = sql`COALESCE((SELECT sum(EXTRACT(EPOCH FROM COALESCE(s.next_at, now()) - s.at)) / 3600 FROM (
+export const WAITING_H = sql`COALESCE((SELECT sum(EXTRACT(EPOCH FROM COALESCE(s.next_at, now()) - s.at)) / 3600 FROM (
     SELECT e.to_value, e.created_at::timestamptz AS at,
       LEAD(e.created_at::timestamptz) OVER (ORDER BY e.created_at, e.id) AS next_at
     FROM ticket_events e WHERE e.ticket_id = t.id AND e.kind = 'status') s

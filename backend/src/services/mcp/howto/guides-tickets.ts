@@ -397,7 +397,7 @@ export const TICKET_GUIDES: HowtoGuide[] = [
       { do: "Click \"Mark all as read\" to clear the count.", page: "/notifications", highlight: "Mark all as read" },
       { do: "To change the alert sound or volume, open \"My account\" from the menu under your name.", page: "/account", highlight: "Notification sound" },
     ],
-    checkBefore: [],
+    checkBefore: ["A new ticket shows on everyone's bell until somebody has it. After that only the assignee is told what happens on it."],
     result: ["The unread count in the sidebar and on the bell goes down."],
     warnings: ["Marking read does not change the ticket."],
     undo: "Not needed.",
