@@ -55,6 +55,7 @@ export const users = pgTable("users", {
   permDeny: text("perm_deny").notNull().default(""),
   notificationsSeenId: integer("notifications_seen_id"),
   sessionVersion: integer("session_version").notNull().default(0),
+  temporaryPasswordExpiresAt: text("temporary_password_expires_at"),
 });
 
 export const revokedSessions = pgTable("revoked_sessions", {

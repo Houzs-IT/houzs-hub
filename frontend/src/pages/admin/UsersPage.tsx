@@ -256,7 +256,7 @@ export default function UsersPage() {
           <div className="min-w-[14rem] flex-1">
             <div className="text-body font-semibold text-primary-ink">{issued.password ? `Password for ${issued.who}` : `New password sent to ${issued.who}`}</div>
             <div className="text-meta text-ink-subtle">
-              {issued.password ? "Shown only once. Send it to them privately; they can change it on their Account page." : `Emailed to ${issued.emailedTo}. They choose their own at the next sign-in.`}
+              {issued.password ? "Shown only once, and works for 7 days. Send it to them privately; they choose their own at the first sign-in." : `Emailed to ${issued.emailedTo}. It works for 7 days, and they choose their own at the next sign-in.`}
             </div>
           </div>
           {issued.password && (

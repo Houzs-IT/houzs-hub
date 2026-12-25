@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { getDb, schema } from "../../db/client";
 import { ACCOUNT_DISABLED, endSession, readSession, revokeSession, startSession } from "../../middleware/dev-auth";
 import { auditAs, clientIp, staffActor, type AuditActor } from "../../services/audit";
+import { TEMPORARY_PASSWORD_EXPIRED, isTemporaryPasswordExpired } from "../../services/account-sessions";
 import { DUMMY_HASH, EMAIL_RE, USERNAME_RE, verifyPassword } from "../../services/crypto";
 import { LOGIN_LIMITS, requestIp, returnAddressGuess, takeAccountGuess, takeAddressGuess, takeUnknownNameGuess } from "../../services/rate-limit";
 import type { Env } from "../../types";
@@ -61,6 +62,11 @@ auth.post("/login", async (c) => {
     await db.update(usersTable).set({ failedLogins: 0, lockedUntil: null }).where(eq(usersTable.id, user.id));
     await signIn("sign_in_failed", "Account switched off");
     return c.json({ error: ACCOUNT_DISABLED, code: "account_disabled" }, 403);
+  }
+  if (isTemporaryPasswordExpired(user)) {
+    await db.update(usersTable).set({ failedLogins: 0, lockedUntil: null }).where(eq(usersTable.id, user.id));
+    await signIn("sign_in_failed", "Temporary password expired");
+    return c.json({ error: TEMPORARY_PASSWORD_EXPIRED }, 403);
   }
 
   await db.update(usersTable).set({ failedLogins: 0, lockedUntil: null, lastSeenAt: now.toISOString() }).where(eq(usersTable.id, user.id));

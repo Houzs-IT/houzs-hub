@@ -6,6 +6,7 @@ import { connect } from "./db.mjs";
 
 // Must stay <= 100000: Workers reject higher PBKDF2 iteration counts.
 const ITERATIONS = 100000;
+const TEMPORARY_PASSWORD_DAYS = 7;
 
 const args = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
 const login = args[0]?.toLowerCase() ?? "";
@@ -24,6 +25,7 @@ const password = randomBytes(12).toString("base64url");
 const salt = randomBytes(16);
 const hash = pbkdf2Sync(password, salt, ITERATIONS, 32, "sha256");
 const stored = `pbkdf2:${ITERATIONS}:${salt.toString("base64")}:${hash.toString("base64")}`;
+const expiresAt = new Date(Date.now() + TEMPORARY_PASSWORD_DAYS * 86_400_000).toISOString();
 const name = username ?? email?.split("@")[0];
 
 async function recordInHistory(tx, user, action, after) {
@@ -37,6 +39,7 @@ async function resetAccount(tx, user) {
       username = COALESCE(${email ? username : null}, username),
       password_hash = ${stored},
       must_change_password = 1,
+      temporary_password_expires_at = ${expiresAt},
       failed_logins = 0,
       locked_until = NULL,
       session_version = session_version + 1
@@ -53,7 +56,7 @@ try {
     const [existing] = email ? await tx`SELECT id FROM users WHERE email = ${email} FOR UPDATE` : await tx`SELECT id FROM users WHERE username = ${username} FOR UPDATE`;
     if (!existing && !email) throw new Error(`No account with username ${username}. To create one, give an email address first.`);
     const aiAppsDisconnected = existing ? await resetAccount(tx, existing) : 0;
-    const { id } = existing ?? (await tx`INSERT INTO users (email, name, username, password_hash, must_change_password) VALUES (${email}, ${name}, ${username}, ${stored}, 1) RETURNING id`)[0];
+    const { id } = existing ?? (await tx`INSERT INTO users (email, name, username, password_hash, must_change_password, temporary_password_expires_at) VALUES (${email}, ${name}, ${username}, ${stored}, 1, ${expiresAt}) RETURNING id`)[0];
     if (role) {
       await tx`INSERT INTO user_roles (user_id, role_key) VALUES (${id}, ${role}) ON CONFLICT DO NOTHING`;
     } else {
@@ -78,6 +81,6 @@ try {
 
 console.log(
   `Password for ${[row.email, row.username && `username ${row.username}`].filter(Boolean).join(", ")}, role ${row.role} (${target}). ` +
-    `Give it to them now; it is not shown again:\n\n${password}\n`,
+    `Give it to them now; it works for ${TEMPORARY_PASSWORD_DAYS} days and is not shown again:\n\n${password}\n`,
 );
 if (!row.active) console.log("This account is switched off, so nobody can sign in with it until an admin switches it back on.");

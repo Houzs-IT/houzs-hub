@@ -2,7 +2,7 @@ import { and, asc, eq, gt } from "drizzle-orm";
 import { Hono } from "hono";
 import { schema } from "../../../db/client";
 import { need, startSession } from "../../../middleware/dev-auth";
-import { NEXT_SESSION_VERSION, endAiConnections } from "../../../services/account-sessions";
+import { NEXT_SESSION_VERSION, TEMPORARY_PASSWORD_EXPIRED, endAiConnections, isTemporaryPasswordExpired } from "../../../services/account-sessions";
 import { forgetVerified } from "../../../services/mcp/inner";
 import { MIN_PASSWORD, hashPassword, verifyPassword } from "../../../services/crypto";
 import { InputError, TooLargeError, streamAttachment } from "../../../services/tickets";
@@ -91,6 +91,7 @@ dev.post("/me/password", async (c) => {
   const next = typeof body.next === "string" ? body.next : "";
   // A first sign-in just proved the handed-out password, and that session can do nothing else.
   const isFirstPassword = Boolean(me.mustChangePassword);
+  if (isTemporaryPasswordExpired(me)) return c.json({ error: TEMPORARY_PASSWORD_EXPIRED }, 403);
   if (!isFirstPassword) {
     const refuseGuess = (note: string) => audit(c, { entity: "user", entityId: me.id, action: "password_change_failed", note, ip: clientIp(c) });
     const nowMs = Date.now();
@@ -116,7 +117,7 @@ dev.post("/me/password", async (c) => {
   const { changed, aiAppsDisconnected } = await c.get("db").transaction(async (tx) => {
     const [changed] = await tx
       .update(schema.users)
-      .set({ passwordHash: nextHash, mustChangePassword: 0, sessionVersion: NEXT_SESSION_VERSION })
+      .set({ passwordHash: nextHash, mustChangePassword: 0, temporaryPasswordExpiresAt: null, sessionVersion: NEXT_SESSION_VERSION })
       .where(and(eq(schema.users.id, me.id), eq(schema.users.sessionVersion, me.sessionVersion)))
       .returning({ sessionVersion: schema.users.sessionVersion });
     return { changed, aiAppsDisconnected: changed ? await endAiConnections(tx, me.id) : 0 };

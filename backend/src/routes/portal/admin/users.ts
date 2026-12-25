@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { schema } from "../../../db/client";
 import { EMAIL_RE, USERNAME_RE, hashPassword, randomPassword } from "../../../services/crypto";
 import { need } from "../../../middleware/dev-auth";
-import { NEXT_SESSION_VERSION, endAiConnections } from "../../../services/account-sessions";
+import { NEXT_SESSION_VERSION, TEMPORARY_PASSWORD_DAYS, endAiConnections, temporaryPasswordExpiry } from "../../../services/account-sessions";
 import { forgetVerified } from "../../../services/mcp/inner";
 import { joinPerms } from "../../../services/perms";
 import { sendMail } from "../../../services/mailer";
@@ -62,7 +62,7 @@ users.post("/users", need("users"), async (c) => {
     const user = await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(usersTable)
-        .values({ email, username, name, passwordHash, mustChangePassword: 1 })
+        .values({ email, username, name, passwordHash, mustChangePassword: 1, temporaryPasswordExpiresAt: temporaryPasswordExpiry() })
         .returning(USER_COLS);
       if (!created) throw new Error("Creating the user returned no row");
       await tx.insert(userRolesTable).values(roles.map((roleKey) => ({ userId: created.id, roleKey })));
@@ -169,7 +169,7 @@ function tellOldAddress(env: Env, oldEmail: string, name: string): Promise<boole
 }
 
 function mailNewPassword(env: Env, email: string, signInName: string, password: string): Promise<boolean> {
-  const text = `Your Houzs IT Hub password was reset.\n\nSign in as: ${signInName}\nTemporary password: ${password}\n\nThe hub asks you to choose your own password straight after. If you did not ask for this, tell the IT team.`;
+  const text = `Your Houzs IT Hub password was reset.\n\nSign in as: ${signInName}\nTemporary password: ${password}\n\nIt works for ${TEMPORARY_PASSWORD_DAYS} days, and the hub asks you to choose your own password straight after signing in. If you did not ask for this, tell the IT team.`;
   return isMailSent(env, { to: email, subject: "Your Houzs IT Hub password was reset", text, html: `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` });
 }
 
@@ -191,7 +191,7 @@ users.post("/users/:id/reset-password", need("users"), async (c) => {
   const aiAppsDisconnected = await db.transaction(async (tx) => {
     await tx
       .update(usersTable)
-      .set({ passwordHash, mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessionVersion: NEXT_SESSION_VERSION })
+      .set({ passwordHash, mustChangePassword: 1, temporaryPasswordExpiresAt: temporaryPasswordExpiry(), failedLogins: 0, lockedUntil: null, sessionVersion: NEXT_SESSION_VERSION })
       .where(eq(usersTable.id, id));
     return endAiConnections(tx, id);
   });
