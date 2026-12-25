@@ -3,7 +3,7 @@ import { PHONE_QUERY, useIsDesktop } from "../../lib/use-is-desktop";
 import { api, cn, openMeetingFile, TabStrip, useMediaQuery } from "./kit";
 import {
   DAY, GRID_TO, HOUR, MIN, MONTH_NAMES, addDays, atHour, draftFrom, emptyDraft, fmtDay, ms, nextStart, peopleOf, startOfDay, startOfWeek,
-  meetingColor, type ColorBy, type Draft, type Meeting, type Room, bestRoom } from "./meetings";
+  meetingColor, type ColorBy, type Draft, type Meeting, type Room, bestRoom, isoDay } from "./meetings";
 import { ListView, MiniMonth, MonthView, RoomsTimeline, TimeGrid, buildRoomColumns } from "./MeetingsCalendar";
 import { RoomWeek } from "./RoomWeek";
 import { BTN, ConflictDialog, MeetingDetail, MeetingEditor, PRI, QuickBook, ScopeQuestion } from "./MeetingsDialogs";
@@ -81,6 +81,8 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   const freeRoomFor = (slotStart: number, slotEnd: number) =>
     bestRoom(rooms, 1, new Set(meetings.filter((m) => m.roomId && m.status !== "ended" && ms(m.start) < slotEnd && slotStart < ms(m.end)).map((m) => m.roomId as number)))?.id ?? null;
 
+  const freeNowNames = rooms.filter((room) => room.active && !busyRoomsFor({ ...emptyDraft(me, now, now + 1, null) }).has(room.id) && !room.closures.some((closure) => closure.from <= isoDay(now) && isoDay(now) <= closure.to)).map((room) => room.name);
+
   const newDraft = (startTime?: number, endTime?: number, roomId?: number | null) => {
     const start = startTime ?? nextStart(Date.now(), anchor);
     const end = endTime ?? start + HOUR;
@@ -133,6 +135,9 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
             onAnchorChange={setAnchor} onStep={step} isDatePickerOpen={datePickerOpen} onDatePickerOpenChange={setDatePickerOpen}
             query={query} onQueryChange={handleQueryChange} isSearchOpen={isSearchOpen} onSearchOpenChange={setIsSearchOpen}
             isFilterSheetShown={isFilterSheetShown} hasActiveFilters={hasActiveFilters} onOpenFilters={() => setIsFiltersOpen(true)} onViewChange={(nextView) => patch({ view: nextView })} />
+          {hasLoadedCalendar && !calError && startOfDay(anchor) === startOfDay(now) && rooms.some((room) => room.active) && (
+            <p className="bg-surface px-4 py-2 text-body font-semibold text-ink md:hidden">{freeNowNames.length ? `Free now: ${freeNowNames.join(", ")}` : "No room is free now"}</p>
+          )}
           {calError && <div className="bg-err-bg px-4 py-2 text-body text-err">The calendar could not be loaded: {calError}</div>}
           {!hasLoadedCalendar && !calError && <div className="px-4 py-1.5 text-meta text-ink-muted" role="status">Loading meetings...</div>}
           <div className="flex min-h-0 flex-1">

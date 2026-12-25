@@ -97,7 +97,7 @@ export function SystemsOverview({ data, setData, canEdit }: { data: Data; setDat
             </option>
           ))}
         </select>
-        <span className="text-xs text-ink-subtle">Paid = card statement lines that month. Fixed = latest bills, yearly ones ÷ 12.</span>
+        <details className="text-xs text-ink-subtle"><summary className="tap inline-flex cursor-pointer items-center font-semibold">How this is counted</summary>Paid = card statement lines that month. Fixed = latest bills, yearly ones ÷ 12.</details>
         <button
           className="btn-default ml-auto h-8 px-3"
           title={`Download ${monthName(month)} as an Excel file: summary, by vendor, charges, AI usage, invoices and statement lines`}
