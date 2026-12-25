@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { mcpDbOf } from "../../services/mcp/db";
 import { appLabel } from "../../services/mcp/store";
 import { aiConnectorActor, APPROVAL_TTL_MS, CARD_FORMAT, approveAction, mcpActionStore, rejectAction, type ActionDeps } from "../../services/mcp/write-actions";
+import { readCardRows } from "../../services/mcp/card-frame";
 import { approvalState, nameApproval, readApprovals } from "../../services/mcp/own-approvals";
 import { showName } from "../../services/mcp/card-text";
 import { auditAs } from "../../services/audit";
@@ -42,7 +43,7 @@ app.get("/", async (c) => {
         id: row.id,
         action: row.kind,
         what: nameApproval(row),
-        summary: row.summary,
+        summary: readCardRows(row.summary),
         // Every value whole: a proposal with one too long to show was refused when it was proposed. The first line is the heading.
         card: Array.isArray(row.payload.card) ? row.payload.card.slice(row.payload.cardFormat === CARD_FORMAT ? 1 : 0) : null,
         // A card in today's format already ends with its warnings.

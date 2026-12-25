@@ -2,6 +2,7 @@
 // and refusals must carry no address, code name, status number, raw data or permission key.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { describeClosing, readCardRows } from "../src/services/mcp/card-frame.ts";
 import { proposeChange } from "../src/services/mcp/write-actions.ts";
 import { checkChanges, paramNames, switchRefusal, WRITE_CATALOG } from "../src/services/mcp/write-catalog.ts";
 import { hasActionName, labelField, nameAction } from "../src/services/mcp/staff-words.ts";
@@ -68,4 +69,10 @@ test("a field problem names the field by its label", () => {
       if (!checked.ok) assertWords(checked.message, `${entry.id}.${key}`);
     }
   }
+});
+
+test("a decided card keeps its rows and drops the heading and the call for a yes", () => {
+  const card = 'Change charge "ZZTEST Cloud"\nAsked by: "ZZTEST Alice"\nAmount: RM 20.00 → RM 25.00';
+  assert.equal(readCardRows(`${card}\n${describeClosing(true, 24)}`), 'Asked by: "ZZTEST Alice"\nAmount: RM 20.00 → RM 25.00');
+  assert.equal(readCardRows("A card from before this format"), "A card from before this format");
 });

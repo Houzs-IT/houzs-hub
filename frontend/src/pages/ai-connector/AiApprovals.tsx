@@ -126,7 +126,9 @@ export default function AiApprovals({ showEmpty = false }: { showEmpty?: boolean
                 <span className="text-xs text-ink-subtle">{STATE_LABEL[approval.state]}</span>
               </div>
               <div className="text-xs text-ink-subtle">
-                Proposed by you through <TypedText text={approval.app} /> {when(approval.proposedAt)} · {approval.state === "waiting" ? `lapses ${when(approval.expiresAt)}` : `lapsed ${when(approval.expiresAt)}`}
+                Proposed by you through <TypedText text={approval.app} /> {when(approval.proposedAt)}
+                {approval.state === "waiting" && ` · lapses ${when(approval.expiresAt)}`}
+                {approval.state === "expired" && ` · lapsed ${when(approval.expiresAt)}`}
               </div>
               {approval.card ? (
                 <Card rows={approval.card} />

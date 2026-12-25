@@ -804,7 +804,7 @@ async function carryOut(deps: ActionDeps, confirmationId: string, entry: Catalog
     before = freshRecord ? seenFields(entry, freshRecord, body) : null;
     const changed = Object.keys(seenAtProposal).filter((key) => !isSameValue(seenAtProposal[key], readFieldAt(freshRecord, key)));
     if (changed.length) {
-      return fail(`Not done - the ${entityLabel(entry)} ${recordIds(entry, params)} was changed by someone after you saw the summary (${listFieldLabels(changed)}). Look at it again and ask the AI app to propose it again.`, 409);
+      return fail(`Not done - the ${entityLabel(entry)}${entry.entity === "ticket" ? ` ${recordIds(entry, params)}` : ""} was changed by someone after you saw the summary (${listFieldLabels(changed)}). Look at it again and ask the AI app to propose it again.`, 409);
     }
   }
 

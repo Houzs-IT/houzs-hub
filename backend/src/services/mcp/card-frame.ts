@@ -93,8 +93,20 @@ export function describeOwner(entry: CatalogEntry, record: UnknownRecord | null,
   return company && body.company === undefined && body.companies === undefined ? [say`Company: ${company}`] : [];
 }
 
+const NOTHING_SAVED = "Nothing is saved yet.";
+
 export function describeClosing(isHighRisk: boolean, hoursToApprove: number): string {
   return isHighRisk
-    ? `Nothing is saved yet. This is a high-risk change: say yes here, then open ${APPROVALS_PLACE} and click Approve (within ${hoursToApprove} hours).`
-    : "Nothing is saved yet. Say yes here to do it.";
+    ? `${NOTHING_SAVED} This is a high-risk change: say yes here, then open ${APPROVALS_PLACE} and click Approve (within ${hoursToApprove} hours).`
+    : `${NOTHING_SAVED} Say yes here to do it.`;
 }
+
+// What a decided card still says: its rows, without the heading the page shows above them and the closing line that asked for a yes.
+export const readCardRows = (summary: string): string =>
+  summary.includes(`\n${NOTHING_SAVED}`)
+    ? summary
+        .split("\n")
+        .slice(1)
+        .filter((line) => !line.startsWith(NOTHING_SAVED))
+        .join("\n")
+    : summary;
