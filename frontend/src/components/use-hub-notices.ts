@@ -16,7 +16,7 @@ export function useHubNotices() {
     let isLive = true;
     const load = () => {
       if (document.visibilityState !== "visible") return;
-      api<{ notices: HubNotice[]; unread: number }>("/notices")
+      api<{ notices: HubNotice[]; unread: number }>("/notices", { background: true })
         .then((response) => { if (isLive) setFound(response); })
         .catch(() => {});
     };

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { startLiveHub } from "./support/mcp-live-hub.mjs";
 
 const page = readFileSync(new URL("../../frontend/src/pages/ai-connector/GroupReportPage.tsx", import.meta.url), "utf8");
-const base = /fetch\(`([^`$]*)\$\{path\}`/.exec(page)?.[1];
+const base = /fetch(?:Noted)?\(`([^`$]*)\$\{path\}`/.exec(page)?.[1];
 const calls = [...page.matchAll(/\bcall<.*?>\(\s*(["`])(.*?)\1(?:,\s*\{\s*method:\s*"(\w+)")?/g)].map(([, , path, method]) => ({ path: path.replace(/\$\{[^}]*\}/g, "zz"), method: method ?? "GET" }));
 
 const hub = await startLiveHub();

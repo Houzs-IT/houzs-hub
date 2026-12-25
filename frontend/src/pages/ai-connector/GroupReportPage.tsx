@@ -2,16 +2,20 @@ import { useCallback, useEffect, useState } from "react";
 import { FileBarChart, Link2, RefreshCw, Unlink } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { goToSignIn } from "../../api/client";
+import { NO_ANSWER_TO_READ, NO_ANSWER_TO_WRITE, sayError } from "../../lib/error-words";
+import { fetchNoted } from "../../lib/load-failures";
 
 type SystemState = { key: string; name: string; mcpUrl: string; companies: string[]; connected: boolean; connectedBy: string | null; connectedAt: string | null; lastUsedAt: string | null; lastError: string | null; offNote?: string | null };
 type Report = { id: number; month: string; kind: string; builtAt: string; builtBy: string | null; systems: { key: string; name: string; status: string }[]; emailedTo: string | null; emailedAt: string | null; note: string | null };
 type State = { configured: boolean; schedule: string; systems: SystemState[]; reports: Report[] };
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/v1/group-report${path}`, { credentials: "same-origin", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
+  const response = await fetchNoted(`/api/v1/group-report${path}`, { credentials: "same-origin", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } }).catch(() => {
+    throw new Error(!init?.method || init.method === "GET" ? NO_ANSWER_TO_READ : NO_ANSWER_TO_WRITE);
+  });
   const payload = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
   if (response.status === 401) return goToSignIn<T>(payload.code);
-  if (!response.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
+  if (!response.ok) throw new Error(sayError(response.status, payload.error));
   return payload as T;
 }
 
@@ -146,7 +150,7 @@ export default function GroupReportPage() {
 
       {groupState && !groupState.configured && (
         <div role="status" className="rounded-lg border border-line bg-warning-bg p-3 text-sm text-warning-text">
-          Not configured: the hub needs its GROUP_REPORT_KEY secret before systems can be connected.
+          Not set up yet. Ask IT to set GROUP_REPORT_KEY, then systems can be connected.
         </div>
       )}
 

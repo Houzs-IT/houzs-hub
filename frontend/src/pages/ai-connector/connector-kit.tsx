@@ -1,9 +1,10 @@
 import { goToSignIn } from "../../api/client";
+import { fetchNoted } from "../../lib/load-failures";
 import { NO_ANSWER_TO_READ, NO_ANSWER_TO_WRITE, sayError } from "../../lib/error-words";
 
 // Lives beside /api/v1/dev, so it has its own fetch; an expired session goes back to login.
 export async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/v1/ai-connector${path}`, {
+  const response = await fetchNoted(`/api/v1/ai-connector${path}`, {
     credentials: "same-origin",
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
@@ -42,8 +43,8 @@ export type Overview = {
   requests: (Person & { id: string; reason: string; createdAt: string | null })[];
   connected: (Person & { tokenId: string; app: string; connectedAt: string | null; lastUsedAt: string | null })[];
   allowed: (Person & { approvedAt: string | null })[];
-  calls: { id: string; userId: number; name: string; app: string; tool: string; target: string; status: number; ok: boolean; note: string; ms: number; at: string | null }[];
-  noGuide?: { tool: string; question: string; times: number; lastAt: string | null }[];
+  calls: { id: string; userId: number; name: string; app: string; tool: string; target: string; status: number; ok: boolean; note: string; ms: number; at: string | null; what: string; outcome: string }[];
+  noGuide?: { tool: string; toolTitle: string; question: string; times: number; lastAt: string | null }[];
   staff: Person[];
   actions?: ActionsState;
 };

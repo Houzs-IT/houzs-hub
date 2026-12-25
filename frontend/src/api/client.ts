@@ -1,3 +1,4 @@
+import { fetchNoted, type ReadInit } from "../lib/load-failures";
 import { NO_ANSWER_TO_READ, NO_ANSWER_TO_WRITE, sayError } from "../lib/error-words";
 export type Status = "open" | "in_progress" | "on_hold" | "testing" | "waiting_reporter" | "resolved" | "closed" | "rejected";
 export type Priority = "high" | "medium" | "low";
@@ -352,8 +353,8 @@ export async function signOut(): Promise<boolean> {
   return true;
 }
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(BASE + path, { credentials: "same-origin", ...init }).catch((error: unknown) => {
+export async function api<T>(path: string, init?: ReadInit): Promise<T> {
+  const response = await fetchNoted(BASE + path, { credentials: "same-origin", ...init }).catch((error: unknown) => {
     if (init?.signal?.aborted) throw error;
     throw new ApiError(0, !init?.method || init.method === "GET" ? NO_ANSWER_TO_READ : NO_ANSWER_TO_WRITE);
   });

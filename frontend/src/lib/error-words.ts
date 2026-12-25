@@ -40,5 +40,5 @@ export function sayError(status: number, message: unknown, pathname = location.p
   }
   if (given === "Not found") return "This could not be found. It may have been removed. Refresh the page and try again.";
   if (isSentence(given)) return given.replace(/^./, (first) => first.toUpperCase());
-  return `Something went wrong. Please try again, or tell IT.${status ? ` (code ${status})` : ""}`;
+  return "Something went wrong. Please try again, or tell IT.";
 }

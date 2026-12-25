@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { viewableType } from "./viewable-type";
+import { fetchNoted } from "../../lib/load-failures";
 import { NO_ANSWER_TO_READ, NO_ANSWER_TO_WRITE, sayError } from "../../lib/error-words";
 
 export const cn = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
@@ -40,7 +41,7 @@ function messageOf(status: number, raw: string): string {
 async function call<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(url(path), {
+    response = await fetchNoted(url(path), {
       method,
       credentials: "include",
       headers: form || body === undefined ? undefined : { "Content-Type": "application/json" },
