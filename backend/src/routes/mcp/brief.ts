@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { getDb, type DB } from "../../db/client";
 import type { DevApp } from "../../types";
+import { hubOrigin } from "../../services/hub-origin";
 import { mcpDbOf } from "../../services/mcp/db";
 import { isMcpInner, MCP_INNER_HEADER } from "../../services/mcp/inner";
 import { hasMcpAccess, issueTokens, revokeToken } from "../../services/mcp/store";
@@ -50,11 +51,6 @@ export const SCHEDULE_WORDS =
   "Checked twice an hour (on the hour and the half hour). Briefs go out on the first check at or after your time; alerts are checked 8:00 to 20:00 Malaysia time.";
 
 const asMcp = (c: Context<DevApp>): McpCtx => c as unknown as McpCtx;
-
-export function hubOrigin(c: Context<DevApp> | McpCtx): string {
-  const configuredOrigin = (c.env.HUB_ORIGIN ?? "").replace(/\/+$/, "");
-  return /^https:\/\//.test(configuredOrigin) ? configuredOrigin : new URL(c.req.url).origin;
-}
 
 type Person = { userId: number; name: string; email: string };
 

@@ -7,6 +7,7 @@ import { sameOriginWrites } from "../../middleware/same-origin";
 import type { DevApp, Env } from "../../types";
 import { mcpDbOf, type McpDb } from "../../services/mcp/db";
 import { isMcpInner, MCP_INNER_HEADER } from "../../services/mcp/inner";
+import { hubOrigin } from "../../services/hub-origin";
 import { sha256Hex } from "../../services/mcp/store";
 import { audit } from "../../services/audit";
 import { mailConfigured, sendMail } from "../../services/mailer";
@@ -29,7 +30,6 @@ import {
   type GroupSystem,
   type Outcome,
 } from "../../services/mcp/group-report";
-import { hubOrigin } from "./brief";
 
 export const GROUP_REPORT_PERMISSION = "roles";
 const PENDING_TTL_MS = 10 * 60_000;

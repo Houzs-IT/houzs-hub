@@ -58,6 +58,9 @@ export default function UsersPage() {
   const [issued, setIssued] = useState<{ who: string; password?: string; emailedTo?: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const signInUrl = `${location.origin}/login`;
+  const signInDetails = issued?.password ? `Sign in at: ${signInUrl}\nSign in as: ${issued.who}\nTemporary password: ${issued.password}` : "";
+
   const load = useCallback(() => {
     api<{ users: UserRow[] }>("/admin/users")
       .then((usersResponse) => setUsers(usersResponse.users))
@@ -258,6 +261,7 @@ export default function UsersPage() {
             <div className="text-meta text-ink-subtle">
               {issued.password ? "Shown only once, and works for 7 days. Send it to them privately; they choose their own at the first sign-in." : `Emailed to ${issued.emailedTo}. It works for 7 days, and they choose their own at the next sign-in.`}
             </div>
+            {issued.password && <div className="mt-1 break-all text-meta text-ink-subtle">Copy takes the address ({signInUrl}), the sign-in name and the password together.</div>}
           </div>
           {issued.password && (
             <>
@@ -266,7 +270,7 @@ export default function UsersPage() {
               </code>
               <button
                 className="btn-default"
-                onClick={() => navigator.clipboard.writeText(issued.password ?? "").then(() => setCopied(true))}
+                onClick={() => navigator.clipboard.writeText(signInDetails).then(() => setCopied(true))}
               >
                 <Copy className="h-4 w-4" /> {copied ? "Copied" : "Copy"}
               </button>

@@ -8,6 +8,7 @@ import { forgetVerified } from "../../../services/mcp/inner";
 import { joinPerms } from "../../../services/perms";
 import { sendMail } from "../../../services/mailer";
 import { escapeHtml } from "../../../services/mcp/html";
+import { hubOrigin } from "../../../services/hub-origin";
 import type { DevApp, Env } from "../../../types";
 import { audit } from "../../../services/audit";
 import {
@@ -168,9 +169,11 @@ function tellOldAddress(env: Env, oldEmail: string, name: string): Promise<boole
   return isMailSent(env, { to: oldEmail, subject: "Your Houzs IT Hub email was changed", text, html: `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` });
 }
 
-function mailNewPassword(env: Env, email: string, signInName: string, password: string): Promise<boolean> {
-  const text = `Your Houzs IT Hub password was reset.\n\nSign in as: ${signInName}\nTemporary password: ${password}\n\nIt works for ${TEMPORARY_PASSWORD_DAYS} days, and the hub asks you to choose your own password straight after signing in. If you did not ask for this, tell the IT team.`;
-  return isMailSent(env, { to: email, subject: "Your Houzs IT Hub password was reset", text, html: `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` });
+function mailNewPassword(env: Env, signInUrl: string, email: string, signInName: string, password: string): Promise<boolean> {
+  const text = `Your Houzs IT Hub password was reset.\n\nSign in at: ${signInUrl}\nSign in as: ${signInName}\nTemporary password: ${password}\n\nIt works for ${TEMPORARY_PASSWORD_DAYS} days, and the hub asks you to choose your own password straight after signing in. If you did not ask for this, tell the IT team.`;
+  const link = escapeHtml(signInUrl);
+  const html = `<p>${escapeHtml(text).replace(/\n/g, "<br>").replace(link, `<a href="${link}">${link}</a>`)}</p>`;
+  return isMailSent(env, { to: email, subject: "Your Houzs IT Hub password was reset", text, html });
 }
 
 // The user's browsers are signed out (session_version goes up) and their AI apps disconnected. Whoever pressed Reset sees the password only when it could
@@ -185,7 +188,7 @@ users.post("/users/:id/reset-password", need("users"), async (c) => {
   const password = randomPassword();
   const passwordHash = await hashPassword(password);
   const mailTo = c.env.RESEND_API_KEY ? user.email : null;
-  if (mailTo && !(await mailNewPassword(c.env, mailTo, user.username ?? mailTo, password))) {
+  if (mailTo && !(await mailNewPassword(c.env, `${hubOrigin(c)}/login`, mailTo, user.username ?? mailTo, password))) {
     return c.json({ error: `The new password could not be emailed to ${mailTo}, so nothing was changed. Try again in a minute, or correct their email first.` }, 502);
   }
   const aiAppsDisconnected = await db.transaction(async (tx) => {
