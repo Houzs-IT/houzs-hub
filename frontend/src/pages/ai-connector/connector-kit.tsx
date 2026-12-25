@@ -1,4 +1,5 @@
 import { goToSignIn } from "../../api/client";
+import { NO_ANSWER_TO_READ, NO_ANSWER_TO_WRITE, sayError } from "../../lib/error-words";
 
 // Lives beside /api/v1/dev, so it has its own fetch; an expired session goes back to login.
 export async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -6,10 +7,13 @@ export async function call<T>(path: string, init?: RequestInit): Promise<T> {
     credentials: "same-origin",
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+  }).catch((error: unknown) => {
+    if (init?.signal?.aborted) throw error;
+    throw new Error(!init?.method || init.method === "GET" ? NO_ANSWER_TO_READ : NO_ANSWER_TO_WRITE);
   });
   const payload = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
   if (response.status === 401) return goToSignIn<T>(payload.code);
-  if (!response.ok) throw Object.assign(new Error(payload.error ?? `Request failed (${response.status})`), { status: response.status });
+  if (!response.ok) throw Object.assign(new Error(sayError(response.status, payload.error)), { status: response.status });
   return payload as T;
 }
 export const hub = {
