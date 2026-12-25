@@ -129,10 +129,10 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
   const isSwitched = before !== undefined && set.active !== undefined && set.active !== before.active;
   let aiAppsDisconnected = 0;
   const saveUser = () => db.transaction(async (tx) => {
-    if (isSwitched) aiAppsDisconnected = await endAiConnections(tx, id);
     const [updated] = hasUserFields
       ? await tx.update(usersTable).set(isSwitched ? { ...set, sessionVersion: NEXT_SESSION_VERSION } : set).where(eq(usersTable.id, id)).returning({ ...USER_COLS, roles: rolesOf(usersTable.id) })
       : await tx.select({ ...USER_COLS, roles: rolesOf(usersTable.id) }).from(usersTable).where(eq(usersTable.id, id));
+    if (isSwitched) aiAppsDisconnected = await endAiConnections(tx, id);
     if (!updated || !roles) return updated;
     await tx.delete(userRolesTable).where(eq(userRolesTable.userId, id));
     await tx.insert(userRolesTable).values(roles.map((roleKey) => ({ userId: id, roleKey })));

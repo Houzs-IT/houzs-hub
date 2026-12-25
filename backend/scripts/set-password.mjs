@@ -26,9 +26,9 @@ const hash = pbkdf2Sync(password, salt, ITERATIONS, 32, "sha256");
 const stored = `pbkdf2:${ITERATIONS}:${salt.toString("base64")}:${hash.toString("base64")}`;
 const name = username ?? email?.split("@")[0];
 
-async function recordInHistory(tx, user, action, after) {
-  await tx`INSERT INTO audit_log (entity, entity_id, action, actor_kind, actor_name, via, after)
-    VALUES ('user', ${String(user.id)}, ${action}, 'system', 'Command line', 'command_line', ${tx.json(after)})`;
+async function recordInHistory(tx, user, action, after, before = null) {
+  await tx`INSERT INTO audit_log (entity, entity_id, action, actor_kind, actor_name, via, before, after)
+    VALUES ('user', ${String(user.id)}, ${action}, 'system', 'Command line', 'command_line', ${before && tx.json(before)}, ${tx.json(after)})`;
 }
 
 async function resetAccount(tx, user) {
@@ -46,12 +46,19 @@ async function resetAccount(tx, user) {
   return ended.length;
 }
 
+async function readUsernameAndRoles(tx, id) {
+  const [user] = await tx`SELECT username FROM users WHERE id = ${id}`;
+  const roles = await tx`SELECT role_key FROM user_roles WHERE user_id = ${id} ORDER BY role_key`;
+  return { username: user.username, roles: roles.map((userRole) => userRole.role_key) };
+}
+
 const { sql, target } = connect();
 let row;
 try {
   row = await sql.begin(async (tx) => {
     const [existing] = email ? await tx`SELECT id FROM users WHERE email = ${email} FOR UPDATE` : await tx`SELECT id FROM users WHERE username = ${username} FOR UPDATE`;
     if (!existing && !email) throw new Error(`No account with username ${username}. To create one, give an email address first.`);
+    const before = existing ? await readUsernameAndRoles(tx, existing.id) : null;
     const aiAppsDisconnected = existing ? await resetAccount(tx, existing) : 0;
     const { id } = existing ?? (await tx`INSERT INTO users (email, name, username, password_hash, must_change_password) VALUES (${email}, ${name}, ${username}, ${stored}, 1) RETURNING id`)[0];
     if (role) {
@@ -62,11 +69,11 @@ try {
         SELECT ${id}, 'developer' WHERE NOT EXISTS (SELECT 1 FROM user_roles WHERE user_id = ${id})`;
     }
     const [user] = await tx`SELECT id, email, username, active FROM users WHERE id = ${id}`;
-    const roleKeys = (await tx`SELECT role_key FROM user_roles WHERE user_id = ${id} ORDER BY role_key`).map((userRole) => userRole.role_key);
+    const now = await readUsernameAndRoles(tx, id);
     const handover = "shown once on the command line";
-    if (existing) await recordInHistory(tx, user, "password_reset", { handover, mustChangePassword: 1, roles: roleKeys, sessions: "signed out", aiAppsDisconnected });
-    else await recordInHistory(tx, user, "create", { email, username, roles: roleKeys, handover, mustChangePassword: 1 });
-    return { ...user, role: roleKeys.join(", ") };
+    if (existing) await recordInHistory(tx, user, "password_reset", { ...now, handover, mustChangePassword: 1, sessions: "signed out", aiAppsDisconnected }, before);
+    else await recordInHistory(tx, user, "create", { email, ...now, handover, mustChangePassword: 1 });
+    return { ...user, role: now.roles.join(", ") };
   });
 } catch (error) {
   // 23505 = unique violation; an account with this email is reset above, so this is the username.
