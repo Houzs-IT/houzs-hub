@@ -118,7 +118,7 @@ oauthRoutes.post("/oauth/token", async (c) => {
     return oauthError("unsupported_grant_type", "Use authorization_code or refresh_token");
   }
   const user = await loadUser(orm, userId);
-  if (!user || !user.active || !(await hasMcpAccess(store, userId, isMcpAdmin(user)))) {
+  if (!user || !user.active || user.mustChangePassword || !(await hasMcpAccess(store, userId, isMcpAdmin(user)))) {
     return oauthError("invalid_grant", "This account may not use the AI connector");
   }
   return c.json(

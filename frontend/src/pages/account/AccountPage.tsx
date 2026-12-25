@@ -153,7 +153,8 @@ export default function AccountPage() {
         </div>
 
         <div className="card p-5">
-          <div className="section-title mb-3">Change password</div>
+          <div className="section-title">Change password</div>
+          <p className="mb-3 mt-1 text-label text-ink-subtle">Signs you out of your other browsers and disconnects your AI apps. Connect them again afterwards.</p>
           {changed && (
             <p role="status" className="mb-3 rounded-md bg-loz-green px-3 py-2 text-meta font-medium text-loz-green-ink">
               Password changed. Use the new one next time you sign in.

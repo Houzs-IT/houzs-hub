@@ -87,11 +87,16 @@ export async function startLiveHub() {
     } catch {
       body = text;
     }
-    return { status: response.status, body };
+    return { status: response.status, body, cookie: /hub_session=[^;]+/.exec(response.headers.get("set-cookie") ?? "")?.[0] ?? null };
   };
 
   const hub = {
     sql,
+    url,
+    env,
+    request,
+    tokens,
+    cookies,
     outsideCalls,
     storedFiles,
     async setSwitch(key, isOn) {
