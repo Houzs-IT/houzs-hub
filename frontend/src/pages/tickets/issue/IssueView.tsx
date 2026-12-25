@@ -417,8 +417,8 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
             {activity}
           </section>
         </main>
-        <aside className="max-xl:contents xl:space-y-4 xl:sticky xl:top-6 xl:w-96 xl:shrink-0">
-          <section className="card px-4 py-2 max-xl:order-first">{properties}</section>
+        <aside className="max-md:contents md:space-y-4 xl:sticky xl:top-6 xl:w-96 xl:shrink-0">
+          <section className="card px-4 py-2 max-md:order-first">{properties}</section>
           <section className="card p-4">
             <h2 className="mb-2 text-body font-bold text-ink">Dates</h2>
             {dates}

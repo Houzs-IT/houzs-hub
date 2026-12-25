@@ -79,7 +79,7 @@ export default function AuditTrailPage() {
       <div className="eyebrow">Houzs Hub · Admin</div>
       <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">Audit trail</h1>
       <p className="mt-1 max-w-2xl text-body text-ink-subtle">
-        Passwords and card numbers are never kept.
+        You see only records you may open. Passwords and card numbers are never kept.
       </p>
 
       <form onSubmit={handleSearch} className="mt-4 flex flex-wrap items-end gap-2">

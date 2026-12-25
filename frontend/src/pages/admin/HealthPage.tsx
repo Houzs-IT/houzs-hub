@@ -134,6 +134,7 @@ export default function HealthPage() {
         <div>
           <div className="eyebrow">Houzs Hub · Admin</div>
           <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">System health</h1>
+          <p className="mt-1 text-body text-ink-subtle">Each system is checked every 5 minutes.</p>
         </div>
         {canEdit && tabParam === "all" && (
           <div className="flex gap-2">

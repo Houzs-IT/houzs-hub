@@ -387,18 +387,14 @@ body {
     font-weight: 600;
     color: rgb(var(--ink-muted));
   }
-  table[data-cards] > tbody > tr[data-more]::after {
-    content: "Show all details";
-    order: 5;
-    flex-basis: 100%;
+  table[data-cards] > tbody > tr > td[data-slot="note"] { order: 3; flex-basis: 100%; }
+  table[data-cards] > tbody > tr > td[data-slot="toggle"] { order: 5; flex-basis: 100%; }
+  table[data-cards] > tbody > tr > td[data-slot="toggle"] button {
     min-height: 2.75rem;
-    display: flex;
-    align-items: center;
     font-size: 13px;
     font-weight: 600;
     color: rgb(var(--primary));
   }
-  table[data-cards] > tbody > tr[data-open]::after { content: "Hide details"; }
   .phone-wrap { flex-wrap: wrap !important; overflow: visible !important; mask-image: none !important; -webkit-mask-image: none !important; }
   .phone-wrap > * { flex: 0 0 auto; }
 }

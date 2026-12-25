@@ -82,6 +82,7 @@ export default function BillingPage() {
     <div className="h-full overflow-auto px-4 py-6 md:px-8">
       <div className="eyebrow">Houzs Hub · Finance</div>
       <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">System billing</h1>
+      <p className="mt-1 text-body text-ink-subtle">Amounts are each vendor's latest bill.</p>
 
       <div role="tablist" className="phone-wrap mt-4 flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-line">
         {tabs.map(([key, label]) => (
