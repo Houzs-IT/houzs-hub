@@ -113,12 +113,15 @@ export const recordedReadAction = (method: string, path: string): string | null 
 
 const isKnownActor = (c: AnyContext): boolean => Boolean(readVar(c, "user") || readVar(c, "systemCode"));
 
+// A guest's private link is part of the address they call.
+const hidePrivateLinks = (path: string): string => path.replace(/[0-9a-f]{64}/gi, "***");
+
 // Catch-all: any successful change no route recorded itself still leaves who, when, what path and the masked input.
 // Also: a signed-in person or system refused for lack of permission, and the bulk reads above.
 export const auditRequests = createMiddleware<{ Bindings: Env }>(async (c, next) => {
   await next();
   const method = c.req.method;
-  const path = c.req.path;
+  const path = hidePrivateLinks(c.req.path);
   if (recordedRequests.has(c.req.raw) || UNLOGGED_PATHS.some((pattern) => pattern.test(path))) return;
   if (c.res.status === 403) {
     if (isKnownActor(c)) await auditMany(c, [{ entity: "request", entityId: path, action: "denied", note: method }]);
