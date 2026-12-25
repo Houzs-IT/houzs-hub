@@ -190,6 +190,7 @@ Other roles are created on the **Roles** page.
 - Nobody is told about their own action.
 - Whoever is given a ticket by someone else gets a hub notice with its code, title and priority. If it was taken from another person, they get one line saying who has it now.
 - A ticket that just went past the Reports page's time target (not counting time waiting on the reporter) is told once to its assignee, or to everyone with Get notifications when nobody has it. If it is still open after twice that time, the people with Delete tickets are told once. Tickets that were already long overdue are not announced.
+- System health problems and fixes go to the people with Edit system health, or to those with See system health when nobody active has Edit.
 
 ### Account rules
 
