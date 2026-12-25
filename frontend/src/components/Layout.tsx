@@ -21,7 +21,7 @@ import SearchPalette from "./SearchPalette";
 import ProfileMenu from "./layout/ProfileMenu";
 import TeamActivity from "./layout/TeamActivity";
 
-const IT_PATH = /^\/($|tickets|board|queue|notifications|reports)/;
+const IT_PATH = /^\/($|tickets|board|queue|reports)/;
 // Pixels, not "-100%": Motion drag cannot turn a percent x into pixels before it has measured the layout, so the drawer froze under the finger.
 const CLOSED_SIDEBAR_X_PX = -340;
 const PHONE_SIDEBAR_WIDTH_PX = 288;
