@@ -162,7 +162,7 @@ const JUMPS = [
 
 function JumpBar() {
   return (
-    <nav aria-label="Report sections" className="sticky -top-6 z-10 -mx-4 mt-3 flex gap-1 overflow-x-auto bg-canvas/90 px-4 py-2 backdrop-blur md:-mx-8 md:px-8">
+    <nav aria-label="Report sections" className="sticky -top-6 z-10 -mx-4 mt-3 flex gap-1 overflow-x-auto phone-wrap bg-canvas/90 px-4 py-2 backdrop-blur md:-mx-8 md:px-8">
       {JUMPS.map(([id, label]) => (
         <button
           key={id}

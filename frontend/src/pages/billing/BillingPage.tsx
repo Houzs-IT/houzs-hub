@@ -87,7 +87,7 @@ export default function BillingPage() {
         by their last 4 digits only.
       </p>
 
-      <div role="tablist" className="mt-4 flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-line">
+      <div role="tablist" className="phone-wrap mt-4 flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-line">
         {tabs.map(([key, label]) => (
           <button
             key={key}

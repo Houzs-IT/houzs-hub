@@ -350,3 +350,59 @@ body {
   font-weight: 600;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
+
+/* Phone: a wide table reads as cards (lib/use-phone-tables.ts), and tab rows wrap. */
+@media (max-width: 767px) {
+  table[data-cards], table[data-cards] > tbody, table[data-cards] > tbody > tr > td { display: block; width: 100%; }
+  table[data-cards] > thead { display: none; }
+  table[data-cards] > tbody > tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 12px;
+    border-top: 1px solid rgb(var(--border-subtle));
+  }
+  table[data-cards] > tbody > tr > td[data-slot] {
+    order: 2;
+    flex: 1 1 40%;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  table[data-cards] > tbody > tr > td[data-slot] * { white-space: normal; max-width: 100%; }
+  table[data-cards] > tbody > tr > td[data-slot="title"] { order: 1; flex-basis: 100%; font-weight: 700; }
+  table[data-cards] > tbody > tr > td[data-slot="action"] { order: 3; flex-basis: 100%; }
+  table[data-cards] > tbody > tr > td[data-slot="more"] { order: 4; flex-basis: 100%; display: none; }
+  table[data-cards] > tbody > tr[data-open] > td[data-slot="more"] { display: block; }
+  table[data-cards] > tbody > tr > td[data-slot="none"] { display: none; }
+  table[data-cards] > tbody > tr > td[data-slot="fact"]::before,
+  table[data-cards] > tbody > tr > td[data-slot="more"]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: rgb(var(--ink-muted));
+  }
+  table[data-cards] > tbody > tr[data-more]::after {
+    content: "Show all details";
+    order: 5;
+    flex-basis: 100%;
+    min-height: 2.75rem;
+    display: flex;
+    align-items: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgb(var(--primary));
+  }
+  table[data-cards] > tbody > tr[data-open]::after { content: "Hide details"; }
+  .phone-wrap { flex-wrap: wrap !important; overflow: visible !important; mask-image: none !important; -webkit-mask-image: none !important; }
+  .phone-wrap > * { flex: 0 0 auto; }
+}
+
+@media (pointer: coarse) and (max-width: 767px) {
+  button:not([role="switch"]), select { min-height: 2.75rem; }
+}

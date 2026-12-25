@@ -159,7 +159,7 @@ export default function HealthPage() {
       {!healthData && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
 
       {healthData && (
-        <div role="tablist" className="mt-4 flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-line">
+        <div role="tablist" className="phone-wrap mt-4 flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-line">
           {[{ key: "all", label: "All systems", state: null as State | null }, ...systemTabs.map((x) => ({ key: x.code, label: x.name, state: tabState(x.code) }))].map((x) => (
             <button
               key={x.key}
