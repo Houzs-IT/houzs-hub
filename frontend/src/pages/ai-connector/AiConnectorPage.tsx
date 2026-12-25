@@ -115,7 +115,7 @@ export default function AiConnectorPage() {
           </div>
           <div>
             <h1 className="text-xl font-semibold text-ink">AI Connector</h1>
-            <p className="text-sm text-ink-subtle">Ask Claude or ChatGPT about the hub, with only what your own login can see. It changes things only if your admin turned AI actions on, only what your own login may change, and only after you confirm. High-risk changes are never done from the chat: they wait here for your Approve.</p>
+            <p className="text-sm text-ink-subtle">An AI app sees only what you can see, and changes nothing until you confirm. High-risk changes wait here for your Approve.</p>
           </div>
         </div>
         <Button variant="secondary" icon={<RefreshCw size={14} />} onClick={reload}>

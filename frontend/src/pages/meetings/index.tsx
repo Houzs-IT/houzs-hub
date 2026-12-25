@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { PHONE_QUERY, useIsDesktop } from "../../lib/use-is-desktop";
+import { coversToday, freeRoomsNow } from "./free-now";
 import { api, cn, openMeetingFile, TabStrip, useMediaQuery } from "./kit";
 import {
   DAY, GRID_TO, HOUR, MIN, MONTH_NAMES, addDays, atHour, draftFrom, emptyDraft, fmtDay, ms, nextStart, peopleOf, startOfDay, startOfWeek,
@@ -28,7 +29,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   const { tab, view, anchor, patch, setAnchor } = useMeetingsRoute();
   const isPhone = useMediaQuery(PHONE_QUERY);
   const { toast, flash, showError } = useToast();
-  const { boot, bootError, meetings, calError, hasLoadedCalendar, now, tick, reload } = useMeetingsData(view, anchor, isPhone);
+  const { boot, bootError, meetings, loadedRange, calError, hasLoadedCalendar, now, tick, reload } = useMeetingsData(view, anchor, isPhone);
   const { mine, mineError, links, linksNextCursor, linksError, isLoadingMoreLinks, loadMoreLinks, log, logError } = useAdminTabData(tab, tick, boot, showError);
   const dialogs = useMeetingDialogs();
   const { detail, setDetail, quick, setQuick, editor, setEditor, setPendingFiles, pendingFiles, conflict, setConflict, scopeAsk, setScopeAsk, roomEdit, setRoomEdit, linkEdit, setLinkEdit, dialogError, setDialogError } = dialogs;
@@ -80,6 +81,8 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   const busyRoomsFor = (d: Draft) => new Set(meetings.filter((m) => m.id !== d.id && m.roomId && m.status !== "ended" && ms(m.start) < d.end && d.start < ms(m.end)).map((m) => m.roomId as number));
   const freeRoomFor = (slotStart: number, slotEnd: number) =>
     bestRoom(rooms, 1, new Set(meetings.filter((m) => m.roomId && m.status !== "ended" && ms(m.start) < slotEnd && slotStart < ms(m.end)).map((m) => m.roomId as number)))?.id ?? null;
+
+  const freeNowNames = freeRoomsNow(rooms, meetings, now).map((room) => room.name);
 
   const newDraft = (startTime?: number, endTime?: number, roomId?: number | null) => {
     const start = startTime ?? nextStart(Date.now(), anchor);
@@ -133,6 +136,9 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
             onAnchorChange={setAnchor} onStep={step} isDatePickerOpen={datePickerOpen} onDatePickerOpenChange={setDatePickerOpen}
             query={query} onQueryChange={handleQueryChange} isSearchOpen={isSearchOpen} onSearchOpenChange={setIsSearchOpen}
             isFilterSheetShown={isFilterSheetShown} hasActiveFilters={hasActiveFilters} onOpenFilters={() => setIsFiltersOpen(true)} onViewChange={(nextView) => patch({ view: nextView })} />
+          {coversToday(loadedRange, now) && !calError && startOfDay(anchor) === startOfDay(now) && rooms.some((room) => room.active) && (
+            <p className="bg-surface px-4 py-2 text-body font-semibold text-ink md:hidden">{freeNowNames.length ? `Free now: ${freeNowNames.join(", ")}` : "No room is free now"}</p>
+          )}
           {calError && <div className="bg-err-bg px-4 py-2 text-body text-err">The calendar could not be loaded: {calError}</div>}
           {!hasLoadedCalendar && !calError && <div className="px-4 py-1.5 text-meta text-ink-muted" role="status">Loading meetings...</div>}
           <div className="flex min-h-0 flex-1">

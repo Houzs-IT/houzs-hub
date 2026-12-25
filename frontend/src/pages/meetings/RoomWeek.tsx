@@ -25,7 +25,7 @@ export function RoomWeek(props: RoomWeekProps) {
   const roomMeetings = props.meetings.filter((meeting) => (meeting.roomId ?? null) === shownRoom.id);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div role="tablist" aria-label="Room" className="flex gap-2 overflow-x-auto border-b border-border px-4 py-2.5 md:px-6">
+      <div role="tablist" aria-label="Room" className="phone-wrap flex gap-2 overflow-x-auto border-b border-border px-4 py-2.5 md:px-6">
         {roomChips.map((room) => {
           const isPicked = room.id === shownRoom.id;
           return (

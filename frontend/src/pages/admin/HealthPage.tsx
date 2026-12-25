@@ -134,10 +134,7 @@ export default function HealthPage() {
         <div>
           <div className="eyebrow">Houzs Hub · Admin</div>
           <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">System health</h1>
-          <p className="mt-1 max-w-2xl text-body text-ink-subtle">
-            The hub checks each system every 5 minutes: whether it answers, how fast, and which version it runs. Each system also sends the
-            hub its own health report with its hub key, shown in its tab. Refreshes every minute.
-          </p>
+          <p className="mt-1 text-body text-ink-subtle">Each system is checked every 5 minutes.</p>
         </div>
         {canEdit && tabParam === "all" && (
           <div className="flex gap-2">
@@ -159,7 +156,7 @@ export default function HealthPage() {
       {!healthData && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
 
       {healthData && (
-        <div role="tablist" className="mt-4 flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-line">
+        <div role="tablist" className="phone-wrap mt-4 flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-line">
           {[{ key: "all", label: "All systems", state: null as State | null }, ...systemTabs.map((x) => ({ key: x.code, label: x.name, state: tabState(x.code) }))].map((x) => (
             <button
               key={x.key}
@@ -204,7 +201,7 @@ export default function HealthPage() {
       )}
 
       {tab === "all" && (
-      <div className="mt-4 grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+      <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
         {healthData?.targets.map((target) => {
           const checks = healthData.checks.filter((check) => check.targetId === target.id);
           const summary = summarise(checks);

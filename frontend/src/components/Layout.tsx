@@ -1,3 +1,4 @@
+import { usePhoneTables } from "../lib/use-phone-tables";
 import { Activity, BarChart3, Bell, Bot, CalendarDays, ChevronDown, CreditCard, FileBarChart, History, KanbanSquare, List, Menu, Plug, Plus, Search, ShieldCheck, UserCheck, Users, X } from "lucide-react";
 import { useMeetingsUnread } from "../pages/meetings/kit";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -87,6 +88,7 @@ function NavItem({ to, icon, label, count }: { to: string; icon?: ReactNode; lab
 }
 
 export default function Layout() {
+  usePhoneTables();
   const [base, setBase] = useState<Omit<HubContextValue, "stats" | "version" | "changedCode" | "refresh" | "setMe"> | null>(null);
   const [stats, setStats] = useState<Stats>({ active_by_system: {}, my_active: 0, unread_notifications: 0 });
   const [version, setVersion] = useState(0);

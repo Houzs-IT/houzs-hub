@@ -95,8 +95,7 @@ export default function RolesPage() {
           <div className="eyebrow">Houzs Hub · Admin</div>
           <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">Roles</h1>
           <p className="mt-1 text-body text-ink-subtle">
-            Tick what each role may do; changes save as you go. To give one person more or less than their role, use
-            Permissions on the Users page.
+            Changes save as you tick. For one person only, use Permissions on the Users page.
           </p>
         </div>
         <form onSubmit={add} className="flex w-full gap-2 sm:w-auto">

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { LoadedRange } from "./free-now";
 import { api } from "./kit";
 import { DAY, monthGrid, startOfDay, startOfWeek, type Bootstrap, type CalView, type Meeting } from "./meetings";
 import { errorMessage } from "./use-toast";
@@ -18,6 +19,7 @@ export type MeetingsData = {
   boot: Bootstrap | null;
   bootError: string | null;
   meetings: Meeting[];
+  loadedRange: LoadedRange | null;
   calError: string | null;
   hasLoadedCalendar: boolean;
   now: number;
@@ -28,7 +30,7 @@ export type MeetingsData = {
 export function useMeetingsData(view: CalView, anchor: number, isPhone: boolean): MeetingsData {
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
-  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [calendar, setCalendar] = useState<{ meetings: Meeting[]; range: LoadedRange | null }>({ meetings: [], range: null });
   const [calError, setCalError] = useState<string | null>(null);
   const [hasLoadedCalendar, setHasLoadedCalendar] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -46,9 +48,9 @@ export function useMeetingsData(view: CalView, anchor: number, isPhone: boolean)
   useEffect(() => {
     let live = true;
     const qs = `from=${encodeURIComponent(new Date(from).toISOString())}&to=${encodeURIComponent(new Date(to).toISOString())}`;
-    api.get<{ meetings: Meeting[] }>(`/api/meetings/calendar?${qs}`).then((calendarReply) => { if (live) { setMeetings(calendarReply.meetings); setCalError(null); setHasLoadedCalendar(true); } }).catch((error) => live && setCalError(errorMessage(error)));
+    api.get<{ meetings: Meeting[] }>(`/api/meetings/calendar?${qs}`).then((calendarReply) => { if (live) { setCalendar({ meetings: calendarReply.meetings, range: { from, to } }); setCalError(null); setHasLoadedCalendar(true); } }).catch((error) => live && setCalError(errorMessage(error)));
     return () => { live = false; };
   }, [from, to, tick]);
 
-  return { boot, bootError, meetings, calError, hasLoadedCalendar, now, tick, reload };
+  return { boot, bootError, meetings: calendar.meetings, loadedRange: calendar.range, calError, hasLoadedCalendar, now, tick, reload };
 }

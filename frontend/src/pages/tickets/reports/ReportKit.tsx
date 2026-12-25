@@ -96,7 +96,7 @@ export function Tile({
 
 export function Table({ children }: { children: ReactNode }) {
   return (
-    <div className="-mx-4 overflow-x-auto px-4 md:-mx-5 md:px-5">
+    <div data-all-facts className="-mx-4 overflow-x-auto px-4 md:-mx-5 md:px-5">
       <table className="w-full whitespace-nowrap text-body tabular-nums">{children}</table>
     </div>
   );

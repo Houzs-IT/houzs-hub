@@ -68,9 +68,7 @@ export default function IntegrationsPage() {
     <div className="h-full overflow-auto px-4 py-6 md:px-8">
       <div className="eyebrow">Houzs Hub · Admin</div>
       <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">Integrations</h1>
-      <p className="mt-1 max-w-2xl text-body text-ink-subtle">
-        Whether each system is linked to the hub, based on the last time it reached the hub with a working key. Refreshes every minute.
-      </p>
+      <p className="mt-1 text-body text-ink-subtle">Linked means the system last reached the hub with a working key.</p>
 
       {error && (
         <div role="alert" className="mt-4 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">

@@ -267,7 +267,7 @@ export default function BoardPage() {
         </div>
       )}
       {!tickets && !error && <div className="h-0 text-center text-sm text-ink-subtle"><span className="relative top-16 z-10">Loading...</span></div>}
-      <div ref={boardRef} className={`flex min-h-[max(100%,420px)] gap-2.5 ${dragging ? "cursor-grabbing select-none" : ""}`}>
+      <div ref={boardRef} className={`flex min-h-[max(100%,420px)] gap-2.5 max-md:min-h-0 max-md:flex-col ${dragging ? "cursor-grabbing select-none" : ""}`}>
         {BOARD_COLUMNS.map((col) => {
           const cards = tickets?.filter((t) => t.status === col) ?? [];
           const isDropTarget = dragging !== null && spot?.column === col;
@@ -287,7 +287,7 @@ export default function BoardPage() {
             <div
               key={col}
               data-column={col}
-              className={`flex shrink-0 flex-col rounded-[10px] border min-w-[244px] max-w-[340px] flex-1 transition-[background-color,border-color,box-shadow] motion-reduce:transition-none ${laneStyle} ${
+              className={`flex shrink-0 flex-col rounded-[10px] border min-w-[244px] max-w-[340px] flex-1 max-md:max-w-none max-md:flex-none transition-[background-color,border-color,box-shadow] motion-reduce:transition-none ${laneStyle} ${
                 isDropTarget ? "shadow-[0_0_0_3px_rgb(var(--primary)/0.12)]" : ""
               }`}
             >
