@@ -5,6 +5,7 @@ import { api, json, type PermDef, type RoleRow } from "../../api/client";
 import { Avatar } from "../../components/Bits";
 import { useHub } from "../../components/hub-context";
 import { fmtAgo } from "../../lib/format";
+import ConfirmNotes from "./users/ConfirmNotes";
 import Overrides from "./users/Overrides";
 import RolePicker from "./users/RolePicker";
 import RowMenu from "./users/RowMenu";
@@ -13,7 +14,7 @@ import type { UserRow } from "./users/user-types";
 const CONFIRM = {
   reset: {
     title: "Reset password",
-    message: "gets a new password. Their old one stops working, they are signed out everywhere and their AI apps are disconnected. The new one is emailed to them; if that is not possible, you see it once to send them.",
+    message: "gets a new password. Their old one stops working, they are signed out everywhere and their AI apps are disconnected.",
     action: "Reset password",
     isDanger: false,
   },
@@ -235,9 +236,12 @@ export default function UsersPage() {
         {confirming && (
           <>
             <div className="border-b border-line px-5 py-3 text-title font-bold">{CONFIRM[confirming.kind].title}</div>
-            <p className="px-5 py-4 text-sm leading-6 text-ink-subtle">
-              <span className="font-semibold text-ink">{confirming.user.name}</span> {CONFIRM[confirming.kind].message}
-            </p>
+            <div className="space-y-2 px-5 py-4 text-sm leading-6 text-ink-subtle">
+              <p>
+                <span className="font-semibold text-ink">{confirming.user.name}</span> {CONFIRM[confirming.kind].message}
+              </p>
+              <ConfirmNotes kind={confirming.kind} user={confirming.user} />
+            </div>
             <div className="flex justify-end gap-2 px-5 pb-4">
               <button className="btn-default" autoFocus onClick={() => confirmDialog.current?.close()}>
                 Cancel
