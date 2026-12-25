@@ -1,7 +1,9 @@
-import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, eq, gt } from "drizzle-orm";
 import { Hono } from "hono";
 import { schema } from "../../../db/client";
 import { need, startSession } from "../../../middleware/dev-auth";
+import { NEXT_SESSION_VERSION, TEMPORARY_PASSWORD_EXPIRED, endAiConnections, isTemporaryPasswordExpired } from "../../../services/account-sessions";
+import { forgetVerified } from "../../../services/mcp/inner";
 import { MIN_PASSWORD, hashPassword, verifyPassword } from "../../../services/crypto";
 import { InputError, TooLargeError, streamAttachment } from "../../../services/tickets";
 import type { DevApp } from "../../../types";
@@ -13,7 +15,8 @@ import health from "../health";
 import notifications from "../notifications";
 import ticketsRouter from "./tickets";
 import auditRoute from "./audit";
-import { audit } from "../../../services/audit";
+import { audit, clientIp } from "../../../services/audit";
+import { returnPasswordChangeGuess, takePasswordChangeGuess } from "../../../services/rate-limit";
 
 const dev = new Hono<DevApp>();
 dev.use("/tickets", need("it"));
@@ -88,20 +91,42 @@ dev.post("/me/password", async (c) => {
   const next = typeof body.next === "string" ? body.next : "";
   // A first sign-in just proved the handed-out password, and that session can do nothing else.
   const isFirstPassword = Boolean(me.mustChangePassword);
-  if (!isFirstPassword && (!me.passwordHash || !(await verifyPassword(current, me.passwordHash)))) {
-    return c.json({ error: "Your current password is wrong" }, 400);
+  if (isTemporaryPasswordExpired(me)) return c.json({ error: TEMPORARY_PASSWORD_EXPIRED }, 403);
+  if (!isFirstPassword) {
+    const refuseGuess = (note: string) => audit(c, { entity: "user", entityId: me.id, action: "password_change_failed", note, ip: clientIp(c) });
+    const nowMs = Date.now();
+    if (!(await takePasswordChangeGuess(c.get("db"), me.id, nowMs))) {
+      await refuseGuess("Too many wrong current passwords");
+      return c.json({ error: "Too many wrong passwords. Try again in 15 minutes, or ask an IT admin to reset it." }, 429);
+    }
+    if (!me.passwordHash || !(await verifyPassword(current, me.passwordHash))) {
+      await refuseGuess("Wrong current password");
+      return c.json({ error: "Your current password is wrong" }, 400);
+    }
+    await returnPasswordChangeGuess(c.get("db"), me.id, nowMs);
   }
   if (next.length < MIN_PASSWORD || next.length > 200) {
     return c.json({ error: `The new password needs at least ${MIN_PASSWORD} characters` }, 400);
   }
-  // Every other signed-in browser is signed out; this one gets a fresh session.
-  const [changed] = await c.get("db")
-    .update(schema.users)
-    .set({ passwordHash: await hashPassword(next), mustChangePassword: 0, sessionVersion: sql`${schema.users.sessionVersion} + 1` })
-    .where(eq(schema.users.id, me.id))
-    .returning({ sessionVersion: schema.users.sessionVersion });
-  if (changed && !c.get("viaMcp")) await startSession(c, me.id, changed.sessionVersion);
-  await audit(c, { entity: "user", entityId: me.id, action: "password_change", after: { password: "changed", mustChangePassword: 0 }, note: isFirstPassword ? "First password after a reset" : null });
+  // Whoever handed out the old one still knows it.
+  if (me.passwordHash && (await verifyPassword(next, me.passwordHash))) {
+    return c.json({ error: "The new password must be different from the one you have now" }, 400);
+  }
+  // Every other signed-in browser is signed out and every AI app disconnected; this browser gets a fresh session.
+  const nextHash = await hashPassword(next);
+  const { changed, aiAppsDisconnected } = await c.get("db").transaction(async (tx) => {
+    const [changed] = await tx
+      .update(schema.users)
+      .set({ passwordHash: nextHash, mustChangePassword: 0, temporaryPasswordExpiresAt: null, sessionVersion: NEXT_SESSION_VERSION })
+      .where(and(eq(schema.users.id, me.id), eq(schema.users.sessionVersion, me.sessionVersion)))
+      .returning({ sessionVersion: schema.users.sessionVersion });
+    return { changed, aiAppsDisconnected: changed ? await endAiConnections(tx, me.id) : 0 };
+  });
+  // Reset or signed out while this was on its way: that wins over a password sent from the old session.
+  if (!changed) return c.json({ error: "Not signed in" }, 401);
+  forgetVerified();
+  if (!c.get("viaMcp")) await startSession(c, me.id, changed.sessionVersion);
+  await audit(c, { entity: "user", entityId: me.id, action: "password_change", after: { password: "changed", mustChangePassword: 0, aiAppsDisconnected }, note: isFirstPassword ? "First password after a reset" : null });
   return c.json({ ok: true });
 });
 

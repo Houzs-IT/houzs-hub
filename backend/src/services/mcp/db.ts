@@ -25,7 +25,7 @@ export function mcpDbOf(db: DB): McpDb {
   return mcpDbFrom(db.$client);
 }
 
-export function mcpDbFrom(sql: postgres.Sql): McpDb {
+export function mcpDbFrom(sql: Pick<postgres.Sql, "unsafe">): McpDb {
   return {
     prepare(text: string): Stmt {
       let params: unknown[] = [];

@@ -3,12 +3,13 @@ import { Hono } from "hono";
 import { getDb, schema } from "../../db/client";
 import { ACCOUNT_DISABLED, endSession, readSession, revokeSession, startSession } from "../../middleware/dev-auth";
 import { auditAs, clientIp, staffActor, type AuditActor } from "../../services/audit";
+import { TEMPORARY_PASSWORD_EXPIRED, isTemporaryPasswordExpired } from "../../services/account-sessions";
 import { DUMMY_HASH, EMAIL_RE, USERNAME_RE, verifyPassword } from "../../services/crypto";
-import { LOGIN_LIMITS, countLoginFailure, isLoginIpBlocked, requestIp } from "../../services/rate-limit";
+import { LOGIN_LIMITS, requestIp, returnAddressGuess, takeAccountGuess, takeAddressGuess } from "../../services/rate-limit";
 import type { Env } from "../../types";
 
-const MAX_FAILS = 5;
-const LOCK_MINUTES = 15;
+const LOCK_MINUTES = LOGIN_LIMITS.windowMs / 60_000;
+const WRONG_SIGN_IN = `Wrong username, email or password. After ${LOGIN_LIMITS.failuresPerAccount} wrong tries, wait ${LOCK_MINUTES} minutes.`;
 
 const auth = new Hono<{ Bindings: Env }>();
 
@@ -39,36 +40,29 @@ auth.post("/login", async (c) => {
     auditAs(db, signInActor(user, login), { entity: "user", entityId: user ? user.id : `login:${typedLogin(login)}`, action, note, ip: clientIp(c) });
   // Per network as well as per account, so one address cannot try a few passwords on every account.
   const ip = requestIp(c);
-  if (await isLoginIpBlocked(db, ip, now.getTime())) {
+  if (!(await takeAddressGuess(db, ip, now.getTime()))) {
     await signIn("sign_in_failed", "Too many failed sign-ins from this address");
-    return c.json({ error: `Too many failed sign-ins from this network. Try again in ${LOGIN_LIMITS.windowMs / 60_000} minutes.` }, 429);
+    return c.json({ error: `Too many failed sign-ins from this network. Try again in ${LOCK_MINUTES} minutes.` }, 429);
   }
-  if (user?.lockedUntil && user.lockedUntil > now.toISOString()) {
-    await signIn("sign_in_failed", "Account locked");
-    return c.json({ error: `Too many failed attempts. Try again after ${LOCK_MINUTES} minutes.` }, 429);
+  const guess = user ? await takeAccountGuess(db, user.id, now.getTime()) : "allowed";
+  const isRightPassword = (await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH)) && Boolean(user?.passwordHash);
+  if (!user || guess === "locked" || !isRightPassword) {
+    const note = !user ? "Unknown username or email" : guess === "locked" ? "Account locked" : guess === "last" ? `Wrong password, locked for ${LOCK_MINUTES} minutes` : "Wrong password";
+    await signIn("sign_in_failed", note);
+    // One answer for an unknown name, a wrong password and a locked account, so nobody can find out who has an account.
+    return c.json({ error: WRONG_SIGN_IN }, 401);
   }
-
-  const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
+  await returnAddressGuess(db, ip, now.getTime());
   // Only a correct password reveals the account is switched off, so usernames cannot be probed.
-  if (user?.passwordHash && ok && !user.active) {
+  if (!user.active) {
+    await db.update(usersTable).set({ failedLogins: 0, lockedUntil: null }).where(eq(usersTable.id, user.id));
     await signIn("sign_in_failed", "Account switched off");
     return c.json({ error: ACCOUNT_DISABLED, code: "account_disabled" }, 403);
   }
-  if (!user || !user.passwordHash || !user.active || !ok) {
-    await countLoginFailure(db, ip, now.getTime());
-    if (user) {
-      const fails = user.failedLogins + 1;
-      const locked = fails >= MAX_FAILS ? new Date(now.getTime() + LOCK_MINUTES * 60_000).toISOString() : null;
-      await db
-        .update(usersTable)
-        .set({ failedLogins: locked ? 0 : fails, lockedUntil: locked })
-        .where(eq(usersTable.id, user.id));
-      await signIn("sign_in_failed", locked ? `Wrong password, locked for ${LOCK_MINUTES} minutes` : "Wrong password");
-    } else {
-      await signIn("sign_in_failed", "Unknown username or email");
-    }
-    // Same message for unknown user and wrong password, so usernames cannot be probed.
-    return c.json({ error: "Wrong username, email or password" }, 401);
+  if (isTemporaryPasswordExpired(user)) {
+    await db.update(usersTable).set({ failedLogins: 0, lockedUntil: null }).where(eq(usersTable.id, user.id));
+    await signIn("sign_in_failed", "Temporary password expired");
+    return c.json({ error: TEMPORARY_PASSWORD_EXPIRED }, 403);
   }
 
   await db.update(usersTable).set({ failedLogins: 0, lockedUntil: null, lastSeenAt: now.toISOString() }).where(eq(usersTable.id, user.id));

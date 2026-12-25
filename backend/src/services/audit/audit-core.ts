@@ -1,6 +1,6 @@
 export type AuditActorKind = "staff" | "person" | "system" | "guest" | "anonymous";
 // "mcp" is kept for rows written before the AI connector was named ai_connector.
-export type AuditVia = "portal" | "ai_connector" | "mcp" | "sys" | "cron";
+export type AuditVia = "portal" | "command_line" | "ai_connector" | "mcp" | "sys" | "cron";
 
 export type OnBehalfOf = { system: string; id: string; name?: string; email?: string; company?: string; department?: string };
 

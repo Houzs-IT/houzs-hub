@@ -13,7 +13,7 @@ import type { UserRow } from "./users/user-types";
 const CONFIRM = {
   reset: {
     title: "Reset password",
-    message: "gets a new password. Their old one stops working. The new one is emailed to them; if that is not possible, you see it once to send them.",
+    message: "gets a new password. Their old one stops working, they are signed out everywhere and their AI apps are disconnected. The new one is emailed to them; if that is not possible, you see it once to send them.",
     action: "Reset password",
     isDanger: false,
   },
@@ -256,7 +256,7 @@ export default function UsersPage() {
           <div className="min-w-[14rem] flex-1">
             <div className="text-body font-semibold text-primary-ink">{issued.password ? `Password for ${issued.who}` : `New password sent to ${issued.who}`}</div>
             <div className="text-meta text-ink-subtle">
-              {issued.password ? "Shown only once. Send it to them privately; they can change it on their Account page." : `Emailed to ${issued.emailedTo}. They choose their own at the next sign-in.`}
+              {issued.password ? "Shown only once, and works for 7 days. Send it to them privately; they choose their own at the first sign-in." : `Emailed to ${issued.emailedTo}. It works for 7 days, and they choose their own at the next sign-in.`}
             </div>
           </div>
           {issued.password && (

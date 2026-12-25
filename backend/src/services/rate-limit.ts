@@ -7,22 +7,48 @@ const QUARTER_HOUR_MS = 15 * 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
-export const LOGIN_LIMITS = { failuresPerIp: 20, windowMs: QUARTER_HOUR_MS };
+export const LOGIN_LIMITS = { failuresPerAccount: 5, failuresPerIp: 20, windowMs: QUARTER_HOUR_MS };
 export const GUEST_BOOKING_LIMITS = { perIpPerHour: 10, perLinkPerDay: 60 };
 
 export const GUEST_IP_HEADER = "X-Guest-Ip";
 
 export const requestIp = (c: { req: { header(name: string): string | undefined } }): string => (c.req.header("CF-Connecting-IP") ?? "unknown").slice(0, 64);
 
-const loginFailureKey = (ip: string, nowMs: number) => `login-fail:ip:${ip}:q:${Math.floor(nowMs / LOGIN_LIMITS.windowMs)}`;
+// Every guess takes its place in one statement before the password is checked, so guesses sent at the same moment cannot
+// all pass. A right password gives its place back.
+const quarterHour = (nowMs: number) => Math.floor(nowMs / QUARTER_HOUR_MS);
+const loginAddressKey = (ip: string, nowMs: number) => `login-fail:ip:${ip}:q:${quarterHour(nowMs)}`;
+const passwordChangeKey = (userId: number, nowMs: number) => `password-change:user:${userId}:q:${quarterHour(nowMs)}`;
 
-export async function isLoginIpBlocked(db: DB, ip: string, nowMs: number = Date.now()): Promise<boolean> {
-  const counter = await mcpDbOf(db).prepare("SELECT n FROM mcp_counters WHERE key = ? AND expires_at > ?").bind(loginFailureKey(ip, nowMs), new Date(nowMs).toISOString()).first<{ n: number }>();
-  return Number(counter?.n ?? 0) >= LOGIN_LIMITS.failuresPerIp;
+async function takeGuess(db: DB, key: string, limit: number, nowMs: number): Promise<boolean> {
+  return (await takeSlots(mcpDbOf(db), [{ key, limit, ttlMs: 2 * QUARTER_HOUR_MS }], nowMs)) < 0;
 }
 
-export async function countLoginFailure(db: DB, ip: string, nowMs: number = Date.now()): Promise<void> {
-  await takeSlots(mcpDbOf(db), [{ key: loginFailureKey(ip, nowMs), limit: LOGIN_LIMITS.failuresPerIp, ttlMs: 2 * LOGIN_LIMITS.windowMs }], nowMs);
+async function returnGuess(db: DB, key: string): Promise<void> {
+  await mcpDbOf(db).prepare("UPDATE mcp_counters SET n = n - 1 WHERE key = ? AND n > 0").bind(key).run();
+}
+
+export const takeAddressGuess = (db: DB, ip: string, nowMs: number) => takeGuess(db, loginAddressKey(ip, nowMs), LOGIN_LIMITS.failuresPerIp, nowMs);
+export const returnAddressGuess = (db: DB, ip: string, nowMs: number) => returnGuess(db, loginAddressKey(ip, nowMs));
+export const takePasswordChangeGuess = (db: DB, userId: number, nowMs: number) => takeGuess(db, passwordChangeKey(userId, nowMs), LOGIN_LIMITS.failuresPerAccount, nowMs);
+export const returnPasswordChangeGuess = (db: DB, userId: number, nowMs: number) => returnGuess(db, passwordChangeKey(userId, nowMs));
+
+export type AccountGuess = "allowed" | "last" | "locked";
+
+// The last allowed guess locks the account; signing in with it clears the lock again.
+export async function takeAccountGuess(db: DB, userId: number, nowMs: number): Promise<AccountGuess> {
+  const now = new Date(nowMs).toISOString();
+  const lockedUntil = new Date(nowMs + LOGIN_LIMITS.windowMs).toISOString();
+  const taken = await mcpDbOf(db)
+    .prepare(
+      `UPDATE users SET failed_logins = CASE WHEN failed_logins + 1 >= ?::int THEN 0 ELSE failed_logins + 1 END,
+              locked_until = CASE WHEN failed_logins + 1 >= ?::int THEN ? ELSE NULL END
+        WHERE id = ? AND (locked_until IS NULL OR locked_until <= ?) RETURNING locked_until`,
+    )
+    .bind(LOGIN_LIMITS.failuresPerAccount, LOGIN_LIMITS.failuresPerAccount, lockedUntil, userId, now)
+    .first<{ locked_until: string | null }>();
+  if (!taken) return "locked";
+  return taken.locked_until ? "last" : "allowed";
 }
 
 // guestIp is null when an ERP relays the booking: its own site sees the guest's address, the hub only the ERP's.

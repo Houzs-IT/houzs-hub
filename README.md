@@ -138,7 +138,7 @@ Run from the repo root unless noted.
 | `npm run db:migrate` | Applies new migrations to `DATABASE_URL` |
 | `npm run deploy` | Builds, type-checks and deploys the Worker by hand (normally CI does this) |
 | `npm --prefix backend run key:issue -- <CODE>` | Creates or replaces a system's API key and prints it once |
-| `npm --prefix backend run user:set -- <email> [username] [--admin]` | Creates an account, or resets a password, and prints the password once |
+| `npm --prefix backend run user:set -- <email> [username] [--admin]` | Creates an account, or resets a password, and prints the password once. An account with no email is reset by its username |
 
 ## Accounts and permissions
 
@@ -150,7 +150,7 @@ The very first admin has to be made from the command line:
 npm --prefix backend run user:set -- you@example.com yourname --admin
 ```
 
-Without `--admin`, the same command creates a Developer account, or resets the password of an existing account and keeps its roles.
+Without `--admin`, the same command creates a Developer account, or resets the password of an existing account and keeps its roles. A reset here does the same as **Reset password** on the Users page: it signs the person out everywhere, disconnects their AI apps and is recorded in their history.
 
 ### Roles
 
@@ -187,10 +187,14 @@ Other roles are created on the **Roles** page.
 
 - Nobody can change their own roles, overrides or on/off switch.
 - The hub refuses any change that would leave nobody able to manage roles.
-- A password given out by an admin (new account or reset) works for **one sign-in only**. The person then has to choose their own.
-- Five wrong passwords lock an account for 15 minutes. An admin password reset clears the lock.
-- Switching someone off signs them out straight away. A password reset does **not** sign them out of sessions they already have.
-- Everyone can change their own password, display name and email on **My account** (click your name in the sidebar).
+- With a password given out by an admin (new account or reset), the person can do nothing until they choose their own. It stops working after 7 days if nobody used it; an admin then resets it again.
+- Five wrong passwords lock an account for 15 minutes, and twenty from one network block sign-in from there for up to 15 minutes. Guesses sent at the same moment count too. An admin password reset clears the account lock.
+- Someone who knows a username can keep locking it by guessing. The person stays signed in where they already are, and a reset lets them in again.
+- Five wrong current passwords on My account pause changing it there for 15 minutes.
+- Switching someone off, resetting their password, or changing your own password ends every signed-in browser and disconnects every AI app on that account. Only the browser you change your own password in stays signed in.
+- Someone with only Manage users cannot reset, delete, switch off or on, or change the email of a person who has permissions they do not have.
+- **Manage roles is a top-level permission**: whoever holds it can give any role any permission, their own included. Give it only to people you trust with everything.
+- Everyone can change their own password and display name on **My account** (click your name in the sidebar).
 
 ## Database changes (migrations)
 

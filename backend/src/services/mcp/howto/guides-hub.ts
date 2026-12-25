@@ -682,8 +682,8 @@ export const HUB_GUIDES: HowtoGuide[] = [
       // routes/portal/admin/users.ts: "You cannot change your own roles, permissions or switch yourself off" / LOCKOUT
       "You cannot change your own roles or permissions, switch yourself off or delete yourself.",
       "No change may leave the hub without an active person who can manage roles (\"Someone active must still be able to manage roles\").",
-      // routes/portal/admin/ reset-password: sessions are stateless; a reset does not sign them out
-      "A password reset does not sign the person out of browsers they are already in; deactivate if the account is compromised.",
+      // routes/portal/admin/users.ts: session_version goes up and endAiConnections runs
+      "A password reset or a switch-off signs the person out of every browser and disconnects their AI apps; they connect the apps again themselves.",
     ],
     undo: "Reactivate, set roles back, or \"Reset to\" the role. Delete cannot be undone.",
     approvals: [],
@@ -765,7 +765,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     ],
     checkBefore: ["The new password is at least 10 characters."],
     result: ["Saved at once; the sidebar and assignee lists show your new name."],
-    warnings: ["After a first or reset password, the hub asks you to choose your own before anything else (\"Save and continue\")."],
+    warnings: ["Changing your password signs you out of your other browsers and disconnects your AI apps; connect them again afterwards.", "After a first or reset password, the hub asks you to choose your own before anything else (\"Save and continue\")."],
     undo: "Change it again.",
     approvals: [],
     deadlines: [],

@@ -1,6 +1,7 @@
 // The HR system moved from api.hris to api.hrms. The real group report routes, against a real Postgres (embedded-postgres):
 // a sign-in made at the old address is never sent to the new one, and the page and the report ask for a reconnect.
 import "./support/load-app.mjs";
+import { findFreePort } from "./support/free-port.mjs";
 import { after, before, beforeEach, describe, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -53,8 +54,7 @@ describe("group report after the HR system moved", () => {
     systemByKey("hris").isOff = false;
     const { default: groupReport } = await import("../src/routes/mcp/group-report.ts");
     databaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "zztest-group-report-"));
-    // Below the ports Linux hands out for outgoing calls, or another test's connection could be sitting on it.
-    const port = 20_000 + Math.floor(Math.random() * 12_000);
+    const port = await findFreePort();
     database = new EmbeddedPostgres({ databaseDir, port, user: "postgres", password: "postgres", persistent: false, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {} });
     await database.initialise();
     await database.start();
@@ -145,6 +145,8 @@ describe("group report after the HR system moved", () => {
     assert.ok(asked.every((address) => address.startsWith(new URL(NEW_HR).origin)), asked.join(", "));
     const [saved] = await sql`SELECT mcp_url, token_endpoint, last_error FROM group_report_connections WHERE system = 'hris'`;
     assert.deepEqual({ ...saved }, { mcp_url: NEW_HR, token_endpoint: `${new URL(NEW_HR).origin}/token`, last_error: null });
+    const [connected] = await sql`SELECT actor_user_id FROM audit_log WHERE entity_id = '/api/v1/group-report/connect/hris' AND action = 'connected'`;
+    assert.ok(connected?.actor_user_id, "who connected it is in the history");
     asked = [];
     await send("/build", { month: "2026-11" });
     assert.deepEqual([...new Set(asked)], [NEW_HR]);

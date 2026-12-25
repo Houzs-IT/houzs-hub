@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { mcpDbOf } from "../../services/mcp/db";
+import { withAccountLocked } from "../../services/account-sessions";
+import { audit } from "../../services/audit";
 import { forgetVerified } from "../../services/mcp/inner";
 import {
   appIdentity,
@@ -74,6 +76,7 @@ app.post("/me/revoke", async (c) => {
   const revokedCount = await revokeToken(mcpDbOf(c.get("db")), body.tokenId, c.get("user").id);
   // End this isolate's remembered door checks now, not after their 15 s cache.
   forgetVerified();
+  if (revokedCount) await audit(c, { entity: "user", entityId: c.get("user").id, action: "ai_app_disconnected", after: { aiAppsDisconnected: revokedCount } });
   return c.json({ ok: true, revoked: revokedCount });
 });
 
@@ -120,9 +123,15 @@ app.post("/consent/:id", async (c) => {
     back.searchParams.set("error", "access_denied");
     return c.json({ redirect: back.toString() });
   }
-  const code = await createCode(mcpDbOf(c.get("db")), { clientId: req.clientId, userId: user.id, redirectUri: req.redirectUri, codeChallenge: req.codeChallenge });
+  const code = await withAccountLocked(c.get("db"), user.id, async (lockedStore, sessionVersion) =>
+    sessionVersion === user.sessionVersion ? createCode(lockedStore, { clientId: req.clientId, userId: user.id, redirectUri: req.redirectUri, codeChallenge: req.codeChallenge }) : null,
+  );
+  // The password changed or the account was switched off since this page's request came in.
+  if (code === null) return c.json({ error: "Not signed in" }, 401);
   back.searchParams.set("code", code);
-  const cl = await getClient(mcpDbOf(c.get("db")), req.clientId);
+  const oauthClient = await getClient(mcpDbOf(c.get("db")), req.clientId);
+  const identity = appIdentity(oauthClient?.redirectUris ?? [], oauthClient?.clientName ?? "");
+  await audit(c, { entity: "user", entityId: user.id, action: "ai_app_allowed", after: { app: identity.label, returnsTo: back.host } });
   return c.json({ redirect: back.toString() });
 });
 
