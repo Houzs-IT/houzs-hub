@@ -50,3 +50,21 @@ test("the desk hears of a ticket until somebody has it, then only its assignee d
   assert.deepEqual(await readBell("other"), ["ZZ-0001 comment", "ZZ-0001 comment", "ZZ-0001 created", "ZZ-0001 status"]);
   await hub.sql`UPDATE users SET active = 1 WHERE id = ${bob}`;
 });
+
+test("an assignee without Get notifications hears of their own ticket only, and one who can no longer open tickets counts as nobody", async () => {
+  const [ben, cara] = [PEOPLE.benLim[0], PEOPLE.none[0]];
+  for (const person of ["benLim", "other"]) await readCount(person);
+  const [ticketId, unassignedId] = [await makeTicket("ZZ-0002"), await makeTicket("ZZ-0003")];
+  await assign(ticketId, ben);
+  await addEvent(ticketId, "comment", null, "reporter");
+  await addEvent(unassignedId, "comment", null, "reporter");
+  const only = async (person, code) => (await readBell(person)).filter((line) => line.startsWith(code));
+  assert.deepEqual(await readBell("benLim"), ["ZZ-0002 comment"]);
+  assert.equal(await readCount("benLim"), 1);
+  assert.deepEqual(await only("other", "ZZ-0002"), []);
+  assert.deepEqual(await only("other", "ZZ-0003"), ["ZZ-0003 comment", "ZZ-0003 created"]);
+
+  await assign(ticketId, cara);
+  assert.deepEqual(await readBell("benLim"), []);
+  assert.deepEqual(await only("other", "ZZ-0002"), ["ZZ-0002 comment", "ZZ-0002 created"]);
+});

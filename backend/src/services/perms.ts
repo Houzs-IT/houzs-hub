@@ -1,6 +1,6 @@
 export const PERMISSIONS = [
   { key: "it", label: "IT tickets", hint: "The IT category: List, Board, My queue and every system's tickets" },
-  { key: "notifications", label: "Get notifications", hint: "The bell, the unread count and the new ticket pop-ups and sounds. Needs IT tickets too" },
+  { key: "notifications", label: "Get notifications", hint: "New tickets and tickets nobody has: on the bell, in the unread count, as pop-ups and sounds. Your own tickets always show on your bell. Needs IT tickets too" },
   { key: "delete_tickets", label: "Delete tickets", hint: "Remove a ticket with its comments and files for good, and delete anyone's comment" },
   { key: "users", label: "Manage users", hint: "Add users, reset passwords, switch accounts off" },
   { key: "roles", label: "Manage roles", hint: "Create and rename roles, set permissions, assign roles and overrides" },

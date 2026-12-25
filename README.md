@@ -186,7 +186,7 @@ Other roles are created on the **Roles** page.
 ### Who a notice goes to
 
 - A new ticket shows on the bell of everyone with Get notifications until somebody has it.
-- After that, comments, reporter replies and status changes show on the assignee's bell only. When nobody has the ticket, or the assignee is switched off, everyone with Get notifications sees them.
+- After that, comments, reporter replies and status changes show on the assignee's bell only, with or without Get notifications. When nobody has the ticket, or the assignee is switched off or can no longer open tickets, everyone with Get notifications sees them.
 - Nobody is told about their own action.
 - Whoever is given a ticket by someone else gets a hub notice with its code, title and priority. If it was taken from another person, they get one line saying who has it now.
 - A ticket that just went past the Reports page's time target (not counting time waiting on the reporter) is told once to its assignee, or to everyone with Get notifications when nobody has it. If it is still open after twice that time, the people with Delete tickets are told once. Tickets that were already long overdue are not announced.

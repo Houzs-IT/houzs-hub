@@ -110,7 +110,7 @@ sys.post("/tickets", async (c) => {
     .update(schema.systems)
     .set({ lastSendError: null, lastSendErrorAt: null })
     .where(eq(schema.systems.code, systemCode));
-  c.executionCtx.waitUntil(announceNewTicket(c.env, ticket));
+  c.executionCtx.waitUntil(announceNewTicket(c.env, ticket, null));
 
   return c.json({ code: ticket.code, status: ticket.status, created_at: ticket.createdAt }, 201);
 });

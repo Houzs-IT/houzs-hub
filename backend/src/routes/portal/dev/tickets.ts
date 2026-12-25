@@ -209,7 +209,7 @@ tickets.get("/tickets/stats", async (c) => {
       .select({ n: count() })
       .from(ticketsTable)
       .where(and(eq(ticketsTable.assigneeId, c.get("user").id), inArray(ticketsTable.status, [...ACTIVE_STATUSES]))),
-    c.get("user").perms.includes("notifications") ? countUnread(db, c.get("user")) : 0,
+    countUnread(db, c.get("user")),
   ]);
   return c.json({
     active_by_system: Object.fromEntries(bySystem.map((r) => [r.system, r.n])),
@@ -246,7 +246,7 @@ tickets.post("/tickets", async (c) => {
     files,
   });
   await audit(c, { entity: "ticket", entityId: ticket.code, action: "create", after: auditedTicket(ticket), note: files.length ? `${files.length} file(s)` : null });
-  c.executionCtx.waitUntil(announceNewTicket(c.env, ticket));
+  c.executionCtx.waitUntil(announceNewTicket(c.env, ticket, me.id));
   return c.json({ code: ticket.code }, 201);
 });
 

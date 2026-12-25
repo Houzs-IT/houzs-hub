@@ -277,7 +277,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
     body: { body: text(10_000, { required: true, filled: true }) } },
   excluded("tickets_comment_delete", "DELETE", "/api/v1/dev/tickets/:code/comments/:id", "tickets", "Delete a comment and its files (my own, or anyone's with Delete tickets).", NEVER_DELETE_REASON),
 
-  { id: "notifications_read", method: "POST", path: "/api/v1/dev/notifications/read", module: "notifications", tier: "normal", summary: "Mark one notification (id) or all of mine as read.", needs: [["it", "notifications"]], entity: "notification", kind: "action", verb: "mark read",
+  { id: "notifications_read", method: "POST", path: "/api/v1/dev/notifications/read", module: "notifications", tier: "normal", summary: "Mark one notification (id) or all of mine as read.", needs: [["it"]], entity: "notification", kind: "action", verb: "mark read",
     body: { id: integerField({ least: 1 }) } },
 
   // My account: the email is a sign-in name, so changing it is a sign-in setting.

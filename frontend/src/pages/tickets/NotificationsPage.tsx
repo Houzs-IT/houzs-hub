@@ -27,8 +27,8 @@ function dayLabel(iso: string) {
 
 export default function NotificationsPage() {
   const { me, version, refresh } = useHub();
-  // Ticket activity only for those who get ticket notifications; hub notices are for everyone.
-  const hasTickets = !!me.perms?.includes("it") && me.perms.includes("notifications");
+  // Ticket activity for the IT desk; hub notices are for everyone.
+  const hasTickets = !!me.perms?.includes("it");
   const hub = useHubNotices();
   const filters = useFilters();
   const tab = filters.get("filter") ?? "all";
