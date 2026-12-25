@@ -13,9 +13,10 @@ export async function addHubNotice(db: McpDb, userIds: number[], text: string, l
   }
 }
 
+// Unread first, so that what the badge counts is what the list holds.
 export async function listHubNotices(db: McpDb, userId: number): Promise<{ notices: HubNotice[]; unread: number }> {
   const { results } = await db
-    .prepare(`SELECT id, text, created_at, read_at FROM meeting_notifications WHERE person_key = ? ORDER BY created_at DESC, id DESC LIMIT ${LIST_LIMIT}`)
+    .prepare(`SELECT id, text, created_at, read_at FROM meeting_notifications WHERE person_key = ? ORDER BY (read_at IS NULL) DESC, created_at DESC, id DESC LIMIT ${LIST_LIMIT}`)
     .bind(keyOf(userId))
     .all<{ id: number; text: string; created_at: string | Date; read_at: string | Date | null }>();
   const counted = await db.prepare("SELECT count(*)::int AS unread FROM meeting_notifications WHERE person_key = ? AND read_at IS NULL").bind(keyOf(userId)).first<{ unread: number }>();
