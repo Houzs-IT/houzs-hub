@@ -9,6 +9,7 @@ import { sendDueReminders } from "./services/meetings/meeting-mail";
 import { notifyTicketsChanged } from "./live";
 import { runHealthChecks } from "./services/health";
 import { sendHealthAlerts } from "./services/health/alerts";
+import { tellLateTickets } from "./services/ticket-late";
 import { nowIso } from "./services/tickets";
 import type { Env } from "./types";
 import { securityHeaders } from "./middleware/security-headers";
@@ -84,7 +85,7 @@ export default {
         .catch((error) => console.error("[mail-sync-kick]", error)),
     );
     const scheduledAt = new Date(event.scheduledTime);
-    // Twice an hour: morning briefs and urgent alerts, then the group report (acts only on the 1st from 09:00 Malaysia).
+    // Twice an hour: late tickets, morning briefs and urgent alerts, then the group report (acts only on the 1st from 09:00 Malaysia).
     // In-process calls with this isolate's inner secret, so nobody outside can fire them.
     if (scheduledAt.getUTCMinutes() % 30 < 5) {
       const origin = (env.HUB_ORIGIN || "https://support.houzscentury.com").replace(/\/+$/, "");
@@ -95,6 +96,7 @@ export default {
           })
           .catch((error) => console.error(`[tick ${path}]`, error));
       ctx.waitUntil(tick("/api/v1/ai-brief/tick").then(() => tick("/api/v1/group-report/tick")));
+      ctx.waitUntil(tellLateTickets(getDb(env)).catch((error) => console.error("[ticket-late]", error)));
     }
     if (scheduledAt.getUTCHours() === 2 && scheduledAt.getUTCMinutes() < 5) {
       ctx.waitUntil(autoCloseResolved(env));
