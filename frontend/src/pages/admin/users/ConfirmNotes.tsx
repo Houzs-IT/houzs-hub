@@ -2,7 +2,13 @@ import type { UserRow } from "./user-types";
 
 // What the admin needs to know before pressing the button.
 export default function ConfirmNotes({ kind, user }: { kind: "reset" | "deactivate" | "delete"; user: UserRow }) {
-  if (kind !== "reset") return null;
+  if (kind !== "reset") {
+    return user.groupReportSystems.length > 0 && (
+      <p className="rounded bg-loz-orange px-3 py-2 text-loz-orange-ink">
+        This person connected these systems to the group report: {user.groupReportSystems.join(", ")}. Another admin with Manage roles must connect them again on the Group report page.
+      </p>
+    );
+  }
   return (
     <>
       <p>

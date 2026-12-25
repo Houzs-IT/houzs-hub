@@ -59,3 +59,13 @@ test("someone switched off while signed in is told so; an old session of an acti
   const after = await askWho();
   assert.deepEqual([after.status, after.body], [401, { error: "Not signed in" }]);
 });
+
+test("the Users page is told which systems an admin connected to the group report", async () => {
+  const id = await makePerson("zzholder", { perms: "roles" });
+  const later = new Date(Date.now() + 3_600_000).toISOString();
+  await hub.sql`INSERT INTO group_report_connections (system, user_id, mcp_url, client_id, token_endpoint, access_enc, access_expires_at, refresh_enc, connected_at, last_used_at, last_error)
+    VALUES ('houzs', ${id}, 'https://zztest.example/mcp', 'zz', 'https://zztest.example/token', 'x', ${later}, 'x', ${later}, NULL, NULL)`;
+  const { users } = (await hub.byHand("admin", "GET", "/api/v1/dev/admin/users")).body;
+  assert.deepEqual(users.find((user) => user.id === id).groupReportSystems, ["Houzs ERP"]);
+  assert.deepEqual(users.find((user) => user.id === 901).groupReportSystems, []);
+});

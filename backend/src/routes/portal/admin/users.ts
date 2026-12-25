@@ -26,6 +26,7 @@ import {
   usersTable,
   type AccessFields,
 } from "./admin-shared";
+import { findGroupReportSystems } from "./group-report-holders";
 
 const users = new Hono<DevApp>();
 
@@ -37,8 +38,10 @@ const auditedUser = <T extends { permAllow: string; permDeny: string; lastSeenAt
 // Inactive users too, unlike /users which feeds the assignee picker.
 // ponytail: whole table on purpose; users is bounded by IT staff headcount. Paginate if that stops being true.
 users.get("/users", need("users", "roles"), async (c) => {
-  const users = await c.get("db").select({ ...USER_COLS, roles: rolesOf(usersTable.id) }).from(usersTable).orderBy(asc(usersTable.name));
-  return c.json({ users: users.map(userOut) });
+  const db = c.get("db");
+  const rows = await db.select({ ...USER_COLS, roles: rolesOf(usersTable.id) }).from(usersTable).orderBy(asc(usersTable.name));
+  const held = await findGroupReportSystems(db);
+  return c.json({ users: rows.map((row) => ({ ...userOut(row), groupReportSystems: held.get(row.id) ?? [] })) });
 });
 
 // The temporary password is returned once in this response and never stored in plain text.
