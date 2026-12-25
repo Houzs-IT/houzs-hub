@@ -188,7 +188,9 @@ Other roles are created on the **Roles** page.
 - Nobody can change their own roles, overrides or on/off switch.
 - The hub refuses any change that would leave nobody able to manage roles.
 - With a password given out by an admin (new account or reset), the person can do nothing until they choose their own.
-- Five wrong passwords lock an account for 15 minutes. An admin password reset clears the lock.
+- Five wrong passwords lock an account for 15 minutes, and twenty from one network block sign-in from there for up to 15 minutes. Guesses sent at the same moment count too. An admin password reset clears the account lock.
+- Someone who knows a username can keep locking it by guessing. The person stays signed in where they already are, and a reset lets them in again.
+- Five wrong current passwords on My account pause changing it there for 15 minutes.
 - Switching someone off, resetting their password, or changing your own password ends every signed-in browser and disconnects every AI app on that account. Only the browser you change your own password in stays signed in.
 - Someone with only Manage users cannot reset, delete, switch off or on, or change the email of a person who has permissions they do not have.
 - **Manage roles is a top-level permission**: whoever holds it can give any role any permission, their own included. Give it only to people you trust with everything.

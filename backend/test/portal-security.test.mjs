@@ -92,13 +92,14 @@ test("IT-03: signing out ends that session; the other browser stays in", async (
 test("IT-03: a password change signs out every other session and keeps this one", async () => {
   const kept = await signIn("zzit2");
   const other = await signIn("zzit2");
-  const changed = await call("/api/v1/dev/me/password", { method: "POST", cookie: kept, headers: SAME_ORIGIN, body: { current: PASSWORD, next: PASSWORD } });
+  const changed = await call("/api/v1/dev/me/password", { method: "POST", cookie: kept, headers: SAME_ORIGIN, body: { current: PASSWORD, next: `${PASSWORD}-new` } });
   assert.equal(changed.status, 200);
   const renewed = cookieOf(changed);
   assert.ok(renewed, "this browser gets a fresh session");
   assert.equal(await meStatus(other), 401);
   assert.equal(await meStatus(kept), 401);
   assert.equal(await meStatus(renewed), 200);
+  await sql`UPDATE users SET password_hash = ${passwordHash} WHERE id = ${ids.zzit2}`;
 });
 
 test("IT-03: an admin reset signs the user out everywhere", async () => {
