@@ -15,7 +15,6 @@ export const PROACTIVE_CONFIG = {
     // "Newly" past SLA = at most this many hours over its target (so it alerts once, not every day).
     newlyPastSlaHours: 24,
     hoursMyt: { from: 8, to: 20 },
-    maxLinesPerEmail: 10,
     maxPeoplePerTick: 15,
   },
 } as const;
@@ -110,11 +109,11 @@ export function pickTickWork<T extends Subscription & { lastAlertCheckAt: string
   return { briefs, alerts };
 }
 
-export type AlertKind = "urgent" | "sla" | "health";
+export type AlertKind = "urgent" | "sla";
 export type Alert = { key: string; kind: AlertKind; title: string; detail: string; link: string };
 
 // A tool the person may not use arrives as null and yields nothing, so an alert never shows what their role cannot see.
-export function computeAlerts(input: { overdue: unknown; health: unknown; origin: string; cfg?: Partial<typeof PROACTIVE_CONFIG.alerts> }): Alert[] {
+export function computeAlerts(input: { overdue: unknown; origin: string; cfg?: Partial<typeof PROACTIVE_CONFIG.alerts> }): Alert[] {
   const thresholds = { ...PROACTIVE_CONFIG.alerts, ...(input.cfg ?? {}) };
   const alerts: Alert[] = [];
   const url = (ticket: UnknownRecord) => str(ticket.url) || `${input.origin}/tickets/${encodeURIComponent(str(ticket.code))}`;
@@ -142,19 +141,6 @@ export function computeAlerts(input: { overdue: unknown; health: unknown; origin
       });
     }
   }
-  if (input.health) {
-    for (const downSystem of asRecordList(asRecord(input.health).down)) {
-      const name = str(downSystem.name);
-      if (!name) continue;
-      alerts.push({
-        key: `health:${name}`,
-        kind: "health",
-        title: `${name} is failing its health check`,
-        detail: [str(downSystem.system), str(downSystem.error), downSystem.downSince ? `since ${str(downSystem.downSince).slice(0, 16).replace("T", " ")} UTC` : ""].filter(Boolean).join(" · "),
-        link: `${input.origin}/health`,
-      });
-    }
-  }
   return alerts;
 }
 
@@ -174,15 +160,14 @@ const FONT = "-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif";
 type Line = { text: string; link?: string; sub?: string };
 type Section = { title: string; count: number | null; lines: Line[]; unavailable?: string; empty?: string };
 
-function shell(title: string, intro: string, body: string, foot: { settingsUrl: string; unsubscribeUrl: string; test?: boolean }): string {
+function shell(title: string, intro: string, body: string, settingsUrl: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeValue(title)}</title></head>
 <body style="margin:0;background:#F4F5F7;font-family:${FONT};color:#1F2328">
 <div style="max-width:640px;margin:0 auto;padding:20px 16px">
-${foot.test ? `<div style="background:#FFF4D6;border:1px solid #E8C766;border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:12px">Test brief: sent only to you, on request.</div>` : ""}
 <h1 style="font-size:20px;margin:0 0 4px">${escapeValue(title)}</h1>
 <p style="margin:0 0 16px;color:#57606A;font-size:14px">${intro}</p>
 ${body}
-<p style="margin:24px 0 0;color:#6E7781;font-size:12px;line-height:1.5">Built from what your own Houzs IT Hub login can see. <a href="${escapeValue(foot.settingsUrl)}" style="color:#6E7781">Change these emails</a>${foot.unsubscribeUrl ? ` · <a href="${escapeValue(foot.unsubscribeUrl)}" style="color:#6E7781">Unsubscribe</a>` : ""}</p>
+<p style="margin:24px 0 0;color:#6E7781;font-size:12px;line-height:1.5">Built from what your own Houzs IT Hub login can see. <a href="${escapeValue(settingsUrl)}" style="color:#6E7781">Change what you are told about</a></p>
 </div></body></html>`;
 }
 
@@ -195,12 +180,6 @@ function sectionHtml(section: Section): string {
         .join("")}</ul>`
     : `<p style="margin:0;color:#57606A;font-size:13px">${escapeValue(section.empty ?? "Nothing here.")}</p>`;
   return `<div style="background:#fff;border:1px solid #D0D7DE;border-radius:10px;padding:12px 14px;margin:0 0 12px">${head}${items}</div>`;
-}
-
-function sectionText(section: Section): string {
-  if (section.unavailable) return `${section.title}: ${section.unavailable}`;
-  const head = `${section.title}${section.count !== null ? ` (${section.count})` : ""}`;
-  return [head, ...(section.lines.length ? section.lines.map((sectionLine) => `- ${sectionLine.text}${sectionLine.link ? ` ${sectionLine.link}` : ""}`) : [`- ${section.empty ?? "Nothing here."}`])].join("\n");
 }
 
 const ticketLine = (ticket: UnknownRecord): Line => ({
@@ -253,7 +232,7 @@ export function gapSections(gaps: unknown, origin: string): Section[] {
   return sections;
 }
 
-export function buildBriefEmail(input: { brief: unknown; gaps: unknown | null; name: string; date: string; origin: string; settingsUrl: string; unsubscribeUrl: string; test?: boolean }) {
+export function buildBriefPage(input: { brief: unknown; gaps: unknown | null; name: string; date: string; origin: string; settingsUrl: string }) {
   const briefRecord = asRecord(input.brief);
   const sections: Section[] = [
     briefSection("My open tickets", briefRecord.myOpenTickets, ticketLine, "No open tickets assigned to you."),
@@ -273,28 +252,10 @@ export function buildBriefEmail(input: { brief: unknown; gaps: unknown | null; n
   const gaps = input.gaps ? gapSections(input.gaps, input.origin) : [];
   const allSections = [...sections, ...gaps];
   const items = sections.reduce((total, section) => total + (section.count ?? 0), 0);
-  const subject = `${input.test ? "[Test] " : ""}Your IT Hub brief for ${input.date}: ${items} item${items === 1 ? "" : "s"}`;
+  const subject = `Your IT Hub brief for ${input.date}: ${items} item${items === 1 ? "" : "s"}`;
   const intro = `Good morning${input.name ? `, ${escapeValue(input.name)}` : ""}. Here is what needs you today${gaps.length ? ", plus this week's data gaps" : ""}.`;
-  const html = shell(`IT Hub brief, ${input.date}`, intro, allSections.map(sectionHtml).join("\n"), input);
-  const text = [`IT Hub brief, ${input.date}`, "", ...allSections.map(sectionText).flatMap((sectionBlock) => [sectionBlock, ""]), `Change these emails: ${input.settingsUrl}`, input.unsubscribeUrl ? `Unsubscribe: ${input.unsubscribeUrl}` : ""].join("\n").trim();
-  return { subject, html, text, items };
-}
-
-const KIND_TITLE: Record<AlertKind, string> = { urgent: "Urgent tickets with nobody assigned", sla: "Tickets newly past their SLA", health: "Systems failing their health check" };
-
-export function buildAlertEmail(input: { alerts: Alert[]; name: string; date: string; settingsUrl: string; unsubscribeUrl: string; maxLines?: number }) {
-  const maxLines = input.maxLines ?? PROACTIVE_CONFIG.alerts.maxLinesPerEmail;
-  const shown = input.alerts.slice(0, maxLines);
-  const sections: Section[] = (["health", "urgent", "sla"] as AlertKind[])
-    .map((kind) => ({ title: KIND_TITLE[kind], count: input.alerts.filter((alert) => alert.kind === kind).length, lines: shown.filter((alert) => alert.kind === kind).map((alert) => ({ text: alert.title, link: alert.link, sub: alert.detail })) }))
-    .filter((section) => section.count > 0);
-  const more = input.alerts.length - shown.length;
-  const first = input.alerts[0];
-  const subject = `IT Hub alert: ${first ? first.title : "nothing new"}${input.alerts.length > 1 ? ` and ${input.alerts.length - 1} more` : ""}`;
-  const body = sections.map(sectionHtml).join("\n") + (more > 0 ? `<p style="font-size:13px;color:#57606A">And ${more} more: open the hub to see them all.</p>` : "");
-  const html = shell("IT Hub alert", `${input.name ? `${escapeValue(input.name)}, ` : ""}${input.alerts.length} new alert${input.alerts.length === 1 ? "" : "s"} on ${escapeValue(input.date)}. Each alert is sent at most once a day.`, body, input);
-  const text = [`IT Hub alert, ${input.date}`, "", ...sections.map(sectionText).flatMap((sectionBlock) => [sectionBlock, ""]), more > 0 ? `And ${more} more.` : "", `Change these emails: ${input.settingsUrl}`, input.unsubscribeUrl ? `Unsubscribe: ${input.unsubscribeUrl}` : ""].filter((l, i, a) => l || a[i - 1]).join("\n").trim();
-  return { subject, html, text };
+  const html = shell(`IT Hub brief, ${input.date}`, intro, allSections.map(sectionHtml).join("\n"), input.settingsUrl);
+  return { subject, html, items };
 }
 
 export function thresholdsForDisplay(): string[] {
@@ -302,8 +263,7 @@ export function thresholdsForDisplay(): string[] {
   return [
     `An urgent (high-priority) ticket with nobody assigned for more than ${alertConfig.urgentUnassignedHours} hour.`,
     `A ticket newly past its SLA (the Reports page's rule: high 24 h, medium 3 days, low 7 days), up to ${alertConfig.newlyPastSlaHours} hours after it passed.`,
-    "A system failing its health check (only if you may see System health).",
-    `Alerts are checked ${alertConfig.hoursMyt.from}:00 to ${alertConfig.hoursMyt.to}:00 Malaysia time, about every 30 minutes; each alert is emailed at most once a day.`,
-    `The morning brief goes out at your time (or up to ${PROACTIVE_CONFIG.briefLateCutoffHours} hours late if the hub was down). Monday's brief adds the data gaps.`,
+    `Alerts are checked ${alertConfig.hoursMyt.from}:00 to ${alertConfig.hoursMyt.to}:00 Malaysia time, about every 30 minutes; each alert shows in your hub notifications at most once a day.`,
+    `The morning brief is ready at your time (or up to ${PROACTIVE_CONFIG.briefLateCutoffHours} hours late if the hub was down). Monday's brief adds the data gaps.`,
   ];
 }

@@ -193,7 +193,6 @@ const SWITCH_HISTORY = {
 const BRIEF = {
   allowed: true,
   email: "demo@example.invalid",
-  mailReady: true,
   saved: true,
   subscription: { briefEnabled: true, briefTime: "08:00", briefDays: "weekdays", alertsEnabled: false },
   thresholds: ["Demo rule: a High ticket nobody has picked up for 2 hours."],
@@ -202,7 +201,6 @@ const BRIEF = {
 };
 const GROUP = {
   configured: true,
-  mailReady: true,
   schedule: "Demo schedule: the 1st of each month from 09:00 Malaysia time.",
   systems: [
     { key: "a", name: "Demo ERP A", mcpUrl: "https://demo-a.example.invalid/api/mcp", companies: ["Demo Company"], connected: true, connectedBy: "Demo Admin", connectedAt: iso(100), lastUsedAt: iso(20) },

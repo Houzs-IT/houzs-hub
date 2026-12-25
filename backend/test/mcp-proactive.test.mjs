@@ -2,8 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   alertsToSend,
-  buildAlertEmail,
-  buildBriefEmail,
+  buildBriefPage,
   computeAlerts,
   isBriefDue,
   mytNow,
@@ -19,7 +18,6 @@ import {
   monthlyDue,
   normalise,
   renderReportHtml,
-  renderReportText,
   shiftMonth,
   validReportMonth,
   vsPrevious,
@@ -81,22 +79,19 @@ const GAPS = {
   accounts: { accounts: 3, noMainOwner: { total: 1, items: [] }, noItAccess: { total: 0, items: [] }, noBillsTo: { total: 2, items: [] } },
 };
 
-test("brief email: sections with counts and links, escaped, unavailable said plainly, gaps on Monday", () => {
-  const briefEmail = buildBriefEmail({ brief: BRIEF, gaps: null, name: "Lee", date: "2026-11-26", origin: O, settingsUrl: `${O}/ai-connector`, unsubscribeUrl: `${O}/api/v1/ai-brief/unsubscribe?t=x` });
-  assert.match(briefEmail.subject, /2026-11-26: 4 items/);
-  assert.match(briefEmail.html, /href="https:\/\/support\.example\/tickets\/HC-0042"/);
-  assert.ok(!briefEmail.html.includes("<script>"), "titles are escaped");
-  assert.match(briefEmail.html, /Printer &lt;script&gt;/);
-  assert.match(briefEmail.html, /You do not have access to meetings/);
-  assert.match(briefEmail.html, /Unsubscribe/);
-  assert.ok(!briefEmail.html.includes("Data gaps"));
-  assert.match(briefEmail.text, /HC-0042/);
-  const mon = buildBriefEmail({ brief: BRIEF, gaps: GAPS, name: "Lee", date: "2026-11-30", origin: O, settingsUrl: "s", unsubscribeUrl: "" });
+test("brief page: sections with counts and links, escaped, unavailable said plainly, gaps on Monday", () => {
+  const page = buildBriefPage({ brief: BRIEF, gaps: null, name: "Lee", date: "2026-11-26", origin: O, settingsUrl: `${O}/ai-connector` });
+  assert.match(page.subject, /2026-11-26: 4 items/);
+  assert.match(page.html, /href="https:\/\/support\.example\/tickets\/HC-0042"/);
+  assert.ok(!page.html.includes("<script>"), "titles are escaped");
+  assert.match(page.html, /Printer &lt;script&gt;/);
+  assert.match(page.html, /You do not have access to meetings/);
+  assert.ok(!page.html.includes("Data gaps"));
+  const mon = buildBriefPage({ brief: BRIEF, gaps: GAPS, name: "Lee", date: "2026-11-30", origin: O, settingsUrl: "s" });
   assert.match(mon.html, /Data gaps: tickets/);
   assert.match(mon.html, /Open tickets with no assignee: 4/);
   assert.match(mon.html, /Accounts with no bills-to: 2/);
   assert.ok(!mon.html.includes("system billing"), "a gap area without access is left out");
-  assert.match(buildBriefEmail({ brief: BRIEF, gaps: null, name: "", date: "d", origin: O, settingsUrl: "s", unsubscribeUrl: "", test: true }).subject, /^\[Test\]/);
 });
 
 const OVERDUE = {
@@ -115,26 +110,18 @@ const OVERDUE = {
     ],
   },
 };
-const HEALTH = { down: [{ name: "Houzs ERP", system: "Houzs Century", error: "HTTP 502", downSince: "2026-11-26T01:10:00Z" }], slow: [] };
 
-test("alerts: urgent unassigned over 1 h, newly past SLA only, health only when given", () => {
-  const alerts = computeAlerts({ overdue: OVERDUE, health: HEALTH, origin: O });
-  assert.deepEqual(alerts.map((x) => x.key), ["urgent:HC-0100", "sla:HK-0002", "health:Houzs ERP"]);
+test("alerts: urgent unassigned over 1 h, newly past SLA only", () => {
+  const alerts = computeAlerts({ overdue: OVERDUE, origin: O });
+  assert.deepEqual(alerts.map((x) => x.key), ["urgent:HC-0100", "sla:HK-0002"]);
   assert.equal(alerts[1].link, `${O}/tickets/HK-0002`);
-  const noHealth = computeAlerts({ overdue: OVERDUE, health: null, origin: O });
-  assert.ok(!noHealth.some((x) => x.kind === "health"), "no health_view: no health alerts");
-  assert.deepEqual(computeAlerts({ overdue: null, health: null, origin: O }), [], "no access: nothing");
+  assert.deepEqual(computeAlerts({ overdue: null, origin: O }), [], "no access: nothing");
 });
 
-test("alerts: at most one email per alert per day (debounce), duplicates dropped", () => {
-  const alerts = computeAlerts({ overdue: OVERDUE, health: HEALTH, origin: O });
+test("alerts: at most one notice per alert per day, duplicates dropped", () => {
+  const alerts = computeAlerts({ overdue: OVERDUE, origin: O });
   const fresh = alertsToSend([...alerts, alerts[0]], new Set(["sla:HK-0002"]));
-  assert.deepEqual(fresh.map((x) => x.key), ["urgent:HC-0100", "health:Houzs ERP"]);
-  const mail = buildAlertEmail({ alerts: fresh, name: "Lee", date: "2026-11-26", settingsUrl: "s", unsubscribeUrl: "u" });
-  assert.match(mail.subject, /and 1 more/);
-  assert.match(mail.html, /Systems failing their health check/);
-  const capped = buildAlertEmail({ alerts: alerts, name: "", date: "d", settingsUrl: "s", unsubscribeUrl: "", maxLines: 1 });
-  assert.match(capped.html, /And 2 more/);
+  assert.deepEqual(fresh.map((x) => x.key), ["urgent:HC-0100"]);
 });
 
 test("seal / unseal: round trip, bound to its place, key and content", async () => {
@@ -247,8 +234,7 @@ test("group report: revenue that is not from the books is shown with its basis a
   assert.match(html, /2 companies, from the books only, without The Conts and Dream Crafter/);
   assert.match(html, /RM 180,000<br>.*?<br><span[^>]*>reservation income, before owners are paid</);
   assert.doesNotMatch(html, /the same for every company/);
-  assert.match(renderReportText(report, { hubUrl: O }), /Revenue \(reservation income, before owners are paid\): RM 180,000/);
-  assert.match(renderReportText(report, { hubUrl: O }), /Revenue \(sales invoices\): RM 90,000/);
+  assert.match(html, /sales invoices/);
   const booksOnly = buildGroupReport("2026-10", { hookka: outcomes.hookka }, "2026-11-01T01:00:00.000Z");
   assert.match(renderReportHtml(booksOnly, { hubUrl: O }), /1 company, from the books only</);
   const nothing = buildGroupReport("2026-10", { conts: outcomes.conts }, "2026-11-01T01:00:00.000Z");
@@ -267,7 +253,6 @@ test("group report HTML: summary first, a section per company, vs previous month
   assert.match(html, /The Conts ERP is not connected to the group report/);
   assert.ok(!html.includes("<img src=x"), "answers from systems are escaped");
   assert.ok(!/<script/i.test(html));
-  assert.match(renderReportText(report, { hubUrl: O }), /Revenue: RM 1,200,000 vs RM 1,000,000/);
   assert.equal(vsPrevious("receivables", { value: 1, previous: null }), "today");
   assert.equal(vsPrevious("revenue", { value: 5, previous: null }), "no month-before figure");
   assert.equal(vsPrevious("netProfit", { value: 80, previous: 100 }), "vs RM 100 (-20.0%)");

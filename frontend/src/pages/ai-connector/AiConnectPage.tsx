@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, Info, ShieldCheck } from "lucide-react";
+import { goToSignIn } from "../../api/client";
 
 // Lives beside /api/v1/dev, so it has its own fetch; an expired session goes back to login.
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -8,12 +9,9 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
-  const payload = (await response.json().catch(() => ({}))) as { error?: string };
-  if (response.status === 401) {
-    location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
-    return new Promise<T>(() => {});
-  }
-  if (!response.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
+  const payload = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
+  if (response.status === 401) return goToSignIn<T>(payload.code);
+  if (!response.ok) throw Object.assign(new Error(payload.error ?? `Request failed (${response.status})`), { code: payload.code });
   return payload as T;
 }
 const hub = {
@@ -50,6 +48,7 @@ export default function AiConnectPage() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [requested, setRequested] = useState(false);
+  const [mustChoosePassword, setMustChoosePassword] = useState(false);
 
   useEffect(() => {
     if (!id) {
@@ -61,7 +60,9 @@ export default function AiConnectPage() {
       .get<Consent>(`/consent/${encodeURIComponent(id)}`, { signal: abortController.signal })
       .then(setConsent)
       .catch((error: unknown) => {
-        if (!abortController.signal.aborted) setErr(errText(error));
+        if (abortController.signal.aborted) return;
+        if ((error as { code?: string }).code !== "must_change_password") return setErr(errText(error));
+        setMustChoosePassword(true);
       });
     return () => abortController.abort();
   }, [id]);
@@ -105,7 +106,16 @@ export default function AiConnectPage() {
           </div>
         )}
 
-        {!err && !consent && <p className="text-sm text-ink-subtle">Loading…</p>}
+        {mustChoosePassword && (
+          <>
+            <p role="alert" className="mb-4 text-sm text-ink">Choose your own password first. Then start the connection again from your AI app.</p>
+            <Button onClick={() => window.location.assign("/")} className="h-11 w-full justify-center">
+              Choose my password
+            </Button>
+          </>
+        )}
+
+        {!err && !consent && !mustChoosePassword && <p className="text-sm text-ink-subtle">Loading…</p>}
 
         {consent && !consent.allowed && (
           <>
@@ -159,7 +169,7 @@ export default function AiConnectPage() {
               </li>
               <li className="flex gap-2.5">
                 <Info size={18} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
-                <span>What it reads is sent to {consent.app} to answer you. Stop any time in Admin &gt; AI Connector.</span>
+                <span>What it reads is sent to {consent.app} to answer you. Stop any time in AI Connector &gt; My connected apps.</span>
               </li>
             </ul>
             <div className="flex flex-wrap gap-3">

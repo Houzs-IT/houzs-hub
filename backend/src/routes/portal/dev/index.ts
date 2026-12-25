@@ -13,6 +13,7 @@ import admin, { isUniqueViolation } from "../admin";
 import billing from "../../billing";
 import health from "../health";
 import notifications from "../notifications";
+import notices from "../notices";
 import ticketsRouter from "./tickets";
 import auditRoute from "./audit";
 import { audit, clientIp } from "../../../services/audit";
@@ -35,6 +36,7 @@ dev.route("/health", health);
 dev.route("/accounts", accounts);
 dev.route("/billing", billing);
 dev.route("/notifications", notifications);
+dev.route("/notices", notices);
 
 dev.get("/live", need("it"), (c) => {
   if (c.req.header("Upgrade") !== "websocket") return c.json({ error: "Expected a WebSocket" }, 426);

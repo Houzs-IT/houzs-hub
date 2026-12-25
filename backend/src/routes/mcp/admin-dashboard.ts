@@ -19,6 +19,7 @@ import { ACTION_TTL_MS, mcpActionStore, setActionSwitches, SWITCH_KEYS } from ".
 import { actorOf, audit, clientIp, markAudited } from "../../services/audit";
 import { HIGH_SWITCH, MODULE_CHANGES, MODULE_LABELS, moduleSwitchKey, WRITE_CATALOG, WRITE_MODULES } from "../../services/mcp/write-catalog";
 import { connectorUrl, denyUnlessAdmin, denyUnlessSwitchAdmin, HIGH_SWITCH_NAME, iso, moduleName, moduleNeedsText, num, readText, sameOriginWrites, type HonoEnv } from "./admin-shared";
+import { addHubNotice } from "../../services/hub-notices";
 
 const dashboard = new Hono<HonoEnv>();
 dashboard.use("/admin/*", sameOriginWrites);
@@ -173,6 +174,9 @@ async function grant(c: Context<HonoEnv>, userId: number): Promise<void> {
   await audit(c, { entity: "user", entityId: userId, action: "ai_access_on", after: { aiAccess: true } });
 }
 
+const APPROVED_NOTICE = "Your AI Connector access was approved. You can connect your AI app now.";
+const REFUSED_NOTICE = "Your AI Connector access was not approved. Ask IT if you still need it.";
+
 dashboard.post("/admin/requests/:id/:decision", async (c) => {
   const denied = denyUnlessAdmin(c);
   if (denied) return denied;
@@ -186,6 +190,7 @@ dashboard.post("/admin/requests/:id/:decision", async (c) => {
   if (!decidedRequest) return c.json({ error: "Request not found or already decided." }, 404);
   const userId = num(decidedRequest, "user_id");
   if (decision === "approve") await grant(c, userId);
+  await addHubNotice(db, [userId], decision === "approve" ? APPROVED_NOTICE : REFUSED_NOTICE, "/ai-connector");
   return c.json({ ok: true });
 });
 
@@ -198,7 +203,9 @@ dashboard.post("/admin/access", async (c) => {
   const user = await loadUser(c.get("db"), userId);
   if (!user || !user.active) return c.json({ error: "User not found or inactive." }, 404);
   await grant(c, userId);
-  await mcpDbOf(c.get("db")).prepare("UPDATE mcp_access_requests SET status = 'approved', decided_by = ?, decided_at = ? WHERE user_id = ? AND status = 'pending'").bind(c.get("user").id, new Date().toISOString(), userId).run();
+  const db = mcpDbOf(c.get("db"));
+  const answered = await db.prepare("UPDATE mcp_access_requests SET status = 'approved', decided_by = ?, decided_at = ? WHERE user_id = ? AND status = 'pending'").bind(c.get("user").id, new Date().toISOString(), userId).run();
+  if (answered.count > 0) await addHubNotice(db, [userId], APPROVED_NOTICE, "/ai-connector");
   return c.json({ ok: true });
 });
 

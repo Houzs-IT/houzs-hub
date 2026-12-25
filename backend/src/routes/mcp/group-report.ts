@@ -7,9 +7,10 @@ import { sameOriginWrites } from "../../middleware/same-origin";
 import type { DevApp, Env } from "../../types";
 import { mcpDbOf, type McpDb } from "../../services/mcp/db";
 import { isMcpInner, MCP_INNER_HEADER } from "../../services/mcp/inner";
+import { hubOrigin } from "../../services/hub-origin";
 import { sha256Hex } from "../../services/mcp/store";
 import { audit } from "../../services/audit";
-import { mailConfigured, sendMail } from "../../services/mailer";
+import { addHubNotice } from "../../services/hub-notices";
 import { keyConfigured, seal, unseal } from "../../services/mcp/group-crypto";
 import { authorizeUrl, callTool, discover, exchangeCode, McpClientError, pkcePair, randomString, refreshAccess, registerClient } from "../../services/mcp/client";
 import {
@@ -20,7 +21,6 @@ import {
   monthlyDue,
   movedRefusal,
   renderReportHtml,
-  renderReportText,
   OFF_NOTE,
   systemByKey,
   systemsInReport,
@@ -29,7 +29,6 @@ import {
   type GroupSystem,
   type Outcome,
 } from "../../services/mcp/group-report";
-import { hubOrigin } from "./brief";
 
 export const GROUP_REPORT_PERMISSION = "roles";
 const PENDING_TTL_MS = 10 * 60_000;
@@ -116,11 +115,10 @@ async function buildReport(env: Env, db: McpDb, month: string): Promise<GroupRep
   return buildGroupReport(month, outcomes, new Date().toISOString());
 }
 
-async function storeReport(env: Env, db: McpDb, id: number, report: GroupReport, origin: string): Promise<string> {
+async function storeReport(env: Env, db: McpDb, id: number, report: GroupReport, origin: string): Promise<void> {
   const html = renderReportHtml(report, { hubUrl: origin });
   await env.FILES.put(`${R2_PREFIX}${id}.html`, html, { httpMetadata: { contentType: "text/html; charset=utf-8" } });
   await db.prepare("UPDATE group_reports SET status_json = ?, note = NULL WHERE id = ?").bind(JSON.stringify(report.systems), id).run();
-  return html;
 }
 
 app.post("/tick", async (c) => {
@@ -137,24 +135,11 @@ app.post("/tick", async (c) => {
   const id = Number(claim.id);
   try {
     const report = await buildReport(c.env, db, month);
-    const origin = hubOrigin(c);
-    const html = await storeReport(c.env, db, id, report, origin);
-    if (!mailConfigured(c.env)) {
-      await db.prepare("UPDATE group_reports SET note = ? WHERE id = ?").bind("Not emailed: email is not set up (no RESEND_API_KEY).", id).run();
-      return c.json({ ok: true, id, emailed: 0 });
-    }
-    const owners = await db
-      .prepare("SELECT DISTINCT u.email FROM group_report_connections g JOIN users u ON u.id = g.user_id WHERE u.active = 1 AND u.email IS NOT NULL AND u.email <> ''")
-      .all<Row>();
-    const sent: string[] = [];
-    for (const owner of owners.results) {
-      const to = readText(owner, "email").trim();
-      const mailResult = await sendMail(c.env, { to, subject: `Group report: ${monthLabel(month)}`, html, text: renderReportText(report, { hubUrl: origin }) });
-      if (mailResult.sent) sent.push(to);
-      else console.warn("[group-report] email not sent:", mailResult.reason);
-    }
-    await db.prepare("UPDATE group_reports SET emailed_to = ?, emailed_at = ? WHERE id = ?").bind(sent.join(", ") || null, sent.length ? new Date().toISOString() : null, id).run();
-    return c.json({ ok: true, id, emailed: sent.length });
+    await storeReport(c.env, db, id, report, hubOrigin(c));
+    const owners = await db.prepare("SELECT DISTINCT u.id FROM group_report_connections g JOIN users u ON u.id = g.user_id WHERE u.active = 1").all<Row>();
+    const ownerIds = owners.results.map((owner) => Number(owner.id));
+    await addHubNotice(db, ownerIds, `The group report for ${monthLabel(month)} is ready.`, "/group-report");
+    return c.json({ ok: true, id, told: ownerIds.length });
   } catch (error) {
     // Release the month so a later tick today retries.
     await db.prepare("DELETE FROM group_reports WHERE id = ?").bind(id).run().catch(() => {});
@@ -184,8 +169,7 @@ admin.get("/", async (c) => {
   ]);
   return c.json({
     configured: keyConfigured(c.env.GROUP_REPORT_KEY),
-    mailReady: mailConfigured(c.env),
-    schedule: "On the 1st of each month at 09:00 Malaysia time: last month's report, emailed to the admin who connected the systems.",
+    schedule: "On the 1st of each month at 09:00 Malaysia time: last month's report is built, and the admin who connected the systems is told in their hub notifications.",
     systems: GROUP_SYSTEMS.map((sys) => {
       const connectionRow = sys.isOff ? undefined : conns.results.find((x) => readText(x, "system") === sys.key);
       return { offNote: sys.isOff ? OFF_NOTE : null, key: sys.key, name: sys.name, mcpUrl: sys.mcpUrl, companies: sys.calls.map((x) => x.company), connected: !!connectionRow, connectedBy: readText(connectionRow, "name") || null, connectedAt: readText(connectionRow, "connected_at") || null, lastUsedAt: readText(connectionRow, "last_used_at") || null, lastError: (connectionRow && movedRefusal(sys, readText(connectionRow, "mcp_url"))) || readText(connectionRow, "last_error") || null };

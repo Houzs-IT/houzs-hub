@@ -6,7 +6,7 @@ In one sentence: **staff report IT problems from inside the system they already 
 
 The hub also does a few other jobs for IT:
 
-- Checks every 5 minutes that each system is up, and emails IT when one goes down.
+- Checks every 5 minutes that each system is up. Each problem and fix shows in the hub notifications; IT gets at most one email per system per day.
 - Keeps the Finance records: which outside accounts we own, what each service costs, and which card pays.
 - Runs the meeting rooms and guest booking links that every ERP shares.
 - Lets IT staff ask Claude or ChatGPT questions about the hub (the "AI Connector").
@@ -59,7 +59,7 @@ Everything runs as **one Cloudflare Worker**.
 What the 5-minute cron does:
 
 - **Every run:** health checks on every system.
-- **At :00 and :30:** sends AI Connector morning briefs and urgent alerts. On the 1st of the month, from 09:00 Malaysia time, it also builds and emails the group monthly report.
+- **At :00 and :30:** puts AI Connector morning brief and urgent alert notices in the hub. On the 1st of the month, from 09:00 Malaysia time, it also builds the group monthly report and notifies the admins who connected its systems.
 - **At 10:00 Malaysia time:** closes Done tickets older than 7 days and reads Anthropic costs.
 
 ### Folder map
@@ -218,6 +218,8 @@ Rules:
 - **Every pull request:** type-check, unit tests, build.
 - **Every merge to `main`:** the same checks, then new migrations are applied, then the Worker is deployed.
 
+If a release breaks something, see [docs/going-back.md](docs/going-back.md).
+
 The workflow needs two GitHub repository secrets:
 
 - `CLOUDFLARE_API_TOKEN`: made from the "Edit Cloudflare Workers" template, on the Cloudflare account in `backend/wrangler.toml`.
@@ -234,7 +236,7 @@ cd backend && npx wrangler secret put <NAME>
 | Secret | Required? | What it is for |
 |---|---|---|
 | `SESSION_SECRET` | **Yes** | Signs sign-in cookies. Any long random string. |
-| `RESEND_API_KEY` | Optional | Sends all email: health alerts (to `HEALTH_ALERT_TO` in `wrangler.toml`), AI Connector morning briefs and urgent alerts, and the group monthly report. Without it, no email is sent. |
+| `RESEND_API_KEY` | Optional | Sends all email: health alerts (to `HEALTH_ALERT_TO` in `wrangler.toml`, at most one per system per day), temporary passwords, changed-email notices and meeting mails. Without it, no email is sent. |
 | `ANTHROPIC_ADMIN_KEY` | Optional | An Anthropic Admin API key (`sk-ant-admin...`) for the company organisation. Lets System billing read Anthropic costs per workspace. |
 | `GROUP_REPORT_KEY` | Optional | Encrypts the sign-in tokens the hub holds for other systems (group monthly report). Any random string of 16+ characters, e.g. `openssl rand -base64 32`. **Changing it later means connecting every system again.** Without it, the Group report page says "not configured". |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Optional | A Google service account JSON key with domain-wide delegation, used to create Google Meet links for meetings. Meetings are created as `GOOGLE_MEET_OWNER` (set in `wrangler.toml`). Without it, people paste Meet links by hand. |
@@ -283,5 +285,6 @@ To make the `.tsv` files, copy each spreadsheet tab (with its header row) into a
 | [docs/system-api.md](docs/system-api.md) | Connect a system to the hub: tickets, health reports, AI usage and cost uploads |
 | [docs/meeting-rooms.md](docs/meeting-rooms.md) | Work on meeting rooms, bookings, guest links or the staff directory |
 | [docs/ai-connector.md](docs/ai-connector.md) | Work on the AI Connector (Claude / ChatGPT access, briefs, alerts, group report, help guides) |
+| [docs/going-back.md](docs/going-back.md) | Undo a release that broke something |
 | [docs/UNIFY.md](docs/UNIFY.md) | Understand the plan to merge what the group's systems each built separately |
 | [docs/code-rules.md](docs/code-rules.md) | Write or review any code: naming, comments, where files go, what CI checks |

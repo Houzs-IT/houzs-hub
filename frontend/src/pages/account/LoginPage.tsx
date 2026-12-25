@@ -88,6 +88,7 @@ export default function LoginPage() {
           <button type="submit" className="btn-primary mt-5 w-full" disabled={busy}>
             {busy ? "Signing in..." : "Sign in"}
           </button>
+          <p className="mt-3 text-center text-meta text-ink-subtle">Forgot your password? Ask IT to reset it.</p>
         </form>
 
       </div>

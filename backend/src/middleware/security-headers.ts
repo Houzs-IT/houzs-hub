@@ -2,7 +2,7 @@ import { createMiddleware } from "hono/factory";
 
 export const HSTS = "max-age=31536000; includeSubDomains";
 export const API_CSP = "default-src 'none'; frame-ancestors 'self'";
-// The Worker's own small HTML pages (unsubscribe, sign-in messages): inline styles and a same-origin form, nothing else.
+// The Worker's own small HTML pages (sign-in messages): inline styles and a same-origin form, nothing else.
 export const HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 
 // frame-ancestors 'self', not 'none': the AI Connector page shows a group report from /api in an iframe.

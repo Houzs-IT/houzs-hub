@@ -11,4 +11,5 @@ export type UserRow = {
   active: number;
   lockedUntil: string | null;
   lastSeenAt: string | null;
+  groupReportSystems: string[];
 };

@@ -231,7 +231,7 @@ export const SCREENS: Screen[] = [
     purpose: "Connect each group system through its own AI Connector and build the monthly group report.",
     parts: [
       { name: "Systems", what: "Each system with Connect / Reconnect / Disconnect and who connected it." },
-      { name: "Build a report", what: "Pick a month and build now (kept, not emailed)." },
+      { name: "Build a report", what: "Pick a month and build now (kept here)." },
       { name: "Past reports", what: "View or open each report." },
     ],
     actions: [
@@ -245,18 +245,17 @@ export const SCREENS: Screen[] = [
     title: "AI Connector",
     sidebar: "AI Connector",
     keywords: ["ai connector", "claude", "chatgpt", "brief"],
-    purpose: "Connect Claude / ChatGPT with your own permissions, morning brief and alert emails, your connected apps; admins (Manage users) also approve access, switch AI actions, run a leak check, see recent lookups and questions with no guide yet.",
+    purpose: "Connect Claude / ChatGPT with your own permissions, morning brief and urgent alerts, your connected apps; admins (Manage users) also approve access, switch AI actions, run a leak check, see recent lookups and questions with no guide yet.",
     parts: [
       { name: "Your connector address", what: "The address to paste into your AI app, or Request access." },
       { name: "AI actions waiting for your approval", what: "High-risk changes an AI app proposed for you (system billing, cancelling a meeting, changing a user's display name): before and after in full, which app, when, when it lapses; Approve or Reject." },
-      { name: "Emails from the AI Connector", what: "Morning brief and Urgent alerts switches, Save, Preview my brief, Send me a test brief." },
+      { name: "Brief and alerts from the AI Connector", what: "Morning brief and Urgent alerts switches, Save, Show my brief." },
       { name: "Admin sections", what: "Waiting for your approval, Connected people, Allowed to connect, AI actions, Leak check, Questions with no guide yet, Recent lookups." },
     ],
     actions: [
       { label: "Request access", what: "Ask the admin to turn the connector on for you.", guide: "connect-ai-connector" },
       { label: "Copy", what: "Copy your connector address.", guide: "connect-ai-connector" },
-      { label: "Preview my brief", what: "See your morning brief now.", guide: "morning-brief-settings" },
-      { label: "Send me a test brief", what: "Email yourself the brief.", guide: "morning-brief-settings" },
+      { label: "Show my brief", what: "See your morning brief now.", guide: "morning-brief-settings" },
       { label: "Approve", what: "Approve an access request (admins), or carry out a high-risk AI action you proposed (in AI actions waiting for your approval)." },
       { label: "Allow AI actions", what: "Main switch for AI changes; then one switch per module and one for high-risk actions.", need: perm("users"), guide: "approve-ai-access" },
       { label: "Turn all on", what: "Turns on the main switch, every module and high-risk actions in one go, after a confirm listing them. Each action still needs the person's yes and their own permission; high-risk ones still need Approve.", need: perm("users"), guide: "approve-ai-access" },

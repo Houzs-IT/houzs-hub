@@ -5,15 +5,17 @@ import { api, json, type PermDef, type RoleRow } from "../../api/client";
 import { Avatar } from "../../components/Bits";
 import { useHub } from "../../components/hub-context";
 import { fmtAgo } from "../../lib/format";
+import ConfirmNotes from "./users/ConfirmNotes";
 import Overrides from "./users/Overrides";
 import RolePicker from "./users/RolePicker";
 import RowMenu from "./users/RowMenu";
+import { useBroughtIntoView } from "./users/use-brought-into-view";
 import type { UserRow } from "./users/user-types";
 
 const CONFIRM = {
   reset: {
     title: "Reset password",
-    message: "gets a new password. Their old one stops working, they are signed out everywhere and their AI apps are disconnected. The new one is emailed to them; if that is not possible, you see it once to send them.",
+    message: "gets a new password. Their old one stops working, they are signed out everywhere and their AI apps are disconnected.",
     action: "Reset password",
     isDanger: false,
   },
@@ -44,8 +46,9 @@ function Status({ u }: { u: UserRow }) {
 }
 
 export default function UsersPage() {
-  const { me } = useHub();
+  const { me, setMe } = useHub();
   const [users, setUsers] = useState<UserRow[] | null>(null);
+  const [isOnlyResetter, setIsOnlyResetter] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ email: "", username: "", name: "", roles: ["developer"] });
@@ -58,9 +61,17 @@ export default function UsersPage() {
   const [issued, setIssued] = useState<{ who: string; password?: string; emailedTo?: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const errorBox = useBroughtIntoView<HTMLDivElement>(error);
+  const issuedBox = useBroughtIntoView<HTMLDivElement>(issued);
+  const signInUrl = `${location.origin}/login`;
+  const signInDetails = issued?.password ? `Sign in at: ${signInUrl}\nSign in as: ${issued.who}\nTemporary password: ${issued.password}` : "";
+
   const load = useCallback(() => {
-    api<{ users: UserRow[] }>("/admin/users")
-      .then((usersResponse) => setUsers(usersResponse.users))
+    api<{ users: UserRow[]; isOnlyPasswordResetter: boolean }>("/admin/users")
+      .then((usersResponse) => {
+        setUsers(usersResponse.users);
+        setIsOnlyResetter(usersResponse.isOnlyPasswordResetter);
+      })
       .catch((error: Error) => setError(error.message));
     api<{ roles: RoleRow[]; permissions: PermDef[] }>("/admin/roles")
       .then((rolesResponse) => {
@@ -98,8 +109,10 @@ export default function UsersPage() {
     load();
   }
 
-  async function patch(user: UserRow, body: Partial<Pick<UserRow, "roles" | "active" | "permAllow" | "permDeny" | "email">>) {
-    if (await run(() => api(`/admin/users/${user.id}`, json("PATCH", body)))) load();
+  async function patch(user: UserRow, body: Partial<Pick<UserRow, "roles" | "active" | "permAllow" | "permDeny" | "email" | "name">>) {
+    if (!(await run(() => api(`/admin/users/${user.id}`, json("PATCH", body))))) return;
+    if (user.id === me.id && body.email !== undefined) setMe({ ...me, email: body.email });
+    load();
   }
 
   const confirmDialog = useRef<HTMLDialogElement>(null);
@@ -117,6 +130,11 @@ export default function UsersPage() {
     if (kind === "reset") reset(user);
     else if (kind === "deactivate") patch(user, { active: 0 });
     else remove(user);
+  }
+
+  function changeName(user: UserRow) {
+    const typed = window.prompt(`Name for ${user.name}`, user.name)?.trim();
+    if (typed && typed !== user.name) patch(user, { name: typed });
   }
 
   // Staff cannot change their own email: it names them in Meetings across every company.
@@ -181,9 +199,10 @@ export default function UsersPage() {
       canUsers && (
         <RowMenu
           disabled={busy}
-          items={[
+          items={user.id === me.id ? [{ label: "Change email", onClick: () => changeEmail(user) }] : [
             { label: "Reset password", onClick: () => ask("reset", user) },
             { label: "Change email", onClick: () => changeEmail(user) },
+            { label: "Change name", onClick: () => changeName(user) },
             ...(user.active
               ? [{ label: "Deactivate user", danger: true, onClick: () => ask("deactivate", user) }]
               : [
@@ -222,7 +241,13 @@ export default function UsersPage() {
         )}
       </div>
 
-      {error && <div className="mt-4 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">{error}</div>}
+      {error && <div ref={errorBox} tabIndex={-1} role="alert" className="mt-4 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">{error}</div>}
+
+      {isOnlyResetter && (
+        <p className="mt-4 rounded bg-loz-orange px-3 py-2 text-sm text-loz-orange-ink">
+          You are the only one who can reset passwords. Give one more person Manage users, so you are not locked out if you forget yours.
+        </p>
+      )}
 
       <dialog
         ref={confirmDialog}
@@ -232,9 +257,12 @@ export default function UsersPage() {
         {confirming && (
           <>
             <div className="border-b border-line px-5 py-3 text-title font-bold">{CONFIRM[confirming.kind].title}</div>
-            <p className="px-5 py-4 text-sm leading-6 text-ink-subtle">
-              <span className="font-semibold text-ink">{confirming.user.name}</span> {CONFIRM[confirming.kind].message}
-            </p>
+            <div className="space-y-2 px-5 py-4 text-sm leading-6 text-ink-subtle">
+              <p>
+                <span className="font-semibold text-ink">{confirming.user.name}</span> {CONFIRM[confirming.kind].message}
+              </p>
+              <ConfirmNotes kind={confirming.kind} user={confirming.user} />
+            </div>
             <div className="flex justify-end gap-2 px-5 pb-4">
               <button className="btn-default" autoFocus onClick={() => confirmDialog.current?.close()}>
                 Cancel
@@ -251,13 +279,14 @@ export default function UsersPage() {
       </dialog>
 
       {issued && (
-        <div className="card mt-4 flex flex-wrap items-center gap-3 border-primary/40 bg-primary-soft p-4">
+        <div ref={issuedBox} tabIndex={-1} className="card mt-4 flex flex-wrap items-center gap-3 border-primary/40 bg-primary-soft p-4">
           <KeyRound className="h-5 w-5 text-primary" />
           <div className="min-w-[14rem] flex-1">
             <div className="text-body font-semibold text-primary-ink">{issued.password ? `Password for ${issued.who}` : `New password sent to ${issued.who}`}</div>
             <div className="text-meta text-ink-subtle">
               {issued.password ? "Shown only once, and works for 7 days. Send it to them privately; they choose their own at the first sign-in." : `Emailed to ${issued.emailedTo}. It works for 7 days, and they choose their own at the next sign-in.`}
             </div>
+            {issued.password && <div className="mt-1 break-all text-meta text-ink-subtle">Copy takes the address ({signInUrl}), the sign-in name and the password together.</div>}
           </div>
           {issued.password && (
             <>
@@ -266,7 +295,7 @@ export default function UsersPage() {
               </code>
               <button
                 className="btn-default"
-                onClick={() => navigator.clipboard.writeText(issued.password ?? "").then(() => setCopied(true))}
+                onClick={() => navigator.clipboard.writeText(signInDetails).then(() => setCopied(true))}
               >
                 <Copy className="h-4 w-4" /> {copied ? "Copied" : "Copy"}
               </button>
@@ -354,7 +383,7 @@ export default function UsersPage() {
                   {user.email && <div className="break-all text-xs text-ink-subtle">{user.email}</div>}
                   <div className="text-xs text-ink-subtlest">Last seen {user.lastSeenAt ? fmtAgo(user.lastSeenAt) : "never"}</div>
                 </div>
-                {!self && rowMenu(user)}
+                {rowMenu(user)}
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <div className="min-w-0 flex-1">
@@ -424,11 +453,9 @@ export default function UsersPage() {
                             Change my password
                           </Link>
                         ) : (
-                          <>
-                            {permissionsButton(user)}
-                            {rowMenu(user)}
-                          </>
+                          permissionsButton(user)
                         )}
+                        {rowMenu(user)}
                       </div>
                     </td>
                   </tr>

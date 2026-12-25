@@ -33,27 +33,13 @@ export async function saveSubscription(db: Db, subscription: Subscription): Prom
     .run();
 }
 
-export async function unsubscribeToken(db: Db, userId: number): Promise<string> {
-  const row = await db.prepare("SELECT unsub_token FROM mcp_brief_subscriptions WHERE user_id = ?").bind(userId).first<Row>();
-  return row ? String(row.unsub_token ?? "") : "";
-}
-
-export async function unsubscribeWithToken(db: Db, token: string): Promise<number | null> {
-  if (!/^[A-Za-z0-9_-]{32}$/.test(token)) return null;
-  const row = await db
-    .prepare("UPDATE mcp_brief_subscriptions SET brief_enabled = 0, alerts_enabled = 0, updated_at = ? WHERE unsub_token = ? RETURNING user_id")
-    .bind(new Date().toISOString(), token)
-    .first<Row>();
-  return row ? Number(row.user_id) : null;
-}
-
-export type Subscriber = Subscription & { lastAlertCheckAt: string; name: string; email: string };
+export type Subscriber = Subscription & { lastAlertCheckAt: string; name: string };
 
 export async function activeSubscribers(db: Db): Promise<Subscriber[]> {
   const rows = await db
     .prepare(
-      `SELECT s.*, u.name, u.email FROM mcp_brief_subscriptions s JOIN users u ON u.id = s.user_id
-        WHERE (s.brief_enabled = 1 OR s.alerts_enabled = 1) AND u.active = 1 AND u.email IS NOT NULL AND u.email <> ''
+      `SELECT s.*, u.name FROM mcp_brief_subscriptions s JOIN users u ON u.id = s.user_id
+        WHERE (s.brief_enabled = 1 OR s.alerts_enabled = 1) AND u.active = 1
         ORDER BY s.user_id`,
     )
     .all<Row>();
@@ -61,7 +47,6 @@ export async function activeSubscribers(db: Db): Promise<Subscriber[]> {
     ...subscriptionFromRow(row),
     lastAlertCheckAt: row.last_alert_check_at instanceof Date ? row.last_alert_check_at.toISOString() : String(row.last_alert_check_at ?? ""),
     name: String(row.name ?? ""),
-    email: String(row.email ?? "").trim(),
   }));
 }
 

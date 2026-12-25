@@ -6,7 +6,7 @@ The AI Connector lets IT staff ask **Claude or ChatGPT** questions about the hub
 - **Admin page:** Admin > **AI Connector** in the portal. Holders of **Manage users** approve people, see every lookup and disconnect anyone.
 - **What it can do:** read almost anything the person can already see in the portal, plus the changes an admin has switched on, each confirmed by the person. Ask `list_write_actions` for the list as it is now.
 
-It also sends **morning brief emails** and **urgent alerts**, builds a **group monthly report** from the other systems, and answers **"how do I...?"** questions about the hub.
+It also prepares a **morning brief** and **urgent alerts** in the hub, builds a **group monthly report** from the other systems, and answers **"how do I...?"** questions about the hub.
 
 ## Contents
 
@@ -231,23 +231,24 @@ The tests fail when a boxed label no longer exists in `frontend/src`, a box goes
 
 ## Morning briefs and urgent alerts
 
-Set up on the AI Connector page, under "Emails from the AI Connector". Needs `RESEND_API_KEY`; emails are sent from `BRIEF_MAIL_FROM` through `services/mailer.ts`.
+Set up on the AI Connector page, under "Brief and alerts from the AI Connector". **Nothing is emailed**: both arrive as hub notices (the bell and the Notifications page, `services/hub-notices.ts`).
 
-**Morning brief** (opt-in, off by default). Pick a time on the half hour (default 08:00 Malaysia time), and weekdays or every day. The brief is the person's own `daily_brief`. On Mondays it also includes their `data_gaps` as counts with links (areas they can't read are left out). The page has a Preview and a "Send me a test brief" button (to your own hub email, once per 10 minutes).
+**Morning brief** (opt-in, off by default). Pick a time on the half hour (default 08:00 Malaysia time), and weekdays or every day. At that time a notice says the brief is ready; the brief is built when the person opens it (the notice, or "Show my brief"). It is the person's own `daily_brief`. On Mondays it also includes their `data_gaps` as counts with links (areas they can't read are left out).
 
 **Urgent alerts** (opt-in, 08:00 to 20:00 Malaysia time, about every 30 minutes):
 
 - An urgent ticket unassigned for over 1 hour.
 - A ticket that has just gone past SLA.
-- A system failing its health check (only for people with `health_view`).
+
+A system failing its health check is not part of these alerts: everyone who may see or edit System health gets a notice for it anyway.
 
 **Built as the person, not a service account.** `routes/mcp/brief.ts` gives the person a short-lived connector token of their own (client `mcpc_morning_brief`, hidden from the connected-apps list) and revokes it afterwards. The tools run through `runToolAs` in `routes/mcp/connector/`, so the same permission checks apply as for a question from Claude. Alert reads are quiet: no `mcp_calls` row and no slot of the per-minute limit, but hidden tools are still refused.
 
-**Each alert is sent at most once a day.** `mcp_proactive_keys` (person + key + Malaysia day) is claimed before sending. The brief uses a key too, so it is never sent twice.
+**Each alert is shown at most once a day.** `mcp_proactive_keys` (person + key + Malaysia day) is claimed first. The brief uses a key too, so it is never announced twice.
 
 **The tick.** The cron calls `POST /api/v1/ai-brief/tick` in-process on the :00 and :30 runs, with the isolate's inner secret (anyone else gets 404). Each tick handles at most 15 briefs and 15 alert checks, within 20 seconds, one person at a time. A failed brief is retried on the next tick, until 4 hours after its time.
 
-**Unsubscribe.** Every email has a link with a random token. Opening it shows one button; only pressing it (POST) unsubscribes, so mail scanners can't unsubscribe anyone. The send log `mcp_proactive_sends` never stores the email body.
+**Turning it off** is the two switches on the same card. `mcp_proactive_sends` lists what was announced; emails sent before this changed stay listed there.
 
 All thresholds are in `PROACTIVE_CONFIG` in `backend/src/services/mcp/proactive.ts`. The page shows them read-only.
 
@@ -283,7 +284,7 @@ Admin > **Group report** (`/group-report`, for holders of **Manage roles**).
 
 The result is one HTML report: a **group summary first** (revenue, gross profit, net profit, net cash flow, AR, AP and headcount, each compared with the previous month), then one section per company. Only revenue from the books is added up (Hookka, Houzs, 2990s); The Conts and Dream Crafter show theirs with its basis. Headcount is not added up across systems. A system that isn't connected, or answers "no access", says so plainly. Definitions are printed at the bottom.
 
-**Schedule.** On the 1st of each month from 09:00 Malaysia time, last month's report is built and emailed to the admin(s) who connected the systems. Each month is claimed once; a failed build is retried on the next tick. "Build report now" (any month up to the current one) saves a copy without emailing. Reports are rows in `group_reports`, with the HTML in R2 at `group-reports/<id>.html`, viewable on the page in a sandbox with no scripts.
+**Schedule.** On the 1st of each month from 09:00 Malaysia time, last month's report is built and the admin(s) who connected the systems get a hub notice. It is not emailed. Each month is claimed once; a failed build is retried on the next tick. "Build report now" (any month up to the current one) saves a copy without a notice. Reports emailed before this changed stay on the page with who got them. Reports are rows in `group_reports`, with the HTML in R2 at `group-reports/<id>.html`, viewable on the page in a sandbox with no scripts.
 
 ## Where the code lives
 
@@ -295,7 +296,7 @@ The result is one HTML report: a **group summary first** (revenue, gross profit,
 | Write actions | `backend/src/services/mcp/write-actions.ts` |
 | Tool visibility per person | `backend/src/services/mcp/visibility.ts` |
 | Help tools | `backend/src/services/mcp/howto/*.ts`, `mcp/show-me.ts`, `mcp/howto/help-shots-data.ts` |
-| Briefs and alerts | `backend/src/routes/mcp/brief.ts`, `backend/src/services/mcp/proactive.ts`, `mailer.ts` |
+| Briefs and alerts | `backend/src/routes/mcp/brief.ts`, `backend/src/services/mcp/proactive.ts`, `services/hub-notices.ts` |
 | Group report | `backend/src/services/mcp/group-report.ts`, `mcp/group-crypto.ts`, `mcp/client.ts` |
 | Excel export | `backend/src/services/xlsx.ts` (no dependency) |
 
@@ -312,7 +313,7 @@ All have row level security on with no policies.
 
 **Drills** (`test/mcp-drill-*.test.mjs`): every action the connector may propose, run through the real app on a throwaway Postgres: said yes twice, cancelled, expired, someone else's yes, switched off, permission taken away, record gone or changed, every field left out or odd, and each ticket, meeting and room state compared with doing the same by hand. A new action needs a drill in `test/support/mcp-drill-specs.mjs`, or the first test fails.
 
-**Tests** (`npm --prefix backend test`, Node 22.18+, also run in CI): `mcp-quick`, `mcp-daily-tools`, `mcp-period-tools`, `mcp-write-actions` (write actions and visibility), `mcp-proactive` (briefs, alerts, debounce, email escaping, encryption, report builder, schedule, MCP client), `mcp-howto` and `mcp-show-me`, all in `backend/test/`. They use an in-memory store and a fake hub that refuses exactly as the real routes do. No real system's MCP is called.
+**Tests** (`npm --prefix backend test`, Node 22.18+, also run in CI): `mcp-quick`, `mcp-daily-tools`, `mcp-period-tools`, `mcp-write-actions` (write actions and visibility), `mcp-proactive` (briefs, alerts, debounce, page escaping, encryption, report builder, schedule, MCP client), `mcp-howto` and `mcp-show-me`, all in `backend/test/`. They use an in-memory store and a fake hub that refuses exactly as the real routes do. No real system's MCP is called.
 
 ## Not yet tested live
 
@@ -321,7 +322,7 @@ These parts are unit-tested but have **not** been seen working end to end on pro
 - Any tool, action or help answer through a real Claude / ChatGPT client on prod.
 - `structuredContent` against the AI clients' validators.
 - The write fence against the real database (it was checked against the real middleware only), and the admin switches card rendering in a browser.
-- The brief and alert tick firing from the real cron, a real email arriving, and how it looks in a mail client.
+- The brief and alert tick firing from the real cron, and its notices showing in the hub.
 - A real OAuth round trip with any other system, and real `company_report` answers (the builder was checked against shapes read from each system's source code).
 - The group report viewer's sandboxed frame rendering (the same HTML renders fine on its own).
 - `show_me`'s screenshot read from the Worker's assets; its pieces are unit-tested and the annotated page was checked in a browser.
