@@ -68,8 +68,10 @@ export const UNKNOWN_ROLE = "Pick at least one role, and only roles that exist";
 
 // A "Manage users" admin must not take over or switch off someone who can do more than they can.
 export const OUTRANKED = "This user has permissions you do not have. Ask someone who has all of them.";
+// "Get notifications" is a choice, not a power. The Admin role does not carry it, so counting it kept every admin
+// from resetting or switching off a Developer.
 export const hasPermsBeyond = (targetPerms: readonly string[], callerPerms: readonly string[]): boolean =>
-  targetPerms.some((permission) => !callerPerms.includes(permission));
+  targetPerms.some((permission) => permission !== "notifications" && !callerPerms.includes(permission));
 export async function outranksCaller(db: DB, targetId: number, callerPerms: readonly string[]): Promise<boolean> {
   const target = await loadUser(db, targetId);
   return target !== null && hasPermsBeyond(target.perms, callerPerms);

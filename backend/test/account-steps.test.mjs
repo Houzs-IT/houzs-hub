@@ -62,6 +62,18 @@ test("someone switched off while signed in is told so; an old session of an acti
   assert.deepEqual([after.status, after.body], [401, { error: "Not signed in" }]);
 });
 
+test("an admin without Get notifications may still reset and switch off a Developer, but not someone with more power", async () => {
+  const adminId = await makePerson("zzadmin", { perms: "users,roles,it" });
+  const developerId = await makePerson("zzdeveloper", { perms: "it,notifications" });
+  const strongerId = await makePerson("zzstronger", { perms: "it,billing_edit" });
+  const session = await sign({ sub: adminId, exp: Math.floor(Date.now() / 1000) + 3600 }, hub.env.SESSION_SECRET, "HS256");
+  const ask = (method, path, body) =>
+    hub.request(path, { method, headers: { cookie: `hub_session=${session}`, "content-type": "application/json", origin: "https://support.example" }, body: JSON.stringify(body ?? {}) });
+  assert.equal((await ask("POST", `/api/v1/dev/admin/users/${developerId}/reset-password`)).status, 200);
+  assert.equal((await ask("PATCH", `/api/v1/dev/admin/users/${developerId}`, { active: false })).status, 200);
+  assert.equal((await ask("POST", `/api/v1/dev/admin/users/${strongerId}/reset-password`)).status, 403);
+});
+
 test("the Users page is told which systems an admin connected to the group report", async () => {
   const id = await makePerson("zzholder", { perms: "roles" });
   const later = new Date(Date.now() + 3_600_000).toISOString();
