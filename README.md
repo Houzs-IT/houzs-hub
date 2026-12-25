@@ -59,7 +59,7 @@ Everything runs as **one Cloudflare Worker**.
 What the 5-minute cron does:
 
 - **Every run:** health checks on every system.
-- **At :00 and :30:** sends AI Connector morning briefs and urgent alerts. On the 1st of the month, from 09:00 Malaysia time, it also builds and emails the group monthly report.
+- **At :00 and :30:** puts AI Connector morning brief and urgent alert notices in the hub. On the 1st of the month, from 09:00 Malaysia time, it also builds the group monthly report and notifies the admins who connected its systems.
 - **At 10:00 Malaysia time:** closes Done tickets older than 7 days and reads Anthropic costs.
 
 ### Folder map
@@ -234,7 +234,7 @@ cd backend && npx wrangler secret put <NAME>
 | Secret | Required? | What it is for |
 |---|---|---|
 | `SESSION_SECRET` | **Yes** | Signs sign-in cookies. Any long random string. |
-| `RESEND_API_KEY` | Optional | Sends all email: health alerts (to `HEALTH_ALERT_TO` in `wrangler.toml`), AI Connector morning briefs and urgent alerts, and the group monthly report. Without it, no email is sent. |
+| `RESEND_API_KEY` | Optional | Sends all email: health alerts (to `HEALTH_ALERT_TO` in `wrangler.toml`, at most one per system per day), temporary passwords, changed-email notices and meeting mails. Without it, no email is sent. |
 | `ANTHROPIC_ADMIN_KEY` | Optional | An Anthropic Admin API key (`sk-ant-admin...`) for the company organisation. Lets System billing read Anthropic costs per workspace. |
 | `GROUP_REPORT_KEY` | Optional | Encrypts the sign-in tokens the hub holds for other systems (group monthly report). Any random string of 16+ characters, e.g. `openssl rand -base64 32`. **Changing it later means connecting every system again.** Without it, the Group report page says "not configured". |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Optional | A Google service account JSON key with domain-wide delegation, used to create Google Meet links for meetings. Meetings are created as `GOOGLE_MEET_OWNER` (set in `wrangler.toml`). Without it, people paste Meet links by hand. |

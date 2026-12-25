@@ -371,16 +371,3 @@ ${report.leftOut.length ? `<p style="margin:8px 0 0">${escapeValue(leftOutLine(r
 <p style="margin:8px 0 0">- means the system does not report that figure, or not to this login. <a href="${escapeValue(options.hubUrl)}/group-report" style="color:#0969DA">Open the group report in IT Hub</a>.</p></div>
 </div></body></html>`;
 }
-
-export function renderReportText(report: GroupReport, options: { hubUrl: string }): string {
-  const lines = [`Group report: ${monthLabel(report.month)} (vs ${monthLabel(report.previousMonth)})`, ""];
-  for (const company of report.companies) {
-    lines.push(`${company.company} (${company.system})`);
-    if (!company.data) lines.push(`  ${company.message}`);
-    else for (const metric of METRICS) if (company.data.metrics[metric.key].value !== null) lines.push(`  ${labelMetric(metric, company.data)}: ${fmt(metric.key, company.data.metrics[metric.key].value)} ${vsPrevious(metric.key, company.data.metrics[metric.key])}`.trimEnd());
-    lines.push("");
-  }
-  if (report.leftOut.length) lines.push(leftOutLine(report), "");
-  lines.push(`Open it in IT Hub: ${options.hubUrl}/group-report`);
-  return lines.join("\n");
-}

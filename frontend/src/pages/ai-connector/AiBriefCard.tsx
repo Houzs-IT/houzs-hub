@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Eye, Mail, Send } from "lucide-react";
+import { Bell, Eye } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { goToSignIn } from "../../api/client";
 
 type Sub = { briefEnabled: boolean; briefTime: string; briefDays: "weekdays" | "daily"; alertsEnabled: boolean };
 type Sent = { kind: string; day: string; items: number; status: string; note: string; at: string };
-type State = { allowed: boolean; email: string; mailReady: boolean; saved: boolean; subscription: Sub; thresholds: string[]; schedule: string; recent: Sent[] };
+type State = { allowed: boolean; saved: boolean; subscription: Sub; thresholds: string[]; schedule: string; recent: Sent[] };
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1/ai-brief/me${path}`, { credentials: "same-origin", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -32,7 +33,7 @@ function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange
 export default function AiBriefCard() {
   const [briefState, setBriefState] = useState<State | null>(null);
   const [form, setForm] = useState<Sub | null>(null);
-  const [busy, setBusy] = useState<"" | "save" | "preview" | "test">("");
+  const [busy, setBusy] = useState<"" | "save" | "preview">("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
 
@@ -49,22 +50,32 @@ export default function AiBriefCard() {
     void load();
   }, [load]);
 
-  const run = async (kind: "save" | "preview" | "test") => {
-    if (!form) return;
-    setBusy(kind);
+  const showBrief = useCallback(async () => {
+    setBusy("preview");
     setMsg(null);
     try {
-      if (kind === "save") {
-        await call("", { method: "PUT", body: JSON.stringify(form) });
-        setMsg({ ok: true, text: form.briefEnabled || form.alertsEnabled ? "Saved. Emails go to your hub address." : "Saved. Both emails are off." });
-        await load();
-      } else if (kind === "preview") {
-        setPreview(await call<{ subject: string; html: string }>("/preview"));
-      } else {
-        const testResult = await call<{ sentTo: string }>("/test", { method: "POST", body: "{}" });
-        setMsg({ ok: true, text: `Test brief sent to ${testResult.sentTo}.` });
-        await load();
-      }
+      setPreview(await call<{ subject: string; html: string }>("/preview"));
+    } catch (error) {
+      setMsg({ ok: false, text: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setBusy("");
+    }
+  }, []);
+  // The "brief is ready" notice links here.
+  const [params] = useSearchParams();
+  const isBriefAsked = params.get("brief") === "1";
+  useEffect(() => {
+    if (isBriefAsked) void showBrief();
+  }, [isBriefAsked, showBrief]);
+
+  const save = async () => {
+    if (!form) return;
+    setBusy("save");
+    setMsg(null);
+    try {
+      await call("", { method: "PUT", body: JSON.stringify(form) });
+      setMsg({ ok: true, text: form.briefEnabled || form.alertsEnabled ? "Saved. You will be told in your hub notifications." : "Saved. Both are off." });
+      await load();
     } catch (error) {
       setMsg({ ok: false, text: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -81,20 +92,13 @@ export default function AiBriefCard() {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
         <div>
           <h2 className="flex items-center gap-2 text-base font-semibold text-ink">
-            <Mail size={16} className="text-ink-subtle" aria-hidden="true" />
-            Emails from the AI Connector
+            <Bell size={16} className="text-ink-subtle" aria-hidden="true" />
+            Brief and alerts from the AI Connector
           </h2>
-          <p className="text-body text-ink-subtle">Built as you, from only what your own login can see. Both are off until you turn them on.</p>
+          <p className="text-body text-ink-subtle">Built as you, from only what your own login can see. Shown in the hub, never emailed. Both are off until you turn them on.</p>
         </div>
       </div>
       <div className="flex flex-col gap-4 px-4 py-4 sm:px-5">
-        {!briefState.mailReady && (
-          <div role="status" className="rounded-md border border-line bg-surface-dim p-3 text-body text-ink-subtle">
-            Email is not set up on the hub yet, so nothing is sent for now. You can still save your choice and preview the brief.
-          </div>
-        )}
-        {!briefState.email && <p className="text-body text-err">Your hub account has no email address. Ask an admin to add one before turning these on.</p>}
-
         <Toggle checked={form.briefEnabled} onChange={(v) => setForm({ ...form, briefEnabled: v })} label="Morning brief" hint="Your open tickets, urgent tickets nobody has, your meetings today and unread notifications. Monday adds the data gaps." />
         {form.briefEnabled && (
           <div className="ml-7 flex flex-wrap items-center gap-2 text-sm">
@@ -115,19 +119,15 @@ export default function AiBriefCard() {
             </select>
           </div>
         )}
-        <Toggle checked={form.alertsEnabled} onChange={(v) => setForm({ ...form, alertsEnabled: v })} label="Urgent alerts" hint="An email when something needs action now (rules below). Each alert at most once a day." />
+        <Toggle checked={form.alertsEnabled} onChange={(v) => setForm({ ...form, alertsEnabled: v })} label="Urgent alerts" hint="A hub notification when a ticket needs action now (rules below). Each alert at most once a day." />
 
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-primary" disabled={!!busy || !dirty} onClick={() => void run("save")}>
+          <button type="button" className="btn-primary" disabled={!!busy || !dirty} onClick={() => void save()}>
             {busy === "save" ? "Saving…" : "Save"}
           </button>
-          <button type="button" className="btn-default" disabled={!!busy} onClick={() => void run("preview")}>
+          <button type="button" className="btn-default" disabled={!!busy} onClick={() => void showBrief()}>
             <Eye size={14} aria-hidden="true" />
-            {busy === "preview" ? "Building…" : "Preview my brief"}
-          </button>
-          <button type="button" className="btn-default" disabled={!!busy || !briefState.mailReady || !briefState.email} onClick={() => void run("test")} title={briefState.mailReady ? `Sends to ${briefState.email} only` : "Email is not set up yet"}>
-            <Send size={14} aria-hidden="true" />
-            {busy === "test" ? "Sending…" : "Send me a test brief"}
+            {busy === "preview" ? "Building…" : "Show my brief"}
           </button>
         </div>
         {msg && (
@@ -144,13 +144,13 @@ export default function AiBriefCard() {
                 Close
               </button>
             </div>
-            {/* The email exactly as built; sandboxed: no scripts, links open in a new tab. */}
+            {/* The brief as built; sandboxed: no scripts, links open in a new tab. */}
             <iframe title="Brief preview" sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={preview.html.replace("<head>", '<head><base target="_blank">')} className="h-[480px] w-full bg-white" />
           </div>
         )}
 
         <details className="text-body text-ink-subtle">
-          <summary className="cursor-pointer text-ink">When alerts fire and when emails go out</summary>
+          <summary className="cursor-pointer text-ink">When alerts and the brief appear</summary>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             {briefState.thresholds.map((t) => (
               <li key={t}>{t}</li>
@@ -161,7 +161,7 @@ export default function AiBriefCard() {
 
         {briefState.recent.length > 0 && (
           <div>
-            <h3 className="section-title mb-1">Last emails</h3>
+            <h3 className="section-title mb-1">Earlier briefs and alerts</h3>
             <ul className="divide-y divide-line text-body">
               {briefState.recent.map((sentEmail, i) => (
                 <li key={i} className="flex flex-wrap justify-between gap-2 py-1.5">

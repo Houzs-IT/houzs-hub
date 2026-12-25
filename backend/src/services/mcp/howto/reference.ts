@@ -53,7 +53,7 @@ export const MODULES: ModuleOverview[] = [
     purpose: "Whether each system answers, how fast and which version it runs, checked every 5 minutes, plus the health report each system sends.",
     keyPages: [{ path: "/health", label: "System health", what: "Cards per system, 24-hour bars, each system's health report tab; Check now and Add system with Edit." }],
     users: "See system health; Edit system health to add, change and run checks.",
-    connects: ["Down alerts by email (when email is set up).", "The AI Connector's health_summary reads it."],
+    connects: ["Problems and fixes show in hub notifications; one email per system per day at most (when email is set up).", "The AI Connector's health_summary reads it."],
   },
   {
     id: "admin",
@@ -75,8 +75,8 @@ export const MODULES: ModuleOverview[] = [
     name: "AI Connector",
     sidebar: "AI Connector",
     keywords: ["ai", "claude", "chatgpt", "mcp", "connector", "morning brief", "AI助手"],
-    purpose: "Connect Claude or ChatGPT to the hub with your own permissions, set up the morning brief and urgent alert emails; admins approve access, switch AI actions and run leak checks.",
-    keyPages: [{ path: "/ai-connector", label: "AI Connector", what: "Your connector address, How to connect, Emails from the AI Connector, My connected apps; admin sections for holders of Manage users." }],
+    purpose: "Connect Claude or ChatGPT to the hub with your own permissions, set up the morning brief and urgent alerts; admins approve access, switch AI actions and run leak checks.",
+    keyPages: [{ path: "/ai-connector", label: "AI Connector", what: "Your connector address, How to connect, Brief and alerts from the AI Connector, My connected apps; admin sections for holders of Manage users." }],
     users: "Every hub user once approved; Manage users for the admin sections.",
     connects: ["Reads tickets, meetings, health and billing exactly as the person could in the portal."],
   },
@@ -88,7 +88,7 @@ export const MODULES: ModuleOverview[] = [
     purpose: "Your display name, email, password and notification sound.",
     keyPages: [{ path: "/account", label: "My account", what: "Profile, Change password, Notification sound." }],
     users: "Everyone.",
-    connects: ["Your email is where the morning brief goes."],
+    connects: ["Your email is where a new password is sent."],
   },
 ];
 
@@ -120,7 +120,7 @@ export const GLOSSARY: GlossaryTerm[] = [
   { term: "Statement line", aliases: ["card line"], keywords: ["bank statement"], definition: "One charge on a card statement, in ringgit, matched to a charge. It is what was really paid.", seeAlso: ["Charge"], page: "/billing?tab=statements" },
   { term: "AI Connector", aliases: ["mcp", "connector"], keywords: ["claude", "chatgpt"], definition: "Lets Claude or ChatGPT read the hub as you, with your permissions. Changes only through AI actions an admin switched on, each confirmed by you.", seeAlso: ["AI actions", "Morning brief"], page: "/ai-connector" },
   { term: "AI actions", aliases: [], keywords: ["propose", "confirm"], definition: "Changes an AI may make for you, module by module, when the admin turned them on: only what your own login may change. Each shows you before and after and needs your yes; high-risk ones then wait on the AI Connector page for your Approve.", seeAlso: ["AI Connector"], page: "/ai-connector" },
-  { term: "Morning brief", aliases: ["daily brief"], keywords: ["email"], definition: "An opt-in morning email: your open tickets, urgent tickets nobody has, your meetings today and unread notifications, built as you.", seeAlso: ["AI Connector"], page: "/ai-connector" },
+  { term: "Morning brief", aliases: ["daily brief"], keywords: ["email"], definition: "An opt-in morning summary in the hub: your open tickets, urgent tickets nobody has, your meetings today and unread notifications, built as you. Not emailed.", seeAlso: ["AI Connector"], page: "/ai-connector" },
   { term: "Group report", aliases: ["monthly report"], keywords: ["company report"], definition: "A monthly report across the group's systems (Hookka, Houzs ERP and 2990s, The Conts ERP and Dream Crafter; HRIS is not part of it for now), read through each system's connector with the admin's own access there.", seeAlso: [], page: "/group-report" },
   { term: "Guest booking link", aliases: ["booking link"], keywords: ["guest"], definition: "A link outsiders open without signing in to pick a free time with you; the booking is confirmed automatically.", seeAlso: [], page: "/meetings" },
 ];

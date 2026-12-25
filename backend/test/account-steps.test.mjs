@@ -9,6 +9,8 @@ const hub = await startLiveHub();
 after(() => hub.stop());
 
 const { hashPassword } = await import("../src/services/crypto.ts");
+const { MCP_INNER_HEADER, mcpInnerSecret } = await import("../src/services/mcp/inner.ts");
+const { mytNow } = await import("../src/services/mcp/proactive.ts");
 
 async function makePerson(username, { perms = "", email = null } = {}) {
   const [created] = await hub.sql`INSERT INTO users (name, username, email, password_hash, active, created_at, perm_allow)
@@ -94,4 +96,19 @@ test("an AI access request reaches those who may approve it, and the answer reac
   assert.equal((await asAsker("/api/v1/meetings/unread")).body.unread, 0);
   await asAsker("/api/v1/dev/notices/read", { method: "POST", body: "{}" });
   assert.equal((await asAsker("/api/v1/dev/notices")).body.unread, 0);
+});
+
+test("the morning brief is announced in the hub notifications, with no email", async () => {
+  const id = await makePerson("zzbrief", { perms: "it", email: "zzbrief@example.test" });
+  await hub.sql`INSERT INTO mcp_access (user_id) VALUES (${id})`;
+  const { hhmm } = mytNow();
+  const due = `${hhmm.slice(0, 2)}:${hhmm.slice(3) < "30" ? "00" : "30"}`;
+  await hub.sql`INSERT INTO mcp_brief_subscriptions (user_id, brief_enabled, brief_time, brief_days, alerts_enabled, unsub_token, created_at, updated_at) VALUES (${id}, 1, ${due}, 'daily', 0, 'zztest', now(), now())`;
+  const mails = await captureMail(async () => {
+    const tick = await hub.request("/api/v1/ai-brief/tick", { method: "POST", headers: { [MCP_INNER_HEADER]: mcpInnerSecret() } });
+    assert.equal(tick.body.briefsReady, 1);
+  });
+  assert.equal(mails.length, 0);
+  const [notice] = await hub.sql`SELECT text FROM meeting_notifications WHERE person_key = ${`hub:${id}`}`;
+  assert.match(notice.text, /morning brief for .* is ready/);
 });

@@ -5,7 +5,7 @@ import { goToSignIn } from "../../api/client";
 
 type SystemState = { key: string; name: string; mcpUrl: string; companies: string[]; connected: boolean; connectedBy: string | null; connectedAt: string | null; lastUsedAt: string | null; lastError: string | null; offNote?: string | null };
 type Report = { id: number; month: string; kind: string; builtAt: string; builtBy: string | null; systems: { key: string; name: string; status: string }[]; emailedTo: string | null; emailedAt: string | null; note: string | null };
-type State = { configured: boolean; mailReady: boolean; schedule: string; systems: SystemState[]; reports: Report[] };
+type State = { configured: boolean; schedule: string; systems: SystemState[]; reports: Report[] };
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1/group-report${path}`, { credentials: "same-origin", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -199,7 +199,6 @@ export default function GroupReportPage() {
             <h2 className="text-base font-semibold text-ink">Build a report</h2>
             <p className="text-body text-ink-subtle">
               {groupState.schedule}
-              {!groupState.mailReady && " Email is not set up on the hub yet, so for now the report is only kept here."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-5">
