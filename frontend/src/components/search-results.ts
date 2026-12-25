@@ -1,5 +1,6 @@
 import type { Perm, SystemRow, TicketRow } from "../api/client";
 import { PAGE_NAMES } from "./layout/page-label";
+import { findWordStart } from "../lib/word-start";
 
 export const SEARCH_KINDS = ["Tickets", "Pages", "Systems", "People", "Meetings"] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
@@ -50,11 +51,6 @@ const meetingDay = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuala_Lump
 const meetingDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
 
 const NO_MATCH = 4;
-
-function findWordStart(text: string, query: string): number {
-  const escapedQuery = query.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
-  return text.search(new RegExp(`(?<![\\p{L}\\p{N}_])${escapedQuery}(?![\\p{L}\\p{N}_])`, "iu"));
-}
 
 export function findMatchStart(text: string, query: string): number {
   if (!query) return -1;
