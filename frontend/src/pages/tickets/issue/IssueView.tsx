@@ -314,10 +314,10 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
   const codeChip = (
     <div className="flex min-w-0 items-center gap-2">
       <TypeIcon type={ticket.type} size={18} />
-      <Link to={`/tickets/${ticket.code}`} className="tap inline-flex items-center whitespace-nowrap font-docno text-meta font-semibold text-accent hover:underline">
+      <Link to={`/tickets/${ticket.code}`} className="tap inline-flex items-center shrink-0 whitespace-nowrap font-docno text-meta font-semibold text-accent hover:underline">
         {ticket.code}
       </Link>
-      <span className="truncate text-meta text-ink-subtlest">{ticket.system_name}</span>
+      <span className={`truncate text-meta text-ink-subtlest ${variant === "panel" ? "max-md:hidden" : ""}`}>{ticket.system_name}</span>
     </div>
   );
 
@@ -354,6 +354,7 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
             </div>
           </div>
           <h1 className="mb-1.5 mt-2 break-words text-heading font-bold leading-[1.35] text-ink">{ticket.title}</h1>
+          <p className="mb-1.5 text-meta text-ink-subtle md:hidden">{ticket.system_name}</p>
           {marks}
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-5 pt-2 [scrollbar-color:rgb(var(--line))_transparent] [scrollbar-width:thin]">
@@ -416,8 +417,8 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
             {activity}
           </section>
         </main>
-        <aside className="space-y-4 xl:sticky xl:top-6 xl:w-96 xl:shrink-0">
-          <section className="card px-4 py-2">{properties}</section>
+        <aside className="max-xl:contents xl:space-y-4 xl:sticky xl:top-6 xl:w-96 xl:shrink-0">
+          <section className="card px-4 py-2 max-xl:order-first">{properties}</section>
           <section className="card p-4">
             <h2 className="mb-2 text-body font-bold text-ink">Dates</h2>
             {dates}
