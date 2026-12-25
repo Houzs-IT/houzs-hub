@@ -2,7 +2,7 @@ import { Activity, BarChart3, Bell, Bot, CalendarDays, ChevronDown, CreditCard, 
 import { useMeetingsUnread } from "../pages/meetings/kit";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { api, json, type Colleague, type Perm, type User, type SystemRow } from "../api/client";
+import { api, json, type Colleague, type Perm, type User, type SystemRow, SIGN_OUT_FAILED, signOut } from "../api/client";
 import { useMotionValue, useTransform } from "motion/react";
 import * as m from "motion/react-m";
 import { PANEL_TRANSITION } from "../lib/motion-presets";
@@ -190,7 +190,7 @@ export default function Layout() {
           : "/account";
   const itActive = Object.values(stats.active_by_system).reduce((total, count) => total + count, 0);
 
-  const signOut = () => fetch("/api/v1/auth/logout", { method: "POST" }).finally(() => location.assign("/login"));
+  const leave = () => void signOut().then((isSignedOut) => { if (!isSignedOut) window.alert(SIGN_OUT_FAILED); });
 
   if (firstLogin) return <FirstPasswordPage name={firstLogin} />;
   if (error) {
@@ -204,7 +204,7 @@ export default function Layout() {
             <button className="btn-primary" onClick={() => location.reload()}>
               Try again
             </button>
-            <button className="btn-default" onClick={signOut}>
+            <button className="btn-default" onClick={leave}>
               Sign out
             </button>
           </div>
@@ -398,7 +398,7 @@ export default function Layout() {
                 )}
               </Link>
             )}
-            <ProfileMenu me={base.me} onSignOut={signOut} />
+            <ProfileMenu me={base.me} onSignOut={leave} />
           </header>
           <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
             {!can("it") && IT_PATH.test(pathname) ? (

@@ -1,6 +1,9 @@
+import { useState } from "react";
+import { SIGN_OUT_FAILED, signOut } from "../../api/client";
 import PasswordForm from "./PasswordForm";
 
 export default function FirstPasswordPage({ name }: { name: string }) {
+  const [hasSignOutFailed, setHasSignOutFailed] = useState(false);
   return (
     <div className="grid min-h-full place-items-center bg-canvas px-4 py-10">
       <div className="w-full max-w-sm">
@@ -24,10 +27,14 @@ export default function FirstPasswordPage({ name }: { name: string }) {
 
         <button
           className="tap mt-4 w-full text-center text-meta text-ink-subtle hover:text-ink"
-          onClick={() => fetch("/api/v1/auth/logout", { method: "POST" }).finally(() => location.assign("/login"))}
+          onClick={() => {
+            setHasSignOutFailed(false);
+            signOut().then((isSignedOut) => setHasSignOutFailed(!isSignedOut));
+          }}
         >
           Sign out
         </button>
+        {hasSignOutFailed && <div role="alert" className="mt-2 text-center text-meta text-loz-red-ink">{SIGN_OUT_FAILED}</div>}
       </div>
     </div>
   );

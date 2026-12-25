@@ -341,6 +341,16 @@ export function goToSignIn<T>(code?: string): Promise<T> {
   return new Promise<T>(() => {});
 }
 
+export const SIGN_OUT_FAILED = "Could not sign out. Try again.";
+
+// The sign-in page only once the server has ended the session; otherwise the person is still signed in and has to know.
+export async function signOut(): Promise<boolean> {
+  const response = await fetch("/api/v1/auth/logout", { method: "POST" }).catch(() => null);
+  if (!response?.ok) return false;
+  location.assign("/login");
+  return true;
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(BASE + path, { credentials: "same-origin", ...init });
   // Every call goes through here, so an expired session redirects to login in one place.
