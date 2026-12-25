@@ -214,3 +214,85 @@ test("no read in the hub ever answers with a stored credential, even for an admi
   assert.deepEqual(leaks, []);
   assert.ok(opened > 30, `only ${opened} reads answered`);
 });
+
+// Holds every insert into one table for a moment, so a password change can overtake it.
+async function whileInsertsWait(table, run) {
+  await hub.sql.unsafe(`CREATE OR REPLACE FUNCTION zztest_wait() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(1); RETURN NEW; END $$;
+    CREATE TRIGGER zztest_wait BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION zztest_wait()`);
+  try {
+    return await run();
+  } finally {
+    await hub.sql.unsafe(`DROP TRIGGER zztest_wait ON ${table}`);
+  }
+}
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const exchange = (code) => post("/api/mcp/oauth/token", { grant_type: "authorization_code", code, code_verifier: "zzverifier", client_id: CLIENT, redirect_uri: REDIRECT });
+
+test("an AI app being connected while the password changes does not stay connected", async () => {
+  const cookie = await setUpBob();
+  const { exchanged, changed } = await whileInsertsWait("mcp_tokens", async () => {
+    const exchanging = exchange("zzcode");
+    await pause(300);
+    return { changed: await asCookie(cookie, "POST", "/api/v1/dev/me/password", { current: PASSWORD, next: `${PASSWORD}-new` }), exchanged: await exchanging };
+  });
+  assert.equal(changed.status, 200);
+  if (exchanged.status === 200) assert.equal(await pingStatus(exchanged.body.access_token), 401);
+});
+
+test("an AI app being allowed from an old browser while the password changes cannot finish connecting", async () => {
+  const cookie = await setUpBob();
+  const other = (await signIn("zztest-it")).cookie;
+  const challenge = createHash("sha256").update("zzverifier").digest("base64url");
+  await hub.sql`INSERT INTO mcp_auth_requests (id, client_id, redirect_uri, state, code_challenge, expires_at) VALUES ('mcpa_zzrace', ${CLIENT}, ${REDIRECT}, 's', ${challenge}, ${new Date(Date.now() + 300_000).toISOString()})`;
+  const allowed = await whileInsertsWait("mcp_oauth_codes", async () => {
+    const allowing = asCookie(other, "POST", "/api/v1/ai-connector/consent/mcpa_zzrace", { decision: "allow" });
+    await pause(300);
+    assert.equal((await asCookie(cookie, "POST", "/api/v1/dev/me/password", { current: PASSWORD, next: `${PASSWORD}-new` })).status, 200);
+    return allowing;
+  });
+  if (allowed.status === 200) assert.equal((await exchange(new URL(allowed.body.redirect).searchParams.get("code"))).status, 400);
+});
+
+test("switching off and resetting the same account at once both go through", async () => {
+  await setUpBob();
+  await hub.sql.unsafe(`CREATE OR REPLACE FUNCTION zztest_wait() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.7); RETURN NEW; END $$;
+    CREATE TRIGGER zztest_wait_users AFTER UPDATE ON users FOR EACH ROW EXECUTE FUNCTION zztest_wait();
+    CREATE TRIGGER zztest_wait_tokens AFTER UPDATE ON mcp_tokens FOR EACH ROW EXECUTE FUNCTION zztest_wait()`);
+  try {
+    const [off, reset] = await Promise.all([
+      hub.byHand("admin", "PATCH", `/api/v1/dev/admin/users/${bobId}`, { active: false }),
+      hub.byHand("other", "POST", `/api/v1/dev/admin/users/${bobId}/reset-password`),
+    ]);
+    assert.deepEqual([off.status, reset.status], [200, 200]);
+  } finally {
+    await hub.sql.unsafe("DROP TRIGGER zztest_wait_users ON users; DROP TRIGGER zztest_wait_tokens ON mcp_tokens");
+  }
+  const [bob] = await hub.sql`SELECT active FROM users WHERE id = ${bobId}`;
+  assert.equal(bob.active, 0);
+});
+
+test("a half-finished AI connection cannot be completed on a handed-out password", async () => {
+  await setUpBob();
+  await hub.sql`UPDATE users SET must_change_password = 1 WHERE id = ${bobId}`;
+  assert.equal((await exchange("zzcode")).status, 400);
+});
+
+test("AI access already on is not recorded again, and an admin disconnecting an app is", async () => {
+  await setUpBob();
+  const countOf = async (action) => (await historyOf(bobId, action)).length;
+  const grantsBefore = await countOf("ai_access_on");
+  assert.equal((await hub.byHand("admin", "POST", "/api/v1/ai-connector/admin/access", { userId: bobId })).status, 200);
+  assert.equal(await countOf("ai_access_on"), grantsBefore);
+  const disconnectsBefore = await countOf("ai_app_disconnected");
+  assert.equal((await hub.byHand("admin", "POST", "/api/v1/ai-connector/admin/revoke", { tokenId: "zztok-bob" })).status, 200);
+  assert.equal(await countOf("ai_app_disconnected"), disconnectsBefore + 1);
+});
+
+test("a command-line reset that also renames and promotes someone says so in the history", async () => {
+  const [created] = await hub.sql`INSERT INTO users (name, username, email, active) VALUES ('ZZTEST Eve', 'zztest-eve', 'zzeve@zztest.example', 1) RETURNING id`;
+  await hub.sql`INSERT INTO user_roles (user_id, role_key) VALUES (${created.id}, 'developer')`;
+  await runCommandLineReset("zzeve@zztest.example", "zztest-evelyn", "--admin");
+  const [row] = await historyOf(created.id, "password_reset");
+  assert.deepEqual(row.before, { username: "zztest-eve", roles: ["developer"] });
+  assert.deepEqual([row.after.username, row.after.roles], ["zztest-evelyn", ["admin", "developer"]]);
+});

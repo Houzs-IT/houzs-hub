@@ -165,10 +165,11 @@ dashboard.post("/admin/actions/all", async (c) => {
 });
 
 async function grant(c: Context<HonoEnv>, userId: number): Promise<void> {
-  await mcpDbOf(c.get("db"))
+  const granted = await mcpDbOf(c.get("db"))
     .prepare("INSERT INTO mcp_access (user_id, approved_by, approved_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO NOTHING")
     .bind(userId, c.get("user").id, new Date().toISOString())
     .run();
+  if (granted.count === 0) return markAudited(c);
   await audit(c, { entity: "user", entityId: userId, action: "ai_access_on", after: { aiAccess: true } });
 }
 

@@ -169,6 +169,11 @@ export async function createCode(db: Db, codeRequest: { clientId: string; userId
   return code;
 }
 
+export async function readCodeOwner(db: Db, code: string): Promise<number | null> {
+  const row = await db.prepare("SELECT user_id FROM mcp_oauth_codes WHERE code_hash = ?").bind(await sha256Hex(code)).first<Record<string, unknown>>();
+  return row ? Number(str(row, "user_id")) : null;
+}
+
 // Single use: the UPDATE claims the code; a replay finds used = 1 and fails.
 export async function consumeCode(db: Db, code: string): Promise<{ clientId: string; userId: number; redirectUri: string; codeChallenge: string } | null> {
   const row = await db
