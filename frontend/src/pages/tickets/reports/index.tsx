@@ -66,9 +66,10 @@ export default function ReportsPage() {
       <div className="mx-auto max-w-6xl">
         <div className="eyebrow">Houzs Hub · Reports</div>
         <h1 className="mt-1 text-heading-lg font-extrabold tracking-tight text-ink sm:text-display">IT tickets report</h1>
-        <p className="mt-1 text-body text-ink-subtle">
-          Open tickets are counted as they stand right now. Everything else covers {periodLabel} (Malaysia time), compared with {prevLabel || "the period before"}.
-        </p>
+        <details className="mt-1 text-label text-ink-subtle">
+          <summary className="tap inline-flex cursor-pointer items-center font-semibold">How this is counted</summary>
+          <p>Open tickets are counted as they stand right now. Everything else covers {periodLabel} (Malaysia time), compared with {prevLabel || "the period before"}.</p>
+        </details>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <select className="input" aria-label="System" value={system ?? ""} onChange={(event) => filters.set({ system: event.target.value || null })}>

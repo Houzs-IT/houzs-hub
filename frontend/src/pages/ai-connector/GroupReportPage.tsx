@@ -127,7 +127,6 @@ export default function GroupReportPage() {
           </div>
           <div>
             <h1 className="text-xl font-semibold text-ink">Group report</h1>
-            <p className="text-sm text-ink-subtle">One monthly report across the companies, from each system's own company report, with your own access in each system.</p>
           </div>
         </div>
         <button type="button" className="btn-default" onClick={() => void load()}>

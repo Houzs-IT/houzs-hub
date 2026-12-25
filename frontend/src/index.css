@@ -353,7 +353,7 @@ body {
 
 /* Phone: a wide table reads as cards (lib/use-phone-tables.ts), and tab rows wrap. */
 @media (max-width: 767px) {
-  table[data-cards], table[data-cards] > tbody, table[data-cards] > tbody > tr > td { display: block; width: 100%; }
+  table[data-cards], table[data-cards] > tbody, table[data-cards] > tbody > tr > td { display: block; width: 100%; min-width: 0; }
   table[data-cards] > thead { display: none; }
   table[data-cards] > tbody > tr {
     display: flex;

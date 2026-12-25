@@ -134,10 +134,6 @@ export default function HealthPage() {
         <div>
           <div className="eyebrow">Houzs Hub · Admin</div>
           <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">System health</h1>
-          <p className="mt-1 max-w-2xl text-body text-ink-subtle">
-            The hub checks each system every 5 minutes: whether it answers, how fast, and which version it runs. Each system also sends the
-            hub its own health report with its hub key, shown in its tab. Refreshes every minute.
-          </p>
         </div>
         {canEdit && tabParam === "all" && (
           <div className="flex gap-2">
@@ -204,7 +200,7 @@ export default function HealthPage() {
       )}
 
       {tab === "all" && (
-      <div className="mt-4 grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+      <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
         {healthData?.targets.map((target) => {
           const checks = healthData.checks.filter((check) => check.targetId === target.id);
           const summary = summarise(checks);
