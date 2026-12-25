@@ -24,9 +24,9 @@ export async function tellAssignment(db: DB, actor: Pick<User, "id" | "name">, c
     const tell = async (userId: number | null, text: string) => {
       if (userId && userId !== actor.id && canOpen.includes(userId)) await addHubNotice(mcpDbOf(db), [userId], text, `/tickets/${code}`);
     };
-    if (!ticket || !newId) return;
+    if (!ticket) return;
     await tell(newId, `${code} is yours now: "${ticket.title}". ${PRIORITY_WORDS[ticket.priority]} priority. Given to you by ${actor.name}.`);
-    await tell(previousId, `${code} was given to ${newName}.`);
+    await tell(previousId, newId ? `${code} was given to ${newName}.` : `${code} is not yours any more. Nobody has it now.`);
   } catch (error) {
     console.error("[ticket-notices]", code, error);
   }

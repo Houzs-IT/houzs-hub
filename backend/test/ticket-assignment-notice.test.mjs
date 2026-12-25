@@ -25,6 +25,8 @@ test("the new assignee hears once who gave it, and the old one hears it moved", 
   assert.equal((await hub.byHand("admin", "POST", `/api/v1/dev/tickets/${code}/comments`, reply)).status, 201);
   assert.equal((await noticesOf("benLim"))[0][0], given[0]);
   assert.deepEqual((await noticesOf("it")).at(-1), [`${code} was given to ZZTEST Ben Lim.`, `/tickets/${code}`]);
+  await give("admin", code, null);
+  assert.deepEqual((await noticesOf("benLim")).at(-1), [`${code} is not yours any more. Nobody has it now.`, `/tickets/${code}`]);
   assert.deepEqual(await noticesOf("admin"), []);
 });
 

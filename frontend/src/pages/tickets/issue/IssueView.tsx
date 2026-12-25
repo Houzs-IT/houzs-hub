@@ -231,7 +231,7 @@ export default function IssueView({ code, variant, onClose, onStep }: IssueViewP
             : pendingAssigneeId?.value === me.id
               ? "Take it over?"
               : `Hand it to ${nextAssignee?.name ?? "this person"}?`}{" "}
-          They will see the change in the ticket history.
+          They will get a notice.
         </p>
       </div>
       <div className="flex justify-end gap-2 px-5 pb-4">
