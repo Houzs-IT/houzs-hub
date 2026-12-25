@@ -11,7 +11,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const payload = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
   if (response.status === 401) return goToSignIn<T>(payload.code);
-  if (!response.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
+  if (!response.ok) throw Object.assign(new Error(payload.error ?? `Request failed (${response.status})`), { code: payload.code });
   return payload as T;
 }
 const hub = {
@@ -48,6 +48,7 @@ export default function AiConnectPage() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [requested, setRequested] = useState(false);
+  const [mustChoosePassword, setMustChoosePassword] = useState(false);
 
   useEffect(() => {
     if (!id) {
@@ -59,7 +60,9 @@ export default function AiConnectPage() {
       .get<Consent>(`/consent/${encodeURIComponent(id)}`, { signal: abortController.signal })
       .then(setConsent)
       .catch((error: unknown) => {
-        if (!abortController.signal.aborted) setErr(errText(error));
+        if (abortController.signal.aborted) return;
+        if ((error as { code?: string }).code !== "must_change_password") return setErr(errText(error));
+        setMustChoosePassword(true);
       });
     return () => abortController.abort();
   }, [id]);
@@ -103,7 +106,16 @@ export default function AiConnectPage() {
           </div>
         )}
 
-        {!err && !consent && <p className="text-sm text-ink-subtle">Loading…</p>}
+        {mustChoosePassword && (
+          <>
+            <p role="alert" className="mb-4 text-sm text-ink">Choose your own password first. Then start the connection again from your AI app.</p>
+            <Button onClick={() => window.location.assign("/")} className="h-11 w-full justify-center">
+              Choose my password
+            </Button>
+          </>
+        )}
+
+        {!err && !consent && !mustChoosePassword && <p className="text-sm text-ink-subtle">Loading…</p>}
 
         {consent && !consent.allowed && (
           <>
