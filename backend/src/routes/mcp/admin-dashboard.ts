@@ -20,6 +20,10 @@ import { actorOf, audit, clientIp, markAudited } from "../../services/audit";
 import { HIGH_SWITCH, MODULE_CHANGES, MODULE_LABELS, moduleSwitchKey, WRITE_CATALOG, WRITE_MODULES } from "../../services/mcp/write-catalog";
 import { connectorUrl, denyUnlessAdmin, denyUnlessSwitchAdmin, HIGH_SWITCH_NAME, iso, moduleName, moduleNeedsText, num, readText, sameOriginWrites, type HonoEnv } from "./admin-shared";
 import { addHubNotice } from "../../services/hub-notices";
+import { describeLookup, describeOutcome } from "../../services/mcp/staff-words";
+import { TOOLS } from "./connector/tools";
+
+const toolTitle = (name: string): string => TOOLS.find((tool) => tool.name === name)?.title ?? "Something the hub no longer offers";
 
 const dashboard = new Hono<HonoEnv>();
 dashboard.use("/admin/*", sameOriginWrites);
@@ -93,8 +97,8 @@ dashboard.get("/admin/overview", async (c) => {
     requests: requests.results.map((row) => ({ id: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), reason: readText(row, "reason"), createdAt: iso(row.created_at) })),
     connected: connected.results.map((row) => ({ tokenId: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), app: appLabel(readText(row, "client_name"), readText(row, "redirect_uris")), connectedAt: iso(row.created_at), lastUsedAt: iso(row.last_used_at) })),
     allowed: allowed.results.map((row) => ({ userId: num(row, "user_id"), name: readText(row, "name"), position: positionNameOf(row), approvedAt: iso(row.approved_at) })),
-    calls: calls.results.map((row) => ({ id: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), app: INTERNAL_CLIENTS.has(readText(row, "client_id")) ? readText(row, "client_name") : appLabel(readText(row, "client_name"), readText(row, "redirect_uris")), tool: readText(row, "tool"), target: readText(row, "target"), status: num(row, "status"), ok: num(row, "ok") === 1, note: readText(row, "note"), ms: num(row, "ms"), at: iso(row.created_at) })),
-    noGuide: noGuide.results.map((row) => ({ tool: readText(row, "tool"), question: readText(row, "target"), times: num(row, "n"), lastAt: iso(row.last_at) })),
+    calls: calls.results.map((row) => ({ id: readText(row, "id"), userId: num(row, "user_id"), name: readText(row, "name"), app: INTERNAL_CLIENTS.has(readText(row, "client_id")) ? readText(row, "client_name") : appLabel(readText(row, "client_name"), readText(row, "redirect_uris")), tool: readText(row, "tool"), target: readText(row, "target"), status: num(row, "status"), ok: num(row, "ok") === 1, note: readText(row, "note"), ms: num(row, "ms"), at: iso(row.created_at), what: describeLookup(toolTitle(readText(row, "tool")), readText(row, "target")), outcome: describeOutcome(num(row, "ok") === 1, readText(row, "note"), num(row, "status")) })),
+    noGuide: noGuide.results.map((row) => ({ tool: readText(row, "tool"), toolTitle: toolTitle(readText(row, "tool")), question: readText(row, "target"), times: num(row, "n"), lastAt: iso(row.last_at) })),
     staff: staff.results.map((row) => ({ userId: num(row, "id"), name: readText(row, "name"), position: positionNameOf(row) })),
     actions: await actionsState(db),
   });
