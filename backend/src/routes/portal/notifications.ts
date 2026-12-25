@@ -18,13 +18,31 @@ const FILTERS: Record<string, SQL> = {
   closed: and(eq(events.kind, "status"), inArray(events.toValue, ["resolved", "closed"]))!,
 };
 
+// A reporter's reply moves a waiting ticket on by itself: the reply is the notice, not the move.
+const isMoveByReply = sql`(${events.kind} = 'status' AND ${events.authorKind} = 'system' AND ${events.fromValue} = 'waiting_reporter')`;
+const EVERY_KIND = or(eq(events.kind, "created"), eq(events.kind, "comment"), and(eq(events.kind, "status"), not(isMoveByReply)))!;
+
+// A switched-off holder counts as nobody, so the desk does not lose the ticket.
+function isHeld(condition: SQL = sql`true`) {
+  return sql`EXISTS (SELECT 1 FROM ${tickets} JOIN ${schema.users} ON ${schema.users.id} = ${tickets.assigneeId} AND ${schema.users.active} = 1 WHERE ${tickets.id} = ${events.ticketId} AND ${condition})`;
+}
+
+// Who the bell is for: a new ticket is the desk's until somebody has it; what happens afterwards is the assignee's, or the desk's when there is none.
+function isForUser(userId: number) {
+  return or(
+    and(eq(events.kind, "created"), not(isHeld())),
+    and(ne(events.kind, "created"), not(isHeld(sql`${schema.users.id} <> ${userId}`))),
+  );
+}
+
 function readOneByOne(userId: number) {
   return sql<boolean>`EXISTS (SELECT 1 FROM ${reads} WHERE ${reads.userId} = ${userId} AND ${reads.eventId} = ${events.id})`;
 }
 
 function notificationWhere(userId: number, filter?: string, unreadAfter?: number) {
   return and(
-    FILTERS[filter ?? ""] ?? or(...Object.values(FILTERS)),
+    FILTERS[filter ?? ""] ?? EVERY_KIND,
+    isForUser(userId),
     or(isNull(events.userId), ne(events.userId, userId)),
     unreadAfter !== undefined ? and(gt(events.id, unreadAfter), not(readOneByOne(userId))) : undefined,
   );

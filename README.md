@@ -183,6 +183,12 @@ Other roles are created on the **Roles** page.
 
 **To add a new permission:** add it to `backend/src/services/perms.ts`, then protect its routes with `need("<key>")`. It then shows up as a switch on the Roles page.
 
+### Who a notice goes to
+
+- A new ticket shows on the bell of everyone with Get notifications until somebody has it.
+- After that, comments, reporter replies and status changes show on the assignee's bell only. When nobody has the ticket, or the assignee is switched off, everyone with Get notifications sees them.
+- Nobody is told about their own action.
+
 ### Account rules
 
 - Nobody can change their own roles, overrides or on/off switch.
