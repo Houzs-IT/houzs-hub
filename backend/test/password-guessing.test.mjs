@@ -34,8 +34,10 @@ const countStatuses = (replies) => replies.reduce((counts, { status }) => ({ ...
 const times = (count, run) => Promise.all(Array.from({ length: count }, (_unused, index) => run(index)));
 
 test("40 guesses at once on one account: 5 are checked, then it is locked", async () => {
-  assert.deepEqual(countStatuses(await times(40, (index) => signIn("zztest-it", `zzwrong-${index}`))), { 401: 5, 429: 35 });
-  assert.equal((await signIn("zztest-it", PASSWORD)).status, 429, "even the right password waits");
+  assert.deepEqual(countStatuses(await times(40, (index) => signIn("zztest-it", `zzwrong-${index}`))), { 401: 40 });
+  const notes = await hub.sql`SELECT note, count(*)::int AS n FROM audit_log WHERE entity = 'user' AND entity_id = ${String(bobId)} AND action = 'sign_in_failed' GROUP BY note ORDER BY n`;
+  assert.deepEqual(notes.map((row) => [row.note, row.n]), [["Wrong password, locked for 15 minutes", 1], ["Wrong password", 4], ["Account locked", 35]]);
+  assert.equal((await signIn("zztest-it", PASSWORD)).status, 401, "even the right password waits");
   const [bob] = await hub.sql`SELECT locked_until FROM users WHERE id = ${bobId}`;
   const minutes = (Date.parse(bob.locked_until) - Date.now()) / 60_000;
   assert.ok(minutes > 14 && minutes <= 15);
@@ -54,31 +56,24 @@ test("a right password is never counted as a guess", async () => {
   for (let i = 0; i < 4; i++) assert.equal((await signIn("zztest-it", "zzwrong-password")).status, 401, "and the count starts again");
 });
 
-test("trying a locked account does not use up the address's own guesses", async () => {
-  await hub.sql`UPDATE users SET locked_until = ${new Date(Date.now() + 600_000).toISOString()} WHERE id = ${bobId}`;
-  const address = newAddress();
-  for (let i = 0; i < 25; i++) assert.equal((await signIn("zztest-it", PASSWORD, address)).status, 429);
-  assert.equal((await signIn("zznobody", "zzwrong-password", address)).status, 401);
-});
-
 test("a lock ends by itself, and a fresh count starts", async () => {
   await hub.sql`UPDATE users SET locked_until = ${new Date(Date.now() - 1000).toISOString()} WHERE id = ${bobId}`;
   for (let i = 0; i < 4; i++) assert.equal((await signIn("zztest-it", "zzwrong-password")).status, 401);
   assert.equal((await signIn("zztest-it", PASSWORD)).status, 200);
 });
 
-test("a real username and an invented one get the same answers, before, during and after the lock", async () => {
-  const answersFor = async (login) => {
+test("nothing tells a real account from an invented one, whether by username, email or an earlier mistake", async () => {
+  await hub.sql`UPDATE users SET email = 'zzbob@zztest.example', failed_logins = 2 WHERE id = ${bobId}`;
+  const answersFor = async (username, email) => {
+    const address = newAddress();
     const answers = [];
-    for (let i = 0; i < 7; i++) answers.push(await signIn(login, "zzwrong-password"));
-    return answers.map(({ status, body }) => [status, body]);
+    for (let i = 0; i < 22; i++) answers.push(await signIn(i % 2 ? email : username, "zzwrong-password", address));
+    return answers.map(({ status, body, cookie }) => [status, body, cookie]);
   };
-  const real = await answersFor("zztest-it");
-  assert.deepEqual(await answersFor("zztest-nobody"), real);
-  assert.deepEqual(real.map(([status]) => status), [401, 401, 401, 401, 401, 429, 429]);
-  await hub.sql`UPDATE users SET locked_until = ${new Date(Date.now() - 1000).toISOString()} WHERE id = ${bobId}`;
-  await hub.sql`UPDATE mcp_counters SET expires_at = now() - interval '1 second' WHERE key LIKE 'login-name:%'`;
-  assert.deepEqual(await answersFor("zztest-nobody"), await answersFor("zztest-it"));
+  const real = await answersFor("zztest-it", "zzbob@zztest.example");
+  assert.deepEqual(await answersFor("zztest-nobody", "zznobody@zztest.example"), real);
+  assert.deepEqual(real.map(([status]) => status), [...Array(20).fill(401), 429, 429], "only the network's own limit shows");
+  assert.match(real[0][1].error, /After 5 wrong tries, wait 15 minutes/);
 });
 
 test("wrong current passwords on My account are limited, even at once, and recorded", async () => {

@@ -1,6 +1,6 @@
 import type { DB } from "../db/client";
 import { mcpDbOf } from "./mcp/db";
-import { sha256Hex, takeSlots, type Slot } from "./mcp/store";
+import { takeSlots, type Slot } from "./mcp/store";
 
 // Request limits for the public routes, kept in the same atomic counter table as the AI Connector's (mcp_counters).
 const QUARTER_HOUR_MS = 15 * 60_000;
@@ -49,23 +49,6 @@ export async function takeAccountGuess(db: DB, userId: number, nowMs: number): P
     .first<{ locked_until: string | null }>();
   if (!taken) return "locked";
   return taken.locked_until ? "last" : "allowed";
-}
-
-// A name nobody has locks exactly like a real one, or the lock would tell which names exist.
-export async function takeUnknownNameGuess(db: DB, login: string, nowMs: number): Promise<AccountGuess> {
-  const limit = LOGIN_LIMITS.failuresPerAccount;
-  const keptUntil = new Date(nowMs + 30 * DAY_MS).toISOString();
-  const taken = await mcpDbOf(db)
-    .prepare(
-      `INSERT INTO mcp_counters (key, n, expires_at) VALUES (?, 1, ?::timestamptz)
-        ON CONFLICT (key) DO UPDATE SET n = CASE WHEN mcp_counters.n >= ?::int THEN 1 ELSE mcp_counters.n + 1 END,
-              expires_at = CASE WHEN mcp_counters.n + 1 = ?::int THEN ?::timestamptz ELSE EXCLUDED.expires_at END
-        WHERE mcp_counters.n < ?::int OR mcp_counters.expires_at <= ?::timestamptz RETURNING n`,
-    )
-    .bind(`login-name:${await sha256Hex(login)}`, keptUntil, limit, limit, new Date(nowMs + LOGIN_LIMITS.windowMs).toISOString(), limit, new Date(nowMs).toISOString())
-    .first<{ n: number }>();
-  if (!taken) return "locked";
-  return Number(taken.n) >= limit ? "last" : "allowed";
 }
 
 // guestIp is null when an ERP relays the booking: its own site sees the guest's address, the hub only the ERP's.

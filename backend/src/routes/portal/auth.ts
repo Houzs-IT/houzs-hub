@@ -4,10 +4,11 @@ import { getDb, schema } from "../../db/client";
 import { ACCOUNT_DISABLED, endSession, readSession, revokeSession, startSession } from "../../middleware/dev-auth";
 import { auditAs, clientIp, staffActor, type AuditActor } from "../../services/audit";
 import { DUMMY_HASH, EMAIL_RE, USERNAME_RE, verifyPassword } from "../../services/crypto";
-import { LOGIN_LIMITS, requestIp, returnAddressGuess, takeAccountGuess, takeAddressGuess, takeUnknownNameGuess } from "../../services/rate-limit";
+import { LOGIN_LIMITS, requestIp, returnAddressGuess, takeAccountGuess, takeAddressGuess } from "../../services/rate-limit";
 import type { Env } from "../../types";
 
 const LOCK_MINUTES = LOGIN_LIMITS.windowMs / 60_000;
+const WRONG_SIGN_IN = `Wrong username, email or password. After ${LOGIN_LIMITS.failuresPerAccount} wrong tries, wait ${LOCK_MINUTES} minutes.`;
 
 const auth = new Hono<{ Bindings: Env }>();
 
@@ -42,18 +43,13 @@ auth.post("/login", async (c) => {
     await signIn("sign_in_failed", "Too many failed sign-ins from this address");
     return c.json({ error: `Too many failed sign-ins from this network. Try again in ${LOCK_MINUTES} minutes.` }, 429);
   }
-  const guess = user ? await takeAccountGuess(db, user.id, now.getTime()) : await takeUnknownNameGuess(db, login, now.getTime());
-  if (guess === "locked") {
-    await returnAddressGuess(db, ip, now.getTime());
-    await signIn("sign_in_failed", user ? "Account locked" : "Unknown username or email");
-    return c.json({ error: `Too many failed attempts. Try again after ${LOCK_MINUTES} minutes.` }, 429);
-  }
-
+  const guess = user ? await takeAccountGuess(db, user.id, now.getTime()) : "allowed";
   const isRightPassword = (await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH)) && Boolean(user?.passwordHash);
-  if (!user || !isRightPassword) {
-    await signIn("sign_in_failed", !user ? "Unknown username or email" : guess === "last" ? `Wrong password, locked for ${LOCK_MINUTES} minutes` : "Wrong password");
-    // Same message for unknown user and wrong password, so usernames cannot be probed.
-    return c.json({ error: "Wrong username, email or password" }, 401);
+  if (!user || guess === "locked" || !isRightPassword) {
+    const note = !user ? "Unknown username or email" : guess === "locked" ? "Account locked" : guess === "last" ? `Wrong password, locked for ${LOCK_MINUTES} minutes` : "Wrong password";
+    await signIn("sign_in_failed", note);
+    // One answer for an unknown name, a wrong password and a locked account, so nobody can find out who has an account.
+    return c.json({ error: WRONG_SIGN_IN }, 401);
   }
   await returnAddressGuess(db, ip, now.getTime());
   // Only a correct password reveals the account is switched off, so usernames cannot be probed.
