@@ -1,5 +1,6 @@
 // What became of the high-risk actions a person sent for approval. The hub's page and the AI's read-only answer share this;
 // Approve and Reject exist only on the page.
+import { readCardRows } from "./card-frame.ts";
 import { APPROVALS_PAGE, isUnknownOutcome, type ActionStore, type ApprovalRow } from "./write-actions.ts";
 import { nameAction } from "./staff-words.ts";
 
@@ -37,8 +38,8 @@ export function describeApprovals(rows: readonly ApprovalRow[], origin: string, 
       state,
       meaning: MEANINGS[state],
       what: nameApproval(row),
-      // The stored details are emptied once a request ends; the summary the person saw stays and names the record.
-      summary: row.summary,
+      // The stored details are emptied once a request ends; the rows the person saw stay.
+      summary: readCardRows(row.summary),
       sentAt: row.waitingSince,
       ...(state === "waiting" ? { approveBefore: row.expiresAt } : {}),
       ...(["failed", "unknown"].includes(state) ? { result: row.resultNote } : {}),
