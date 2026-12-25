@@ -218,6 +218,8 @@ Rules:
 - **Every pull request:** type-check, unit tests, build.
 - **Every merge to `main`:** the same checks, then new migrations are applied, then the Worker is deployed.
 
+If a release breaks something, see [docs/going-back.md](docs/going-back.md).
+
 The workflow needs two GitHub repository secrets:
 
 - `CLOUDFLARE_API_TOKEN`: made from the "Edit Cloudflare Workers" template, on the Cloudflare account in `backend/wrangler.toml`.
@@ -283,5 +285,6 @@ To make the `.tsv` files, copy each spreadsheet tab (with its header row) into a
 | [docs/system-api.md](docs/system-api.md) | Connect a system to the hub: tickets, health reports, AI usage and cost uploads |
 | [docs/meeting-rooms.md](docs/meeting-rooms.md) | Work on meeting rooms, bookings, guest links or the staff directory |
 | [docs/ai-connector.md](docs/ai-connector.md) | Work on the AI Connector (Claude / ChatGPT access, briefs, alerts, group report, help guides) |
+| [docs/going-back.md](docs/going-back.md) | Undo a release that broke something |
 | [docs/UNIFY.md](docs/UNIFY.md) | Understand the plan to merge what the group's systems each built separately |
 | [docs/code-rules.md](docs/code-rules.md) | Write or review any code: naming, comments, where files go, what CI checks |
