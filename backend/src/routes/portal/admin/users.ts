@@ -191,6 +191,7 @@ users.post("/users/:id/reset-password", need("users"), async (c) => {
   const db = c.get("db");
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "User not found" }, 404);
+  if (id === c.get("user").id) return c.json({ error: "You cannot reset your own password here. Change it on My account." }, 400);
   if (await outranksCaller(db, id, c.get("user").perms)) return c.json({ error: OUTRANKED }, 403);
   const [user] = await db.select({ email: usersTable.email, username: usersTable.username }).from(usersTable).where(eq(usersTable.id, id));
   if (!user) return c.json({ error: "User not found" }, 404);

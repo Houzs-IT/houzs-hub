@@ -46,6 +46,8 @@ test("40 guesses at once on one account: 5 are checked, then it is locked", asyn
 test("60 guesses at once from one address over many names: 20 are checked", async () => {
   const address = newAddress();
   assert.deepEqual(countStatuses(await times(60, (index) => signIn(`zznobody${index}`, "zzwrong-password", address))), { 401: 20, 429: 40 });
+  const [refused] = await hub.sql`SELECT count(*)::int AS n FROM audit_log WHERE note = 'Too many failed sign-ins from this address' AND ip = ${address}`;
+  assert.equal(refused.n, 1, "the refusals of one quarter hour are one line in the history");
 });
 
 test("a right password is never counted as a guess", async () => {

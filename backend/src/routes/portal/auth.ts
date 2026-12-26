@@ -5,7 +5,7 @@ import { ACCOUNT_DISABLED, endSession, readSession, revokeSession, startSession 
 import { auditAs, clientIp, staffActor, type AuditActor } from "../../services/audit";
 import { TEMPORARY_PASSWORD_EXPIRED, isTemporaryPasswordExpired } from "../../services/account-sessions";
 import { DUMMY_HASH, EMAIL_RE, USERNAME_RE, verifyPassword } from "../../services/crypto";
-import { LOGIN_LIMITS, requestIp, returnAddressGuess, takeAccountGuess, takeAddressGuess } from "../../services/rate-limit";
+import { LOGIN_LIMITS, requestIp, returnAddressGuess, takeAccountGuess, isFirstAddressRefusal, takeAddressGuess } from "../../services/rate-limit";
 import type { Env } from "../../types";
 
 const LOCK_MINUTES = LOGIN_LIMITS.windowMs / 60_000;
@@ -41,7 +41,7 @@ auth.post("/login", async (c) => {
   // Per network as well as per account, so one address cannot try a few passwords on every account.
   const ip = requestIp(c);
   if (!(await takeAddressGuess(db, ip, now.getTime()))) {
-    await signIn("sign_in_failed", "Too many failed sign-ins from this address");
+    if (await isFirstAddressRefusal(db, ip, now.getTime())) await signIn("sign_in_failed", "Too many failed sign-ins from this address");
     return c.json({ error: `Too many failed sign-ins from this network. Try again in ${LOCK_MINUTES} minutes.` }, 429);
   }
   const guess = user ? await takeAccountGuess(db, user.id, now.getTime()) : "allowed";

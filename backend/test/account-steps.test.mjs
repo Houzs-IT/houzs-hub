@@ -124,3 +124,11 @@ test("the morning brief is announced in the hub notifications, with no email", a
   const [notice] = await hub.sql`SELECT text FROM meeting_notifications WHERE person_key = ${`hub:${id}`}`;
   assert.match(notice.text, /morning brief for .* is ready/);
 });
+
+test("nobody resets their own password on the Users page: My account asks for the current one", async () => {
+  const [me] = await hub.sql`SELECT id, password_hash FROM users WHERE id = 901`;
+  const reply = await hub.byHand("admin", "POST", `/api/v1/dev/admin/users/${me.id}/reset-password`);
+  assert.equal(reply.status, 400);
+  const [after] = await hub.sql`SELECT password_hash FROM users WHERE id = ${me.id}`;
+  assert.equal(after.password_hash, me.password_hash);
+});

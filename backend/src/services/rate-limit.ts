@@ -8,7 +8,7 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
 export const LOGIN_LIMITS = { failuresPerAccount: 5, failuresPerIp: 20, windowMs: QUARTER_HOUR_MS };
-export const GUEST_BOOKING_LIMITS = { perIpPerHour: 10, perLinkPerDay: 60 };
+export const GUEST_BOOKING_LIMITS = { perIpPerHour: 10, perLinkPerDay: 20 };
 
 export const GUEST_IP_HEADER = "X-Guest-Ip";
 
@@ -30,6 +30,8 @@ async function returnGuess(db: DB, key: string): Promise<void> {
 
 export const takeAddressGuess = (db: DB, ip: string, nowMs: number) => takeGuess(db, loginAddressKey(ip, nowMs), LOGIN_LIMITS.failuresPerIp, nowMs);
 export const returnAddressGuess = (db: DB, ip: string, nowMs: number) => returnGuess(db, loginAddressKey(ip, nowMs));
+// True for the first refusal in a quarter hour: one line in the history per network and window, however many follow.
+export const isFirstAddressRefusal = (db: DB, ip: string, nowMs: number) => takeGuess(db, `login-refused:ip:${ip}:q:${quarterHour(nowMs)}`, 1, nowMs);
 export const takePasswordChangeGuess = (db: DB, userId: number, nowMs: number) => takeGuess(db, passwordChangeKey(userId, nowMs), LOGIN_LIMITS.failuresPerAccount, nowMs);
 export const returnPasswordChangeGuess = (db: DB, userId: number, nowMs: number) => returnGuess(db, passwordChangeKey(userId, nowMs));
 
