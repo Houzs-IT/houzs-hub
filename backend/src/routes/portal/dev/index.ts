@@ -4,7 +4,7 @@ import { schema } from "../../../db/client";
 import { need, startSession } from "../../../middleware/dev-auth";
 import { NEXT_SESSION_VERSION, TEMPORARY_PASSWORD_EXPIRED, endAiConnections, isTemporaryPasswordExpired } from "../../../services/account-sessions";
 import { forgetVerified } from "../../../services/mcp/inner";
-import { MIN_PASSWORD, hashPassword, verifyPassword } from "../../../services/crypto";
+import { findNewPasswordProblem, hashPassword, verifyPassword } from "../../../services/crypto";
 import { InputError, TooLargeError, streamAttachment } from "../../../services/tickets";
 import type { DevApp } from "../../../types";
 import { broadcastTicketChanges, getLiveRoom } from "../../../live";
@@ -109,13 +109,8 @@ dev.post("/me/password", async (c) => {
     }
     await returnPasswordChangeGuess(c.get("db"), me.id, nowMs);
   }
-  if (next.length < MIN_PASSWORD || next.length > 200) {
-    return c.json({ error: `The new password needs at least ${MIN_PASSWORD} characters` }, 400);
-  }
-  // Whoever handed out the old one still knows it.
-  if (me.passwordHash && (await verifyPassword(next, me.passwordHash))) {
-    return c.json({ error: "The new password must be different from the one you have now" }, 400);
-  }
+  const problem = await findNewPasswordProblem(next, me.passwordHash);
+  if (problem) return c.json({ error: problem }, 400);
   // Every other signed-in browser is signed out and every AI app disconnected; this browser gets a fresh session.
   const nextHash = await hashPassword(next);
   const { changed, aiAppsDisconnected } = await c.get("db").transaction(async (tx) => {
