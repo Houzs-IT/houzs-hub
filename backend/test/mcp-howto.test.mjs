@@ -152,7 +152,7 @@ test("screen map: every path is a route, every action / tab label exists, guides
     for (const tab of screen.tabs) if (!labelInFrontend(tab)) bad.push(`${screen.path}: tab "${tab}"`);
   }
   assert.deepEqual(bad, []);
-  for (const route of ROUTES.filter((x) => !["/", "/login", "/ai-connect", "/book/:code", "/accounts"].includes(x))) {
+  for (const route of ROUTES.filter((x) => !["/", "/login", "/forgot-password", "/reset-password", "/ai-connect", "/book/:code", "/accounts"].includes(x))) {
     assert.ok(SCREENS.some((s) => s.path === route), `screen for ${route}`);
     assert.ok(Object.hasOwn(PAGE_GATES, route), `gate for ${route}`);
   }

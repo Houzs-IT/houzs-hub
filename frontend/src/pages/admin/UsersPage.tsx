@@ -64,7 +64,7 @@ export default function UsersPage() {
   const canUsers = !!me.perms?.includes("users");
   const canRoles = !!me.perms?.includes("roles");
   const [busy, setBusy] = useState(false);
-  const [issued, setIssued] = useState<{ who: string; password?: string; emailedTo?: string } | null>(null);
+  const [issued, setIssued] = useState<{ who: string; password?: string; emailedTo?: string; isNew?: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const errorBox = useBroughtIntoView<HTMLDivElement>(error);
@@ -100,16 +100,13 @@ export default function UsersPage() {
     }
   }
 
-  function show(who: string, password: string) {
-    setCopied(false);
-    setIssued({ who, password });
-  }
-
   async function add(event: FormEvent) {
     event.preventDefault();
-    const createResult = await run(() => api<{ user: UserRow; password: string }>("/admin/users", json("POST", form)));
+    const createResult = await run(() => api<{ user: UserRow; password?: string; emailedTo?: string }>("/admin/users", json("POST", form)));
     if (!createResult) return;
-    show(createResult.user.username ?? createResult.user.email ?? createResult.user.name, createResult.password);
+    const { user, password, emailedTo } = createResult;
+    setCopied(false);
+    setIssued({ who: user.username ?? user.email ?? user.name, password, emailedTo, isNew: true });
     setForm({ email: "", username: "", name: "", roles: ["developer"] });
     setAdding(false);
     load();
@@ -294,9 +291,9 @@ export default function UsersPage() {
         <div ref={issuedBox} tabIndex={-1} className="card mt-4 flex flex-wrap items-center gap-3 border-primary/40 bg-primary-soft p-4">
           <KeyRound className="h-5 w-5 text-primary" />
           <div className="min-w-[14rem] flex-1">
-            <div className="text-body font-semibold text-primary-ink">{issued.password ? `Password for ${issued.who}` : `New password sent to ${issued.who}`}</div>
+            <div className="text-body font-semibold text-primary-ink">{issued.password ? `Password for ${issued.who}` : issued.isNew ? `Sign-in details sent to ${issued.who}` : `New password sent to ${issued.who}`}</div>
             <div className="text-meta text-ink-subtle">
-              {issued.password ? "Shown only once, and works for 7 days. Send it to them privately; they choose their own at the first sign-in." : `Emailed to ${issued.emailedTo}. It works for 7 days, and they choose their own at the next sign-in.`}
+              {issued.password ? "No email was sent. Shown only once, and works for 7 days. Send it to them privately; they choose their own at the first sign-in." : `Emailed to ${issued.emailedTo}. It works for 7 days, and they choose their own at the next sign-in.`}
             </div>
             {issued.password && <div className="mt-1 break-all text-meta text-ink-subtle">Copy takes the address ({signInUrl}), the sign-in name and the password together.</div>}
           </div>
@@ -364,9 +361,10 @@ export default function UsersPage() {
               />
             </div>
           </div>
+          <p className="text-meta text-ink-subtle sm:col-span-2 lg:col-span-4">With an email, they are mailed how to sign in. Without one, you see their password once.</p>
           <div className="flex gap-2 sm:col-span-2 lg:col-span-4">
             <button className="btn-primary" disabled={busy}>
-              Create and show password
+              Create user
             </button>
             <button type="button" className="btn-subtle" onClick={() => setAdding(false)}>
               Cancel

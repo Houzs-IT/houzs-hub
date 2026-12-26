@@ -9,10 +9,13 @@ export default function PasswordForm({
   currentLabel,
   submitLabel,
   onDone,
+  onSave,
 }: {
   currentLabel?: string;
   submitLabel: string;
-  onDone: () => void;
+  onDone?: () => void;
+  // Saves the password somewhere other than the signed-in person's own account.
+  onSave?: (password: string) => Promise<void>;
 }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -29,11 +32,12 @@ export default function PasswordForm({
     setBusy(true);
     setError(null);
     try {
-      await api("/me/password", json("POST", { current, next }));
+      if (onSave) await onSave(next);
+      else await api("/me/password", json("POST", { current, next }));
       setCurrent("");
       setNext("");
       setAgain("");
-      onDone();
+      onDone?.();
     } catch (err) {
       setError((err as Error).message);
     }
