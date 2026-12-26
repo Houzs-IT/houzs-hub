@@ -603,7 +603,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     title: "Admin: add a hub user",
     module: "Users and roles",
     keywords: ["add user", "new user", "create account", "new staff", "give access", "onboard user", "加用户", "开账号", "tambah pengguna"],
-    purpose: "Create a hub account for a new IT staff member and hand them a first password.",
+    purpose: "Create a hub account for a new IT staff member and get them their first password.",
     prerequisites: [
       // routes/portal/admin/users.ts POST /users need("users")
       "Manage users permission.",
@@ -627,19 +627,19 @@ export const HUB_GUIDES: HowtoGuide[] = [
     steps: [
       { do: "Open \"Users\" under Admin and click \"Add user\".", page: "/users", highlight: "Add user" },
       { do: "Fill \"Email (optional)\", \"Username\", \"Display name\" and tick the \"Roles\"." },
-      { do: "Click \"Create and show password\".", then: "A password shows once, under Password for and their name. Click \"Copy\" and send it to the person privately." },
+      { do: "Click \"Create user\".", then: "With an email, the hub mails them how to sign in and you do not see the password. Without one (or when email is not set up), a password shows once: click \"Copy\" and send it to the person privately." },
     ],
     checkBefore: ["The username is not already used (\"That email or username is already in use\")."],
     result: [
       // routes/portal/admin/: mustChangePassword: 1
       "The account exists; on first sign-in the person must choose their own password (at least 10 characters).",
     ],
-    warnings: ["The password is shown only once; if it is lost, use Reset password.", "Never post the password in a group chat."],
+    warnings: ["A password shown on screen is shown only once; if it is lost, use Reset password.", "Never post the password in a group chat."],
     undo: "Deactivate the user, or delete an inactive user.",
     approvals: [],
     deadlines: [],
     commonMistakes: [{ mistake: "Giving Admin to a new starter.", fix: "Start with Developer; add permissions with overrides if needed." }],
-    workedExample: "Ravi joins IT: \"Add user\" → ravi@example.com, ravi, Ravi Kumar, Developer → \"Create and show password\" → \"Copy\" → send it to Ravi privately.",
+    workedExample: "Ravi joins IT: \"Add user\" → ravi@example.com, ravi, Ravi Kumar, Developer → \"Create user\" → Ravi gets his sign-in details by email.",
     related: ["manage-roles", "manage-user-access"],
     nextStep: "manage-user-access",
     contact: ADMIN_CONTACT,
@@ -686,7 +686,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     deadlines: [],
     commonMistakes: [
       // routes/portal/auth.ts: lock after repeated failures, LOCK_MINUTES = 15
-      { mistake: "Resetting a password when the account is only locked after wrong passwords.", fix: "A lock clears by itself after 15 minutes; a reset also clears it." },
+      { mistake: "Resetting a password when the account is only locked after wrong passwords.", fix: "A lock clears by itself after 15 minutes; a reset also clears it. A person with an email can also click \"Forgot your password?\" on the sign-in page." },
     ],
     workedExample: "Ravi needs to see System health: \"Users\" → Ravi → \"Permissions\" → See system health: allow. He forgot his password: \"More actions\" → \"Reset password\" → copy → send privately.",
     related: ["add-user", "manage-roles"],
@@ -786,8 +786,8 @@ export const HUB_GUIDES: HowtoGuide[] = [
     sidebar: "Admin → Users",
     fields: [],
     steps: [
-      { role: "Admin", do: "\"Users\" → \"Add user\" → fill \"Username\", \"Display name\", \"Email (optional)\", tick the \"Roles\" (e.g. Developer) → \"Create and show password\" → \"Copy\".", page: "/users", highlight: "Add user" },
-      { role: "Admin", do: "Sends the password privately (not in a group chat)." },
+      { role: "Admin", do: "\"Users\" → \"Add user\" → fill \"Username\", \"Display name\", \"Email (optional)\", tick the \"Roles\" (e.g. Developer) → \"Create user\".", page: "/users", highlight: "Add user" },
+      { role: "Admin", do: "If the person has no email, copies the password and sends it privately (not in a group chat)." },
       { role: "Admin", do: "If needed, \"Permissions\" on the row: allow Get notifications or See system health for this person.", page: "/users", highlight: "Users" },
       { role: "New staff", do: "Signs in, chooses their own password (at least 10 characters) and clicks \"Save and continue\"." },
       { role: "New staff", do: "\"My account\" → picks a \"Notification sound\".", page: "/account", highlight: "Notification sound" },
@@ -797,7 +797,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     ],
     checkBefore: ["The role gives IT tickets, so the IT part of the sidebar shows."],
     result: ["The new person sees the IT workspace, gets alerts, and can ask the AI about tickets."],
-    warnings: ["The first password is shown once."],
+    warnings: ["A password shown on screen is shown once."],
     undo: "Deactivate the user.",
     approvals: ["The admin approves AI Connector access."],
     deadlines: [],

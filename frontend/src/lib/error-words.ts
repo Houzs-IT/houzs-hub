@@ -27,8 +27,8 @@ const KNOWN: Record<string, string> = {
 export const NO_ANSWER_TO_READ = "Could not reach the IT Hub. Check your internet connection and try again.";
 export const NO_ANSWER_TO_WRITE = "No answer came back from the IT Hub, so this may still have been saved. Refresh and check before trying again.";
 
-// A code, a field name or a status number is not a sentence.
-const isSentence = (message: string): boolean => / /.test(message) && !/[_={}]|\b[a-z]+[A-Z][a-z]|HTTP \d/.test(message);
+// A code, a field name or a status number is not a sentence. An email address inside one may hold any of those marks.
+const isSentence = (message: string): boolean => / /.test(message) && !/[_={}]|\b[a-z]+[A-Z][a-z]|HTTP \d/.test(message.replace(/\S+@\S+/g, ""));
 
 export function sayError(status: number, message: unknown, pathname = location.pathname): string {
   const given = typeof message === "string" ? message.trim() : "";

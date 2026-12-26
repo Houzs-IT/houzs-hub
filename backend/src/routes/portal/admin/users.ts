@@ -52,7 +52,10 @@ users.get("/users", need("users", "roles"), async (c) => {
   });
 });
 
-// The temporary password is returned once in this response and never stored in plain text.
+class MailNotSent extends Error {}
+
+// The person is mailed how to sign in; whoever adds them sees the password only when it could never be emailed, like a
+// reset. It is returned once and never stored in plain text.
 users.post("/users", need("users"), async (c) => {
   const db = c.get("db");
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -69,6 +72,7 @@ users.post("/users", need("users"), async (c) => {
   }
 
   const password = randomPassword();
+  const mailTo = c.env.RESEND_API_KEY ? email : null;
   try {
     const passwordHash = await hashPassword(password);
     const user = await db.transaction(async (tx) => {
@@ -78,11 +82,16 @@ users.post("/users", need("users"), async (c) => {
         .returning(USER_COLS);
       if (!created) throw new Error("Creating the user returned no row");
       await tx.insert(userRolesTable).values(roles.map((roleKey) => ({ userId: created.id, roleKey })));
+      // Inside the transaction: an account whose sign-in details never left is not made.
+      if (mailTo && !(await mailNewPassword(c.env, `${hubOrigin(c)}/login`, mailTo, username, password, "new"))) throw new MailNotSent();
       return created;
     });
-    await audit(c, { entity: "user", entityId: user.id, action: "create", after: { ...auditedUser(user), roles, handover: "shown once to the admin", mustChangePassword: 1 } });
-    return c.json({ user: { ...userOut(user), roles }, password }, 201);
+    await audit(c, { entity: "user", entityId: user.id, action: "create", after: { ...auditedUser(user), roles, handover: mailTo ? `emailed to ${mailTo}` : "shown once to the admin", mustChangePassword: 1 } });
+    return c.json({ user: { ...userOut(user), roles }, ...(mailTo ? { emailedTo: mailTo } : { password }) }, 201);
   } catch (error) {
+    if (error instanceof MailNotSent) {
+      return c.json({ error: `The sign-in details could not be emailed to ${mailTo}, so the account was not made. Try again in a minute, or leave the email empty and give them the password yourself.` }, 502);
+    }
     if (isUniqueViolation(error)) return c.json({ error: "That email or username is already in use" }, 409);
     throw error;
   }
@@ -180,11 +189,17 @@ function tellOldAddress(env: Env, oldEmail: string, name: string): Promise<boole
   return isMailSent(env, { to: oldEmail, subject: "Your Houzs IT Hub email was changed", text, html: `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` });
 }
 
-function mailNewPassword(env: Env, signInUrl: string, email: string, signInName: string, password: string): Promise<boolean> {
-  const text = `Your Houzs IT Hub password was reset.\n\nSign in at: ${signInUrl}\nSign in as: ${signInName}\nTemporary password: ${password}\n\nIt works for ${TEMPORARY_PASSWORD_DAYS} days, and the hub asks you to choose your own password straight after signing in. If you did not ask for this, tell the IT team.`;
+const PASSWORD_MAILS = {
+  reset: { subject: "Your Houzs IT Hub password was reset", opening: "Your Houzs IT Hub password was reset." },
+  new: { subject: "Your Houzs IT Hub account", opening: "An account was made for you on the Houzs IT Hub." },
+};
+
+function mailNewPassword(env: Env, signInUrl: string, email: string, signInName: string, password: string, reason: keyof typeof PASSWORD_MAILS): Promise<boolean> {
+  const { subject, opening } = PASSWORD_MAILS[reason];
+  const text = `${opening}\n\nSign in at: ${signInUrl}\nSign in as: ${signInName}\nTemporary password: ${password}\n\nIt works for ${TEMPORARY_PASSWORD_DAYS} days, and the hub asks you to choose your own password straight after signing in. If you did not ask for this, tell the IT team.`;
   const link = escapeHtml(signInUrl);
   const html = `<p>${escapeHtml(text).replace(/\n/g, "<br>").replace(link, `<a href="${link}">${link}</a>`)}</p>`;
-  return isMailSent(env, { to: email, subject: "Your Houzs IT Hub password was reset", text, html });
+  return isMailSent(env, { to: email, subject, text, html });
 }
 
 // The user's browsers are signed out (session_version goes up) and their AI apps disconnected. Whoever pressed Reset sees the password only when it could
@@ -200,7 +215,7 @@ users.post("/users/:id/reset-password", need("users"), async (c) => {
   const password = randomPassword();
   const passwordHash = await hashPassword(password);
   const mailTo = c.env.RESEND_API_KEY ? user.email : null;
-  if (mailTo && !(await mailNewPassword(c.env, `${hubOrigin(c)}/login`, mailTo, user.username ?? mailTo, password))) {
+  if (mailTo && !(await mailNewPassword(c.env, `${hubOrigin(c)}/login`, mailTo, user.username ?? mailTo, password, "reset"))) {
     return c.json({ error: `The new password could not be emailed to ${mailTo}, so nothing was changed. Try again in a minute, or correct their email first.` }, 502);
   }
   const aiAppsDisconnected = await db.transaction(async (tx) => {

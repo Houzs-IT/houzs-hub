@@ -8,6 +8,7 @@ import { DUMMY_HASH, EMAIL_RE, USERNAME_RE, sha256Hex, verifyPassword } from "..
 import { LOGIN_LIMITS, requestIp, returnAddressGuess, takeAccountGuess, isFirstAddressRefusal, takeAddressGuess, returnCodeGuess, takeCodeGuess } from "../../services/rate-limit";
 import { CHALLENGE_MS, TOO_MANY_CODES, WRONG_CODE, loadTwoStep, spendAnyCode } from "../../services/two-step";
 import type { Env } from "../../types";
+import passwordReset from "./password-reset";
 
 const LOCK_MINUTES = LOGIN_LIMITS.windowMs / 60_000;
 const WRONG_SIGN_IN = `Wrong username, email or password. After ${LOGIN_LIMITS.failuresPerAccount} wrong tries, wait ${LOCK_MINUTES} minutes.`;
@@ -135,5 +136,7 @@ auth.post("/logout", async (c) => {
   endSession(c);
   return c.json({ ok: true });
 });
+
+auth.route("/", passwordReset);
 
 export default auth;

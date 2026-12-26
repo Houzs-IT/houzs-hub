@@ -38,3 +38,11 @@ export const randomPassword = () =>
 export const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
 export const USERNAME_RE = /^[a-z0-9._-]{2,32}$/;
 export const MIN_PASSWORD = 10;
+
+// The one rule for a password a person picks: null when it may be used.
+export async function findNewPasswordProblem(next: string, currentHash: string | null): Promise<string | null> {
+  if (next.length < MIN_PASSWORD || next.length > 200) return `The new password needs at least ${MIN_PASSWORD} characters`;
+  // Whoever handed out the old one still knows it.
+  if (currentHash && (await verifyPassword(next, currentHash))) return "The new password must be different from the one you have now";
+  return null;
+}

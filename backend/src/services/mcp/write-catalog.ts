@@ -380,6 +380,8 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("auth_login", "POST", "/api/v1/auth/login", "auth", "Sign in.", "Sign-in endpoint."),
   excluded("auth_login_code", "POST", "/api/v1/auth/login/code", "auth", "Enter the sign-in code.", "Sign-in endpoint."),
   excluded("auth_logout", "POST", "/api/v1/auth/logout", "auth", "Sign out.", "Sign-in endpoint."),
+  excluded("auth_forgot_password", "POST", "/api/v1/auth/forgot", "auth", "Email a password reset link.", "Sign-in endpoint."),
+  excluded("auth_reset_password", "POST", "/api/v1/auth/reset", "auth", "Choose a new password from an emailed link.", "Sign-in endpoint."),
 
   excluded("mcp_rpc", "POST", "/api/mcp", "ai_connector", "The MCP endpoint.", "The MCP endpoint itself."),
   excluded("mcp_rpc_delete", "DELETE", "/api/mcp", "ai_connector", "MCP session end (always 405).", "The MCP endpoint itself."),
