@@ -104,7 +104,7 @@ async function tellHealthHandlers(db: DB, started: OpenAlert[], fixed: OpenAlert
 }
 
 // A system gets one email a day: whoever takes the day's claim for it sends it.
-async function claimDailyMail(db: McpDb, system: string, nowMs: number): Promise<string | null> {
+export async function claimDailyMail(db: McpDb, system: string, nowMs: number): Promise<string | null> {
   const claimKey = `health-mail:${mytNow(nowMs).day}:${system}`;
   const claimed = await db.prepare("INSERT INTO mcp_counters (key, n, expires_at) VALUES (?, 1, ?) ON CONFLICT DO NOTHING RETURNING key").bind(claimKey, new Date(nowMs + CLAIM_KEPT_MS).toISOString()).first();
   return claimed ? claimKey : null;

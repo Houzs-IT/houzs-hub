@@ -53,7 +53,7 @@ export const MODULES: ModuleOverview[] = [
     purpose: "Whether each system answers, how fast and which version it runs, checked every 5 minutes, plus the health report each system sends.",
     keyPages: [{ path: "/health", label: "System health", what: "Cards per system, 24-hour bars, each system's health report tab; Check now and Add system with Edit." }],
     users: "See system health; Edit system health to add, change and run checks.",
-    connects: ["Problems and fixes show in hub notifications; one email per system per day at most (when email is set up).", "The AI Connector's health_summary reads it."],
+    connects: ["Problems and fixes show in hub notifications; one problem email per system per day at most, plus one morning summary (when email is set up).", "The AI Connector's health_summary reads it."],
   },
   {
     id: "admin",

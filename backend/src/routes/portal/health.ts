@@ -3,6 +3,8 @@ import { Hono } from "hono";
 import { schema } from "../../db/client";
 import { need } from "../../middleware/dev-auth";
 import { runHealthChecks } from "../../services/health";
+import { readDays } from "../../services/health/rollup";
+import { mytNow, plusDays } from "../../services/mcp/proactive";
 import { nowIso } from "../../services/tickets";
 import type { DevApp } from "../../types";
 import { audit } from "../../services/audit";
@@ -60,6 +62,15 @@ health.get("/", need("health_view", "health_edit"), async (c) => {
     db.select({ systemCode: reportsTable.systemCode, receivedAt: reportsTable.receivedAt, ok: reportsTable.ok }).from(reportsTable).where(gte(reportsTable.receivedAt, since)).orderBy(desc(reportsTable.receivedAt)),
   ]);
   return c.json({ targets, checks, systems, reports: { latest, history } });
+});
+
+const DAYS_SHOWN = 30;
+
+health.get("/days", need("health_view", "health_edit"), async (c) => {
+  const today = mytNow().day;
+  const from = plusDays(today, -DAYS_SHOWN);
+  const to = plusDays(today, -1);
+  return c.json({ from, to, rows: await readDays(c.get("db"), from, to) });
 });
 
 health.post("/check-now", need("health_edit"), async (c) => {

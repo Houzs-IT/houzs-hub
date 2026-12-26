@@ -1,0 +1,45 @@
+import { asc, eq } from "drizzle-orm";
+import { schema, type DB } from "../../db/client";
+import type { Env } from "../../types";
+import { addHubNotice } from "../hub-notices";
+import { sendMail } from "../mailer";
+import { mcpDbOf } from "../mcp/db";
+import { escapeHtml } from "../mcp/html";
+import { mytNow, plusDays } from "../mcp/proactive";
+import { findUsersWith } from "../users-with-perm";
+import { claimDailyMail } from "./alerts";
+import { buildDigest } from "./digest-words";
+import { readDays } from "./rollup";
+
+const HEALTH_PAGE = "https://support.houzscentury.com/health";
+
+// Yesterday's rollup and what is open right now: a hub notice to everyone who sees System health, and one email.
+export async function sendDailyDigest(env: Env, db: DB, nowMs = Date.now()) {
+  const day = plusDays(mytNow(nowMs).day, -1);
+  const [rows, targets, openProblems] = await Promise.all([
+    readDays(db, day, day),
+    db.select().from(schema.healthTargets).where(eq(schema.healthTargets.active, 1)).orderBy(asc(schema.healthTargets.sort)),
+    db.select().from(schema.healthAlerts).orderBy(asc(schema.healthAlerts.since)),
+  ]);
+  const checkedIds = new Set(rows.map((row) => row.targetId));
+  const unchecked = targets.filter((target) => !checkedIds.has(target.id)).map((target) => target.name);
+  const digest = buildDigest({ day, rows, openProblems, unchecked });
+
+  const store = mcpDbOf(db);
+  if (await claimDailyMail(store, "daily-notice", nowMs)) {
+    await addHubNotice(store, await findUsersWith(db, "health_view", "health_edit"), digest.notice, "/health");
+  }
+
+  const to = env.HEALTH_ALERT_TO;
+  if (!env.RESEND_API_KEY || !to) return;
+  const claimKey = await claimDailyMail(store, "daily-summary", nowMs);
+  if (!claimKey) return;
+  const text = `${digest.text}\n\nSystem health: ${HEALTH_PAGE}`;
+  try {
+    const mailResult = await sendMail(env, { to, subject: digest.subject, text, html: `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` });
+    if (!mailResult.sent) throw new Error(mailResult.reason);
+  } catch (error) {
+    await store.prepare("DELETE FROM mcp_counters WHERE key = ?").bind(claimKey).run();
+    throw error;
+  }
+}
