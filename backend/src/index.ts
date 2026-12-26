@@ -10,6 +10,7 @@ import { notifyTicketsChanged } from "./live";
 import { answerHubHealth, runHealthChecks } from "./services/health";
 import { sendHealthAlerts } from "./services/health/alerts";
 import { sendDailyDigest } from "./services/health/digest";
+import { checkDomainExpiry, sendHubReport } from "./services/health/domain-expiry";
 import { rollUpYesterday } from "./services/health/rollup";
 import { tellLateTickets } from "./services/ticket-late";
 import { nowIso } from "./services/tickets";
@@ -73,6 +74,8 @@ export default {
     const db = getDb(env);
     ctx.waitUntil(
       runHealthChecks(db, env.HUB_ORIGIN)
+        // Before the alerts, so they read it; a failure here must not stop them.
+        .then(() => sendHubReport(db, event.scheduledTime).catch((error) => console.error("[hub-report]", error)))
         .then(() => sendHealthAlerts(env, db))
         .catch((error) => console.error("[health]", error)),
     );
@@ -107,7 +110,9 @@ export default {
         rollUpYesterday(db, event.scheduledTime)
           .catch((error) => console.error("[health-rollup]", error))
           .then(() => sendDailyDigest(env, db, event.scheduledTime))
-          .catch((error) => console.error("[health-digest]", error)),
+          .catch((error) => console.error("[health-digest]", error))
+          .then(() => checkDomainExpiry(db, event.scheduledTime))
+          .catch((error) => console.error("[domain-expiry]", error)),
       );
       // No admin key yet is normal until it is set up; anything else is worth a log line.
       ctx.waitUntil(syncAnthropicCosts(env, getDb(env)).catch((error) => error instanceof UsageSetupError || console.error("[anthropic-usage]", error)));

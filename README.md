@@ -60,7 +60,7 @@ What the 5-minute cron does:
 
 - **Every run:** health checks on every system.
 - **At :00 and :30:** tells people about tickets that have just become late, and puts AI Connector morning brief and urgent alert notices in the hub. On the 1st of the month, from 09:00 Malaysia time, it also builds the group monthly report and notifies the admins who connected its systems.
-- **At 10:00 Malaysia time:** closes Done tickets older than 7 days and reads Anthropic costs.
+- **At 10:00 Malaysia time:** closes Done tickets older than 7 days, reads Anthropic costs, and looks up when the company domain names run out (the Domain names card on the IT Support tab of System health: a warning under 30 days, a problem under 14 or after 3 days of failed look-ups).
 
 ### Folder map
 
