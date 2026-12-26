@@ -119,7 +119,7 @@ export function summariseTickets(report: unknown, stats: unknown, flows: TicketF
   };
 }
 
-export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRows: DayRow[] = []) {
+export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRows: DayRow[] = [], optimizing: { system: string; line: string }[] | null = null) {
   const healthRecord = asRecord(body);
   const targets = asRecordList(healthRecord.targets).filter((target) => num(target.active) === 1 || target.active === true);
   const checks = asRecordList(healthRecord.checks); // newest first
@@ -193,6 +193,8 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRo
     systemReportsWithProblems: reportsNotOk,
     systemReportsOk: reports.filter((report) => report.ok && !report.problems).map((report) => report.system),
     ...(yesterdayLines.length ? { yesterday: { day: yesterday, systems: yesterdayLines } } : {}),
+    // Left out when the list could not be read: a zero would claim nothing is flagged.
+    ...(optimizing ? { needsOptimizing: { count: optimizing.length, ...(optimizing[0] ? { first: `${optimizing[0].system}: ${optimizing[0].line}` } : {}) } } : {}),
     note: `Checks run every 5 minutes. Slow = answered in more than ${SLOW_MS} ms. Uptime is over the last 24 hours.`,
   };
 }

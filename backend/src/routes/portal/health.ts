@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { schema } from "../../db/client";
 import { need } from "../../middleware/dev-auth";
 import { runHealthChecks } from "../../services/health";
+import { readNeedsOptimizing } from "../../services/health/optimize";
 import { readDays } from "../../services/health/rollup";
 import { mytNow, plusDays } from "../../services/mcp/proactive";
 import { nowIso } from "../../services/tickets";
@@ -72,6 +73,8 @@ health.get("/days", need("health_view", "health_edit"), async (c) => {
   const to = plusDays(today, -1);
   return c.json({ from, to, rows: await readDays(c.get("db"), from, to) });
 });
+
+health.get("/optimize", need("health_view", "health_edit"), async (c) => c.json({ entries: await readNeedsOptimizing(c.get("db")) }));
 
 health.post("/check-now", need("health_edit"), async (c) => {
   await runHealthChecks(c.get("db"), c.env.HUB_ORIGIN);
