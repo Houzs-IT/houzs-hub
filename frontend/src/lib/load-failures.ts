@@ -30,6 +30,12 @@ export type ReadInit = RequestInit & { background?: boolean };
 
 const currentPage = (): string => (typeof location === "undefined" ? "" : location.pathname);
 
+// The page speed meter listens here, to know while the open page is still waiting.
+let startRequest: () => () => void = () => () => {};
+export function watchRequests(starter: () => () => void): void {
+  startRequest = starter;
+}
+
 // fetch, noting a read that never arrived. A refusal is an answer, so it does not count.
 export async function fetchNoted(address: string, init?: ReadInit): Promise<Response> {
   const { background: isBackground, ...requestInit } = init ?? {};
@@ -39,6 +45,7 @@ export async function fetchNoted(address: string, init?: ReadInit): Promise<Resp
     // A failure that lands after the person has moved on is not a hole in what they see now.
     if (isWatched && (isLoaded || currentPage() === page)) noteRead(page, address, isLoaded);
   };
+  const endRequest = isWatched ? startRequest() : null;
   try {
     const response = await fetch(address, requestInit);
     note(response.status < 500 && response.status !== 429);
@@ -46,5 +53,7 @@ export async function fetchNoted(address: string, init?: ReadInit): Promise<Resp
   } catch (error) {
     if (!requestInit.signal?.aborted) note(false);
     throw error;
+  } finally {
+    endRequest?.();
   }
 }

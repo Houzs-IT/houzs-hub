@@ -14,6 +14,7 @@ import billing from "../../billing";
 import health from "../health";
 import notifications from "../notifications";
 import notices from "../notices";
+import pageSpeed from "../page-speed";
 import ticketsRouter from "./tickets";
 import auditRoute from "./audit";
 import myTwoStep from "./two-step";
@@ -34,6 +35,7 @@ dev.onError((err, c) => {
 
 dev.route("/admin", admin);
 dev.route("/health", health);
+dev.route("/page-speed", pageSpeed);
 dev.route("/accounts", accounts);
 dev.route("/billing", billing);
 dev.route("/notifications", notifications);
