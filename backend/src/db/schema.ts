@@ -394,6 +394,22 @@ export const healthAlerts = pgTable("health_alerts", {
   emailedAt: text("emailed_at"),
 });
 
+export const healthDays = pgTable(
+  "health_days",
+  {
+    day: text("day").notNull(),
+    targetId: integer("target_id").notNull(),
+    checks: integer("checks").notNull(),
+    okCount: integer("ok_count").notNull(),
+    avgMs: integer("avg_ms"),
+    maxMs: integer("max_ms"),
+    downMinutes: integer("down_minutes").notNull(),
+    criticals: integer("criticals").notNull().default(0),
+    warnings: integer("warnings").notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.targetId] })],
+);
+
 export type HealthStatus = "ok" | "warning" | "critical" | "off";
 export type HealthReport = {
   ok: boolean;

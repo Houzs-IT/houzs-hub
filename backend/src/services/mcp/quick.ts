@@ -1,6 +1,9 @@
 import { asRecord, asRecordList, asText, num, YMD, type UnknownRecord } from "./coerce.ts";
 import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
 import type { PeriodWindow } from "./period-tools.ts";
+import { sayDaySystem, SLOW_MS, summariseDaySystems, type DayRow } from "../health/digest-words.ts";
+
+export { SLOW_MS };
 
 
 // ISO timestamps sort as plain strings; localeCompare is far slower over 2,000+ health checks.
@@ -116,10 +119,7 @@ export function summariseTickets(report: unknown, stats: unknown, flows: TicketF
   };
 }
 
-// Slower than this counts as Slow: the same line as the System health page (HealthPage.tsx SLOW_MS).
-export const SLOW_MS = 2000;
-
-export function summariseHealth(body: unknown, nowMs: number = Date.now()) {
+export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRows: DayRow[] = []) {
   const healthRecord = asRecord(body);
   const targets = asRecordList(healthRecord.targets).filter((target) => num(target.active) === 1 || target.active === true);
   const checks = asRecordList(healthRecord.checks); // newest first
@@ -179,6 +179,8 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now()) {
   });
 
   const reportsNotOk = reports.filter((report) => !report.ok || report.problems);
+  const yesterday = myToday(new Date(nowMs - DAY_MS));
+  const yesterdayLines = summariseDaySystems(dayRows.filter((row) => row.day === yesterday)).map(sayDaySystem);
   return {
     headline:
       down.length || slow.length
@@ -190,6 +192,7 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now()) {
     ...(noData.length ? { notCheckedYet: noData } : {}),
     systemReportsWithProblems: reportsNotOk,
     systemReportsOk: reports.filter((report) => report.ok && !report.problems).map((report) => report.system),
+    ...(yesterdayLines.length ? { yesterday: { day: yesterday, systems: yesterdayLines } } : {}),
     note: `Checks run every 5 minutes. Slow = answered in more than ${SLOW_MS} ms. Uptime is over the last 24 hours.`,
   };
 }

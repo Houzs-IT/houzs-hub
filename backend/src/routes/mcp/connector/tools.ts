@@ -4,6 +4,7 @@ import { type McpDb } from "../../../services/mcp/db";
 import type { DevUser } from "../../../types";
 import { borrowDb, forgetVerified, lendDb, markApprovedAction, markFileRead, MCP_INNER_HEADER, mcpInnerSecret } from "../../../services/mcp/inner";
 import { myToday, pickFields, PROMPTS, summariseHealth, summariseTickets, TICKET_CODE, ticketDocument, ticketSearchReply, ticketSearchResults } from "../../../services/mcp/quick";
+import type { DayRow } from "../../../services/health/digest-words";
 import { buildDailyBrief, DAILY_BRIEF_PROMPT, EXPORT_ROW_CAP, exportFileName, inCreatedRange, OLD_TICKET_DAYS, pickColumns, callSlots, LIMITER_DOWN, slotRefusal, unknownFields, readRoomNames, summariseFreeRooms, summariseMeetingsDay, summariseMyTickets, summariseTicketList, summariseTicketsToday, TICKET_EXPORT_COLUMNS, myDayRange, type BriefPart, type ExportColumn } from "../../../services/mcp/daily-tools";
 import { BILLING_LISTS, readListRows, refuseListFilters } from "../../../services/mcp/billing-lists";
 import { BILLING_SUMMARY_TOOL, runBillingSummary } from "../../../services/mcp/billing-summary";
@@ -168,7 +169,7 @@ export const TOOLS = [
   {
     name: "health_summary",
     title: "System health (quick answer)",
-    description: "Which systems are down or slow right now (and since when), 24-hour uptime, and problems the systems report about themselves. ONE call.",
+    description: "Which systems are down or slow right now (and since when), 24-hour uptime, problems the systems report about themselves, and one line per system about yesterday. ONE call.",
     inputSchema: NO_ARGS,
     annotations: RO,
   },
@@ -661,7 +662,10 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
     case "health_summary": {
       const healthRead = await readValue(c, token, "/api/v1/dev/health", undefined);
       if (!healthRead.ok) return failed(healthRead, "health");
-      return ok(summariseHealth(healthRead.value), "health");
+      // The past days are extra: the answer about right now stands without them.
+      const daysRead = await readValue(c, token, "/api/v1/dev/health/days", undefined);
+      const dayRows = daysRead.ok ? (daysRead.value as { rows: DayRow[] }).rows : [];
+      return ok(summariseHealth(healthRead.value, Date.now(), dayRows), "health");
     }
     case "search": {
       const searchText = String(args.query ?? args.q ?? "").trim().slice(0, 100);

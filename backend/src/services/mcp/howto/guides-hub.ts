@@ -208,6 +208,8 @@ export const HUB_GUIDES: HowtoGuide[] = [
     steps: [
       { do: "Click \"System health\" under Admin in the sidebar.", page: "/health", highlight: "System health" },
       { do: "On \"All systems\", read each card: up / slow / down, \"Speed\", \"Version\" and the 24-hour bar (each bar is 15 minutes, oldest on the left)." },
+      // HealthDays.tsx "Past 30 days"
+      { do: "Under the cards on \"All systems\", \"Past 30 days\" has one small square per day for each system: green = no downtime, amber = under 15 minutes down, red = 15 minutes or more, grey = no results. Tap a square for its numbers. A morning summary of yesterday also arrives in the hub notifications." },
       { do: "Click a system's tab to see the health report that system sends the hub (\"Problems in the last 7 days\", \"Reports, last 24 hours\")." },
       // routes/portal/health.ts POST /check-now need("health_edit")
       { do: "With Edit system health: click \"Check now\" to run all checks immediately.", page: "/health", highlight: "Check now", role: "Holder of Edit system health" },

@@ -9,6 +9,8 @@ import { sendDueReminders } from "./services/meetings/meeting-mail";
 import { notifyTicketsChanged } from "./live";
 import { answerHubHealth, runHealthChecks } from "./services/health";
 import { sendHealthAlerts } from "./services/health/alerts";
+import { sendDailyDigest } from "./services/health/digest";
+import { rollUpYesterday } from "./services/health/rollup";
 import { tellLateTickets } from "./services/ticket-late";
 import { nowIso } from "./services/tickets";
 import type { Env } from "./types";
@@ -66,7 +68,7 @@ async function autoCloseResolved(env: Env) {
 
 export default {
   fetch: app.fetch,
-  // One 5-minute cron avoids extra triggers on the account quota; auto-close and cost read run daily at 02:00 UTC.
+  // One 5-minute cron avoids extra triggers on the account quota; auto-close, cost read and health summary run daily at 02:00 UTC.
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const db = getDb(env);
     ctx.waitUntil(
@@ -100,6 +102,13 @@ export default {
     }
     if (scheduledAt.getUTCHours() === 2 && scheduledAt.getUTCMinutes() < 5) {
       ctx.waitUntil(autoCloseResolved(env));
+      // The summary still goes out when the rollup fails: it then says it cannot tell how yesterday went.
+      ctx.waitUntil(
+        rollUpYesterday(db, event.scheduledTime)
+          .catch((error) => console.error("[health-rollup]", error))
+          .then(() => sendDailyDigest(env, db, event.scheduledTime))
+          .catch((error) => console.error("[health-digest]", error)),
+      );
       // No admin key yet is normal until it is set up; anything else is worth a log line.
       ctx.waitUntil(syncAnthropicCosts(env, getDb(env)).catch((error) => error instanceof UsageSetupError || console.error("[anthropic-usage]", error)));
     }

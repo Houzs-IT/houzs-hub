@@ -2,6 +2,7 @@ import { Pencil, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, json, type HealthCheck, type HealthReportRow, type HealthTarget } from "../../api/client";
+import { HealthDays } from "./HealthDays";
 import { HealthReportView } from "./HealthReport";
 import { SystemTag } from "../../components/Bits";
 import { EditDialog, Field, Select } from "../../components/EditForm";
@@ -269,6 +270,8 @@ export default function HealthPage() {
         })}
       </div>
       )}
+
+      {healthData && tab === "all" && <HealthDays />}
 
       <EditDialog
         dialogRef={dialog}

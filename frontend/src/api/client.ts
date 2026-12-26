@@ -167,6 +167,20 @@ export type HealthCheck = {
   version: string | null;
   error: string | null;
 };
+export type HealthDayRow = {
+  day: string;
+  targetId: number;
+  name: string;
+  systemCode: string | null;
+  systemName: string | null;
+  checks: number;
+  okCount: number;
+  avgMs: number | null;
+  maxMs: number | null;
+  downMinutes: number;
+  criticals: number;
+  warnings: number;
+};
 // Another member of the IT staff: no address, which is for its owner and for whoever manages users.
 export type Colleague = { id: number; name: string };
 export type User = {
