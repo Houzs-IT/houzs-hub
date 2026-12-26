@@ -2,6 +2,7 @@ import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { api, json, type User } from "../../api/client";
 import { useHub } from "../../components/hub-context";
 import PasswordForm from "./PasswordForm";
+import TwoStepCard from "./TwoStepCard";
 import SoundTrimDialog, { type SoundTrimSource } from "./SoundTrimDialog";
 import {
   DEFAULT_SOUND,
@@ -162,6 +163,8 @@ export default function AccountPage() {
           )}
           <PasswordForm currentLabel="Current password" submitLabel="Change password" onDone={() => setChanged(true)} />
         </div>
+
+        <TwoStepCard />
 
         {hasNotifications && (
         <div className="card p-5">

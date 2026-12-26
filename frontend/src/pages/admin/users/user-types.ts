@@ -12,4 +12,5 @@ export type UserRow = {
   lockedUntil: string | null;
   lastSeenAt: string | null;
   groupReportSystems: string[];
+  hasTwoStep?: boolean;
 };

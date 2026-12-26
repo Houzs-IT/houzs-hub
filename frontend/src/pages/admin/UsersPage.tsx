@@ -19,6 +19,12 @@ const CONFIRM = {
     action: "Reset password",
     isDanger: false,
   },
+  twoStepOff: {
+    title: "Turn off 2-step sign-in",
+    message: "will sign in with their password alone, for example after losing the phone with their authenticator app. They can set it up again.",
+    action: "Turn it off",
+    isDanger: true,
+  },
   deactivate: {
     title: "Deactivate user",
     message: "is signed out within a minute. If they try to sign in, they are told the account has been disabled.",
@@ -128,6 +134,7 @@ export default function UsersPage() {
     if (!confirming) return;
     const { kind, user } = confirming;
     if (kind === "reset") reset(user);
+    else if (kind === "twoStepOff") turnOffTwoStep(user);
     else if (kind === "deactivate") patch(user, { active: 0 });
     else remove(user);
   }
@@ -151,6 +158,10 @@ export default function UsersPage() {
       setCopied(false);
       load();
     }
+  }
+
+  async function turnOffTwoStep(user: UserRow) {
+    if (await run(() => api(`/admin/users/${user.id}/two-step-off`, { method: "POST" }))) load();
   }
 
   async function remove(user: UserRow) {
@@ -203,6 +214,7 @@ export default function UsersPage() {
             { label: "Reset password", onClick: () => ask("reset", user) },
             { label: "Change email", onClick: () => changeEmail(user) },
             { label: "Change name", onClick: () => changeName(user) },
+            ...(user.hasTwoStep ? [{ label: "Turn off 2-step sign-in", onClick: () => ask("twoStepOff", user) }] : []),
             ...(user.active
               ? [{ label: "Deactivate user", danger: true, onClick: () => ask("deactivate", user) }]
               : [
