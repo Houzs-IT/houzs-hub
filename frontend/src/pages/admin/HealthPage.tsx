@@ -226,7 +226,7 @@ export default function HealthPage() {
               </div>
 
               {state === "down" && summary.latest && (
-                <div className="mt-3 rounded bg-loz-red px-3 py-2 text-meta text-loz-red-ink">
+                <div className="mt-3 break-words rounded bg-loz-red px-3 py-2 text-meta text-loz-red-ink">
                   {summary.latest.error ?? "Not answering"}
                   {summary.downSince && ` · down for ${minutes(summary.downSince)}`}
                 </div>

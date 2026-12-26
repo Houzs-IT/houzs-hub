@@ -7,7 +7,7 @@ import sys from "./routes/sys";
 import { MCP_INNER_HEADER, mcpInnerSecret } from "./services/mcp/inner";
 import { sendDueReminders } from "./services/meetings/meeting-mail";
 import { notifyTicketsChanged } from "./live";
-import { runHealthChecks } from "./services/health";
+import { answerHubHealth, runHealthChecks } from "./services/health";
 import { sendHealthAlerts } from "./services/health/alerts";
 import { tellLateTickets } from "./services/ticket-late";
 import { nowIso } from "./services/tickets";
@@ -23,7 +23,7 @@ const app = new Hono<{ Bindings: Env }>();
 
 app.use("/api/*", securityHeaders);
 app.use("/.well-known/*", securityHeaders);
-app.get("/api/health", (c) => c.json({ ok: true, service: "houzs-it-hub" }));
+app.get("/api/health", (c) => answerHubHealth(getDb(c.env)));
 app.use("/api/*", auditRequests);
 app.route("/api/v1/sys", sys);
 app.route("/api/v1", portal);
@@ -70,7 +70,7 @@ export default {
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const db = getDb(env);
     ctx.waitUntil(
-      runHealthChecks(db)
+      runHealthChecks(db, env.HUB_ORIGIN)
         .then(() => sendHealthAlerts(env, db))
         .catch((error) => console.error("[health]", error)),
     );

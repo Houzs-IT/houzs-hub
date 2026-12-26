@@ -63,7 +63,7 @@ health.get("/", need("health_view", "health_edit"), async (c) => {
 });
 
 health.post("/check-now", need("health_edit"), async (c) => {
-  await runHealthChecks(c.get("db"));
+  await runHealthChecks(c.get("db"), c.env.HUB_ORIGIN);
   return c.json({ ok: true });
 });
 
