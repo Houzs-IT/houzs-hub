@@ -4,7 +4,11 @@ name = "houzs-it-hub"
 account_id = "816e457307d7fa0491c2a08a72ad5dcd"
 main = "src/index.ts"
 compatibility_date = "2025-06-01"
-compatibility_flags = ["nodejs_compat"]
+# global_fetch_strictly_public: the health probe fetches sister Workers' public
+# addresses; without it Cloudflare refuses same-account workers.dev fetches with
+# a 404 "error code: 1042" (stored on the Houzs ERP row since 25 Dec 2026,
+# proven by the kept response body on 26 Dec 2026).
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 
 # Serve on the custom domain only.
 workers_dev = false
