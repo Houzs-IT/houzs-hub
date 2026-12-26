@@ -114,6 +114,14 @@ test("the daily run keeps the result, and the hub's report raises the alert", as
   assert.equal(reports.length, 1);
   assert.equal(reports[0].ok, 0);
   assert.equal(reports[0].report.checks[0].status, "critical");
+  // The hub measures itself too: answer time, database size, probes run, addresses failing now.
+  assert.equal(reports[0].report.db.ok, true);
+  assert.equal(typeof reports[0].report.db.latency_ms, "number");
+  const ownKeys = reports[0].report.checks.map((entry) => entry.key);
+  assert.deepEqual(ownKeys, ["domains", "db_size", "probes", "probe_failures"]);
+  const probes = reports[0].report.checks.find((entry) => entry.key === "probes");
+  assert.equal(probes.status, "critical");
+  assert.match(probes.summary, /checker itself is not running/);
 
   const { sendHealthAlerts } = await import("../src/services/health/alerts.ts");
   await sendHealthAlerts(hub.env, db, NOW);

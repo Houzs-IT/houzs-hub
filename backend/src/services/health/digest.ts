@@ -1,4 +1,4 @@
-import { asc } from "drizzle-orm";
+import { asc, gte } from "drizzle-orm";
 import { schema, type DB } from "../../db/client";
 import type { Env } from "../../types";
 import { addHubNotice } from "../hub-notices";
@@ -36,8 +36,16 @@ export async function sendDailyDigest(env: Env, db: DB, nowMs = Date.now()) {
         })
       : [];
   // What is not watched is extra: the summary goes out even when this cannot be read.
-  const coverage = await Promise.all([readLatestReports(db), db.select({ code: schema.systems.code, name: schema.systems.name }).from(schema.systems)])
-    .then(([reports, systems]) => listSystemSignals(allTargets, reports, systems))
+  const probesSince = new Date(nowMs - 86_400_000).toISOString();
+  const coverage = await Promise.all([
+    readLatestReports(db),
+    db.select({ code: schema.systems.code, name: schema.systems.name }).from(schema.systems),
+    db
+      .select({ targetId: schema.healthChecks.targetId, checkedAt: schema.healthChecks.checkedAt, ok: schema.healthChecks.ok, ms: schema.healthChecks.ms })
+      .from(schema.healthChecks)
+      .where(gte(schema.healthChecks.checkedAt, probesSince)),
+  ])
+    .then(([reports, systems, probes]) => listSystemSignals(allTargets, reports, systems, probes))
     .catch((error) => {
       console.error("[health-signals]", error);
       return [];

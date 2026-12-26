@@ -61,7 +61,7 @@ health.get("/", need("health_view", "health_edit"), async (c) => {
     readLatestReports(db),
     db.select({ systemCode: reportsTable.systemCode, receivedAt: reportsTable.receivedAt, ok: reportsTable.ok }).from(reportsTable).where(gte(reportsTable.receivedAt, since)).orderBy(desc(reportsTable.receivedAt)),
   ]);
-  return c.json({ targets, checks, systems, reports: { latest, history }, signals: listSystemSignals(targets, latest, systems) });
+  return c.json({ targets, checks, systems, reports: { latest, history }, signals: listSystemSignals(targets, latest, systems, checks) });
 });
 
 const DAYS_SHOWN = 30;
