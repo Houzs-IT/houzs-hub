@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { noteSignedIn } from "../../lib/signed-in";
 
 // Only same-site paths, so ?next= cannot bounce a developer to another site.
 function safeNext(next: string | null) {
@@ -16,6 +17,7 @@ export default function LoginPage() {
     params.get("disabled") ? "Your account has been disabled. Ask an IT admin to turn it back on." : null,
   );
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(() => (params.get("ended") ? "Your session has ended. Sign in again to carry on." : null));
   // Set when the password was right and 2-step sign-in wants a code as well.
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -24,6 +26,7 @@ export default function LoginPage() {
     event.preventDefault();
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const response = await fetch(challenge ? "/api/v1/auth/login/code" : "/api/v1/auth/login", {
         method: "POST",
@@ -31,7 +34,10 @@ export default function LoginPage() {
         body: JSON.stringify(challenge ? { challenge, code } : { login, password }),
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string; challenge?: string };
-      if (response.ok && !payload.challenge) return navigate(safeNext(params.get("next")), { replace: true });
+      if (response.ok && !payload.challenge) {
+        noteSignedIn();
+        return navigate(safeNext(params.get("next")), { replace: true });
+      }
       if (response.ok) {
         setChallenge(payload.challenge ?? null);
         setCode("");
@@ -58,6 +64,12 @@ export default function LoginPage() {
         <form onSubmit={submit} className="rounded-xl border border-line bg-surface p-6 shadow-stone">
           <h1 className="text-heading font-bold text-ink">Sign in</h1>
           <p className="mt-1 text-body text-ink-subtle">Use your username or email address.</p>
+
+          {notice && (
+            <p role="status" className="mt-4 rounded-md bg-loz-blue px-3 py-2 text-meta font-medium text-loz-blue-ink">
+              {notice}
+            </p>
+          )}
 
           {challenge ? (
             <>
