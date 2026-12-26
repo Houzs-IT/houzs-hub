@@ -16,20 +16,26 @@ export default function LoginPage() {
     params.get("disabled") ? "Your account has been disabled. Ask an IT admin to turn it back on." : null,
   );
   const [busy, setBusy] = useState(false);
+  // Set when the password was right and 2-step sign-in wants a code as well.
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState("");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch("/api/v1/auth/login", {
+      const response = await fetch(challenge ? "/api/v1/auth/login/code" : "/api/v1/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ login, password }),
+        body: JSON.stringify(challenge ? { challenge, code } : { login, password }),
       });
-      if (response.ok) return navigate(safeNext(params.get("next")), { replace: true });
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      setError(payload.error ?? `Sign in failed (${response.status})`);
+      const payload = (await response.json().catch(() => ({}))) as { error?: string; challenge?: string };
+      if (response.ok && !payload.challenge) return navigate(safeNext(params.get("next")), { replace: true });
+      if (response.ok) {
+        setChallenge(payload.challenge ?? null);
+        setCode("");
+      } else setError(payload.error ?? `Sign in failed (${response.status})`);
     } catch {
       setError("Cannot reach the server. Check your connection.");
     }
@@ -53,31 +59,43 @@ export default function LoginPage() {
           <h1 className="text-heading font-bold text-ink">Sign in</h1>
           <p className="mt-1 text-body text-ink-subtle">Use your username or email address.</p>
 
-          <label className="mt-5 block text-meta font-semibold text-ink-subtle" htmlFor="login">
-            Username or email
-          </label>
-          <input
-            id="login"
-            className="input mt-1 w-full"
-            autoComplete="username"
-            autoFocus
-            required
-            value={login}
-            onChange={(event) => setLogin(event.target.value)}
-          />
+          {challenge ? (
+            <>
+              <label className="mt-5 block text-meta font-semibold text-ink-subtle" htmlFor="code">
+                Code from your authenticator app
+              </label>
+              <input id="code" className="input mt-1 w-full" autoComplete="one-time-code" autoFocus required value={code} onChange={(event) => setCode(event.target.value)} />
+              <p className="mt-2 text-meta text-ink-subtle">Lost your phone? Enter one of your recovery codes, or ask IT to turn 2-step sign-in off for you.</p>
+            </>
+          ) : (
+            <>
+              <label className="mt-5 block text-meta font-semibold text-ink-subtle" htmlFor="login">
+                Username or email
+              </label>
+              <input
+                id="login"
+                className="input mt-1 w-full"
+                autoComplete="username"
+                autoFocus
+                required
+                value={login}
+                onChange={(event) => setLogin(event.target.value)}
+              />
 
-          <label className="mt-4 block text-meta font-semibold text-ink-subtle" htmlFor="password">
-            Password
-          </label>
-          <input
-            id="password"
-            type="password"
-            className="input mt-1 w-full"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
+              <label className="mt-4 block text-meta font-semibold text-ink-subtle" htmlFor="password">
+                Password
+              </label>
+              <input
+                id="password"
+                type="password"
+                className="input mt-1 w-full"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </>
+          )}
 
           {error && (
             <p role="alert" className="mt-4 rounded-md bg-loz-red px-3 py-2 text-meta font-medium text-loz-red-ink">
@@ -88,6 +106,11 @@ export default function LoginPage() {
           <button type="submit" className="btn-primary mt-5 w-full" disabled={busy}>
             {busy ? "Signing in..." : "Sign in"}
           </button>
+          {challenge && (
+            <button type="button" className="btn-subtle mt-2 w-full" onClick={() => { setChallenge(null); setPassword(""); setError(null); }}>
+              Back to sign in
+            </button>
+          )}
           <p className="mt-3 text-center text-meta text-ink-subtle">Forgot your password? Ask IT to reset it.</p>
         </form>
 

@@ -4,7 +4,7 @@ import { useOutside } from "../../../components/FilterButton";
 
 // Fixed position so the table's overflow-x-auto card does not clip the menu.
 export default function RowMenu({ items, disabled }: { items: { label: string; danger?: boolean; onClick: () => void }[]; disabled?: boolean }) {
-  const [at, setAt] = useState<{ top: number; right: number } | null>(null);
+  const [at, setAt] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
   const close = useCallback(() => setAt(null), []);
   const ref = useOutside<HTMLDivElement>(!!at, close);
   useEffect(() => {
@@ -27,7 +27,10 @@ export default function RowMenu({ items, disabled }: { items: { label: string; d
         onClick={(event) => {
           if (at) return close();
           const buttonRect = event.currentTarget.getBoundingClientRect();
-          setAt({ top: buttonRect.bottom + 4, right: window.innerWidth - buttonRect.right });
+          const right = window.innerWidth - buttonRect.right;
+          // On the last rows the menu opens upwards: below, it would leave the screen, and scrolling closes it.
+          const isTight = window.innerHeight - buttonRect.bottom < items.length * 36 + 24;
+          setAt(isTight ? { bottom: window.innerHeight - buttonRect.top + 4, right } : { top: buttonRect.bottom + 4, right });
         }}
       >
         <MoreHorizontal className="h-4 w-4" />

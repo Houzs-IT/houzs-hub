@@ -13,9 +13,11 @@ const login = args[0]?.toLowerCase() ?? "";
 const email = login.includes("@") ? login : null;
 const username = (email ? args[1]?.toLowerCase() : login) ?? null;
 const role = process.argv.includes("--admin") ? "admin" : null;
+// For the last admin who lost the phone with their authenticator app.
+const isTwoStepOff = process.argv.includes("--two-step-off");
 
 if (!login || (email && !/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email)) || (username && !/^[a-z0-9._-]{2,32}$/.test(username))) {
-  console.error("Usage: node scripts/set-password.mjs <email> [username] [--admin]");
+  console.error("Usage: node scripts/set-password.mjs <email> [username] [--admin] [--two-step-off]");
   console.error("   or: node scripts/set-password.mjs <username> [--admin], to reset an account that has no email");
   console.error("username: 2-32 of a-z 0-9 . _ -");
   process.exit(1);
@@ -71,9 +73,11 @@ try {
         INSERT INTO user_roles (user_id, role_key)
         SELECT ${id}, 'developer' WHERE NOT EXISTS (SELECT 1 FROM user_roles WHERE user_id = ${id})`;
     }
+    if (isTwoStepOff) await tx`DELETE FROM user_two_step WHERE user_id = ${id}`;
     const [user] = await tx`SELECT id, email, username, active FROM users WHERE id = ${id}`;
     const now = await readUsernameAndRoles(tx, id);
     const handover = "shown once on the command line";
+    if (isTwoStepOff) await recordInHistory(tx, user, "two_step_off", { by: "command line" });
     if (existing) await recordInHistory(tx, user, "password_reset", { ...now, handover, mustChangePassword: 1, sessions: "signed out", aiAppsDisconnected }, before);
     else await recordInHistory(tx, user, "create", { email, ...now, handover, mustChangePassword: 1 });
     return { ...user, role: now.roles.join(", ") };

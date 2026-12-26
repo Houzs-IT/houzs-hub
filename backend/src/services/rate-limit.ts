@@ -35,6 +35,11 @@ export const isFirstAddressRefusal = (db: DB, ip: string, nowMs: number) => take
 export const takePasswordChangeGuess = (db: DB, userId: number, nowMs: number) => takeGuess(db, passwordChangeKey(userId, nowMs), LOGIN_LIMITS.failuresPerAccount, nowMs);
 export const returnPasswordChangeGuess = (db: DB, userId: number, nowMs: number) => returnGuess(db, passwordChangeKey(userId, nowMs));
 
+// Sign-in codes: counted per person, and the same count at sign-in and on My account.
+const signInCodeKey = (userId: number, nowMs: number) => `two-step:user:${userId}:q:${quarterHour(nowMs)}`;
+export const takeCodeGuess = (db: DB, userId: number, nowMs: number) => takeGuess(db, signInCodeKey(userId, nowMs), LOGIN_LIMITS.failuresPerAccount, nowMs);
+export const returnCodeGuess = (db: DB, userId: number, nowMs: number) => returnGuess(db, signInCodeKey(userId, nowMs));
+
 export type AccountGuess = "allowed" | "last" | "locked";
 
 // The last allowed guess locks the account; signing in with it clears the lock again.

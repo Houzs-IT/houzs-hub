@@ -138,7 +138,7 @@ Run from the repo root unless noted.
 | `npm run db:migrate` | Applies new migrations to `DATABASE_URL` |
 | `npm run deploy` | Builds, type-checks and deploys the Worker by hand (normally CI does this) |
 | `npm --prefix backend run key:issue -- <CODE>` | Creates or replaces a system's API key and prints it once |
-| `npm --prefix backend run user:set -- <email> [username] [--admin]` | Creates an account, or resets a password, and prints the password once. An account with no email is reset by its username |
+| `npm --prefix backend run user:set -- <email> [username] [--admin] [--two-step-off]` | Creates an account, or resets a password, and prints the password once. An account with no email is reset by its username. `--two-step-off` also turns 2-step sign-in off, for the last admin who lost the phone |
 
 ## Accounts and permissions
 
@@ -205,6 +205,10 @@ Other roles are created on the **Roles** page.
 - **Manage roles is a top-level permission**: whoever holds it can give any role any permission, their own included. Give it only to people you trust with everything.
 - Everyone can change their own password and display name on **My account** (click your name in the sidebar).
 
+### 2-step sign-in (optional)
+
+Each person may turn on a code from an authenticator app on My account. It is off by default. A code works once, five tries are allowed per quarter hour, and ten one-time recovery codes are shown once. Turning it off needs the password and a code. Someone with Manage users can turn it off for another person on the Users page, which is recorded. Until migration `036_two_step_sign_in.sql` is applied, sign-in is the password alone.
+
 ## Database changes (migrations)
 
 The database is built by the numbered `.sql` files in `backend/src/db/migrations`. Each file runs once, inside its own transaction, and is recorded by its file name.
@@ -248,6 +252,7 @@ cd backend && npx wrangler secret put <NAME>
 | `RESEND_API_KEY` | Optional | Sends all email: health alerts (to `HEALTH_ALERT_TO` in `wrangler.toml`, at most one per system per day), temporary passwords, changed-email notices and meeting mails. Without it, no email is sent. |
 | `ANTHROPIC_ADMIN_KEY` | Optional | An Anthropic Admin API key (`sk-ant-admin...`) for the company organisation. Lets System billing read Anthropic costs per workspace. |
 | `GROUP_REPORT_KEY` | Optional | Encrypts the sign-in tokens the hub holds for other systems (group monthly report). Any random string of 16+ characters, e.g. `openssl rand -base64 32`. **Changing it later means connecting every system again.** Without it, the Group report page says "not configured". |
+| `TOTP_ENCRYPTION_KEY` | Optional | Seals the authenticator keys of 2-step sign-in: base64 of 32 bytes (`openssl rand -base64 32`). Without it the keys are stored unsealed in a server-only table. **Changing it later means everybody with 2-step signs in with a recovery code, or an admin turns it off for them.** |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Optional | A Google service account JSON key with domain-wide delegation, used to create Google Meet links for meetings. Meetings are created as `GOOGLE_MEET_OWNER` (set in `wrangler.toml`). Without it, people paste Meet links by hand. |
 | `GH_DISPATCH_TOKEN_HOUZS_CENTURY` | Optional | Fine-grained GitHub token (owner Houzs-Century, repo Houzs-ERP, Actions: read and write). The cron uses it to start that ERP's Mail Sync workflow. |
 | `GH_DISPATCH_TOKEN_HOUZS_IT` | Optional | Same, for owner Houzs-IT, repos hookka-erp-testing and Carres-Portal-v2. |

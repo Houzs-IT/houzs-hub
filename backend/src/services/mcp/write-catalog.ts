@@ -286,6 +286,9 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   { id: "account_update", method: "PATCH", path: "/api/v1/dev/me", module: "account", tier: "normal", summary: "Change my display name (my sign-in email is changed in the hub only).", needs: null, entity: "user", kind: "update", read: { path: "/api/v1/dev/me", key: "user", recordKeys: ["id", "name", "email", "username", "roles", "roleName", "perms", "mustChangePassword"] },
     body: { name: text(60, { required: true, filled: true }) } },
   excluded("account_password", "POST", "/api/v1/dev/me/password", "account", "Change my password.", "Password: passwords never pass through the AI connector."),
+  excluded("account_two_step_setup", "POST", "/api/v1/dev/me/two-step/setup", "account", "Set up 2-step sign-in.", "Sign-in settings: passwords and sign-in codes never pass through the AI connector."),
+  excluded("account_two_step_enable", "POST", "/api/v1/dev/me/two-step/enable", "account", "Turn on 2-step sign-in.", "Sign-in settings: passwords and sign-in codes never pass through the AI connector."),
+  excluded("account_two_step_disable", "POST", "/api/v1/dev/me/two-step/disable", "account", "Turn off 2-step sign-in.", "Sign-in settings: passwords and sign-in codes never pass through the AI connector."),
   excluded("account_presence", "POST", "/api/v1/dev/presence", "account", "Open-tab heartbeat (who is viewing which page).", "Internal heartbeat sent by open browser tabs every minute."),
 
   // Users: the display name alone. Roles and permissions are closed, see NEVER_ROLES_REASON.
@@ -295,6 +298,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   { id: "users_update", method: "PATCH", path: "/api/v1/dev/admin/users/:id", module: "users", tier: "high", summary: "Change a user's display name (roles, permissions and switching the account on or off are done in the hub only).", needs: [["users"]], entity: "user", kind: "update", read: listRead("/api/v1/dev/admin/users", "users", USER_KEYS),
     body: { name: text(60, { filled: true }) } },
   excluded("users_reset_password", "POST", "/api/v1/dev/admin/users/:id/reset-password", "users", "Hand a user a new random password.", "Its only output is a new password, and passwords never pass through the AI connector."),
+  excluded("users_two_step_off", "POST", "/api/v1/dev/admin/users/:id/two-step-off", "users", "Turn off a user's 2-step sign-in.", "Sign-in settings: passwords and sign-in codes never pass through the AI connector."),
   excluded("users_delete", "DELETE", "/api/v1/dev/admin/users/:id", "users", "Delete a user account (their tickets become unassigned).", NEVER_DELETE_REASON),
   excluded("roles_create", "POST", "/api/v1/dev/admin/roles", "roles", "Create a role with permissions.", NEVER_ROLES_REASON),
   excluded("roles_update", "PATCH", "/api/v1/dev/admin/roles/:key", "roles", "Rename a role or change its permissions.", NEVER_ROLES_REASON),
@@ -374,6 +378,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("sys_tickets_edit", "PATCH", "/api/v1/sys/tickets/:code", "sys", "An ERP user edits their own open ticket.", SYSTEM_API),
 
   excluded("auth_login", "POST", "/api/v1/auth/login", "auth", "Sign in.", "Sign-in endpoint."),
+  excluded("auth_login_code", "POST", "/api/v1/auth/login/code", "auth", "Enter the sign-in code.", "Sign-in endpoint."),
   excluded("auth_logout", "POST", "/api/v1/auth/logout", "auth", "Sign out.", "Sign-in endpoint."),
 
   excluded("mcp_rpc", "POST", "/api/mcp", "ai_connector", "The MCP endpoint.", "The MCP endpoint itself."),

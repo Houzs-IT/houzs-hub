@@ -1,11 +1,12 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb, schema } from "../../db/client";
 import { ACCOUNT_DISABLED, endSession, readSession, revokeSession, startSession } from "../../middleware/dev-auth";
 import { auditAs, clientIp, staffActor, type AuditActor } from "../../services/audit";
 import { TEMPORARY_PASSWORD_EXPIRED, isTemporaryPasswordExpired } from "../../services/account-sessions";
-import { DUMMY_HASH, EMAIL_RE, USERNAME_RE, verifyPassword } from "../../services/crypto";
-import { LOGIN_LIMITS, requestIp, returnAddressGuess, takeAccountGuess, isFirstAddressRefusal, takeAddressGuess } from "../../services/rate-limit";
+import { DUMMY_HASH, EMAIL_RE, USERNAME_RE, sha256Hex, verifyPassword } from "../../services/crypto";
+import { LOGIN_LIMITS, requestIp, returnAddressGuess, takeAccountGuess, isFirstAddressRefusal, takeAddressGuess, returnCodeGuess, takeCodeGuess } from "../../services/rate-limit";
+import { CHALLENGE_MS, TOO_MANY_CODES, WRONG_CODE, loadTwoStep, spendAnyCode } from "../../services/two-step";
 import type { Env } from "../../types";
 
 const LOCK_MINUTES = LOGIN_LIMITS.windowMs / 60_000;
@@ -65,7 +66,59 @@ auth.post("/login", async (c) => {
     return c.json({ error: TEMPORARY_PASSWORD_EXPIRED }, 403);
   }
 
+  const { row: second } = await loadTwoStep(db, user.id);
+  if (second?.enabledAt) {
+    // No session yet: only a short-lived ticket to enter the code, dead if the password or sessions change.
+    const challenge = `${user.id}.${crypto.randomUUID()}`;
+    await db
+      .update(schema.userTwoStep)
+      .set({ challengeHash: await hashChallenge(challenge, user), challengeExpiresAt: new Date(Date.now() + CHALLENGE_MS).toISOString() })
+      .where(eq(schema.userTwoStep.userId, user.id));
+    await db.update(usersTable).set({ failedLogins: 0, lockedUntil: null }).where(eq(usersTable.id, user.id));
+    return c.json({ twoStepRequired: true, challenge });
+  }
+
   await db.update(usersTable).set({ failedLogins: 0, lockedUntil: null, lastSeenAt: now.toISOString() }).where(eq(usersTable.id, user.id));
+  await startSession(c, user.id, user.sessionVersion);
+  await signIn("sign_in");
+  return c.json({ ok: true });
+});
+
+const SIGN_IN_AGAIN = "This sign-in has expired. Enter your username and password again.";
+const hashChallenge = (challenge: string, user: { passwordHash: string | null; sessionVersion: number }) =>
+  sha256Hex(`${challenge}|${user.sessionVersion}|${user.passwordHash}`);
+
+auth.post("/login/code", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { challenge?: unknown; code?: unknown };
+  const challenge = typeof body.challenge === "string" ? body.challenge : "";
+  const code = typeof body.code === "string" ? body.code.trim() : "";
+  const userId = Number(challenge.split(".")[0]);
+  if (!Number.isInteger(userId) || userId <= 0) return c.json({ error: SIGN_IN_AGAIN }, 401);
+  if (!code) return c.json({ error: "Enter the code from your authenticator app" }, 400);
+
+  const db = getDb(c.env);
+  const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+  const { row } = await loadTwoStep(db, userId);
+  const now = new Date(Date.now());
+  if (!user?.active || isTemporaryPasswordExpired(user) || !row?.enabledAt || !row.challengeHash || row.challengeHash !== (await hashChallenge(challenge, user)) || Date.parse(row.challengeExpiresAt ?? "") < now.getTime()) {
+    return c.json({ error: SIGN_IN_AGAIN }, 401);
+  }
+  const signIn = (action: string, note: string | null = null) =>
+    auditAs(db, signInActor(user, ""), { entity: "user", entityId: user.id, action, note, ip: clientIp(c) });
+  if (!(await takeCodeGuess(db, user.id, now.getTime()))) return c.json({ error: TOO_MANY_CODES }, 429);
+  if (!(await spendAnyCode(db, c.env.TOTP_ENCRYPTION_KEY, row, code))) {
+    await signIn("sign_in_failed", "Wrong sign-in code");
+    return c.json({ error: WRONG_CODE }, 401);
+  }
+  await returnCodeGuess(db, user.id, now.getTime());
+  // One sign-in per password entry, however many answers arrive at once.
+  const spent = await db
+    .update(schema.userTwoStep)
+    .set({ challengeHash: null })
+    .where(and(eq(schema.userTwoStep.userId, user.id), eq(schema.userTwoStep.challengeHash, row.challengeHash)))
+    .returning({ userId: schema.userTwoStep.userId });
+  if (spent.length === 0) return c.json({ error: SIGN_IN_AGAIN }, 401);
+  await db.update(schema.users).set({ lastSeenAt: now.toISOString() }).where(eq(schema.users.id, user.id));
   await startSession(c, user.id, user.sessionVersion);
   await signIn("sign_in");
   return c.json({ ok: true });

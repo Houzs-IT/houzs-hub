@@ -1,7 +1,8 @@
 import type { UserRow } from "./user-types";
 
 // What the admin needs to know before pressing the button.
-export default function ConfirmNotes({ kind, user }: { kind: "reset" | "deactivate" | "delete"; user: UserRow }) {
+export default function ConfirmNotes({ kind, user }: { kind: "reset" | "twoStepOff" | "deactivate" | "delete"; user: UserRow }) {
+  if (kind === "twoStepOff") return <p>Do this only when you are sure it is them asking. This is recorded.</p>;
   if (kind !== "reset") {
     return user.groupReportSystems.length > 0 && (
       <p className="rounded bg-loz-orange px-3 py-2 text-loz-orange-ink">

@@ -9,6 +9,8 @@ export interface Env {
   ASSETS: Fetcher;
   LIVE: DurableObjectNamespace<LiveRoom>;
   SESSION_SECRET?: string;
+  // Optional: base64 of 32 bytes. Set = authenticator keys of 2-step sign-in are stored sealed.
+  TOTP_ENCRYPTION_KEY?: string;
   // sk-ant-admin... key of the company organisation; read-only use.
   ANTHROPIC_ADMIN_KEY?: string;
   // No key means no alerts; nothing else depends on it.
