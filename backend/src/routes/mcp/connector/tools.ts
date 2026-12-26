@@ -30,6 +30,8 @@ import { describeApprovals, OWN_APPROVALS_TOOL, readApprovals } from "../../../s
 import { AUDIT_TRAIL_TOOL, auditTrailQuery } from "../../../services/mcp/audit-trail";
 import { RECORD_FILE_TOOLS, runRecordFileTool } from "../../../services/mcp/record-files";
 import { isRealDate } from "../../../services/mcp/coerce";
+import { describeMetric, METRIC_DEFINITION_TOOL } from "../../../services/mcp/metrics";
+import { fileWrongAnswer, WRONG_ANSWER_TOOL } from "../../../services/mcp/wrong-answer";
 import { GENERIC_FAILURE, UNKNOWN_CONFIRM, executionCtxOf, markQuoted, originOf, publicFailure, text, firstText, type HonoEnv, type Identity, type ToolResult, type Outcome } from "./shared";
 
 // The whole app, for in-process tool calls; set by index.ts (importing it here would be circular).
@@ -236,6 +238,8 @@ export const TOOLS = [
   },
   ...HOWTO_TOOLS,
   SHOW_ME_TOOL,
+  METRIC_DEFINITION_TOOL,
+  WRONG_ANSWER_TOOL,
   AUDIT_TRAIL_TOOL,
 ].map(declareSecondNames);
 
@@ -762,6 +766,19 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
         },
         "",
       );
+    }
+    case METRIC_DEFINITION_TOOL.name: {
+      const { body, note, target } = describeMetric(args);
+      return { ...ok(body, target), note };
+    }
+    case WRONG_ANSWER_TOOL.name: {
+      const db = borrowDb<DB>(c.req.raw) ?? getDb(c.env);
+      const report = await fileWrongAnswer(c.env, db, { id: id.user.id, name: id.user.name }, args, Date.now(), (work) => c.executionCtx.waitUntil(work));
+      if (report.ticket) {
+        const { code, systemCode, type, priority, status, title } = report.ticket;
+        await auditAs(db, aiConnectorActor(id.user.id, id.user.name), { entity: "ticket", entityId: code, action: "create", after: { code, systemCode, type, priority, status, title }, note: "Wrong AI answer reported" });
+      }
+      return { result: text(typeof report.body === "string" ? report.body : JSON.stringify(report.body), !report.ok), status: report.status, note: report.note, target: report.target };
     }
     case OWN_APPROVALS_TOOL.name: {
       const nowMs = Date.now();

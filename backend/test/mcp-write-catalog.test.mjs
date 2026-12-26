@@ -139,7 +139,8 @@ test("switches: one per module plus one for high risk, all keys known to the adm
 
 test("tools: every tool carries MCP annotations; reads are read-only, writes are not", async () => {
   const { tools } = await loadAppRoutes();
-  const writeTools = new Set([...GENERIC_ACTION_TOOLS.map((tool) => tool.name)].filter((name) => name !== "list_write_actions"));
+  // report_wrong_answer files a ticket, so it is not a read either.
+  const writeTools = new Set([...GENERIC_ACTION_TOOLS.map((tool) => tool.name), "report_wrong_answer"].filter((name) => name !== "list_write_actions"));
   for (const tool of tools) {
     assert.ok(tool.annotations && typeof tool.annotations.readOnlyHint === "boolean", `${tool.name} annotations`);
     if (writeTools.has(tool.name)) {
