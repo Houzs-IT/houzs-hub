@@ -79,8 +79,8 @@ export default function TwoStepCard() {
               <p>1. In your authenticator app, add an account and choose to enter a setup key. Type this key (time based):</p>
               <p className="my-1 select-all break-all font-docno text-body-lg font-semibold text-ink">{setup.secret.match(/.{1,4}/g)?.join(" ")}</p>
               <p>
-                On this phone you can instead{" "}
-                <a href={setup.otpauthUri} className="font-semibold text-primary underline">open it in your authenticator app</a>.
+                Reading this on your phone?{" "}
+                <a href={setup.otpauthUri} className="font-semibold text-primary underline">Open it in your authenticator app</a> instead.
               </p>
               <p className="mt-1">2. Type the 6-digit code the app now shows.</p>
             </div>
