@@ -1,10 +1,11 @@
 import { Pencil, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, json, type HealthCheck, type HealthReportRow, type HealthTarget } from "../../api/client";
+import { api, json, type HealthCheck, type HealthReportRow, type HealthTarget, type SystemSignals } from "../../api/client";
 import { HealthDays } from "./HealthDays";
 import { HealthOptimize } from "./HealthOptimize";
 import { HealthReportView } from "./HealthReport";
+import { HealthSignals, SignalChips } from "./HealthSignals";
 import { SystemTag } from "../../components/Bits";
 import { EditDialog, Field, Select } from "../../components/EditForm";
 import { useHub } from "../../components/hub-context";
@@ -17,6 +18,7 @@ type Data = {
   checks: HealthCheck[];
   systems: { code: string; name: string }[];
   reports: { latest: HealthReportRow[]; history: { systemCode: string; receivedAt: string; ok: number }[] };
+  signals: SystemSignals[];
 };
 type State = "up" | "slow" | "down" | "none";
 
@@ -121,6 +123,9 @@ export default function HealthPage() {
   const systemTabs = (healthData?.systems ?? []).filter((s) => healthData?.targets.some((t) => t.systemCode === s.code) || reportOf(s.code));
   const current = systemTabs.find((s) => s.code === tabParam) ?? null;
   const tab = current ? tabParam : "all";
+  // The page can reach a new browser tab a moment before the new server answers.
+  const signalRows = healthData?.signals ?? [];
+  const currentSignals = signalRows.find((entry) => entry.code === tab);
   const tabState = (code: string): State => {
     const ids = healthData?.targets.filter((t) => t.systemCode === code && t.active).map((t) => t.id) ?? [];
     const states = ids.map((id) => stateOf(healthData?.checks.find((c) => c.targetId === id)));
@@ -176,6 +181,12 @@ export default function HealthPage() {
         </div>
       )}
 
+      {currentSignals && (
+        <div className="mt-4" aria-label="Four golden signals">
+          <SignalChips entry={currentSignals} />
+        </div>
+      )}
+
       {healthData && current && (
         <HealthReportView
           name={current.name}
@@ -201,6 +212,8 @@ export default function HealthPage() {
                 : `All ${active.length - waiting} systems up`}
         </div>
       )}
+
+      {tab === "all" && signalRows.length > 0 && <HealthSignals systems={signalRows} onPick={showTab} />}
 
       {tab === "all" && (
       <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">

@@ -1,0 +1,57 @@
+import type { SignalStatus, SystemSignals } from "../../api/client";
+
+const SIGNALS = [
+  ["speed", "Speed"],
+  ["load", "Load"],
+  ["errors", "Errors"],
+  ["capacity", "Capacity"],
+] as const;
+
+const CHIPS: Record<SignalStatus, { pill: string; label: string }> = {
+  ok: { pill: "bg-loz-green text-loz-green-ink", label: "OK" },
+  warning: { pill: "bg-loz-orange text-loz-orange-ink", label: "Warning" },
+  critical: { pill: "bg-loz-red text-loz-red-ink", label: "Problem" },
+  not_watched: { pill: "border border-dashed border-line-strong text-ink-subtlest", label: "not watched" },
+};
+
+// A system sends every 5 minutes; three missed reports in a row is worth saying.
+const STALE_MS = 15 * 60_000;
+
+export function SignalChips({ entry }: { entry: SystemSignals }) {
+  return (
+    <ul className="flex flex-wrap gap-1.5">
+      {SIGNALS.map(([signal, name]) => {
+        const chip = CHIPS[entry.signals[signal]];
+        return (
+          <li key={signal} className={`pill ${chip.pill}`} title={`${name}: ${chip.label}`} aria-label={`${name}: ${chip.label}`}>
+            {name}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function HealthSignals({ systems, onPick }: { systems: SystemSignals[]; onPick: (code: string) => void }) {
+  return (
+    <section className="card mt-4 p-4" aria-label="Four golden signals">
+      <h2 className="section-title">Four golden signals</h2>
+      <p className="mt-1 text-xs text-ink-subtle">
+        From each system's own report: green is OK, orange a warning, red a problem, and a dashed grey one is not watched.
+      </p>
+      <ul className="mt-1 divide-y divide-line">
+        {systems.map((entry) => (
+          <li key={entry.code} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
+            <button type="button" className="tap min-h-10 text-left text-body font-semibold text-ink md:w-48" onClick={() => onPick(entry.code)}>
+              {entry.system}
+            </button>
+            <SignalChips entry={entry} />
+            {(!entry.receivedAt || Date.now() - Date.parse(entry.receivedAt) > STALE_MS) && (
+              <span className="text-xs text-ink-subtle">{entry.receivedAt ? "Old report: it stopped sending" : "No report yet"}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

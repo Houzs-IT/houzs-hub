@@ -3,8 +3,10 @@ import { Hono } from "hono";
 import { schema } from "../../db/client";
 import { need } from "../../middleware/dev-auth";
 import { runHealthChecks } from "../../services/health";
+import { readLatestReports } from "../../services/health/latest-reports";
 import { readNeedsOptimizing } from "../../services/health/optimize";
 import { readDays } from "../../services/health/rollup";
+import { listSystemSignals } from "../../services/health/signals";
 import { mytNow, plusDays } from "../../services/mcp/proactive";
 import { nowIso } from "../../services/tickets";
 import type { DevApp } from "../../types";
@@ -56,13 +58,10 @@ health.get("/", need("health_view", "health_edit"), async (c) => {
       .where(gte(checksTable.checkedAt, since))
       .orderBy(desc(checksTable.checkedAt)),
     db.select({ code: schema.systems.code, name: schema.systems.name }).from(schema.systems).orderBy(asc(schema.systems.name)),
-    db
-      .selectDistinctOn([reportsTable.systemCode], { systemCode: reportsTable.systemCode, receivedAt: reportsTable.receivedAt, ok: reportsTable.ok, report: reportsTable.report })
-      .from(reportsTable)
-      .orderBy(reportsTable.systemCode, desc(reportsTable.receivedAt)),
+    readLatestReports(db),
     db.select({ systemCode: reportsTable.systemCode, receivedAt: reportsTable.receivedAt, ok: reportsTable.ok }).from(reportsTable).where(gte(reportsTable.receivedAt, since)).orderBy(desc(reportsTable.receivedAt)),
   ]);
-  return c.json({ targets, checks, systems, reports: { latest, history } });
+  return c.json({ targets, checks, systems, reports: { latest, history }, signals: listSystemSignals(targets, latest, systems) });
 });
 
 const DAYS_SHOWN = 30;

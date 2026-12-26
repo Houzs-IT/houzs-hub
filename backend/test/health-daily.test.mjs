@@ -99,5 +99,7 @@ test("the past days are for people who see System health, and the quick answer n
   assert.deepEqual([body.rows.at(-1).day, body.rows.at(-1).name, body.rows.at(-1).downMinutes], [yesterday, "ZZTEST Shop", 5]);
 
   const answer = await hub.callTool("admin", "health_summary", {});
+  const signals = answer.value.signals.find((entry) => entry.system === "ZZTEST System");
+  assert.deepEqual(signals && [signals.speed, signals.load, signals.errors, signals.capacity, signals.fromReportMinsAgo > 15], ["not_watched", "not_watched", "not_watched", "not_watched", true]);
   assert.deepEqual(answer.value.yesterday, { day: yesterday, systems: ["ZZTEST System: down about 5 min, slowest average 120 ms, no serious problems"] });
 });

@@ -169,7 +169,7 @@ export const TOOLS = [
   {
     name: "health_summary",
     title: "System health (quick answer)",
-    description: "Which systems are down or slow right now (and since when), 24-hour uptime, problems the systems report about themselves, and one line per system about yesterday. ONE call.",
+    description: "Which systems are down or slow right now (and since when), 24-hour uptime, problems the systems report about themselves, the four golden signals (speed, load, errors, capacity) of each system, and one line per system about yesterday. ONE call.",
     inputSchema: NO_ARGS,
     annotations: RO,
   },
