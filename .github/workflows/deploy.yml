@@ -1,7 +1,7 @@
 name: Deploy
 
 # Pull requests: type-check and build only.
-# Push to main: the same checks, then pending database migrations, then the Worker.
+# Push to main: the same checks (the tests only if the pull request did not pass them on these very files), then pending database migrations, then the Worker.
 on:
   pull_request:
   push:
@@ -18,6 +18,10 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,8 +35,15 @@ jobs:
       - run: npm --prefix frontend ci
       - run: npm run typecheck
       - run: npm run check:rules
+      - name: Did the pull request pass on these very files?
+        id: proved
+        if: github.event_name == 'push'
+        run: node scripts/ci-already-passed.mjs deploy.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
       # Unit tests (pure, no DB), including the meeting access rules.
-      - run: npm --prefix backend test
+      - if: steps.proved.outputs.passed != 'true'
+        run: npm --prefix backend test
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:
@@ -64,9 +75,8 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - run: npx wrangler deploy
         working-directory: backend
-      # The old Worker keeps serving for a short while after the migrations; re-run the idempotent ones it can
-      # undo (meeting person keys, meeting file types) once the new Worker has taken over.
-      # ponytail: drop this step once no deploy can run an old Worker against 030/031 (any deploy after this one).
-      - run: sleep 60 && npm --prefix backend run db:post-deploy
+      # The old Worker can undo a few migrations while it still serves. The script waits for the new one, only when
+      # this release applied one of them.
+      - run: npm --prefix backend run db:post-deploy
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

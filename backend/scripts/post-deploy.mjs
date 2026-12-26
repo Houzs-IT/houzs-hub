@@ -5,6 +5,7 @@
 // go to whoever holds that email by then (e.g. a successor given a departed person's address).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { connect } from "./db.mjs";
 
 const DIR = "src/db/migrations";
@@ -15,6 +16,8 @@ const { sql, target } = connect();
 try {
   const fresh = await sql`SELECT name FROM _migrations WHERE name = ANY(${RERUN_AFTER_DEPLOY}) AND applied_at > now() - ${WINDOW}::interval`;
   const applied = new Set(fresh.map((row) => row.name));
+  // The old Worker keeps serving for a short while. Nothing to put right: no wait.
+  if (applied.size > 0) await wait(60_000);
   for (const fileName of RERUN_AFTER_DEPLOY) {
     if (!applied.has(fileName)) {
       console.log(`Skipped ${fileName}: not applied in the last ${WINDOW} (${target}).`);
