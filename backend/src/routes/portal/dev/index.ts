@@ -16,6 +16,7 @@ import notifications from "../notifications";
 import notices from "../notices";
 import ticketsRouter from "./tickets";
 import auditRoute from "./audit";
+import myTwoStep from "./two-step";
 import { audit, clientIp } from "../../../services/audit";
 import { returnPasswordChangeGuess, takePasswordChangeGuess } from "../../../services/rate-limit";
 
@@ -37,6 +38,7 @@ dev.route("/accounts", accounts);
 dev.route("/billing", billing);
 dev.route("/notifications", notifications);
 dev.route("/notices", notices);
+dev.route("/me/two-step", myTwoStep);
 
 dev.get("/live", need("it"), (c) => {
   if (c.req.header("Upgrade") !== "websocket") return c.json({ error: "Expected a WebSocket" }, 426);

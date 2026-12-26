@@ -27,6 +27,7 @@ import {
   type AccessFields,
 } from "./admin-shared";
 import { findGroupReportSystems } from "./group-report-holders";
+import { findTwoStepUsers, removeTwoStep } from "../../../services/two-step";
 import { findUsersWith } from "../../../services/users-with-perm";
 
 const users = new Hono<DevApp>();
@@ -43,8 +44,9 @@ users.get("/users", need("users", "roles"), async (c) => {
   const rows = await db.select({ ...USER_COLS, roles: rolesOf(usersTable.id) }).from(usersTable).orderBy(asc(usersTable.name));
   const held = await findGroupReportSystems(db);
   const resetters = await findUsersWith(db, "users");
+  const withTwoStep = await findTwoStepUsers(db);
   return c.json({
-    users: rows.map((row) => ({ ...userOut(row), groupReportSystems: held.get(row.id) ?? [] })),
+    users: rows.map((row) => ({ ...userOut(row), groupReportSystems: held.get(row.id) ?? [], hasTwoStep: withTwoStep.has(row.id) })),
     // Nobody else could let this person back in if they forgot their own password.
     isOnlyPasswordResetter: resetters.length === 1 && resetters[0] === c.get("user").id,
   });
@@ -211,6 +213,18 @@ users.post("/users/:id/reset-password", need("users"), async (c) => {
   forgetVerified();
   await audit(c, { entity: "user", entityId: id, action: "password_reset", after: { handover: mailTo ? `emailed to ${mailTo}` : "shown once to the admin", mustChangePassword: 1, failedLogins: 0, lockedUntil: null, sessions: "signed out", aiAppsDisconnected } });
   return c.json(mailTo ? { emailedTo: mailTo } : { password });
+});
+
+// For somebody who lost the phone with their authenticator app: their password is enough again.
+users.post("/users/:id/two-step-off", need("users"), async (c) => {
+  const db = c.get("db");
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id)) return c.json({ error: "User not found" }, 404);
+  if (id === c.get("user").id) return c.json({ error: "Turn your own 2-step sign-in off on My account." }, 400);
+  if (await outranksCaller(db, id, c.get("user").perms)) return c.json({ error: OUTRANKED }, 403);
+  if (!(await removeTwoStep(db, id))) return c.json({ error: "2-step sign-in is not on for this user" }, 404);
+  await audit(c, { entity: "user", entityId: id, action: "two_step_off", note: "Turned off by an admin" });
+  return c.json({ ok: true });
 });
 
 // Ticket history keeps author_name; only account links are cleared, so their tickets become unassigned.

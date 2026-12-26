@@ -1,4 +1,4 @@
-import { integer, jsonb, numeric, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { bigint, integer, jsonb, numeric, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
 
 export const TICKET_TYPES = ["bug", "development"] as const;
 export const TICKET_PRIORITIES = ["high", "medium", "low"] as const;
@@ -56,6 +56,16 @@ export const users = pgTable("users", {
   notificationsSeenId: integer("notifications_seen_id"),
   sessionVersion: integer("session_version").notNull().default(0),
   temporaryPasswordExpiresAt: text("temporary_password_expires_at"),
+});
+
+export const userTwoStep = pgTable("user_two_step", {
+  userId: integer("user_id").primaryKey(),
+  secret: text("secret").notNull(),
+  enabledAt: text("enabled_at"),
+  lastStep: bigint("last_step", { mode: "number" }).notNull().default(0),
+  recoveryCodes: text("recovery_codes").notNull().default("[]"),
+  challengeHash: text("challenge_hash"),
+  challengeExpiresAt: text("challenge_expires_at"),
 });
 
 export const revokedSessions = pgTable("revoked_sessions", {
