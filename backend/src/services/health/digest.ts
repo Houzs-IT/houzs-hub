@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc } from "drizzle-orm";
 import { schema, type DB } from "../../db/client";
 import type { Env } from "../../types";
 import { addHubNotice } from "../hub-notices";
@@ -9,19 +9,22 @@ import { mytNow, plusDays } from "../mcp/proactive";
 import { findUsersWith } from "../users-with-perm";
 import { claimDailyMail } from "./alerts";
 import { buildDigest } from "./digest-words";
+import { readLatestReports } from "./latest-reports";
 import { readNeedsOptimizing } from "./optimize";
 import { readDays } from "./rollup";
+import { listSystemSignals } from "./signals";
 
 const HEALTH_PAGE = "https://support.houzscentury.com/health";
 
 // Yesterday's rollup and what is open right now: a hub notice to everyone who sees System health, and one email.
 export async function sendDailyDigest(env: Env, db: DB, nowMs = Date.now()) {
   const day = plusDays(mytNow(nowMs).day, -1);
-  const [rows, targets, openProblems] = await Promise.all([
+  const [rows, allTargets, openProblems] = await Promise.all([
     readDays(db, day, day),
-    db.select().from(schema.healthTargets).where(eq(schema.healthTargets.active, 1)).orderBy(asc(schema.healthTargets.sort)),
+    db.select().from(schema.healthTargets).orderBy(asc(schema.healthTargets.sort)),
     db.select().from(schema.healthAlerts).orderBy(asc(schema.healthAlerts.since)),
   ]);
+  const targets = allTargets.filter((target) => target.active);
   const checkedIds = new Set(rows.map((row) => row.targetId));
   const unchecked = targets.filter((target) => !checkedIds.has(target.id)).map((target) => target.name);
   // Mondays only, and never in the way of the summary itself.
@@ -32,7 +35,14 @@ export async function sendDailyDigest(env: Env, db: DB, nowMs = Date.now()) {
           return [];
         })
       : [];
-  const digest = buildDigest({ day, rows, openProblems, unchecked, optimizing });
+  // What is not watched is extra: the summary goes out even when this cannot be read.
+  const coverage = await Promise.all([readLatestReports(db), db.select({ code: schema.systems.code, name: schema.systems.name }).from(schema.systems)])
+    .then(([reports, systems]) => listSystemSignals(allTargets, reports, systems))
+    .catch((error) => {
+      console.error("[health-signals]", error);
+      return [];
+    });
+  const digest = buildDigest({ day, rows, openProblems, unchecked, optimizing, coverage });
 
   const store = mcpDbOf(db);
   if (await claimDailyMail(store, "daily-notice", nowMs)) {

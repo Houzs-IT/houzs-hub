@@ -1,3 +1,4 @@
+import type { SignalStatuses } from "../health/signals.ts";
 import { asRecord, asRecordList, asText, num, YMD, type UnknownRecord } from "./coerce.ts";
 import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time.ts";
 import type { PeriodWindow } from "./period-tools.ts";
@@ -119,6 +120,9 @@ export function summariseTickets(report: unknown, stats: unknown, flows: TicketF
   };
 }
 
+// Three missed reports, as on the System health page.
+const STALE_REPORT_MINS = 15;
+
 export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRows: DayRow[] = [], optimizing: { system: string; line: string }[] | null = null) {
   const healthRecord = asRecord(body);
   const targets = asRecordList(healthRecord.targets).filter((target) => num(target.active) === 1 || target.active === true);
@@ -178,6 +182,15 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRo
     };
   });
 
+  const signals = asRecordList(healthRecord.signals).map((entry) => {
+    const reportedMinsAgo = entry.receivedAt ? minsAgo(entry.receivedAt) : null;
+    return {
+      system: asText(entry.system),
+      ...(asRecord(entry.signals) as SignalStatuses),
+      // Old results must not read as how the system is now.
+      ...(reportedMinsAgo !== null && reportedMinsAgo > STALE_REPORT_MINS ? { fromReportMinsAgo: reportedMinsAgo } : {}),
+    };
+  });
   const reportsNotOk = reports.filter((report) => !report.ok || report.problems);
   const yesterday = myToday(new Date(nowMs - DAY_MS));
   const yesterdayLines = summariseDaySystems(dayRows.filter((row) => row.day === yesterday)).map(sayDaySystem);
@@ -192,10 +205,11 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRo
     ...(noData.length ? { notCheckedYet: noData } : {}),
     systemReportsWithProblems: reportsNotOk,
     systemReportsOk: reports.filter((report) => report.ok && !report.problems).map((report) => report.system),
+    ...(signals.length ? { signals } : {}),
     ...(yesterdayLines.length ? { yesterday: { day: yesterday, systems: yesterdayLines } } : {}),
     // Left out when the list could not be read: a zero would claim nothing is flagged.
     ...(optimizing ? { needsOptimizing: { count: optimizing.length, ...(optimizing[0] ? { first: `${optimizing[0].system}: ${optimizing[0].line}` } : {}) } } : {}),
-    note: `Checks run every 5 minutes. Slow = answered in more than ${SLOW_MS} ms. Uptime is over the last 24 hours.`,
+    note: `Checks run every 5 minutes. Slow = answered in more than ${SLOW_MS} ms. Uptime is over the last 24 hours. signals are the four golden signals from each system's own report; not_watched means the report has no check for it.`,
   };
 }
 

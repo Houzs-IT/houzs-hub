@@ -158,6 +158,8 @@ export type HealthReport = {
   problems: { at: string; what: string; where?: string | null; error?: string | null }[];
 };
 export type HealthReportRow = { systemCode: string; receivedAt: string; ok: number; report: HealthReport };
+export type SignalStatus = "ok" | "warning" | "critical" | "not_watched";
+export type SystemSignals = { code: string; system: string; receivedAt: string | null; signals: Record<"speed" | "load" | "errors" | "capacity", SignalStatus> };
 export type HealthCheck = {
   targetId: number;
   checkedAt: string;

@@ -1,0 +1,139 @@
+// The four golden signals: which of them each system's own report checks watch. No database here.
+import type { HealthReport, HealthStatus } from "../../db/schema";
+
+export const GOLDEN_SIGNALS = ["speed", "load", "errors", "capacity"] as const;
+export type GoldenSignal = (typeof GOLDEN_SIGNALS)[number];
+export type Signal = GoldenSignal | "jobs" | "other";
+export type SignalStatus = "ok" | "warning" | "critical" | "not_watched";
+export type SignalStatuses = Record<GoldenSignal, SignalStatus>;
+export type SystemSignals = { code: string; system: string; receivedAt: string | null; signals: SignalStatuses };
+
+export const SIGNAL_NAMES: Record<GoldenSignal, string> = { speed: "Speed", load: "Load", errors: "Errors", capacity: "Capacity" };
+
+// By the system's code in the systems table, then the check's key.
+const KNOWN_CHECKS: Record<string, Record<string, Signal[]>> = {
+  HC: {
+    // Email and AI checks count what failed.
+    email: ["errors"],
+    ai: ["errors"],
+    crashes: ["errors"],
+    logins: ["errors"],
+    db_load: ["speed"],
+    db_size: ["capacity"],
+    // Outside services that fail or hold the system up.
+    services: ["speed", "errors"],
+    jobs: ["jobs"],
+    queues: ["jobs"],
+  },
+  HK: {
+    database: ["speed"],
+    speed_errors: ["speed", "errors"],
+    // Lists the slowest and the busiest addresses.
+    apis: ["speed", "load"],
+    email: ["errors"],
+    history: ["jobs"],
+    scans: ["jobs"],
+  },
+  CONTS: {
+    db_size: ["capacity"],
+    // Counts both what was sent and what failed.
+    emails_24h: ["load", "errors"],
+    email: ["errors"],
+    problems: ["errors"],
+    screens: ["errors"],
+    channels: ["errors"],
+    channex: ["errors"],
+    hostplatform: ["errors"],
+    jobs: ["jobs"],
+    queue: ["jobs"],
+    bookings: ["other"],
+    whatsapp: ["other"],
+  },
+  CARRES: {
+    email: ["errors"],
+    ai: ["errors"],
+    jobs: ["jobs"],
+    queues: ["jobs"],
+  },
+  CONNECT: {
+    database: ["speed"],
+    // Says only whether file storage answered, not how full it is.
+    files: ["errors"],
+    messages_failed: ["errors"],
+    automation_failed: ["errors"],
+    erp_payments: ["errors"],
+    messages_waiting: ["jobs"],
+    automation_overdue: ["jobs"],
+    drip_overdue: ["jobs"],
+    scheduled_jobs: ["jobs"],
+  },
+  HR: {
+    database: ["speed"],
+    hr_mail: ["errors"],
+    sign_ins: ["errors"],
+    storage: ["capacity"],
+    morning_brief: ["jobs"],
+    reminder_email: ["jobs"],
+  },
+  IT: {
+    domains: ["other"],
+  },
+};
+
+// For a check added after this list was written, judged by the words in its key.
+const KEY_WORDS: [RegExp, Signal][] = [
+  [/db_size|storage|disk|capacity|quota/, "capacity"],
+  [/speed|latency|slow/, "speed"],
+  [/traffic|requests/, "load"],
+  [/error|crash|problem|screens|fail/, "errors"],
+  [/job|queue|cron|schedule/, "jobs"],
+];
+
+export function signalsFor(system: string, key: string): Signal[] {
+  const known = KNOWN_CHECKS[system]?.[key];
+  if (known) return known;
+  const guessed = KEY_WORDS.filter(([pattern]) => pattern.test(key.toLowerCase())).map(([, signal]) => signal);
+  return guessed.length ? guessed : ["other"];
+}
+
+const RANKS: Record<SignalStatus, number> = { not_watched: 0, ok: 1, warning: 2, critical: 3 };
+
+// The worst check wins. A check that is switched off watches nothing.
+export function rateSignals(system: string, checks: { key: string; status: HealthStatus }[]): SignalStatuses {
+  const statuses: SignalStatuses = { speed: "not_watched", load: "not_watched", errors: "not_watched", capacity: "not_watched" };
+  for (const { key, status } of checks) {
+    if (status === "off") continue;
+    for (const signal of signalsFor(system, key)) {
+      if (signal !== "jobs" && signal !== "other" && RANKS[status] > RANKS[statuses[signal]]) statuses[signal] = status;
+    }
+  }
+  return statuses;
+}
+
+type Target = { systemCode: string | null; active: number };
+type Report = { systemCode: string; receivedAt: string; report: HealthReport };
+
+// Every system the hub checks or hears from. One whose addresses are all paused is left out, as in the alerts.
+export function listSystemSignals(targets: Target[], reports: Report[], systems: { code: string; name: string }[]): SystemSignals[] {
+  const names = new Map(systems.map((system) => [system.code, system.name]));
+  const codes = new Set([...targets.flatMap((target) => (target.systemCode ? [target.systemCode] : [])), ...reports.map((report) => report.systemCode)]);
+  return [...codes]
+    .filter((code) => {
+      const ownTargets = targets.filter((target) => target.systemCode === code);
+      return !ownTargets.length || ownTargets.some((target) => target.active);
+    })
+    .map((code) => {
+      const latest = reports.find((report) => report.systemCode === code);
+      return { code, system: names.get(code) ?? code, receivedAt: latest?.receivedAt ?? null, signals: rateSignals(code, latest?.report.checks ?? []) };
+    })
+    .sort((first, second) => first.system.localeCompare(second.system));
+}
+
+// One line for each signal that somebody does not watch, so it stays four lines at most.
+export function sayUnwatched(systems: SystemSignals[]): string {
+  const lines = GOLDEN_SIGNALS.flatMap((signal) => {
+    const names = systems.filter((system) => system.signals[signal] === "not_watched").map((system) => system.system);
+    return names.length ? [`- ${SIGNAL_NAMES[signal]}: ${names.join(", ")}`] : [];
+  });
+  return lines.length ? `Not watched yet:\n${lines.join("\n")}` : "";
+}
