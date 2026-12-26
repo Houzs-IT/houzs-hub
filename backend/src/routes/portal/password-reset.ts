@@ -19,7 +19,8 @@ const passwordReset = new Hono<{ Bindings: Env }>();
 
 async function mailResetLink(env: Env, db: DB, login: string, pageUrl: string, ip: string | null): Promise<void> {
   const account = await loadResetAccount(db, { login });
-  if (!account?.active || !account.email || !(await takeResetMail(db, account.id, Date.now()))) return;
+  // An account never given a password cannot sign in; only an admin changes that.
+  if (!account?.active || !account.email || !account.passwordHash || !(await takeResetMail(db, account.id, Date.now()))) return;
   const token = await createResetToken(db, account);
   // After the #, so the value is not part of any address a server or another site is told.
   const isSent = await isResetLinkMailed(env, account.email, `${pageUrl}#${token}`);

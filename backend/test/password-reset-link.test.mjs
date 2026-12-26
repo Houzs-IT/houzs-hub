@@ -66,6 +66,12 @@ test("the answer is the same sentence for a known, an unknown, an email-less and
   assert.equal(mails[0].to[0], EMAIL);
 });
 
+test("an account that was never given a password is sent no link", async () => {
+  await hub.sql`UPDATE users SET password_hash = NULL WHERE id = ${bobId}`;
+  assert.equal((await forgot(EMAIL)).status, 200);
+  assert.equal(mails.length, 0);
+});
+
 test("the link is mailed, kept only as a hash, and recorded", async () => {
   const token = await askLink();
   assert.match(mails[0].text, /https:\/\/support\.example\/reset-password#\d+\.[0-9a-f]{64}/);
