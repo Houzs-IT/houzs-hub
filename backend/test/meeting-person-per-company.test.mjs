@@ -173,12 +173,13 @@ test("migrations: email keys move to the right company's person (never a hub acc
     CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());
     INSERT INTO _migrations (name) VALUES ('${MIGRATION}'), ('${FILE_TYPES_MIGRATION}') ON CONFLICT DO NOTHING;
   `);
-  const postDeploy = spawnSync(process.execPath, ["scripts/post-deploy.mjs"], {
+  const postDeploy = spawnSync(process.execPath, ["--import", "./test/support/quick-wait.mjs", "scripts/post-deploy.mjs"], {
     cwd: fileURLToPath(new URL("..", import.meta.url)),
     env: { ...process.env, DATABASE_URL: `postgres://postgres:postgres@127.0.0.1:${port}/postgres` },
     encoding: "utf8",
   });
   assert.equal(postDeploy.status, 0, postDeploy.stderr);
+  assert.match(postDeploy.stdout, /^waited 60000 ms$/m, "waits for the old Worker to stop before putting rows right");
   assert.match(postDeploy.stdout, /\[030\] rewriting: organizer 1, booked_by 1, organizer fallbacks to the booker 0, attendees 2,/, "the deploy log shows counts");
   assert.doesNotMatch(postDeploy.stdout + postDeploy.stderr, /@|zztest/i, "and nothing personal");
   assert.deepEqual((await sql`SELECT organizer, booked_by FROM meetings WHERE id = 5`).map((meeting) => [meeting.organizer, meeting.booked_by]), [["HC:9", "HC:9"]]);
@@ -196,12 +197,13 @@ test("migrations: email keys move to the right company's person (never a hub acc
     INSERT INTO meeting_files (meeting_id, r2_key, file_name, mime_type, size_bytes, uploaded_by) VALUES
       (7, 'zztest/5', 'later.html', 'text/html', 1, 'HC:9');
   `);
-  const laterDeploy = spawnSync(process.execPath, ["scripts/post-deploy.mjs"], {
+  const laterDeploy = spawnSync(process.execPath, ["--import", "./test/support/quick-wait.mjs", "scripts/post-deploy.mjs"], {
     cwd: fileURLToPath(new URL("..", import.meta.url)),
     env: { ...process.env, DATABASE_URL: `postgres://postgres:postgres@127.0.0.1:${port}/postgres` },
     encoding: "utf8",
   });
   assert.equal(laterDeploy.status, 0, laterDeploy.stderr);
+  assert.doesNotMatch(laterDeploy.stdout, /waited/, "nothing to put right: no wait");
   assert.deepEqual((await sql`SELECT organizer FROM meetings WHERE id = 7`).map((meeting) => meeting.organizer), ["md@zztest.example"], "no re-run after the deploy window");
   assert.equal((await sql`SELECT mime_type FROM meeting_files WHERE r2_key = 'zztest/5'`)[0].mime_type, "text/html");
   assert.deepEqual(await backup(), original, "the post-deploy re-run never overwrote the backup");
