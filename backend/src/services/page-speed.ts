@@ -111,7 +111,8 @@ export async function summarisePageSpeed(db: DB, filter: PageSpeedFilter, nowMs:
         staff: sql<number>`count(distinct ${speed.personKey})::int`,
         slowStaff: sql<number>`(count(distinct ${speed.personKey}) filter (where ${speed.slow} > 0))::int`,
         total: sql<number>`(count(*) over ())::int`,
-        slowTotal: sql<number>`(count(*) filter (where round(sum(${speed.totalMs}) / sum(${speed.opened})) > ${sql.raw(String(SLOW_MS))}) over ())::int`,
+        // A window FILTER may not hold an aggregate, so the slow groups are counted as ones and zeros.
+        slowTotal: sql<number>`(sum(case when round(sum(${speed.totalMs}) / sum(${speed.opened})) > ${sql.raw(String(SLOW_MS))} then 1 else 0 end) over ())::int`,
       })
       .from(speed)
       .where(matching(filter, nowMs))
