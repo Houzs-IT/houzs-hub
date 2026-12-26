@@ -33,7 +33,7 @@ It also prepares a **morning brief** and **urgent alerts** in the hub, builds a 
 - Ticket tools need **IT tickets** (`it`).
 - `health_summary` needs `health_view` or `health_edit`; `billing_summary` needs `billing_view` or `billing_edit`.
 - `data_gaps` needs any of `it`, billing view/edit, or accounts view/edit.
-- `daily_brief`, `meetings_today`, `free_rooms`, `my_ai_approvals`, `whoami`, `list_modules`, `list_endpoints`, `erp_get` and the help tools are for everyone (their parts refuse on their own).
+- `daily_brief`, `meetings_today`, `free_rooms`, `my_ai_approvals`, `whoami`, `list_modules`, `list_endpoints`, `erp_get`, `metric_definition`, `report_wrong_answer` and the help tools are for everyone (their parts refuse on their own).
 
 A hidden tool called directly answers "You do not have access to this in the hub (... needs the "IT tickets" permission)".
 
@@ -59,6 +59,8 @@ Ordered fastest first. "Reads" is the hub endpoint the tool calls as the person,
 | `export_excel {list: "tickets", status?, priority?, system?, type?, assignee?, q?, from?, to?, fields?, part?}` | `/dev/tickets`, 200 at a time | The `.xlsx` file itself in the reply (no link). Up to 5,000 rows (`truncated` says if there were more) |
 | `get_document {number, attachments?}` | `/dev/tickets/:code`, as the person | The ticket and its conversation, and a list of its attachments (name, type, size, fileId); no file bytes |
 | `get_file {id, part?}` | `/dev/tickets/:code` again as the person, then `/dev/attachments/:id` only if the file is on that ticket | One attachment as the file itself: an image as image content, anything else as an embedded resource with a blob. No link |
+| `metric_definition {id?, question?}` | Nothing (the list is in `mcp/metrics.ts`) | What a number in the answers means, how it is counted, where it is read from and who looks after it. A number not in the list is "not defined", never worked out |
+| `report_wrong_answer {question, ai_answer, person_sees, where?, metric_id?, tool?}` | Files one IT ticket (`source_kind` `mcp_error`) in the person's name | For everyone. The same report on the same day gives the same ticket back; at most 20 a day. Emails, passwords, keys and long numbers are left out |
 | `whoami`, `list_modules`, `list_endpoints`, `erp_get {path, query?, fields?, all_pages?}` | Any readable GET | The general-purpose path. `fields` keeps only the named keys; replies are cut at 100,000 characters. `all_pages` reads query `page` 1, 2, 3... (each page as the person) and joins up to 5,000 rows in one lookup, cut at a whole row (`backend/src/services/mcp/all-pages.ts`) |
 
 ### What "overdue" means
@@ -107,6 +109,8 @@ The AI app shows these as suggested questions (`prompts/list`). A prompt only sh
 | --- | --- |
 | What problems came in today, and from which system? | `tickets_today` |
 | Which tickets are overdue or urgent? Which are mine? | `tickets_overdue`, `tickets_today`, `open_tickets {olderThanDays}`, `my_tickets` |
+| How is this number counted? | `metric_definition` |
+| The AI's number is wrong. | `report_wrong_answer` |
 | What meetings or room bookings are there today? | `meetings_today` |
 | Which meeting room is free? | `free_rooms` |
 | Book a room with people, by their names | `propose_meeting_booking {title, start, end, room, attendees}`: a name that fits several is asked back |

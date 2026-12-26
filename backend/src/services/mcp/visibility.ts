@@ -42,6 +42,9 @@ export const TOOL_NEEDS: Record<string, string[][] | null> = {
   explain_screen: null,
   where_is: null,
   show_me: null,
+  // What a number means holds no hub data, and anyone may say an answer was wrong.
+  metric_definition: null,
+  report_wrong_answer: null,
   // The answer itself filters by permission and switches.
   list_write_actions: null,
 };
