@@ -196,6 +196,7 @@ Other roles are created on the **Roles** page.
 
 - Nobody can change their own roles, overrides or on/off switch, or reset their own password on the Users page (My account asks for the current one).
 - The hub refuses any change that would leave nobody able to manage roles.
+- A new account or a reset for someone with an email is mailed to them, and the admin does not see the password. Without an email, or when email is not set up, the admin sees it once. If the mail fails, nothing is made or changed.
 - With a password given out by an admin (new account or reset), the person can do nothing until they choose their own. It stops working after 7 days if nobody used it; an admin then resets it again.
 - Five wrong passwords lock an account for 15 minutes, and twenty from one network block sign-in from there for up to 15 minutes (the history keeps one line for it, not one per try). Guesses sent at the same moment count too. An admin password reset clears the account lock.
 - Someone who knows a username can keep locking it by guessing. The person stays signed in where they already are, and a reset lets them in again.

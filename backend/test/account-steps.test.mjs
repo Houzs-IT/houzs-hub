@@ -2,8 +2,12 @@
 // The whole app on a throwaway Postgres, test records only; nothing leaves this machine.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { timingSafeEqual } from "node:crypto";
 import { sign } from "hono/jwt";
 import { startLiveHub } from "./support/mcp-live-hub.mjs";
+
+// Workers has crypto.subtle.timingSafeEqual; Node does not.
+crypto.subtle.timingSafeEqual ??= (left, right) => timingSafeEqual(new Uint8Array(left.buffer ?? left), new Uint8Array(right.buffer ?? right));
 
 const hub = await startLiveHub();
 after(() => hub.stop());
@@ -131,4 +135,42 @@ test("nobody resets their own password on the Users page: My account asks for th
   assert.equal(reply.status, 400);
   const [after] = await hub.sql`SELECT password_hash FROM users WHERE id = ${me.id}`;
   assert.equal(after.password_hash, me.password_hash);
+});
+
+test("a new account with an email is mailed how to sign in, and the admin does not see the password", async () => {
+  let reply;
+  const mails = await captureMail(async () => {
+    reply = await hub.byHand("admin", "POST", "/api/v1/dev/admin/users", { username: "zznewmail", email: "zznewmail@example.test" });
+  });
+  assert.deepEqual([reply.status, reply.body.emailedTo, reply.body.password], [201, "zznewmail@example.test", undefined]);
+  assert.equal(mails.length, 1);
+  assert.match(mails[0].text, /account was made[\s\S]*Sign in at: https:\/\/support\.example\/login\nSign in as: zznewmail\nTemporary password: \S+/);
+  const password = /Temporary password: (\S+)/.exec(mails[0].text)[1];
+  assert.equal((await hub.request("/api/v1/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ login: "zznewmail", password }) })).status, 200);
+});
+
+test("a new account gets its password on screen only when no mail can go to it", async () => {
+  const make = (username, email) => hub.byHand("admin", "POST", "/api/v1/dev/admin/users", { username, email });
+  const noService = await make("zznoservice", "zznoservice@example.test");
+  assert.ok(noService.body.password && !noService.body.emailedTo);
+  const mails = await captureMail(async () => {
+    const noAddress = await make("zznoaddress");
+    assert.ok(noAddress.body.password && !noAddress.body.emailedTo);
+  });
+  assert.equal(mails.length, 0);
+});
+
+test("when the sign-in mail fails, the account is not made and nobody sees a password", async () => {
+  const harnessFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("down", { status: 500 });
+  hub.env.RESEND_API_KEY = "zztest-mail-key";
+  try {
+    const reply = await hub.byHand("admin", "POST", "/api/v1/dev/admin/users", { username: "zzmailfail", email: "zzmailfail@example.test" });
+    assert.deepEqual([reply.status, reply.body.password], [502, undefined]);
+    assert.match(reply.body.error, /account was not made/);
+  } finally {
+    delete hub.env.RESEND_API_KEY;
+    globalThis.fetch = harnessFetch;
+  }
+  assert.equal((await hub.sql`SELECT 1 FROM users WHERE username = 'zzmailfail'`).length, 0);
 });
