@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { timingSafeEqual } from "node:crypto";
 import { sign } from "hono/jwt";
 import { startLiveHub } from "./support/mcp-live-hub.mjs";
+import { sayError } from "../../frontend/src/lib/error-words.ts";
 
 // Workers has crypto.subtle.timingSafeEqual; Node does not.
 crypto.subtle.timingSafeEqual ??= (left, right) => timingSafeEqual(new Uint8Array(left.buffer ?? left), new Uint8Array(right.buffer ?? right));
@@ -173,4 +174,9 @@ test("when the sign-in mail fails, the account is not made and nobody sees a pas
     globalThis.fetch = harnessFetch;
   }
   assert.equal((await hub.sql`SELECT 1 FROM users WHERE username = 'zzmailfail'`).length, 0);
+});
+
+test("a sentence that names an email address reaches the admin whole", () => {
+  const sentence = "The sign-in details could not be emailed to zz_new@example.test, so the account was not made.";
+  assert.equal(sayError(502, sentence, "/users"), sentence);
 });
