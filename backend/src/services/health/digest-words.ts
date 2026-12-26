@@ -1,4 +1,5 @@
 // The words of the morning summary. No database here, so the AI Connector's quick answer can share them.
+import type { OptimizeEntry } from "./optimize.ts";
 
 // Slower than this counts as Slow: the same line as the System health page (HealthPage.tsx SLOW_MS).
 export const SLOW_MS = 2000;
@@ -49,9 +50,18 @@ export function sayDaySystem({ system, downMinutes, slowestAvgMs, criticals, war
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" });
 
-type Digest = { day: string; rows: DayRow[]; openProblems: { system: string; what: string }[]; unchecked: string[] };
+// A longer list is not read in a morning email; the rest is on the page.
+const OPTIMIZE_SHOWN = 5;
 
-export function buildDigest({ day, rows, openProblems, unchecked }: Digest) {
+function sayOptimizing(entries: OptimizeEntry[]): string {
+  const more = entries.length - OPTIMIZE_SHOWN;
+  const lines = entries.slice(0, OPTIMIZE_SHOWN).map((entry) => `- ${entry.system}: ${entry.line}`);
+  return `Needs optimizing this week:\n${lines.join("\n")}${more > 0 ? `\nAnd ${more} more on the System health page.` : ""}`;
+}
+
+type Digest = { day: string; rows: DayRow[]; openProblems: { system: string; what: string }[]; unchecked: string[]; optimizing?: OptimizeEntry[] };
+
+export function buildDigest({ day, rows, openProblems, unchecked, optimizing = [] }: Digest) {
   const systems = summariseDaySystems(rows);
   const troubled = systems.filter((summary) => summary.downMinutes || summary.criticals || (summary.slowestAvgMs ?? 0) > SLOW_MS);
   const isAllFine = systems.length > 0 && !troubled.length && !openProblems.length && !unchecked.length;
@@ -72,6 +82,8 @@ export function buildDigest({ day, rows, openProblems, unchecked }: Digest) {
   const sections = [
     headline.join("\n"),
     ...(systems.length ? [`Each system on ${date}:\n${systems.map((summary) => `- ${sayDaySystem(summary)}`).join("\n")}`] : []),
+    ...(optimizing.length ? [sayOptimizing(optimizing)] : []),
   ];
-  return { subject, notice: `Daily system health: ${headline.join(" ")}`, text: sections.join("\n\n") };
+  const notice = [...headline, ...(optimizing.length ? [sayOptimizing(optimizing)] : [])].join(" ");
+  return { subject, notice: `Daily system health: ${notice}`, text: sections.join("\n\n") };
 }

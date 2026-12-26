@@ -9,6 +9,7 @@ import { mytNow, plusDays } from "../mcp/proactive";
 import { findUsersWith } from "../users-with-perm";
 import { claimDailyMail } from "./alerts";
 import { buildDigest } from "./digest-words";
+import { readNeedsOptimizing } from "./optimize";
 import { readDays } from "./rollup";
 
 const HEALTH_PAGE = "https://support.houzscentury.com/health";
@@ -23,7 +24,15 @@ export async function sendDailyDigest(env: Env, db: DB, nowMs = Date.now()) {
   ]);
   const checkedIds = new Set(rows.map((row) => row.targetId));
   const unchecked = targets.filter((target) => !checkedIds.has(target.id)).map((target) => target.name);
-  const digest = buildDigest({ day, rows, openProblems, unchecked });
+  // Mondays only, and never in the way of the summary itself.
+  const optimizing =
+    mytNow(nowMs).weekday === 1
+      ? await readNeedsOptimizing(db, nowMs).catch((error) => {
+          console.error("[health-optimize]", error);
+          return [];
+        })
+      : [];
+  const digest = buildDigest({ day, rows, openProblems, unchecked, optimizing });
 
   const store = mcpDbOf(db);
   if (await claimDailyMail(store, "daily-notice", nowMs)) {

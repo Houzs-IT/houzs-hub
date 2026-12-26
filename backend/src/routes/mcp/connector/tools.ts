@@ -665,7 +665,9 @@ export async function runTool(c: Context<HonoEnv>, store: McpDb, id: Identity, t
       // The past days are extra: the answer about right now stands without them.
       const daysRead = await readValue(c, token, "/api/v1/dev/health/days", undefined);
       const dayRows = daysRead.ok ? (daysRead.value as { rows: DayRow[] }).rows : [];
-      return ok(summariseHealth(healthRead.value, Date.now(), dayRows), "health");
+      const optimizeRead = await readValue(c, token, "/api/v1/dev/health/optimize", undefined);
+      const optimizing = optimizeRead.ok ? (optimizeRead.value as { entries: { system: string; line: string }[] }).entries : null;
+      return ok(summariseHealth(healthRead.value, Date.now(), dayRows, optimizing), "health");
     }
     case "search": {
       const searchText = String(args.query ?? args.q ?? "").trim().slice(0, 100);
