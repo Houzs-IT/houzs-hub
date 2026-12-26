@@ -410,6 +410,14 @@ export const healthDays = pgTable(
   (table) => [primaryKey({ columns: [table.day, table.targetId] })],
 );
 
+export const domainExpiry = pgTable("domain_expiry", {
+  domain: text("domain").primaryKey(),
+  expiresAt: text("expires_at"),
+  outcome: text("outcome").$type<"ok" | "hidden" | "failed">().notNull(),
+  failedDays: integer("failed_days").notNull().default(0),
+  checkedAt: text("checked_at").notNull(),
+});
+
 export type HealthStatus = "ok" | "warning" | "critical" | "off";
 export type HealthReport = {
   ok: boolean;
