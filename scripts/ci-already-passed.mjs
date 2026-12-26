@@ -6,7 +6,7 @@
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-/** pulls: [{ tree, runs }], each run as the Actions API returns it. */
+// pulls: [{ tree, runs }], each run as the Actions API returns it.
 export function alreadyPassed({ tree, workflow, pulls }) {
   if (!tree) return null;
   for (const pull of pulls) {
@@ -21,11 +21,11 @@ export function alreadyPassed({ tree, workflow, pulls }) {
 async function main(workflow) {
   const { GITHUB_REPOSITORY: repo, GITHUB_SHA: sha, GH_TOKEN: token, GITHUB_OUTPUT: out } = process.env;
   const api = async (path) => {
-    const res = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
+    const response = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
       headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json' },
     });
-    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
-    return res.json();
+    if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
+    return response.json();
   };
   try {
     const { tree } = (await api(`commits/${sha}`)).commit;
