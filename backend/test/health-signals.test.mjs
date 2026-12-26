@@ -11,7 +11,7 @@ const KNOWN = {
   CARRES: { email: "errors", ai: "errors", jobs: "jobs", queues: "jobs" },
   CONNECT: { database: "speed", files: "errors", messages_failed: "errors", automation_failed: "errors", erp_payments: "errors", messages_waiting: "jobs", automation_overdue: "jobs", drip_overdue: "jobs", scheduled_jobs: "jobs" },
   HR: { database: "speed", hr_mail: "errors", sign_ins: "errors", storage: "capacity", morning_brief: "jobs", reminder_email: "jobs" },
-  IT: { domains: "other" },
+  IT: { domains: "other", db_size: "capacity", probes: "load", probe_failures: "errors" },
 };
 
 test("every known check maps as written down", () => {
@@ -58,4 +58,31 @@ test("nothing is said when every signal is watched", () => {
   const coverage = listSystemSignals([], [report("HC", [check("db_load", "ok"), check("crashes", "ok"), check("db_size", "ok"), check("traffic", "ok")])], SYSTEMS);
   assert.equal(sayUnwatched(coverage), "");
   assert.doesNotMatch(buildDigest({ day: "2026-03-01", rows: [], openProblems: [], unchecked: [], coverage }).text, /Not watched/);
+});
+
+test("a report that carries its own database answer time watches Speed with it", () => {
+  assert.equal(rateSignals("CONTS", [], { ok: true, latency_ms: 150 }).speed, "ok");
+  assert.equal(rateSignals("CONTS", [], { ok: true, latency_ms: 3500 }).speed, "warning");
+  assert.equal(rateSignals("CONTS", [], { ok: false, latency_ms: null }).speed, "critical");
+  assert.equal(rateSignals("CONTS", []).speed, "not_watched");
+});
+
+test("the hub's own probe lights Speed for a checked system, by its newest sample", () => {
+  const targets = [{ id: 7, systemCode: "CARRES", active: 1 }];
+  const probe = (checkedAt, ok, ms) => ({ targetId: 7, checkedAt, ok, ms });
+  const systems = [{ code: "CARRES", name: "ZZTEST Carres" }];
+  const fast = listSystemSignals(targets, [], systems, [probe("2026-03-01T00:05:00Z", 1, 180), probe("2026-03-01T00:00:00Z", 1, 9000)]);
+  assert.equal(fast[0].signals.speed, "ok");
+  const slow = listSystemSignals(targets, [], systems, [probe("2026-03-01T00:05:00Z", 1, 2400)]);
+  assert.equal(slow[0].signals.speed, "warning");
+  const down = listSystemSignals(targets, [], systems, [probe("2026-03-01T00:05:00Z", 0, null)]);
+  assert.equal(down[0].signals.speed, "critical");
+  // A paused address's samples do not count: only the active one (id 8, no samples) is read.
+  const paused = listSystemSignals(
+    [{ id: 7, systemCode: "CARRES", active: 0 }, { id: 8, systemCode: "CARRES", active: 1 }],
+    [{ systemCode: "CARRES", receivedAt: "2026-03-01T00:00:00Z", report: { checks: [] } }],
+    systems,
+    [probe("2026-03-01T00:05:00Z", 0, null)],
+  );
+  assert.equal(paused[0].signals.speed, "not_watched");
 });

@@ -77,6 +77,9 @@ const KNOWN_CHECKS: Record<string, Record<string, Signal[]>> = {
   },
   IT: {
     domains: ["other"],
+    db_size: ["capacity"],
+    probes: ["load"],
+    probe_failures: ["errors"],
   },
 };
 
@@ -98,23 +101,36 @@ export function signalsFor(system: string, key: string): Signal[] {
 
 const RANKS: Record<SignalStatus, number> = { not_watched: 0, ok: 1, warning: 2, critical: 3 };
 
-// The worst check wins. A check that is switched off watches nothing.
-export function rateSignals(system: string, checks: { key: string; status: HealthStatus }[]): SignalStatuses {
+const SLOW_MS = 2000;
+
+const timing = (ok: boolean, ms: number | null): SignalStatus => (!ok ? "critical" : (ms ?? 0) >= SLOW_MS ? "warning" : "ok");
+
+const raise = (statuses: SignalStatuses, signal: GoldenSignal, status: SignalStatus) => {
+  if (RANKS[status] > RANKS[statuses[signal]]) statuses[signal] = status;
+};
+
+// The worst check wins. A check that is switched off watches nothing. A report that carries its own
+// database answer time (db.latency_ms) watches Speed with it, by the page's rule: slow is 2000 ms.
+export function rateSignals(system: string, checks: { key: string; status: HealthStatus }[], db?: { ok: boolean; latency_ms: number | null } | null): SignalStatuses {
   const statuses: SignalStatuses = { speed: "not_watched", load: "not_watched", errors: "not_watched", capacity: "not_watched" };
   for (const { key, status } of checks) {
     if (status === "off") continue;
     for (const signal of signalsFor(system, key)) {
-      if (signal !== "jobs" && signal !== "other" && RANKS[status] > RANKS[statuses[signal]]) statuses[signal] = status;
+      if (signal !== "jobs" && signal !== "other") raise(statuses, signal, status);
     }
   }
+  if (db) raise(statuses, "speed", timing(db.ok, db.latency_ms));
   return statuses;
 }
 
-type Target = { systemCode: string | null; active: number };
+type Target = { id?: number; systemCode: string | null; active: number };
 type Report = { systemCode: string; receivedAt: string; report: HealthReport };
+export type ProbeSample = { targetId: number; checkedAt: string; ok: number; ms: number | null };
 
 // Every system the hub checks or hears from. One whose addresses are all paused is left out, as in the alerts.
-export function listSystemSignals(targets: Target[], reports: Report[], systems: { code: string; name: string }[]): SystemSignals[] {
+// The hub's own probe times every checked address from outside, so when probe results are passed in, Speed is
+// watched for every checked system even when its report carries no speed check of its own.
+export function listSystemSignals(targets: Target[], reports: Report[], systems: { code: string; name: string }[], probes: ProbeSample[] = []): SystemSignals[] {
   const names = new Map(systems.map((system) => [system.code, system.name]));
   const codes = new Set([...targets.flatMap((target) => (target.systemCode ? [target.systemCode] : [])), ...reports.map((report) => report.systemCode)]);
   return [...codes]
@@ -124,7 +140,13 @@ export function listSystemSignals(targets: Target[], reports: Report[], systems:
     })
     .map((code) => {
       const latest = reports.find((report) => report.systemCode === code);
-      return { code, system: names.get(code) ?? code, receivedAt: latest?.receivedAt ?? null, signals: rateSignals(code, latest?.report.checks ?? []) };
+      const signals = rateSignals(code, latest?.report.checks ?? [], latest?.report.db);
+      for (const target of targets) {
+        if (target.systemCode !== code || !target.active || target.id == null) continue;
+        const sample = [...probes].filter((probe) => probe.targetId === target.id).sort((a, b) => b.checkedAt.localeCompare(a.checkedAt))[0];
+        if (sample) raise(signals, "speed", timing(!!sample.ok, sample.ms));
+      }
+      return { code, system: names.get(code) ?? code, receivedAt: latest?.receivedAt ?? null, signals };
     })
     .sort((first, second) => first.system.localeCompare(second.system));
 }

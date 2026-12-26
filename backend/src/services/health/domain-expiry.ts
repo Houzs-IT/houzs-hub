@@ -1,7 +1,9 @@
 // When a company domain runs out every system on it goes dark at once, so IT hears weeks ahead.
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import { schema, type DB } from "../../db/client";
 import type { HealthReport } from "../../db/schema";
+
+type HealthCheckEntry = HealthReport["checks"][number];
 import { mytNow } from "../mcp/proactive";
 
 const LOOKUP_TIMEOUT_MS = 10_000;
@@ -124,13 +126,60 @@ export async function checkDomainExpiry(db: DB, nowMs = Date.now()) {
   for (const row of rows) await db.insert(domainExpiry).values(row).onConflictDoUpdate({ target: domainExpiry.domain, set: row });
 }
 
+// Measured, never guessed; when a read fails the check says so instead of the report not going.
+async function hubOwnChecks(db: DB, nowMs: number): Promise<{ db: HealthReport["db"]; checks: HealthCheckEntry[] }> {
+  const started = Date.now();
+  const dbSample: HealthReport["db"] = await db
+    .execute(sql`SELECT 1`)
+    .then(() => ({ ok: true, latency_ms: Date.now() - started }))
+    .catch((error: unknown) => ({ ok: false, latency_ms: null, error: error instanceof Error ? error.message : String(error) }));
+  const checks: HealthCheckEntry[] = [];
+  await db
+    .execute(sql`SELECT pg_database_size(current_database())::bigint AS bytes`)
+    .then((result) => {
+      const bytes = Number((result[0] as { bytes: string | number }).bytes);
+      const gb = bytes / 1024 ** 3;
+      checks.push({ key: "db_size", label: "Database size", value: `${gb.toFixed(1)} GB`, status: gb >= 6 ? "warning" : "ok", summary: "Size of the whole hub database today" });
+    })
+    .catch(() => checks.push({ key: "db_size", label: "Database size", value: "-", status: "warning", summary: "Could not be measured." }));
+  const since = new Date(nowMs - 86_400_000).toISOString();
+  await Promise.all([
+    db.execute(sql`SELECT count(*)::int AS n FROM health_checks WHERE checked_at >= ${since}`),
+    db.execute(
+      sql`SELECT count(*)::int AS n FROM health_targets t WHERE t.active = 1
+          AND (SELECT (c.ok = 0) FROM health_checks c WHERE c.target_id = t.id ORDER BY c.checked_at DESC LIMIT 1)`,
+    ),
+  ])
+    .then(([ran, failing]) => {
+      const ranCount = Number((ran[0] as { n: number }).n);
+      const failingCount = Number((failing[0] as { n: number }).n);
+      checks.push({
+        key: "probes",
+        label: "Checks run (24 h)",
+        value: String(ranCount),
+        status: ranCount === 0 ? "critical" : "ok",
+        summary: ranCount === 0 ? "No system was checked in 24 hours - the checker itself is not running." : `${ranCount} checks of the systems' addresses in 24 hours`,
+      });
+      checks.push({
+        key: "probe_failures",
+        label: "Addresses failing now",
+        value: String(failingCount),
+        status: failingCount > 0 ? "warning" : "ok",
+        summary: failingCount > 0 ? `${failingCount} checked address(es) failed their latest check` : "Every checked address answered its latest check",
+      });
+    })
+    .catch(() => checks.push({ key: "probes", label: "Checks run (24 h)", value: "-", status: "warning", summary: "Could not be measured." }));
+  return { db: dbSample, checks };
+}
+
 // The hub files its own report every 5 minutes, as other systems do: the health page draws it and the alerts read it.
 export async function sendHubReport(db: DB, nowMs = Date.now()) {
-  const [apexes, rows] = await Promise.all([readApexes(db), db.select().from(schema.domainExpiry)]);
+  const [apexes, rows, own] = await Promise.all([readApexes(db), db.select().from(schema.domainExpiry), hubOwnChecks(db, nowMs)]);
   const domains = apexes.map((domain) => rows.find((row) => row.domain === domain) ?? { domain, expiresAt: null, outcome: null, failedDays: 0 });
   const check = describeDomains(domains, nowMs);
   const receivedAt = new Date(nowMs).toISOString();
-  const report: HealthReport = { ok: check.status !== "critical", time: receivedAt, published_at: null, db: null, storage: null, counts: {}, checks: [check], problems: [] };
+  const allChecks = [check, ...own.checks];
+  const report: HealthReport = { ok: allChecks.every((entry) => entry.status !== "critical"), time: receivedAt, published_at: null, db: own.db, storage: null, counts: {}, checks: allChecks, problems: [] };
   const healthReports = schema.healthReports;
   await db.insert(healthReports).values({ systemCode: HUB_SYSTEM_CODE, receivedAt, ok: report.ok ? 1 : 0, report });
   const cutoff = new Date(nowMs - KEEP_REPORT_DAYS * 86_400_000).toISOString();
