@@ -290,6 +290,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("account_two_step_enable", "POST", "/api/v1/dev/me/two-step/enable", "account", "Turn on 2-step sign-in.", "Sign-in settings: passwords and sign-in codes never pass through the AI connector."),
   excluded("account_two_step_disable", "POST", "/api/v1/dev/me/two-step/disable", "account", "Turn off 2-step sign-in.", "Sign-in settings: passwords and sign-in codes never pass through the AI connector."),
   excluded("account_presence", "POST", "/api/v1/dev/presence", "account", "Open-tab heartbeat (who is viewing which page).", "Internal heartbeat sent by open browser tabs every minute."),
+  excluded("account_page_speed", "POST", "/api/v1/dev/page-speed", "account", "A browser sends how long the hub's own pages took to open.", "Internal timing sent by open browser tabs."),
 
   // Users: the display name alone. Roles and permissions are closed, see NEVER_ROLES_REASON.
   excluded("users_create", "POST", "/api/v1/dev/admin/users", "users", "Add a hub user with roles.", "Its reply is the new account's first password, and passwords never pass through the AI connector. New sign-in accounts are made in the hub only."),
@@ -354,6 +355,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
 
   // System API: the ERPs' own calls, behind systemAuth or their report keys.
   excluded("sys_health_report", "POST", "/api/v1/sys/health", "sys", "A system reports its own health.", SYSTEM_REPORT),
+  excluded("sys_page_speed_report", "POST", "/api/v1/sys/page-speed", "sys", "A system reports how long its pages took to open.", SYSTEM_REPORT),
   excluded("sys_ai_usage_report", "POST", "/api/v1/sys/ai-usage", "sys", "A system reports its AI usage.", SYSTEM_REPORT),
   excluded("sys_usage_costs_report", "POST", "/api/v1/sys/usage-costs", "sys", "A system reports its usage costs.", SYSTEM_REPORT),
   excluded("sys_meetings_meet_link", "POST", "/api/v1/sys/meetings/meet-link", "sys", "An ERP asks for a Meet link.", SYSTEM_API),

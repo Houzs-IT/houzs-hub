@@ -386,6 +386,24 @@ export const healthReports = pgTable("health_reports", {
   report: jsonb("report").$type<HealthReport>().notNull(),
 });
 
+export const pageSpeed = pgTable(
+  "page_speed",
+  {
+    day: text("day").notNull(),
+    systemCode: text("system_code").notNull(),
+    page: text("page").notNull(),
+    device: text("device").$type<"phone" | "desktop">().notNull(),
+    personKey: text("person_key").notNull(),
+    personName: text("person_name").notNull(),
+    opened: integer("opened").notNull(),
+    totalMs: bigint("total_ms", { mode: "number" }).notNull(),
+    worstMs: integer("worst_ms").notNull(),
+    slow: integer("slow").notNull(),
+    stuck: integer("stuck").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.systemCode, table.page, table.device, table.personKey] })],
+);
+
 export const healthAlerts = pgTable("health_alerts", {
   key: text("key").primaryKey(),
   system: text("system").notNull(),

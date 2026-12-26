@@ -30,7 +30,7 @@ Each system has its own limit per minute, counted across every call behind `X-Re
 | Reads (`GET`) | 1200, since every reporter's unread badge polls through here |
 | Guests (`X-Reporter-Id: guest`, public booking), reads and writes together | 30, in their own bucket, so guests never use up staff calls |
 
-Over the limit the hub answers `429` with a `Retry-After` header (seconds). Wait and send again; with an `idempotency_key` a resend can never make a second ticket. If the hub cannot check the limit it answers `503`. The limits are `SYS_RATE_LIMITS` in `backend/src/services/sys-rate-limit.ts`. `/health`, `/ai-usage` and `/usage-costs` are not counted.
+Over the limit the hub answers `429` with a `Retry-After` header (seconds). Wait and send again; with an `idempotency_key` a resend can never make a second ticket. If the hub cannot check the limit it answers `503`. The limits are `SYS_RATE_LIMITS` in `backend/src/services/sys-rate-limit.ts`. `/health`, `/page-speed`, `/ai-usage` and `/usage-costs` are not counted.
 
 ## Tickets
 
@@ -157,6 +157,24 @@ The shape is the one Theconts ERP's `GET /api/system/health` already returns (`m
 The hub answers `201 { ok: true }`, or `401` for a wrong key.
 
 **Alerts**: a problem is a system going down (two failed checks in a row), stopping its reports, or sending a report with a failed database, failed storage or a `critical` check. Warnings are not problems. Every problem that starts and every one that is fixed goes to the hub notifications of people with Edit system health, or of those with See system health when nobody active has Edit. When `RESEND_API_KEY` is set, `HEALTH_ALERT_TO` also gets at most one email per system per day (Malaysia time), for the first new problem of that day; a system that stays down sends no more.
+
+## Page speed: `POST /page-speed`
+
+A system passes on how long its pages took to open for one signed-in person. The System health page shows the sums under **Slow pages**. Do **not** send `X-Reporter-Id` with it.
+
+```json
+{ "person": { "key": "123", "name": "Test Person" },
+  "rows": [{ "page": "/orders/:id", "device": "desktop", "n": 3, "total_ms": 5200, "worst_ms": 3100, "slow_n": 1, "stuck_n": 0 }] }
+```
+
+- `person` comes from the system's own session: `key` is its user id as text (60 characters at most), `name` the display name (80 at most). No email or phone number.
+- `page` is a pattern (ids and codes replaced by `:id` or `:code`, never a query string), 1 to 120 characters, starting with `/` or `phone:`. `device` is `phone` or `desktop`.
+- The five numbers are whole, 0 or more: times opened, total and worst milliseconds, opens over 3 seconds, opens over 15 seconds.
+- 64 KB and 100 rows at most. A row that does not fit these rules is dropped, and so are unknown fields.
+- The hub **adds** what it gets, so **never retry** a send: it would count twice.
+- Kept for 30 days.
+
+The hub answers `201 { ok: true }`, `401` for a wrong key, or `400` without a person key and a list of rows.
 
 ## AI usage: `POST /ai-usage`
 
