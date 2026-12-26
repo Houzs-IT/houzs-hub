@@ -293,7 +293,7 @@ export default function UsersPage() {
           <div className="min-w-[14rem] flex-1">
             <div className="text-body font-semibold text-primary-ink">{issued.password ? `Password for ${issued.who}` : issued.isNew ? `Sign-in details sent to ${issued.who}` : `New password sent to ${issued.who}`}</div>
             <div className="text-meta text-ink-subtle">
-              {issued.password ? "No email was sent. Shown only once, and works for 7 days. Send it to them privately; they choose their own at the first sign-in." : `Emailed to ${issued.emailedTo}. It works for 7 days, and they choose their own at the next sign-in.`}
+              {issued.password ? "No email was sent. Shown only once, and works for 7 days. Send it to them privately; they choose their own at the first sign-in." : `Emailed to ${issued.emailedTo}. It works for 7 days, and they choose their own ${issued.isNew ? "at the first" : "at the next"} sign-in.`}
             </div>
             {issued.password && <div className="mt-1 break-all text-meta text-ink-subtle">Copy takes the address ({signInUrl}), the sign-in name and the password together.</div>}
           </div>
