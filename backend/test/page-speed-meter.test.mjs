@@ -95,6 +95,12 @@ test("phone and desktop are kept apart, a page that is not measured leaves nothi
   assert.deepEqual(meter.rows().map((row) => [row.device, row.n]), [["desktop", 1], ["phone", 1]]);
 });
 
+test("a wait is never longer than a minute, also when the computer slept in between", () => {
+  const meter = rig();
+  meter.speed.openPage("/a", -8 * 3_600_000); meter.pass(600);
+  assert.equal(meter.rows()[0].total_ms, 60_000);
+});
+
 test("the first load counts from the start of the page load", () => {
   const meter = rig();
   meter.pass(1500); meter.speed.openPage("/a", 0); meter.pass(600);
@@ -141,5 +147,8 @@ test("in the browser: a click to another page is timed, a filter in the address 
     heard["doc visibilitychange"].forEach((run) => run());
     assert.deepEqual(sent.map((row) => [row.page, row.n, row.total_ms]), [["/start", 1, 700], ["/orders/:id", 1, 300]]);
     assert.equal(calls.length, 3, "every click went through");
+    history.replaceState(null, "", "/orders/13"); settle();
+    heard["win pagehide"].forEach((run) => run());
+    assert.equal(sent.length, 2, "a page opened in a hidden tab is not timed");
   } finally { performance.now = realNow; }
 });

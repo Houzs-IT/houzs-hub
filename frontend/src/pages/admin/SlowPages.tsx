@@ -110,7 +110,7 @@ export default function SlowPages() {
 
       {summary && !error && summary.pages.length > 0 && (
         <>
-          <div data-all-facts className="card mt-4 overflow-x-auto max-sm:hidden">
+          <div data-all-facts className="card mt-4 overflow-x-auto max-md:hidden">
             <table className="w-full text-left text-body">
               <thead>
                 <tr className="text-micro font-bold uppercase tracking-brand text-ink-subtlest">
@@ -147,7 +147,7 @@ export default function SlowPages() {
             </table>
           </div>
 
-          <div className="mt-4 space-y-3 sm:hidden">
+          <div className="mt-4 space-y-3 md:hidden">
             {summary.pages.map((timing) => (
               <section key={nameRow(timing)} className="card" aria-label={describePage(timing.page)}>
                 <button className="block w-full p-3 text-left" aria-expanded={openRow === nameRow(timing)} onClick={() => handleToggle(timing)}>
