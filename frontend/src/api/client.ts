@@ -1,5 +1,6 @@
 import { fetchNoted, type ReadInit } from "../lib/load-failures";
 import { NO_ANSWER_TO_READ, NO_ANSWER_TO_WRITE, sayError } from "../lib/error-words";
+import { buildSignInAddress, forgetSignedIn, noteSignedIn } from "../lib/signed-in";
 export type Status = "open" | "in_progress" | "on_hold" | "testing" | "waiting_reporter" | "resolved" | "closed" | "rejected";
 export type Priority = "high" | "medium" | "low";
 export type TicketType = "bug" | "development";
@@ -336,10 +337,9 @@ export class ApiError extends Error {
   }
 }
 
-// Back to the sign-in page, which says so when the account was switched off.
+// Back to the sign-in page, which says when a session ended or the account was switched off.
 export function goToSignIn<T>(code?: string): Promise<T> {
-  const reason = code === "account_disabled" ? "&disabled=1" : "";
-  location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}${reason}`);
+  location.assign(buildSignInAddress(location.pathname + location.search, code));
   return new Promise<T>(() => {});
 }
 
@@ -349,6 +349,7 @@ export const SIGN_OUT_FAILED = "Could not sign out. Try again.";
 export async function signOut(): Promise<boolean> {
   const response = await fetch("/api/v1/auth/logout", { method: "POST" }).catch(() => null);
   if (!response?.ok) return false;
+  forgetSignedIn();
   location.assign("/login");
   return true;
 }
@@ -362,6 +363,7 @@ export async function api<T>(path: string, init?: ReadInit): Promise<T> {
   const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
   if (response.status === 401) return goToSignIn<T>(body.code);
   if (!response.ok) throw new ApiError(response.status, sayError(response.status, body.error));
+  noteSignedIn();
   return body as T;
 }
 

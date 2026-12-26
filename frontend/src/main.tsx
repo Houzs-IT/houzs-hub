@@ -7,6 +7,8 @@ import IssuePage from "./pages/tickets/IssuePage";
 import AccountPage from "./pages/account/AccountPage";
 import ListPage from "./pages/tickets/ListPage";
 import LoginPage from "./pages/account/LoginPage";
+import ForgotPasswordPage from "./pages/account/ForgotPasswordPage";
+import ResetPasswordPage from "./pages/account/ResetPasswordPage";
 import { MeetingBook } from "./pages/meetings/MeetingBook";
 import MeetingsPage from "./pages/meetings/MeetingsPage";
 import NotificationsPage from "./pages/tickets/NotificationsPage";
@@ -32,6 +34,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         {/* The AI Connector's "Allow?" screen, outside the portal layout. */}
         <Route path="/ai-connect" element={<AiConnectPage />} />
         {/* A guest of a booking link made here: no sign-in. */}

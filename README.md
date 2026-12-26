@@ -196,10 +196,12 @@ Other roles are created on the **Roles** page.
 
 - Nobody can change their own roles, overrides or on/off switch, or reset their own password on the Users page (My account asks for the current one).
 - The hub refuses any change that would leave nobody able to manage roles.
+- A new account or a reset for someone with an email is mailed to them, and the admin does not see the password. Without an email, or when email is not set up, the admin sees it once. If the mail fails, nothing is made or changed.
 - With a password given out by an admin (new account or reset), the person can do nothing until they choose their own. It stops working after 7 days if nobody used it; an admin then resets it again.
 - Five wrong passwords lock an account for 15 minutes, and twenty from one network block sign-in from there for up to 15 minutes (the history keeps one line for it, not one per try). Guesses sent at the same moment count too. An admin password reset clears the account lock.
 - Someone who knows a username can keep locking it by guessing. The person stays signed in where they already are, and a reset lets them in again.
 - Five wrong current passwords on My account pause changing it there for 15 minutes.
+- **Forgot your password?** on the sign-in page mails a link to an account that has an email and already has a password. The answer is the same whether or not the account exists. The link works once, for 1 hour, and an older one stops working when a new one is made, the password or email changes, or the account is switched off. Three mails an hour per account, five requests an hour per network. Choosing the password signs the person out everywhere, disconnects their AI apps, is recorded, and does not sign them in, so 2-step sign-in still applies. Without an email, or when the hub cannot send mail, an IT admin resets the password. Needs migration `037_password_reset_link.sql`.
 - Switching someone off, resetting their password, or changing your own password ends every signed-in browser and disconnects every AI app on that account. Only the browser you change your own password in stays signed in.
 - Someone with only Manage users cannot reset, delete, switch off or on, or change the email of a person who has permissions they do not have.
 - **Manage roles is a top-level permission**: whoever holds it can give any role any permission, their own included. Give it only to people you trust with everything.
@@ -249,7 +251,7 @@ cd backend && npx wrangler secret put <NAME>
 | Secret | Required? | What it is for |
 |---|---|---|
 | `SESSION_SECRET` | **Yes** | Signs sign-in cookies. Any long random string. |
-| `RESEND_API_KEY` | Optional | Sends all email: health alerts (to `HEALTH_ALERT_TO` in `wrangler.toml`, at most one per system per day), temporary passwords, changed-email notices and meeting mails. Without it, no email is sent. |
+| `RESEND_API_KEY` | Optional | Sends all email: health alerts (to `HEALTH_ALERT_TO` in `wrangler.toml`, at most one per system per day), temporary passwords, password reset links, changed-email notices and meeting mails. Without it, no email is sent. |
 | `ANTHROPIC_ADMIN_KEY` | Optional | An Anthropic Admin API key (`sk-ant-admin...`) for the company organisation. Lets System billing read Anthropic costs per workspace. |
 | `GROUP_REPORT_KEY` | Optional | Encrypts the sign-in tokens the hub holds for other systems (group monthly report). Any random string of 16+ characters, e.g. `openssl rand -base64 32`. **Changing it later means connecting every system again.** Without it, the Group report page says "not configured". |
 | `TOTP_ENCRYPTION_KEY` | Optional | Seals the authenticator keys of 2-step sign-in: base64 of 32 bytes (`openssl rand -base64 32`). Without it the keys are stored unsealed in a server-only table. **Changing it later means everybody with 2-step signs in with a recovery code, or an admin turns it off for them.** |

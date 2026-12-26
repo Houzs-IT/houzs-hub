@@ -40,6 +40,19 @@ const signInCodeKey = (userId: number, nowMs: number) => `two-step:user:${userId
 export const takeCodeGuess = (db: DB, userId: number, nowMs: number) => takeGuess(db, signInCodeKey(userId, nowMs), LOGIN_LIMITS.failuresPerAccount, nowMs);
 export const returnCodeGuess = (db: DB, userId: number, nowMs: number) => returnGuess(db, signInCodeKey(userId, nowMs));
 
+// Emailed reset links: a few an hour for each network, each typed name and each account. Refused requests count too.
+export const RESET_LINK_LIMITS = { perNamePerHour: 3, perIpPerHour: 5 };
+const resetSlot = (kind: "ip" | "name" | "user", key: string | number, limit: number, nowMs: number): Slot => ({ key: `reset-link:${kind}:${key}:hour:${Math.floor(nowMs / HOUR_MS)}`, limit, ttlMs: 2 * HOUR_MS });
+
+export async function takeResetRequest(db: DB, ip: string, nameHash: string, nowMs: number): Promise<boolean> {
+  return (await takeSlots(mcpDbOf(db), [resetSlot("ip", ip, RESET_LINK_LIMITS.perIpPerHour, nowMs), resetSlot("name", nameHash, RESET_LINK_LIMITS.perNamePerHour, nowMs)], nowMs)) < 0;
+}
+
+// Username and email are two names for one account.
+export async function takeResetMail(db: DB, userId: number, nowMs: number): Promise<boolean> {
+  return (await takeSlots(mcpDbOf(db), [resetSlot("user", userId, RESET_LINK_LIMITS.perNamePerHour, nowMs)], nowMs)) < 0;
+}
+
 export type AccountGuess = "allowed" | "last" | "locked";
 
 // The last allowed guess locks the account; signing in with it clears the lock again.
