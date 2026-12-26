@@ -1,6 +1,6 @@
 name: Deploy
 
-# Pull requests: type-check and build only.
+# Pull requests: type-check, tests and build only.
 # Push to main: the same checks (the tests only if the pull request did not pass them on these very files), then pending database migrations, then the Worker.
 on:
   pull_request:
@@ -18,13 +18,9 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -35,15 +31,6 @@ jobs:
       - run: npm --prefix frontend ci
       - run: npm run typecheck
       - run: npm run check:rules
-      - name: Did the pull request pass on these very files?
-        id: proved
-        if: github.event_name == 'push'
-        run: node scripts/ci-already-passed.mjs deploy.yml
-        env:
-          GH_TOKEN: ${{ github.token }}
-      # Unit tests (pure, no DB), including the meeting access rules.
-      - if: steps.proved.outputs.passed != 'true'
-        run: npm --prefix backend test
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:
@@ -51,15 +38,56 @@ jobs:
           path: frontend/dist
           retention-days: 1
 
+  # The tests run beside `check`, split in two so neither waits for the other.
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    strategy:
+      # Let both halves finish, so one run lists every failure.
+      fail-fast: false
+      matrix:
+        # Each test file runs in exactly one shard. To split further, add numbers here.
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Did the pull request pass on these very files?
+        id: proved
+        if: github.event_name == 'push'
+        run: node scripts/ci-already-passed.mjs deploy.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@v6
+        if: steps.proved.outputs.passed != 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - if: steps.proved.outputs.passed != 'true'
+        run: npm --prefix backend ci
+      # Some tests import frontend source, so its packages are needed too.
+      - if: steps.proved.outputs.passed != 'true'
+        run: npm --prefix frontend ci
+      # Unit tests (pure, no DB), including the meeting access rules.
+      # The shard goes in NODE_OPTIONS because flags typed after the test files would be ignored.
+      - if: steps.proved.outputs.passed != 'true'
+        run: npm --prefix backend test
+        env:
+          NODE_OPTIONS: --test-shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
   deploy:
     if: github.event_name == 'push'
-    needs: check
+    needs: [check, test]
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
