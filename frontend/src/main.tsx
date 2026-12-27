@@ -24,8 +24,12 @@ import UsersPage from "./pages/admin/UsersPage";
 import AuditTrailPage from "./pages/admin/AuditTrailPage";
 import { LazyMotion, MotionConfig } from "motion/react";
 import "./index.css";
+import { startHubPageSpeed } from "./lib/hub-page-speed";
 
 const loadMotionFeatures = () => import("./lib/motion-features").then((module) => module.default);
+
+// Before the app is drawn, so the first page is timed too.
+if (import.meta.env.PROD) startHubPageSpeed();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

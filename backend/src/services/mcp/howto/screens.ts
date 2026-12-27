@@ -143,13 +143,14 @@ export const SCREENS: Screen[] = [
     purpose: "Each system's latest check (up / slow / down), speed, version and a 24-hour bar, checked every 5 minutes; each system's own health report in its tab.",
     parts: [
       { name: "All systems", what: "One card per checked system." },
+      { name: "Slow pages", what: "How long pages take to open for staff, per system, page and phone or desktop; press a page to see who it was slow for." },
       { name: "System tabs", what: "The health report the system sends: problems in the last 7 days, reports in the last 24 hours, other figures." },
     ],
     actions: [
       { label: "Check now", what: "Run every check now.", need: perm("health_edit"), guide: "check-system-health" },
       { label: "Add system", what: "Add a system to check.", need: perm("health_edit"), guide: "add-health-check" },
     ],
-    tabs: ["All systems"],
+    tabs: ["All systems", "Slow pages"],
   },
   {
     path: "/billing",
