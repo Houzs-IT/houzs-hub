@@ -98,7 +98,8 @@ export default {
       otherWork.push(work);
       ctx.waitUntil(work);
     };
-    ctx.waitUntil(checkSystems(env, db, event.scheduledTime, otherWork).catch((error) => console.error("[health]", error)));
+    const systemsChecked = checkSystems(env, db, event.scheduledTime, otherWork).catch((error) => console.error("[health]", error));
+    ctx.waitUntil(systemsChecked);
     startOtherWork(
       sendDueReminders(env, getDb(env))
         .catch((error) => console.error("[meeting-mail]", error)),
@@ -120,7 +121,10 @@ export default {
             if (!response.ok) console.error(`[tick ${path}]`, response.status, (await response.text()).slice(0, 200));
           })
           .catch((error) => console.error(`[tick ${path}]`, error));
-      startOtherWork(tick("/api/v1/ai-brief/tick").then(() => tick("/api/v1/group-report/tick")));
+      const briefsSent = tick("/api/v1/ai-brief/tick");
+      startOtherWork(briefsSent);
+      // Once a month the report calls every system at the same time, for minutes: it starts after the database questions, or they would stand in line behind it.
+      ctx.waitUntil(briefsSent.then(() => systemsChecked).then(() => tick("/api/v1/group-report/tick")));
       startOtherWork(tellLateTickets(getDb(env)).catch((error) => console.error("[ticket-late]", error)));
     }
     if (scheduledAt.getUTCHours() === 2 && scheduledAt.getUTCMinutes() < 5) {

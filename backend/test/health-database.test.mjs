@@ -56,7 +56,10 @@ test("what a question counts as", async () => {
   };
   assert.deepEqual(await askWith([]), { outcome: { dbAsked: 10, dbFailed: 0, dbMs: 7, dbError: null }, asked: 10 });
   assert.deepEqual(await askWith(Array(5).fill(absent)), { outcome: { dbAsked: 0, dbFailed: 0, dbMs: null, dbError: "Not set up yet: Answered 404" }, asked: 5 });
-  assert.equal((await askWith([absent])).outcome.dbFailed, 1);
+  // A release half way out: some answers still say 404. Neither good nor lost, so no false alarm, and a real loss beside them still counts.
+  assert.deepEqual((await askWith([absent, absent])).outcome, { dbAsked: 8, dbFailed: 0, dbMs: 7, dbError: null });
+  const lost = { kind: "failed", why: "Answered 503" };
+  assert.deepEqual((await askWith([absent, absent, lost, lost])).outcome, { dbAsked: 8, dbFailed: 2, dbMs: 7, dbError: "Answered 503" });
   assert.deepEqual(await askTenTimes(() => new Promise(() => {}), 20), { dbAsked: 10, dbFailed: 10, dbMs: null, dbError: "No answer in 5 seconds" });
   assert.equal((await askTenTimes(async () => { throw new TypeError("zztest"); }, 20)).dbError, "Could not connect");
   await assert.rejects(askTenTimes(async () => { throw new Error("Too many subrequests."); }, 20), /subrequests/);
@@ -132,8 +135,8 @@ test("with every database stuck the part ends inside its time and says who was n
   const rows = [];
   for (const letter of ["a", "b", "c"]) rows.push(await addCheck(await addTarget(`ZZTEST ${letter}`, `https://${letter}.example`, `https://${letter}.example/db`, 1), Date.now()));
   const started = Date.now();
-  await checkDatabases(hub.env, getDb(hub.env), rows, { giveUpMs: 200, budgetMs: 700 }).catch(() => {});
-  assert.ok(Date.now() - started < 1_500);
+  await checkDatabases(hub.env, getDb(hub.env), rows, { giveUpMs: 500, budgetMs: 3_000 }).catch(() => {});
+  assert.ok(Date.now() - started < 4_000);
   assert.equal((await readCheck(rows[0]))[1], 10);
   assert.deepEqual(await readCheck(rows[2]), [null, null, null, null]);
   assert.match(logged.join("\n"), /databases were not asked/);

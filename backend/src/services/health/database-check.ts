@@ -72,8 +72,20 @@ export async function askTenTimes(ask: (signal: AbortSignal) => Promise<Answer>,
     if (round === 0 && absent.length > QUESTIONS_PER_ROUND / 2) return { dbAsked: 0, dbFailed: 0, dbMs: null, dbError: `Not set up yet: ${absent[0]}` };
   }
   const goodMs = answers.flatMap((answer) => (answer.kind === "good" ? [answer.ms] : []));
-  const problems = answers.flatMap((answer) => (answer.kind === "good" ? [] : [answer.why]));
-  return { dbAsked: answers.length, dbFailed: problems.length, dbMs: goodMs.length ? Math.max(...goodMs) : null, dbError: problems[0] ?? null };
+  const problems = answers.flatMap((answer) => (answer.kind === "failed" ? [answer.why] : []));
+  // A stray refusal (a release half way out) never reached the database, so it counts neither way.
+  return { dbAsked: goodMs.length + problems.length, dbFailed: problems.length, dbMs: goodMs.length ? Math.max(...goodMs) : null, dbError: problems[0] ?? null };
+}
+
+// The hub's own questions get their own connections, closed at once: ones that hang must not hold up
+// what the hub does next, nor take the places of the next system's questions.
+async function askOwnTenTimes(env: Env, giveUpMs: number): Promise<Outcome> {
+  const ownDb = getDb(env);
+  try {
+    return await askTenTimes(() => askOwnDatabase(ownDb), giveUpMs);
+  } finally {
+    ownDb.$client.end({ timeout: 0 }).catch(() => {});
+  }
 }
 
 // Two systems on one database are asked once and get the same answer.
@@ -95,13 +107,11 @@ async function readQuestions(db: DB, hubHealthUrl: string, checkedRows: CheckedR
   return rowIdsByAddress;
 }
 
-// Fills in the rows the page checks just wrote. The hub's own questions get their own connection:
-// one that hangs must not hold up what the hub does next.
+// Fills in the rows the page checks just wrote.
 export async function checkDatabases(env: Env, db: DB, checkedRows: CheckedRow[], limits: Partial<typeof LIMITS> = {}) {
   if (!checkedRows.length) return;
   const { giveUpMs, budgetMs } = { ...LIMITS, ...limits };
   const deadline = Date.now() + budgetMs;
-  const ownDb = getDb(env);
   const askAll = async () => {
     const questions = await readQuestions(db, hubHealthUrlOf(env.HUB_ORIGIN), checkedRows);
     let askedCount = 0;
@@ -110,7 +120,7 @@ export async function checkDatabases(env: Env, db: DB, checkedRows: CheckedRow[]
         console.error("[health-database]", `Out of time: ${questions.size - askedCount} of ${questions.size} databases were not asked`);
         return;
       }
-      const outcome = await askTenTimes((signal) => (address === null ? askOwnDatabase(ownDb) : askAddress(address, signal)), giveUpMs);
+      const outcome = address === null ? await askOwnTenTimes(env, giveUpMs) : await askTenTimes((signal) => askAddress(address, signal), giveUpMs);
       // Saved one by one, so what is known stays known when a later one goes wrong.
       await db.update(schema.healthChecks).set(outcome).where(inArray(schema.healthChecks.id, rowIds));
       askedCount += 1;
@@ -124,6 +134,5 @@ export async function checkDatabases(env: Env, db: DB, checkedRows: CheckedRow[]
     await Promise.race([askAll(), outOfTime]);
   } finally {
     clearTimeout(timer ?? null);
-    ownDb.$client.end({ timeout: 1 }).catch(() => {});
   }
 }
