@@ -267,7 +267,7 @@ const MAX_TRIES = 5;
 
 export type ClaimedMail = { id: number; from: string; to: string[]; subject: string; html: string; text: string };
 
-// The ERP that sends a system's emails: its own, except IT Support and HRIS, which have no mail of their own and use Houzs.
+// The ERP that sends a system's emails: its own, except IT Support and HRMS, which have no mail of their own and use Houzs.
 export const viaFor = (system: string) => (system === "IT" || system === "HR" || !system ? "HC" : system);
 
 export async function claimMail(db: Exec, system: string): Promise<ClaimedMail[]> {

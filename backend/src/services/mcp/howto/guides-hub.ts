@@ -267,7 +267,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     approvals: [],
     deadlines: [],
     commonMistakes: [{ mistake: "Using an http:// address.", fix: "Only https:// is accepted." }],
-    workedExample: "New HRIS server: \"Add system\" → Name \"HRIS\", Check address https://api.hris.example.com/health, Checking On → \"Add\" → \"Check now\".",
+    workedExample: "New HRMS server: \"Add system\" → Name \"HRMS\", Check address https://api.hrms.example.com/health, Checking On → \"Add\" → \"Check now\".",
     related: ["check-system-health"],
     nextStep: null,
     contact: ADMIN_CONTACT,
@@ -582,7 +582,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     steps: [
       { do: "Click \"Group report\" under Admin.", page: "/group-report", highlight: "Group report" },
       { do: "Under \"Systems\", click \"Connect\" next to a system.", then: "That system's own sign-in and \"Allow?\" screen opens; after Allow you come back to the hub and the system shows as connected." },
-      { do: "Repeat for each system with a Connect button (HRIS has none: it is not part of the group report for now). \"Reconnect\" refreshes a broken connection; \"Disconnect\" removes it." },
+      { do: "Repeat for each system with a Connect button (HRMS has none: it is not part of the group report for now). \"Reconnect\" refreshes a broken connection; \"Disconnect\" removes it." },
       { do: "Under \"Build a report\", pick the \"Month\" and click \"Build report now\" (up to a minute).", page: "/group-report", highlight: "Build report now" },
       { do: "Under \"Past reports\", click \"View\" or \"Open in a tab\"." },
     ],

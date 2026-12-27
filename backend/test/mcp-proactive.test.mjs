@@ -163,7 +163,7 @@ const HOUZS = {
 };
 const HOUZS_NO_PL = { period: "2026-10", profitAndLoss: null, receivables: null, payables: null, salesOrders: { orders: 50, salesRm: 100000 }, notAvailable: ["the financial statements (P&L)"] };
 const CONTS = { company: "The Conts", headline: { thisPeriod: { occupancyPct: 71.2, reservationIncomeRm: 180000, activeUnits: 60 }, previous: { occupancyPct: 65, reservationIncomeRm: 150000 } }, ownerStatements: { netPayoutToOwnersRm: 120000 }, reservations: { reservations: 300, nights: 1200 } };
-const HRIS = {
+const HRMS = {
   period: "2026-10",
   group: { people: { headcountEnd: 210, joined: 6, left: 4, turnoverPct: 1.9 }, payroll: { employerCostRM: 900000, previous: { employerCostRM: 880000 } }, claims: { approvedRM: 12000 }, overtime: { approvedHours: 340 } },
   companies: [
@@ -188,7 +188,7 @@ test("normalise: the same metrics from each system's own shape; missing stays em
   const contsReport = normalise("conts", CONTS);
   assert.deepEqual(contsReport.metrics.revenue, { value: 180000, previous: 150000 });
   assert.equal(contsReport.metrics.grossProfit.value, null);
-  const hrisReport = normalise("hris", HRIS);
+  const hrisReport = normalise("hris", HRMS);
   assert.deepEqual(hrisReport.metrics.headcount, { value: 210, previous: 208 }, "previous = end - joined + left");
   assert.equal(hrisReport.rows.length, 2);
   assert.equal(hrisReport.rows[1].cells[2].value, "no access");
@@ -207,7 +207,7 @@ test("group report: summary totals over reporting companies, like-for-like previ
   const outcomes = {
     hookka: { Hookka: answerOf(tool(HOOKKA)) },
     houzs: { "Houzs Century": answerOf(tool(HOUZS)), "2990s": { status: "no_access", message: "You do not have access to the P&L." } },
-    hris: { "People (HRIS, every company)": answerOf(tool(HRIS)) },
+    hris: { "People (HRMS, every company)": answerOf(tool(HRMS)) },
   };
   const report = buildGroupReport("2026-10", outcomes, "2026-11-01T01:00:00.000Z");
   assert.equal(report.previousMonth, "2026-09");
@@ -279,7 +279,7 @@ test("company_report arguments match each system's own names", () => {
   assert.deepEqual(args["houzs/2990s"], { period: "2026-10", company: "2990" });
   assert.deepEqual(args["conts/The Conts"], { period: "month", month: "2026-10" });
   assert.deepEqual(args["conts/Dream Crafter"], { period: "month", month: "2026-10", company: "Dream Crafter" });
-  assert.deepEqual(args["hris/People (HRIS, every company)"], { period: "2026-10" });
+  assert.deepEqual(args["hris/People (HRMS, every company)"], { period: "2026-10" });
   for (const system of GROUP_SYSTEMS) assert.match(system.mcpUrl, /^https:\/\//);
 });
 
