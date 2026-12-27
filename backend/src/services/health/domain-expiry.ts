@@ -130,7 +130,7 @@ export async function checkDomainExpiry(db: DB, nowMs = Date.now()) {
 async function hubOwnChecks(db: DB, nowMs: number): Promise<{ db: HealthReport["db"]; checks: HealthCheckEntry[] }> {
   const started = Date.now();
   const dbSample: HealthReport["db"] = await db
-    .execute(sql`SELECT 1`)
+    .execute(sql`SELECT now()`)
     .then(() => ({ ok: true, latency_ms: Date.now() - started }))
     .catch((error: unknown) => ({ ok: false, latency_ms: null, error: error instanceof Error ? error.message : String(error) }));
   const checks: HealthCheckEntry[] = [];

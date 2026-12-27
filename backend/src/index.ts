@@ -9,6 +9,7 @@ import { sendDueReminders } from "./services/meetings/meeting-mail";
 import { notifyTicketsChanged } from "./live";
 import { answerHubHealth, runHealthChecks } from "./services/health";
 import { sendHealthAlerts } from "./services/health/alerts";
+import { checkDatabases } from "./services/health/database-check";
 import { sendDailyDigest } from "./services/health/digest";
 import { checkDomainExpiry, sendHubReport } from "./services/health/domain-expiry";
 import { rollUpYesterday } from "./services/health/rollup";
@@ -67,24 +68,44 @@ async function autoCloseResolved(env: Env) {
   await notifyTicketsChanged(env.LIVE);
 }
 
+// The run's other work calls out too. The database questions wait for it, but not for long, so no question stands in line inside the hub.
+const OTHER_WORK_MS = 20_000;
+
+async function waitForOtherWork(otherWork: Promise<unknown>[]) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([Promise.allSettled(otherWork), new Promise((resolve) => (timer = setTimeout(resolve, OTHER_WORK_MS)))]);
+  clearTimeout(timer ?? null);
+}
+
+// The database part comes last and catches its own errors: the page checks, the report and their alarms are done by then.
+async function checkSystems(env: Env, db: ReturnType<typeof getDb>, scheduledTime: number, otherWork: Promise<unknown>[]) {
+  const checkedRows = await runHealthChecks(db, env.HUB_ORIGIN);
+  // Before the alerts, so they read it; a failure here must not stop them.
+  await sendHubReport(db, scheduledTime).catch((error) => console.error("[hub-report]", error));
+  await sendHealthAlerts(env, db).catch((error) => console.error("[health]", error));
+  await waitForOtherWork(otherWork);
+  await checkDatabases(env, db, checkedRows).catch((error) => console.error("[health-database]", error));
+  await sendHealthAlerts(env, db);
+}
+
 export default {
   fetch: app.fetch,
   // One 5-minute cron avoids extra triggers on the account quota; auto-close, cost read and health summary run daily at 02:00 UTC.
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const db = getDb(env);
-    ctx.waitUntil(
-      runHealthChecks(db, env.HUB_ORIGIN)
-        // Before the alerts, so they read it; a failure here must not stop them.
-        .then(() => sendHubReport(db, event.scheduledTime).catch((error) => console.error("[hub-report]", error)))
-        .then(() => sendHealthAlerts(env, db))
-        .catch((error) => console.error("[health]", error)),
-    );
-    ctx.waitUntil(
+    const otherWork: Promise<unknown>[] = [];
+    const startOtherWork = (work: Promise<unknown>) => {
+      otherWork.push(work);
+      ctx.waitUntil(work);
+    };
+    const systemsChecked = checkSystems(env, db, event.scheduledTime, otherWork).catch((error) => console.error("[health]", error));
+    ctx.waitUntil(systemsChecked);
+    startOtherWork(
       sendDueReminders(env, getDb(env))
         .catch((error) => console.error("[meeting-mail]", error)),
     );
     // Start each ERP's Mail Sync workflow; GitHub's own schedule for it runs hours late (services/mail-sync-kick.ts).
-    ctx.waitUntil(
+    startOtherWork(
       kickMailSyncs({ GH_DISPATCH_TOKEN_HOUZS_CENTURY: env.GH_DISPATCH_TOKEN_HOUZS_CENTURY, GH_DISPATCH_TOKEN_HOUZS_IT: env.GH_DISPATCH_TOKEN_HOUZS_IT }, MAIL_SYNC_TARGETS, fetch)
         .then((kickResults) => kickResults.filter((kick) => kick.status !== 204 && kick.status !== "no-token").forEach((kick) => console.error("[mail-sync-kick]", kick)))
         .catch((error) => console.error("[mail-sync-kick]", error)),
@@ -100,13 +121,16 @@ export default {
             if (!response.ok) console.error(`[tick ${path}]`, response.status, (await response.text()).slice(0, 200));
           })
           .catch((error) => console.error(`[tick ${path}]`, error));
-      ctx.waitUntil(tick("/api/v1/ai-brief/tick").then(() => tick("/api/v1/group-report/tick")));
-      ctx.waitUntil(tellLateTickets(getDb(env)).catch((error) => console.error("[ticket-late]", error)));
+      const briefsSent = tick("/api/v1/ai-brief/tick");
+      startOtherWork(briefsSent);
+      // Once a month the report calls every system at the same time, for minutes: it starts after the database questions, or they would stand in line behind it.
+      ctx.waitUntil(briefsSent.then(() => systemsChecked).then(() => tick("/api/v1/group-report/tick")));
+      startOtherWork(tellLateTickets(getDb(env)).catch((error) => console.error("[ticket-late]", error)));
     }
     if (scheduledAt.getUTCHours() === 2 && scheduledAt.getUTCMinutes() < 5) {
-      ctx.waitUntil(autoCloseResolved(env));
+      startOtherWork(autoCloseResolved(env));
       // The summary still goes out when the rollup fails: it then says it cannot tell how yesterday went.
-      ctx.waitUntil(
+      startOtherWork(
         rollUpYesterday(db, event.scheduledTime)
           .catch((error) => console.error("[health-rollup]", error))
           .then(() => sendDailyDigest(env, db, event.scheduledTime))
@@ -115,7 +139,7 @@ export default {
           .catch((error) => console.error("[domain-expiry]", error)),
       );
       // No admin key yet is normal until it is set up; anything else is worth a log line.
-      ctx.waitUntil(syncAnthropicCosts(env, getDb(env)).catch((error) => error instanceof UsageSetupError || console.error("[anthropic-usage]", error)));
+      startOtherWork(syncAnthropicCosts(env, getDb(env)).catch((error) => error instanceof UsageSetupError || console.error("[anthropic-usage]", error)));
     }
   },
 } satisfies ExportedHandler<Env>;

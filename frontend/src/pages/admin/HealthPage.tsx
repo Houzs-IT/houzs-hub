@@ -1,7 +1,7 @@
 import { Pencil, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, json, type HealthCheck, type HealthReportRow, type HealthTarget, type SystemSignals } from "../../api/client";
+import { api, json, type HealthCheck, type HealthDatabase, type HealthReportRow, type HealthTarget, type SystemSignals } from "../../api/client";
 import { HealthDays } from "./HealthDays";
 import { HealthOptimize } from "./HealthOptimize";
 import { HealthReportView } from "./HealthReport";
@@ -16,21 +16,30 @@ import { usePoll } from "../../lib/use-poll";
 type Data = {
   targets: HealthTarget[];
   checks: HealthCheck[];
+  databases?: HealthDatabase[];
   systems: { code: string; name: string }[];
   reports: { latest: HealthReportRow[]; history: { systemCode: string; receivedAt: string; ok: number }[] };
   signals: SystemSignals[];
 };
-type State = "up" | "slow" | "down" | "none";
+type State = "up" | "slow" | "stuck" | "down" | "none";
 
 // Slower than this counts as Slow: still answering, but staff would notice.
 const SLOW_MS = 2000;
 const STATE: Record<State, { label: string; pill: string; bar: string }> = {
   up: { label: "Up", pill: "bg-loz-green text-loz-green-ink", bar: "bg-loz-green-ink" },
   slow: { label: "Slow", pill: "bg-loz-orange text-loz-orange-ink", bar: "bg-loz-orange-ink" },
+  stuck: { label: "Database stuck", pill: "bg-loz-red text-loz-red-ink", bar: "bg-loz-red-ink" },
   down: { label: "Down", pill: "bg-loz-red text-loz-red-ink", bar: "bg-loz-red-ink" },
   none: { label: "No data yet", pill: "bg-loz-grey text-loz-grey-ink", bar: "bg-line" },
 };
-const stateOf = (c: HealthCheck | undefined): State => (!c ? "none" : !c.ok ? "down" : (c.ms ?? 0) > SLOW_MS ? "slow" : "up");
+const RANKS: Record<State, number> = { none: 0, up: 0, slow: 1, stuck: 2, down: 3 };
+const stateOf = (c: HealthCheck | undefined, isStuck = false): State => (c && !c.ok ? "down" : isStuck ? "stuck" : !c ? "none" : (c.ms ?? 0) > SLOW_MS ? "slow" : "up");
+
+// The hub's own rule for one run: together with the run before it, 2 questions or more got no answer. Checks come newest first.
+function findStuckRuns(checks: HealthCheck[]): Set<HealthCheck> {
+  const askedRuns = checks.filter((check) => check.dbAsked != null);
+  return new Set(askedRuns.filter((run, i) => run.dbFailed && run.dbFailed + (askedRuns[i + 1]?.dbFailed ?? 0) >= 2));
+}
 
 function minutes(fromIso: string) {
   const elapsedMinutes = Math.max(1, Math.round((Date.now() - new Date(fromIso).getTime()) / 60000));
@@ -57,8 +66,8 @@ function summarise(checks: HealthCheck[]) {
   return { latest, uptime, avgMs, downSince, version, deployedAt };
 }
 
-type Draft = { name: string; systemCode: string; checkUrl: string; pageUrl: string; sort: string; active: string };
-const EMPTY: Draft = { name: "", systemCode: "", checkUrl: "https://", pageUrl: "", sort: "0", active: "1" };
+type Draft = { name: string; systemCode: string; checkUrl: string; dbCheckUrl: string; pageUrl: string; sort: string; active: string };
+const EMPTY: Draft = { name: "", systemCode: "", checkUrl: "https://", dbCheckUrl: "", pageUrl: "", sort: "0", active: "1" };
 
 export default function HealthPage() {
   const { me } = useHub();
@@ -98,7 +107,7 @@ export default function HealthPage() {
 
   const open = (target: HealthTarget | "new") => {
     setEditing(target);
-    setDraft(target === "new" ? EMPTY : { ...target, systemCode: target.systemCode ?? "", sort: String(target.sort), active: String(target.active) });
+    setDraft(target === "new" ? EMPTY : { ...target, systemCode: target.systemCode ?? "", dbCheckUrl: target.dbCheckUrl ?? "", sort: String(target.sort), active: String(target.active) });
     dialog.current?.showModal();
   };
   const save = async () => {
@@ -115,8 +124,11 @@ export default function HealthPage() {
   const set = (field: keyof Draft) => (value: string) => setDraft({ ...draft, [field]: value });
 
   const active = healthData?.targets.filter((t) => t.active) ?? [];
-  const states = active.map((t) => stateOf(healthData?.checks.find((c) => c.targetId === t.id)));
+  const databaseOf = (targetId: number) => healthData?.databases?.find((database) => database.targetId === targetId);
+  const targetState = (targetId: number) => stateOf(healthData?.checks.find((c) => c.targetId === targetId), databaseOf(targetId)?.state === "stuck");
+  const states = active.map((t) => targetState(t.id));
   const down = states.filter((s) => s === "down").length;
+  const stuck = active.filter((target) => databaseOf(target.id)?.state === "stuck").length;
   const slow = states.filter((s) => s === "slow").length;
   const waiting = states.filter((s) => s === "none").length;
   const reportOf = (code: string) => healthData?.reports.latest.find((r) => r.systemCode === code) ?? null;
@@ -128,9 +140,10 @@ export default function HealthPage() {
   const currentSignals = signalRows.find((entry) => entry.code === tab);
   const tabState = (code: string): State => {
     const ids = healthData?.targets.filter((t) => t.systemCode === code && t.active).map((t) => t.id) ?? [];
-    const states = ids.map((id) => stateOf(healthData?.checks.find((c) => c.targetId === id)));
+    const states = ids.map(targetState);
     const report = reportOf(code);
     if (states.includes("down") || (report && !report.ok)) return "down";
+    if (states.includes("stuck")) return "stuck";
     if (states.includes("slow")) return "slow";
     return states.includes("up") || report ? "up" : "none";
   };
@@ -200,11 +213,11 @@ export default function HealthPage() {
         <div
           role="status"
           className={`mt-4 rounded-[10px] px-4 py-3 text-body-lg font-semibold ${
-            down ? "bg-loz-red text-loz-red-ink" : slow ? "bg-loz-orange text-loz-orange-ink" : waiting === active.length ? "bg-loz-grey text-loz-grey-ink" : "bg-loz-green text-loz-green-ink"
+            down || stuck ? "bg-loz-red text-loz-red-ink" : slow ? "bg-loz-orange text-loz-orange-ink" : waiting === active.length ? "bg-loz-grey text-loz-grey-ink" : "bg-loz-green text-loz-green-ink"
           }`}
         >
-          {down
-            ? `${down} of ${active.length} systems down`
+          {down || stuck
+            ? [down ? `${down} of ${active.length} systems down` : "", stuck ? `${stuck} of ${active.length} systems with a stuck database connection` : ""].filter(Boolean).join(", ")
             : slow
               ? `All ${active.length} systems answering, ${slow} slow`
               : waiting === active.length
@@ -220,8 +233,10 @@ export default function HealthPage() {
         {healthData?.targets.map((target) => {
           const checks = healthData.checks.filter((check) => check.targetId === target.id);
           const summary = summarise(checks);
-          const state = stateOf(summary.latest);
-          const blocks = toBlocks(checks, (c) => c.checkedAt, (c) => ({ up: 0, slow: 1, down: 2, none: 0 })[stateOf(c)]);
+          const database = target.active ? databaseOf(target.id) : undefined;
+          const state = stateOf(summary.latest, database?.state === "stuck");
+          const stuckRuns = findStuckRuns(checks);
+          const blocks = toBlocks(checks, (c) => c.checkedAt, (c) => RANKS[stateOf(c, stuckRuns.has(c))]);
           return (
             <section key={target.id} className={`card p-4 ${target.active ? "" : "opacity-60"}`} aria-label={target.name}>
               <div className="flex items-start gap-2.5">
@@ -247,6 +262,14 @@ export default function HealthPage() {
                 </div>
               )}
 
+              {database && (
+                <div
+                  className={`mt-3 text-meta ${database.state === "stuck" ? "break-words rounded bg-loz-red px-3 py-2 text-loz-red-ink" : database.state === "ok" ? "text-ink-subtle" : "text-ink-subtlest"}`}
+                >
+                  {database.text}
+                </div>
+              )}
+
               <dl className="mt-3 grid grid-cols-3 gap-2 text-meta">
                 <Stat label="Speed" value={summary.latest?.ms != null ? `${summary.latest.ms} ms` : "-"} note={summary.avgMs != null ? `avg ${summary.avgMs} ms` : ""} />
                 <Stat label="Up, last 24h" value={summary.uptime != null ? `${summary.uptime}%` : "-"} note={`${checks.length} checks`} />
@@ -257,13 +280,13 @@ export default function HealthPage() {
                 <div className="flex h-6 items-end gap-px overflow-hidden" title="Each bar is 15 minutes, oldest on the left; it shows the worst check in it">
                   {blocks.map((block) => {
                     const worstCheck = block.worst;
-                    const blockState = stateOf(worstCheck ?? undefined);
+                    const blockState = stateOf(worstCheck ?? undefined, !!worstCheck && stuckRuns.has(worstCheck));
                     return (
                       <div
                         key={block.from}
                         className={`min-w-0 flex-1 rounded-[1px] ${STATE[blockState].bar}`}
-                        style={{ height: !worstCheck ? "30%" : worstCheck.ok ? "100%" : "45%" }}
-                        title={`${fmtDateTime(new Date(block.from).toISOString())}: ${!worstCheck ? "no check" : !worstCheck.ok ? worstCheck.error ?? "down" : blockState === "slow" ? `slow, ${worstCheck.ms} ms` : `up (${block.count} checks)`}`}
+                        style={{ height: !worstCheck ? "30%" : worstCheck.ok && blockState !== "stuck" ? "100%" : "45%" }}
+                        title={`${fmtDateTime(new Date(block.from).toISOString())}: ${!worstCheck ? "no check" : !worstCheck.ok ? worstCheck.error ?? "down" : blockState === "stuck" ? `database stuck, ${worstCheck.dbFailed} of ${worstCheck.dbAsked} questions got no answer` : blockState === "slow" ? `slow, ${worstCheck.ms} ms` : `up (${block.count} checks)`}`}
                       />
                     );
                   })}
@@ -308,6 +331,13 @@ export default function HealthPage() {
               required
               area
               hint="A public https:// address the hub opens every 5 minutes: the system's health address, or its sign-in page if it has none"
+            />
+            <Field
+              label="Database check address (optional)"
+              value={draft.dbCheckUrl}
+              onChange={set("dbCheckUrl")}
+              area
+              hint="A public https:// address where the system asks its own database one question. The hub asks it 10 times every 5 minutes"
             />
             <Field label="Its health page" value={draft.pageUrl} onChange={set("pageUrl")} area hint="Optional: the system's own health page, for the button on the card" />
             <Field label="Order" value={draft.sort} onChange={set("sort")} type="number" />

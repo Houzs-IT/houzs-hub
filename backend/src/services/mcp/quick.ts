@@ -140,7 +140,10 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRo
     return Number.isFinite(checkedMs) ? Math.round((nowMs - checkedMs) / 60_000) : null;
   };
 
+  const databases = new Map(asRecordList(healthRecord.databases).map((database) => [num(database.targetId), database]));
   const down: UnknownRecord[] = [];
+  const stuckDatabases: UnknownRecord[] = [];
+  const databasesNotChecked: string[] = [];
   const slow: UnknownRecord[] = [];
   const noData: string[] = [];
   let up = 0;
@@ -149,6 +152,10 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRo
     const latestCheck = targetChecks[0];
     const name = asText(target.name);
     const system = target.systemCode ? systemName.get(asText(target.systemCode)) ?? asText(target.systemCode) : null;
+    const database = databases.get(num(target.id));
+    const isDatabaseStuck = asText(database?.state) === "stuck";
+    if (isDatabaseStuck) stuckDatabases.push({ name, system, problem: asText(database?.text) });
+    else if (database && asText(database.state) !== "ok") databasesNotChecked.push(name);
     if (!latestCheck) {
       noData.push(name);
       continue;
@@ -165,7 +172,7 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRo
       down.push({ name, system, error: asText(latestCheck.error) || (latestCheck.status ? `HTTP ${asText(latestCheck.status)}` : "no answer"), downSince: since, lastCheckedMinsAgo: minsAgo(latestCheck.checkedAt), uptime24hPct });
     } else if (num(latestCheck.ms) > SLOW_MS) {
       slow.push({ name, system, ms: num(latestCheck.ms), lastCheckedMinsAgo: minsAgo(latestCheck.checkedAt), uptime24hPct });
-    } else {
+    } else if (!isDatabaseStuck) {
       up++;
     }
   }
@@ -196,12 +203,14 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRo
   const yesterdayLines = summariseDaySystems(dayRows.filter((row) => row.day === yesterday)).map(sayDaySystem);
   return {
     headline:
-      down.length || slow.length
-        ? `${down.length} down, ${slow.length} slow, ${up} up (of ${targets.length} checked systems)`
+      down.length || slow.length || stuckDatabases.length
+        ? `${stuckDatabases.length ? `Database connection stuck: ${stuckDatabases.map((database) => asText(database.name)).join(", ")}. ` : ""}${down.length} down, ${slow.length} slow, ${up} up (of ${targets.length} checked systems)`
         : `All ${up} checked systems are up${noData.length ? ` (${noData.length} not checked yet)` : ""}`,
     down,
     slow,
+    stuckDatabases,
     upCount: up,
+    ...(databasesNotChecked.length ? { databasesNotCheckedYet: databasesNotChecked } : {}),
     ...(noData.length ? { notCheckedYet: noData } : {}),
     systemReportsWithProblems: reportsNotOk,
     systemReportsOk: reports.filter((report) => report.ok && !report.problems).map((report) => report.system),
@@ -209,7 +218,7 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRo
     ...(yesterdayLines.length ? { yesterday: { day: yesterday, systems: yesterdayLines } } : {}),
     // Left out when the list could not be read: a zero would claim nothing is flagged.
     ...(optimizing ? { needsOptimizing: { count: optimizing.length, ...(optimizing[0] ? { first: `${optimizing[0].system}: ${optimizing[0].line}` } : {}) } } : {}),
-    note: `Checks run every 5 minutes. Slow = answered in more than ${SLOW_MS} ms. Uptime is over the last 24 hours. signals are the four golden signals from each system's own report; not_watched means the report has no check for it.`,
+    note: `Checks run every 5 minutes. Slow = answered in more than ${SLOW_MS} ms. Uptime is over the last 24 hours. stuckDatabases = the page may open, but the system's database left questions unanswered, so its screens fail now and then; it is not counted as up. signals are the four golden signals from each system's own report; not_watched means the report has no check for it.`,
   };
 }
 

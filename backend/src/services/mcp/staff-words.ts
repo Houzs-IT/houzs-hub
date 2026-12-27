@@ -98,6 +98,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   createdIn: "Made in",
   currency: "Currency",
   days: "Open days",
+  dbCheckUrl: "Database check address",
   description: "Description",
   end: "End",
   equipment: "Equipment",

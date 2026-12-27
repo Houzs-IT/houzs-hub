@@ -53,7 +53,8 @@ export async function answerHubHealth(db: DB): Promise<Response> {
   const started = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const isDbUp = await Promise.race([
-    db.execute(sql`select 1`).then(() => true, () => false),
+    // now() is never answered from Hyperdrive's own store, a plain select can be.
+    db.execute(sql`select now()`).then(() => true, () => false),
     new Promise<boolean>((resolve) => {
       timer = setTimeout(() => resolve(false), TIMEOUT_MS);
     }),
@@ -96,14 +97,16 @@ export async function checkOne(url: string, hubDb: DB | null): Promise<Result> {
   }
 }
 
+export const hubHealthUrlOf = (hubOrigin: string | undefined) => `${(hubOrigin || "https://support.houzscentury.com").replace(/\/+$/, "")}/api/health`;
+
 export async function runHealthChecks(db: DB, hubOrigin: string | undefined) {
-  const hubHealthUrl = `${(hubOrigin || "https://support.houzscentury.com").replace(/\/+$/, "")}/api/health`;
+  const hubHealthUrl = hubHealthUrlOf(hubOrigin);
   const healthTargets = schema.healthTargets;
   const targets = await db.select({ id: healthTargets.id, checkUrl: healthTargets.checkUrl }).from(healthTargets).where(eq(healthTargets.active, 1)).orderBy(asc(healthTargets.sort));
   const checkedAt = nowIso();
   const results = await Promise.all(targets.map(async (target) => ({ targetId: target.id, checkedAt, ...(await checkOne(target.checkUrl, target.checkUrl === hubHealthUrl ? db : null)) })));
-  if (results.length) await db.insert(schema.healthChecks).values(results);
+  const checkedRows = results.length ? await db.insert(schema.healthChecks).values(results).returning({ id: schema.healthChecks.id, targetId: schema.healthChecks.targetId }) : [];
   const cutoff = new Date(Date.now() - KEEP_DAYS * 86400_000).toISOString();
   await db.delete(schema.healthChecks).where(lt(schema.healthChecks.checkedAt, cutoff));
-  return results;
+  return checkedRows;
 }

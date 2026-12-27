@@ -99,7 +99,7 @@ const MEETING_KEYS = ["id", "title", "start", "end", "roomId", "organizer", "att
 const MEETING_READ: ReadSpec = { path: "/api/v1/meetings/meetings/:id", key: "meeting", watch: ["status", "start", "end", "roomId"], recordKeys: MEETING_KEYS, notOnRecord: ["scope"] };
 const listRead = (path: string, key: string, recordKeys: readonly string[], param = "id", field = "id"): ReadSpec => ({ path, key, listBy: { field, param }, recordKeys });
 // Each list below is the GET route's own projection: a drizzle select answers with the schema's property names.
-const HEALTH_TARGET_KEYS = ["id", "name", "systemCode", "checkUrl", "pageUrl", "sort", "active"] as const;
+const HEALTH_TARGET_KEYS = ["id", "name", "systemCode", "checkUrl", "dbCheckUrl", "pageUrl", "sort", "active"] as const;
 const ACCOUNT_KEYS = ["id", "name", "companies", "vendor", "mainOwner", "control", "itAccess", "status", "billsTo", "registerIds", "nextStep"] as const;
 const USER_KEYS = ["id", "email", "username", "name", "permAllow", "permDeny", "active", "lockedUntil", "roles"] as const;
 const LINE_KEYS = ["id", "txnDate", "card", "description", "registerId", "amountMyr", "notes", "checkedByHand"] as const;
@@ -171,6 +171,7 @@ const ACCOUNT_BODY = {
 const HEALTH_TARGET_BODY = {
   name: text(80, { filled: true }),
   checkUrl: text(500, { filled: true, ...HEALTH_ADDRESS }),
+  dbCheckUrl: text(500, { nullable: true, ...HEALTH_ADDRESS }),
   pageUrl: text(500, HEALTH_ADDRESS),
   systemCode: text(20, { nullable: true, pattern: /^\S+$|^$/, example: "a system code" }),
   active: bool,

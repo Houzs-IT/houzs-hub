@@ -123,6 +123,6 @@ describe("drills: every action, every way it can go wrong", () => {
   }
 
   test("nothing went out: every outside call was a test address", () => {
-    assert.deepEqual(hub.outsideCalls.filter((url) => !/zztest|\/health|\/login/.test(url)), []);
+    assert.deepEqual(hub.outsideCalls.filter((url) => !/zztest|\/health|\/login|\/pg-ping$/.test(url)), []);
   });
 });

@@ -18,20 +18,22 @@ export type DayRow = {
   downMinutes: number;
   criticals: number;
   warnings: number;
+  dbStuckMinutes?: number;
 };
 
-export type DaySystem = { system: string; downMinutes: number; slowestAvgMs: number | null; criticals: number; warnings: number };
+export type DaySystem = { system: string; downMinutes: number; slowestAvgMs: number | null; criticals: number; warnings: number; dbStuckMinutes: number };
 
 // A system with several checked addresses shows its worst one: adding them up would count one outage twice.
 export function summariseDaySystems(rows: DayRow[]): DaySystem[] {
   const bySystem = new Map<string, DaySystem>();
   for (const row of rows) {
     const key = row.systemCode ?? `target:${row.targetId}`;
-    const summary = bySystem.get(key) ?? { system: row.systemName ?? row.name, downMinutes: 0, slowestAvgMs: null, criticals: 0, warnings: 0 };
+    const summary = bySystem.get(key) ?? { system: row.systemName ?? row.name, downMinutes: 0, slowestAvgMs: null, criticals: 0, warnings: 0, dbStuckMinutes: 0 };
     summary.downMinutes = Math.max(summary.downMinutes, row.downMinutes);
     if (row.avgMs !== null) summary.slowestAvgMs = Math.max(summary.slowestAvgMs ?? 0, row.avgMs);
     summary.criticals = Math.max(summary.criticals, row.criticals);
     summary.warnings = Math.max(summary.warnings, row.warnings);
+    summary.dbStuckMinutes = Math.max(summary.dbStuckMinutes, row.dbStuckMinutes ?? 0);
     bySystem.set(key, summary);
   }
   return [...bySystem.values()];
@@ -39,9 +41,10 @@ export function summariseDaySystems(rows: DayRow[]): DaySystem[] {
 
 const countOf = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
-export function sayDaySystem({ system, downMinutes, slowestAvgMs, criticals, warnings }: DaySystem): string {
+export function sayDaySystem({ system, downMinutes, slowestAvgMs, criticals, warnings, dbStuckMinutes }: DaySystem): string {
   const facts = [
     downMinutes ? `down about ${downMinutes} min` : "no downtime",
+    ...(dbStuckMinutes ? [`database connection stuck about ${dbStuckMinutes} min`] : []),
     slowestAvgMs === null ? "never answered" : `slowest average ${slowestAvgMs} ms${slowestAvgMs > SLOW_MS ? " (slow)" : ""}`,
     criticals ? countOf(criticals, "serious problem") : "no serious problems",
     ...(warnings ? [countOf(warnings, "warning")] : []),
@@ -64,7 +67,7 @@ type Digest = { day: string; rows: DayRow[]; openProblems: { system: string; wha
 
 export function buildDigest({ day, rows, openProblems, unchecked, optimizing = [], coverage = [] }: Digest) {
   const systems = summariseDaySystems(rows);
-  const troubled = systems.filter((summary) => summary.downMinutes || summary.criticals || (summary.slowestAvgMs ?? 0) > SLOW_MS);
+  const troubled = systems.filter((summary) => summary.downMinutes || summary.dbStuckMinutes || summary.criticals || (summary.slowestAvgMs ?? 0) > SLOW_MS);
   const isAllFine = systems.length > 0 && !troubled.length && !openProblems.length && !unchecked.length;
   const needs = openProblems.map((problem) => `${problem.system}: ${problem.what}`);
 
