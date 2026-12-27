@@ -6,6 +6,7 @@ import { HealthDays } from "./HealthDays";
 import { HealthOptimize } from "./HealthOptimize";
 import { HealthReportView } from "./HealthReport";
 import { HealthSignals, SignalChips } from "./HealthSignals";
+import SlowPages from "./SlowPages";
 import { SystemTag } from "../../components/Bits";
 import { EditDialog, Field, Select } from "../../components/EditForm";
 import { useHub } from "../../components/hub-context";
@@ -134,7 +135,7 @@ export default function HealthPage() {
   const reportOf = (code: string) => healthData?.reports.latest.find((r) => r.systemCode === code) ?? null;
   const systemTabs = (healthData?.systems ?? []).filter((s) => healthData?.targets.some((t) => t.systemCode === s.code) || reportOf(s.code));
   const current = systemTabs.find((s) => s.code === tabParam) ?? null;
-  const tab = current ? tabParam : "all";
+  const tab = current || tabParam === "speed" ? tabParam : "all";
   // The page can reach a new browser tab a moment before the new server answers.
   const signalRows = healthData?.signals ?? [];
   const currentSignals = signalRows.find((entry) => entry.code === tab);
@@ -173,11 +174,11 @@ export default function HealthPage() {
           {error}
         </div>
       )}
-      {!healthData && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
+      {!healthData && !error && tab !== "speed" && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
 
-      {healthData && (
+      {(healthData || tab === "speed") && (
         <div role="tablist" className="phone-wrap mt-4 flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-line">
-          {[{ key: "all", label: "All systems", state: null as State | null }, ...systemTabs.map((x) => ({ key: x.code, label: x.name, state: tabState(x.code) }))].map((x) => (
+          {[{ key: "all", label: "All systems", state: null as State | null }, { key: "speed", label: "Slow pages", state: null }, ...systemTabs.map((x) => ({ key: x.code, label: x.name, state: tabState(x.code) }))].map((x) => (
             <button
               key={x.key}
               role="tab"
@@ -199,6 +200,7 @@ export default function HealthPage() {
           <SignalChips entry={currentSignals} />
         </div>
       )}
+      {tab === "speed" && <SlowPages />}
 
       {healthData && current && (
         <HealthReportView

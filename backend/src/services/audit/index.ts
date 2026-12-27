@@ -92,9 +92,10 @@ export async function audit(c: AnyContext, entry: AuditEntry, db?: DB, nameHint?
 const UNLOGGED_PATHS = [
   /^\/api\/v1\/auth\//,
   /^\/api\/v1\/dev\/presence$/,
+  /^\/api\/v1\/dev\/page-speed$/,
   /\/notifications\/read$/,
   /^\/api\/mcp(\/|$)/,
-  /^\/api\/v1\/sys\/(health|ai-usage|usage-costs)(\/|$)/,
+  /^\/api\/v1\/sys\/(health|page-speed|ai-usage|usage-costs)(\/|$)/,
   /\/mail\/(claim|results)$/,
   /\/directory$/,
   /\/tick$/,

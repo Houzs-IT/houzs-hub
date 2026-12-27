@@ -19,6 +19,7 @@ import type { Env } from "./types";
 import { securityHeaders } from "./middleware/security-headers";
 import { syncAnthropicCosts, UsageSetupError } from "./services/anthropic-usage";
 import { auditManyAs, auditRequests, CRON_ACTOR } from "./services/audit";
+import { deleteOldPageSpeed } from "./services/page-speed";
 import { kickMailSyncs, MAIL_SYNC_TARGETS } from "./services/mail-sync-kick";
 
 export { LiveRoom } from "./live";
@@ -138,6 +139,7 @@ export default {
           .then(() => checkDomainExpiry(db, event.scheduledTime))
           .catch((error) => console.error("[domain-expiry]", error)),
       );
+      startOtherWork(deleteOldPageSpeed(db).catch((error) => console.error("[page-speed]", error)));
       // No admin key yet is normal until it is set up; anything else is worth a log line.
       startOtherWork(syncAnthropicCosts(env, getDb(env)).catch((error) => error instanceof UsageSetupError || console.error("[anthropic-usage]", error)));
     }

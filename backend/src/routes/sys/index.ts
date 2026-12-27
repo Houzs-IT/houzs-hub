@@ -4,13 +4,15 @@ import type { SysApp } from "../../types";
 import aiUsage from "./ai-usage";
 import health from "./health";
 import { sysMeetings } from "./meetings";
+import pageSpeed from "./page-speed";
 import tickets from "./tickets";
 import usageCosts from "./usage-costs";
 
 const sys = new Hono<SysApp>();
 
-// Health and usage reports come from a system, not on behalf of a person: they check the key alone and answer before systemAuth.
+// Health, usage and page speed reports are not reporter calls: they check the key alone and answer before systemAuth.
 sys.route("/health", health);
+sys.route("/page-speed", pageSpeed);
 sys.route("/ai-usage", aiUsage);
 sys.route("/usage-costs", usageCosts);
 
