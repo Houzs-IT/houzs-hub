@@ -2,6 +2,7 @@ import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
 import { schema, type DB } from "../../db/client";
 import { MALAYSIA_UTC_OFFSET_MS } from "../malaysia-time";
 import { mytNow, plusDays } from "../mcp/proactive";
+import { STUCK_FAILURES } from "./database-state";
 import type { DayRow } from "./digest-words";
 
 const KEPT_DAYS = 400;
@@ -19,7 +20,8 @@ export async function rollUpDay(db: DB, day: string) {
   await db.execute(sql`
     WITH checked AS (
       SELECT target_id, count(*)::int AS checks, (count(*) FILTER (WHERE ok = 1))::int AS ok_count,
-        round(avg(ms) FILTER (WHERE ok = 1))::int AS avg_ms, max(ms) FILTER (WHERE ok = 1) AS max_ms
+        round(avg(ms) FILTER (WHERE ok = 1))::int AS avg_ms, max(ms) FILTER (WHERE ok = 1) AS max_ms,
+        (count(*) FILTER (WHERE db_failed >= ${sql.raw(String(STUCK_FAILURES))}))::int AS db_stuck
       FROM health_checks WHERE checked_at >= ${start} AND checked_at < ${end}
       GROUP BY target_id
     ), reported AS (
@@ -33,14 +35,16 @@ export async function rollUpDay(db: DB, day: string) {
       SELECT system_code, (count(*) FILTER (WHERE was_critical))::int AS criticals, (count(*) FILTER (WHERE NOT was_critical))::int AS warnings
       FROM reported GROUP BY system_code
     )
-    INSERT INTO health_days (day, target_id, checks, ok_count, avg_ms, max_ms, down_minutes, criticals, warnings)
+    INSERT INTO health_days (day, target_id, checks, ok_count, avg_ms, max_ms, down_minutes, criticals, warnings, db_stuck_minutes)
     SELECT ${day}, checked.target_id, checked.checks, checked.ok_count, checked.avg_ms, checked.max_ms,
-      (checked.checks - checked.ok_count) * ${sql.raw(String(MINUTES_PER_CHECK))}, coalesce(counted.criticals, 0), coalesce(counted.warnings, 0)
+      (checked.checks - checked.ok_count) * ${sql.raw(String(MINUTES_PER_CHECK))}, coalesce(counted.criticals, 0), coalesce(counted.warnings, 0),
+      checked.db_stuck * ${sql.raw(String(MINUTES_PER_CHECK))}
     FROM checked
       JOIN health_targets ON health_targets.id = checked.target_id
       LEFT JOIN counted ON counted.system_code = health_targets.system_code
     ON CONFLICT (day, target_id) DO UPDATE SET checks = EXCLUDED.checks, ok_count = EXCLUDED.ok_count, avg_ms = EXCLUDED.avg_ms,
-      max_ms = EXCLUDED.max_ms, down_minutes = EXCLUDED.down_minutes, criticals = EXCLUDED.criticals, warnings = EXCLUDED.warnings
+      max_ms = EXCLUDED.max_ms, down_minutes = EXCLUDED.down_minutes, criticals = EXCLUDED.criticals, warnings = EXCLUDED.warnings,
+      db_stuck_minutes = EXCLUDED.db_stuck_minutes
   `);
   await db.execute(sql`DELETE FROM health_days WHERE day < ${plusDays(day, 1 - KEPT_DAYS)}`);
 }
@@ -63,6 +67,7 @@ export async function readDays(db: DB, from: string, to: string): Promise<DayRow
       downMinutes: healthDays.downMinutes,
       criticals: healthDays.criticals,
       warnings: healthDays.warnings,
+      dbStuckMinutes: healthDays.dbStuckMinutes,
     })
     .from(healthDays)
     .innerJoin(healthTargets, eq(healthTargets.id, healthDays.targetId))

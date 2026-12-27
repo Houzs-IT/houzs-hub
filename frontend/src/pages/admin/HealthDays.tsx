@@ -29,9 +29,12 @@ function describeDay(day: string, rows: HealthDayRow[] | undefined) {
   if (!rows) return { colour: "bg-line", text: `${fmtDate(day)}: no results` };
   const downMinutes = Math.max(...rows.map((row) => row.downMinutes));
   const averages = rows.flatMap((row) => (row.avgMs === null ? [] : [row.avgMs]));
-  const colour = !downMinutes ? "bg-loz-green-ink" : downMinutes < RED_MINUTES ? "bg-amber-400" : "bg-loz-red-ink";
+  const stuckMinutes = Math.max(...rows.map((row) => row.dbStuckMinutes ?? 0));
+  const badMinutes = Math.max(downMinutes, stuckMinutes);
+  const colour = !badMinutes ? "bg-loz-green-ink" : badMinutes < RED_MINUTES ? "bg-amber-400" : "bg-loz-red-ink";
   const facts = [
     downMinutes ? `down about ${downMinutes} min` : "no downtime",
+    ...(stuckMinutes ? [`database connection stuck about ${stuckMinutes} min`] : []),
     averages.length ? `slowest average ${Math.max(...averages)} ms` : "never answered",
     `serious problems: ${Math.max(...rows.map((row) => row.criticals))}`,
     `warnings: ${Math.max(...rows.map((row) => row.warnings))}`,
@@ -65,7 +68,7 @@ export function HealthDays() {
       {history && systems.length === 0 && <p className="mt-2 text-body text-ink-subtle">No past days yet. Each morning adds the day before.</p>}
       {systems.length > 0 && (
         <>
-          <p className="mt-1 text-xs text-ink-subtle">Green: no downtime. Amber: under {RED_MINUTES} minutes down. Red: {RED_MINUTES} minutes or more. Grey: no results. Tap a day for its numbers.</p>
+          <p className="mt-1 text-xs text-ink-subtle">Green: no downtime. Amber: under {RED_MINUTES} minutes down or with a stuck database. Red: {RED_MINUTES} minutes or more. Grey: no results. Tap a day for its numbers.</p>
           {systems.map(([key, system]) => (
             <div key={key} className="mt-3">
               <div className="truncate text-meta font-semibold text-ink">{system.name}</div>

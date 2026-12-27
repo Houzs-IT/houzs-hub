@@ -359,6 +359,7 @@ export const healthTargets = pgTable("health_targets", {
   name: text("name").notNull(),
   systemCode: text("system_code"),
   checkUrl: text("check_url").notNull(),
+  dbCheckUrl: text("db_check_url"),
   pageUrl: text("page_url").notNull().default(""),
   sort: integer("sort").notNull().default(0),
   active: integer("active").notNull().default(1),
@@ -376,6 +377,10 @@ export const healthChecks = pgTable("health_checks", {
   ms: integer("ms"),
   version: text("version"),
   error: text("error"),
+  dbAsked: integer("db_asked"),
+  dbFailed: integer("db_failed"),
+  dbMs: integer("db_ms"),
+  dbError: text("db_error"),
 });
 
 export const healthReports = pgTable("health_reports", {
@@ -406,6 +411,7 @@ export const healthDays = pgTable(
     downMinutes: integer("down_minutes").notNull(),
     criticals: integer("criticals").notNull().default(0),
     warnings: integer("warnings").notNull().default(0),
+    dbStuckMinutes: integer("db_stuck_minutes").notNull().default(0),
   },
   (table) => [primaryKey({ columns: [table.day, table.targetId] })],
 );

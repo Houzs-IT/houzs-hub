@@ -140,6 +140,7 @@ export type HealthTarget = {
   name: string;
   systemCode: string | null;
   checkUrl: string;
+  dbCheckUrl: string | null;
   pageUrl: string;
   sort: number;
   active: number;
@@ -168,7 +169,12 @@ export type HealthCheck = {
   ms: number | null;
   version: string | null;
   error: string | null;
+  dbAsked: number | null;
+  dbFailed: number | null;
+  dbMs: number | null;
+  dbError: string | null;
 };
+export type HealthDatabase = { targetId: number; state: "ok" | "stuck" | "unknown"; text: string };
 export type HealthDayRow = {
   day: string;
   targetId: number;
@@ -182,6 +188,7 @@ export type HealthDayRow = {
   downMinutes: number;
   criticals: number;
   warnings: number;
+  dbStuckMinutes?: number;
 };
 export type HealthOptimizeEntry = { kind: "down" | "recurring" | "slow"; system: string; line: string; evidence: string };
 // Another member of the IT staff: no address, which is for its owner and for whoever manages users.

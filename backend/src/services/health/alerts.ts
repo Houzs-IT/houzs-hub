@@ -6,6 +6,7 @@ import { addHubNotice } from "../hub-notices";
 import { mcpDbOf, type McpDb } from "../mcp/db";
 import { mytNow } from "../mcp/proactive";
 import { findUsersWith } from "../users-with-perm";
+import { findStuck, type DatabaseCheck } from "./database-state";
 
 const STALE_MS = 15 * 60_000; // the same as the System health page
 const RECENT_CHECKS_MS = 30 * 60_000;
@@ -14,18 +15,28 @@ const CLAIM_KEPT_MS = 48 * 60 * 60_000;
 const HEALTH_PAGE = "https://support.houzscentury.com/health";
 
 export type Problem = { key: string; system: string; what: string };
-type Check = { targetId: number; ok: number; error: string | null };
-type Target = { id: number; name: string; systemCode: string | null; active: number };
+type Check = DatabaseCheck & { ok: number; error: string | null };
+type Target = { id: number; name: string; systemCode: string | null; active: number; dbCheckUrl: string | null };
 type Report = { systemCode: string; receivedAt: string; report: HealthReport };
 type OpenAlert = typeof schema.healthAlerts.$inferSelect;
 
 // Down after two failed checks in a row (one slow answer sends no email); only red cards count; a stopped report keeps its red cards.
+// Systems on one database share its address: the first of them carries the alarm for all.
 export function findProblems(targets: Target[], checks: Check[], reports: Report[], names: Map<string, string>, nowMs: number): Problem[] {
   const problems: Problem[] = [];
+  const seenDatabases = new Set<string>();
   for (const target of targets) {
     if (!target.active) continue;
     const [latestCheck, previousCheck] = checks.filter((check) => check.targetId === target.id);
-    if (latestCheck && previousCheck && !latestCheck.ok && !previousCheck.ok) problems.push({ key: `target:${target.id}`, system: target.name, what: `Down: ${latestCheck.error ?? "failed its check"}` });
+    const isDown = latestCheck && previousCheck && !latestCheck.ok && !previousCheck.ok;
+    if (isDown) problems.push({ key: `target:${target.id}`, system: target.name, what: `Down: ${latestCheck.error ?? "failed its check"}` });
+    const isShared = target.dbCheckUrl !== null && seenDatabases.has(target.dbCheckUrl);
+    if (target.dbCheckUrl) seenDatabases.add(target.dbCheckUrl);
+    const stuck = isDown || isShared ? null : findStuck(target.id, checks, nowMs);
+    if (stuck) {
+      const lead = latestCheck?.ok ? "The website answers, but the database connection is stuck" : "The database connection is stuck";
+      problems.push({ key: `target:${target.id}:db`, system: target.name, what: `${lead}: ${stuck.failed} of ${stuck.asked} questions got no answer${stuck.isTimeout ? " in 5 seconds" : ""}` });
+    }
   }
   for (const { systemCode, receivedAt, report } of reports) {
     // A system whose checks were all paused on the page is paused here too.
@@ -44,6 +55,7 @@ export function findProblems(targets: Target[], checks: Check[], reports: Report
 }
 
 // An alert whose email failed stays unsent and goes out on a later run.
+// A stuck database whose system then goes down is not fixed: it stays open until the system is back.
 export function alertChanges(open: OpenAlert[], problems: Problem[], at: string) {
   const openKeys = new Set(open.map((alert) => alert.key));
   const nowKeys = new Set(problems.map((problem) => problem.key));
@@ -51,7 +63,7 @@ export function alertChanges(open: OpenAlert[], problems: Problem[], at: string)
   return {
     fresh,
     unsent: [...open.filter((alert) => !alert.emailedAt && nowKeys.has(alert.key)), ...fresh],
-    fixed: open.filter((alert) => !nowKeys.has(alert.key)),
+    fixed: open.filter((alert) => !nowKeys.has(alert.key) && !nowKeys.has(alert.key.replace(/^(target:\d+):db$/, "$1"))),
   };
 }
 
@@ -67,9 +79,9 @@ async function readProblems(db: DB, nowMs: number) {
   const healthReports = schema.healthReports;
   const healthChecks = schema.healthChecks;
   const [targets, checks, reports, systems] = await Promise.all([
-    db.select().from(schema.healthTargets),
+    db.select().from(schema.healthTargets).orderBy(asc(schema.healthTargets.sort), asc(schema.healthTargets.id)),
     db
-      .select({ targetId: healthChecks.targetId, ok: healthChecks.ok, error: healthChecks.error })
+      .select({ targetId: healthChecks.targetId, checkedAt: healthChecks.checkedAt, ok: healthChecks.ok, error: healthChecks.error, dbAsked: healthChecks.dbAsked, dbFailed: healthChecks.dbFailed, dbMs: healthChecks.dbMs, dbError: healthChecks.dbError })
       .from(healthChecks)
       .where(gte(healthChecks.checkedAt, new Date(nowMs - RECENT_CHECKS_MS).toISOString()))
       .orderBy(desc(healthChecks.checkedAt)),

@@ -3,6 +3,8 @@ import { Hono } from "hono";
 import { schema } from "../../db/client";
 import { need } from "../../middleware/dev-auth";
 import { runHealthChecks } from "../../services/health";
+import { checkDatabases } from "../../services/health/database-check";
+import { rateDatabase } from "../../services/health/database-state";
 import { readLatestReports } from "../../services/health/latest-reports";
 import { readNeedsOptimizing } from "../../services/health/optimize";
 import { readDays } from "../../services/health/rollup";
@@ -30,6 +32,11 @@ function readTarget(body: Record<string, unknown>, isNew: boolean): Record<strin
     if (!HTTPS.test(checkUrl) || checkUrl.length > 500) return "Check address must start with https://";
     out.checkUrl = checkUrl;
   }
+  if ("dbCheckUrl" in body) {
+    const dbCheckUrl = typeof body.dbCheckUrl === "string" ? body.dbCheckUrl.trim() : "";
+    if (dbCheckUrl && (!HTTPS.test(dbCheckUrl) || dbCheckUrl.length > 500)) return "Database check address must start with https://, or be empty";
+    out.dbCheckUrl = dbCheckUrl || null;
+  }
   if ("pageUrl" in body) {
     const pageUrl = typeof body.pageUrl === "string" ? body.pageUrl.trim() : "";
     if (pageUrl && (!HTTPS.test(pageUrl) || pageUrl.length > 500)) return "Health page address must start with https://, or be empty";
@@ -53,7 +60,7 @@ health.get("/", need("health_view", "health_edit"), async (c) => {
   const [targets, checks, systems, latest, history] = await Promise.all([
     db.select().from(targetsTable).orderBy(asc(targetsTable.sort), asc(targetsTable.id)),
     db
-      .select({ targetId: checksTable.targetId, checkedAt: checksTable.checkedAt, ok: checksTable.ok, status: checksTable.status, ms: checksTable.ms, version: checksTable.version, error: checksTable.error })
+      .select({ targetId: checksTable.targetId, checkedAt: checksTable.checkedAt, ok: checksTable.ok, status: checksTable.status, ms: checksTable.ms, version: checksTable.version, error: checksTable.error, dbAsked: checksTable.dbAsked, dbFailed: checksTable.dbFailed, dbMs: checksTable.dbMs, dbError: checksTable.dbError })
       .from(checksTable)
       .where(gte(checksTable.checkedAt, since))
       .orderBy(desc(checksTable.checkedAt)),
@@ -61,7 +68,8 @@ health.get("/", need("health_view", "health_edit"), async (c) => {
     readLatestReports(db),
     db.select({ systemCode: reportsTable.systemCode, receivedAt: reportsTable.receivedAt, ok: reportsTable.ok }).from(reportsTable).where(gte(reportsTable.receivedAt, since)).orderBy(desc(reportsTable.receivedAt)),
   ]);
-  return c.json({ targets, checks, systems, reports: { latest, history }, signals: listSystemSignals(targets, latest, systems, checks) });
+  const databases = targets.filter((target) => target.active).map((target) => rateDatabase(target.id, checks, Date.now()));
+  return c.json({ targets, checks, databases, systems, reports: { latest, history }, signals: listSystemSignals(targets, latest, systems, checks) });
 });
 
 const DAYS_SHOWN = 30;
@@ -75,8 +83,12 @@ health.get("/days", need("health_view", "health_edit"), async (c) => {
 
 health.get("/optimize", need("health_view", "health_edit"), async (c) => c.json({ entries: await readNeedsOptimizing(c.get("db")) }));
 
+// Somebody is waiting for this one: databases it does not reach are left to the five-minute run.
+const CHECK_NOW_BUDGET_MS = 25_000;
+
 health.post("/check-now", need("health_edit"), async (c) => {
-  await runHealthChecks(c.get("db"), c.env.HUB_ORIGIN);
+  const checkedRows = await runHealthChecks(c.get("db"), c.env.HUB_ORIGIN);
+  await checkDatabases(c.env, c.get("db"), checkedRows, { budgetMs: CHECK_NOW_BUDGET_MS }).catch((error) => console.error("[health-database]", error));
   return c.json({ ok: true });
 });
 

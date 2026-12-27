@@ -207,7 +207,8 @@ export const HUB_GUIDES: HowtoGuide[] = [
     fields: [],
     steps: [
       { do: "Click \"System health\" under Admin in the sidebar.", page: "/health", highlight: "System health" },
-      { do: "On \"All systems\", read each card: up / slow / down, \"Speed\", \"Version\" and the 24-hour bar (each bar is 15 minutes, oldest on the left)." },
+      { do: "On \"All systems\", read each card: up / slow / down, whether its database answers, \"Speed\", \"Version\" and the 24-hour bar (each bar is 15 minutes, oldest on the left)." },
+      { do: "A red \"Database stuck\" means the page opens but the system's database leaves questions unanswered, so its screens fail now and then. A card that says its database is not checked yet has no database check address, or that address does not answer yet." },
       // HealthDays.tsx "Past 30 days"
       { do: "Under the cards on \"All systems\", \"Past 30 days\" has one small square per day for each system: green = no downtime, amber = under 15 minutes down, red = 15 minutes or more, grey = no results. Tap a square for its numbers. A morning summary of yesterday also arrives in the hub notifications." },
       { do: "Click a system's tab to see the health report that system sends the hub (\"Problems in the last 7 days\", \"Reports, last 24 hours\")." },
@@ -245,6 +246,8 @@ export const HUB_GUIDES: HowtoGuide[] = [
       { label: "Hub system", required: false, format: "A hub system or None", validation: "Links the card to that system's tab and health report.", example: "Houzs Century" },
       // routes/portal/health.ts: "Check address must start with https://"
       { label: "Check address", required: true, format: "Public https:// address", validation: "Must start with https://, up to 500 characters.", example: "https://erp.example.com/api/health" },
+      // routes/portal/health.ts: "Database check address must start with https://, or be empty"
+      { label: "Database check address (optional)", required: false, format: "Public https:// address", validation: "Starts with https:// or empty.", example: "https://erp.example.com/health/db" },
       // routes/portal/health.ts: "Health page address must start with https://, or be empty"
       { label: "Its health page", required: false, format: "https:// address", validation: "Starts with https:// or empty.", example: "https://erp.example.com/health" },
       // routes/portal/health.ts: "Order must be a whole number" (0 to 999)
@@ -254,7 +257,7 @@ export const HUB_GUIDES: HowtoGuide[] = [
     steps: [
       { do: "Open \"System health\" on the \"All systems\" tab.", page: "/health", highlight: "System health" },
       { do: "Click \"Add system\", or the pencil (\"Edit\") on a card.", page: "/health", highlight: "Add system" },
-      { do: "Fill \"Name\", \"Hub system\", \"Check address\", optionally \"Its health page\" and \"Order\", and set \"Checking\" to On (or \"Paused\")." },
+      { do: "Fill \"Name\", \"Hub system\", \"Check address\", optionally \"Database check address (optional)\", \"Its health page\" and \"Order\", and set \"Checking\" to On (or \"Paused\")." },
       { do: "Click \"Add\" (or \"Save\").", then: "The card appears; the next 5-minute check fills it. \"Check now\" runs it at once." },
     ],
     checkBefore: ["The check address answers without signing in (a health address, or the sign-in page)."],
