@@ -6,7 +6,7 @@ and every system calls it.
 
 Systems: Houzs ERP (Houzs-Century/Houzs-ERP), Hookka (Houzs-IT/hookka-erp-testing), Carres
 (Houzs-IT/Carres-Portal-v2, `engine/` is a copy of Houzs ERP), Conts (Houzs-IT/Conts-ERP, `engine/` likewise),
-HRIS (hello-houzs/Houzs-HRIS), this hub.
+HRMS (hello-houzs/Houzs-HRMS), this hub.
 
 ## Measured starting point (2026-11-26)
 
@@ -25,7 +25,7 @@ HRIS (hello-houzs/Houzs-HRIS), this hub.
 | 2 | Conts mail: find how its Mail Center receives mail and bring it under the same schedule | A test mail to a Conts address shows in its Mail Center within ~10 minutes |
 | 3 | Shared modules: one source for the Meetings page, then the IT Support button, kept here and copied into each ERP by a script that opens the PRs; CI in each ERP fails if its copy drifts | A change made once reaches all ERPs by those PRs |
 | 4 | AI Connector: one shared core for the tools every system has (search, daily brief, propose email or meeting) | Each system's connector imports the core |
-| 5 | Staff: HRIS is the one employee list; joiners and leavers reach every ERP's user list and mailbox | A leaver marked in HRIS is disabled in every ERP |
+| 5 | Staff: HRMS is the one employee list; joiners and leavers reach every ERP's user list and mailbox | A leaver marked in HRMS is disabled in every ERP |
 | 6 | Port the fixes Houzs made since Carres and Conts were copied, highest value first, starting with prints (Houzs-ERP#6041) | A list of ported and deliberately skipped fixes |
 | 7 | Mail Center, announcements, permissions and login: decide per module whether to share or keep separate | Decision recorded here per module |
 

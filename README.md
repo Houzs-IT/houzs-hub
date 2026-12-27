@@ -38,7 +38,7 @@ Each system has a short code. Its tickets are numbered with that code.
 | `CARRES` | Carres ERP | `CARRES-0001` |
 | `CPOS` | Carres POS system | `CPOS-0001` |
 | `CONNECT` | Houzs Connect | `CONNECT-0001` |
-| `HR` | Houzs HRIS | `HR-0001` |
+| `HR` | Houzs HRMS | `HR-0001` |
 | `IT` | IT Support (general IT, not tied to one system) | `IT-0001` |
 
 New systems are added with a database migration (see `backend/src/db/migrations/012_carres_system.sql` for an example).

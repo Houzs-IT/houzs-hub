@@ -9,7 +9,7 @@ export type CompanyCall = { company: string; args: (month: string) => UnknownRec
 export type GroupSystem = { key: string; name: string; mcpUrl: string; calls: CompanyCall[]; isOff?: boolean };
 export type Shape = "hookka" | "houzs" | "conts" | "dream_crafter" | "hris";
 
-// company_report args differ per system: Hookka and Conts {period: "month", month}, Houzs and HRIS {period: "YYYY-MM"}.
+// company_report args differ per system: Hookka and Conts {period: "month", month}, Houzs and HRMS {period: "YYYY-MM"}.
 export const GROUP_SYSTEMS: GroupSystem[] = [
   { key: "hookka", name: "Hookka", mcpUrl: "https://erp.hookka.com/api/mcp", calls: [{ company: "Hookka", shape: "hookka", args: (yearMonth) => ({ period: "month", month: yearMonth }) }] },
   {
@@ -31,7 +31,7 @@ export const GROUP_SYSTEMS: GroupSystem[] = [
     ],
   },
   // HRMS refuses this connection for now. Take isOff away once it accepts it: nothing else needs to change.
-  { key: "hris", name: "HRIS", isOff: true, mcpUrl: "https://api.hrms.houzscentury.com/mcp", calls: [{ company: "People (HRIS, every company)", shape: "hris", args: (yearMonth) => ({ period: yearMonth }) }] },
+  { key: "hris", name: "HRMS", isOff: true, mcpUrl: "https://api.hrms.houzscentury.com/mcp", calls: [{ company: "People (HRMS, every company)", shape: "hris", args: (yearMonth) => ({ period: yearMonth }) }] },
 ];
 
 // A sign-in belongs to the address it was made at. After a system moves, the old one is never sent to the new address.
@@ -105,7 +105,7 @@ export const DEFINITIONS: Record<MetricKey, string> = {
   cash: "Net cash flow for the month (operating + investing + financing), where the system keeps a cash flow.",
   receivables: "What customers owe today (the AR ageing at the time of the report; no month-before figure).",
   payables: "What we owe suppliers today (the AP ageing at the time of the report; no month-before figure).",
-  headcount: "People at the end of the month: Hookka active workers; when HRIS is connected, its staff across every company it holds (not added to Hookka's, the two may overlap).",
+  headcount: "People at the end of the month: Hookka active workers; when HRMS is connected, its staff across every company it holds (not added to Hookka's, the two may overlap).",
 };
 
 export type Extra = { label: string; value: string };
@@ -266,7 +266,7 @@ export function buildGroupReport(month: string, outcomes: Record<string, Record<
     }
     systems.push({ key: system.key, name: system.name, status: !systemOutcomes ? "not_connected" : states.every((state) => state === "ok") ? "connected" : states.some((state) => state === "ok") ? "partial" : "error" });
   }
-  // Previous totals only when every company also reports the month before; headcount is not summed (HRIS and Hookka may count the same people).
+  // Previous totals only when every company also reports the month before; headcount is not summed (HRMS and Hookka may count the same people).
   const totals = {} as GroupReport["totals"];
   for (const { key } of METRICS) {
     const have = companies.filter((company) => company.data && company.data.metrics[key].value !== null && (key !== "revenue" || company.data.revenueFrom === BOOKS)).map((company) => company.data!.metrics[key]);

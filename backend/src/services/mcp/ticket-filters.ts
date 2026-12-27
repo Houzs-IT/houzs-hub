@@ -41,7 +41,7 @@ function readStatuses(value: unknown): string | Refused {
 
 // Everyday names that are neither the code nor the hub's own name for the system.
 const SYSTEM_WORDS: Record<string, string> = {
-  houzscentury: "HC", theconts: "CONTS", conts: "CONTS", hris: "HR", hrms: "HR", houzshr: "HR", houzshrms: "HR", carrespos: "CPOS",
+  houzscentury: "HC", theconts: "CONTS", conts: "CONTS", hris: "HR", hrms: "HR", houzshr: "HR", houzshris: "HR", carrespos: "CPOS",
 };
 const squash = (value: string): string => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const dropKind = (value: string): string => squash(value.replace(/\b(erp|pos system|pos|system|sistem)\s*$/i, "").replace(/系统$/u, ""));

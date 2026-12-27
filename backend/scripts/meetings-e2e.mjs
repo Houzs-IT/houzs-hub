@@ -269,19 +269,19 @@ check(response.status === 200, `the link maker can cancel the guest booking (${r
 // The 5-minute cron cannot fire under local wrangler: run scripts/meetings-reminders-local.mts right after.
 }
 
-// HRIS has no mail of its own, so Houzs ERP collects and sends its meeting emails; runs when HR_KEY is set.
+// HRMS has no mail of its own, so Houzs ERP collects and sends its meeting emails; runs when HR_KEY is set.
 if (process.env.HR_KEY) {
   const HR = process.env.HR_KEY;
   const hr = { id: "5", name: "Hana HR", email: "hana@example.com", company: "Houzs Century", dept: "HR" };
   await call(HC, lim, "POST", "/mail/claim", {});
   const dayH = new Date(Date.parse(day) + 9 * 86400e3).toISOString().slice(0, 10);
   response = await call(HR, hr, "POST", "/meetings", { title: "HR interview", start: `${dayH}T13:00:00+08:00`, end: `${dayH}T14:00:00+08:00`, attendees: ["lim@example.com"] });
-  check(response.status === 201, `HRIS books a meeting (${response.status} ${response.j?.error ?? ""})`);
+  check(response.status === 201, `HRMS books a meeting (${response.status} ${response.j?.error ?? ""})`);
   const hrOwn = (await call(HR, hr, "POST", "/mail/claim", {})).j?.mail ?? [];
-  check(hrOwn.length === 0, "HRIS itself is handed no emails to send");
+  check(hrOwn.length === 0, "HRMS itself is handed no emails to send");
   const viaHc = (await call(HC, lim, "POST", "/mail/claim", {})).j?.mail ?? [];
   const invitation = viaHc.find((m) => m.subject.startsWith("Invitation: HR interview"));
-  check(invitation && invitation.from === "Houzs Meetings <hello@houzscentury.com>" && invitation.to.includes("lim@example.com"), `Houzs ERP sends the HRIS meeting's invitation from hello@houzscentury.com (${invitation?.from})`);
+  check(invitation && invitation.from === "Houzs Meetings <hello@houzscentury.com>" && invitation.to.includes("lim@example.com"), `Houzs ERP sends the HRMS meeting's invitation from hello@houzscentury.com (${invitation?.from})`);
   response = await call(HC, lim, "GET", "/bootstrap");
   check(response.j?.people?.some((p) => p.key === "hana@example.com"), "the HR person joins the shared directory under their email");
 }

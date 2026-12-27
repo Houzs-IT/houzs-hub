@@ -21,7 +21,7 @@ const NEW_HR = "https://api.hrms.houzscentury.com/mcp";
 const HOOKKA = "https://erp.hookka.com/api/mcp";
 const REPORT_KEY = "zztest-group-report-key-0123456789abcdef";
 const SESSION_SECRET = "zztest-session-secret";
-const MOVED = "HRIS has moved to a new address. Click Reconnect and sign in there once.";
+const MOVED = "HRMS has moved to a new address. Click Reconnect and sign in there once.";
 
 test("the hub names the current HR address everywhere, and the old one nowhere", () => {
   assert.equal(systemByKey("hris").mcpUrl, NEW_HR);
@@ -197,8 +197,8 @@ describe("group report after the HR system moved", () => {
       assert.ok(asked.length && asked.every((address) => address.startsWith(new URL(HOOKKA).origin)), "HR was not asked");
       assert.equal(saved.length, 2);
       for (const html of saved) {
-        assert.match(html, /Not connected, so not in this report: HRIS\./);
-        assert.doesNotMatch(html, /People \(HRIS|HRIS did not answer|HRIS is not connected/);
+        assert.match(html, /Not connected, so not in this report: HRMS\./);
+        assert.doesNotMatch(html, /People \(HRMS|HRMS did not answer|HRMS is not connected/);
       }
     });
   });

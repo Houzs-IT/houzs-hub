@@ -4,7 +4,7 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { OPEN_STATUSES, resolvePerson, resolveSystem } from "../src/services/mcp/ticket-filters.ts";
 
-const SYSTEMS = [["2990", "2990s POS system"], ["CARRES", "Carres ERP"], ["CONNECT", "Houzs Connect"], ["CONTS", "Theconts ERP"], ["CPOS", "Carres POS system"], ["HC", "Houzs ERP"], ["HK", "Hookka ERP"], ["HR", "Houzs HRIS"], ["IT", "IT Support"]]
+const SYSTEMS = [["2990", "2990s POS system"], ["CARRES", "Carres ERP"], ["CONNECT", "Houzs Connect"], ["CONTS", "Theconts ERP"], ["CPOS", "Carres POS system"], ["HC", "Houzs ERP"], ["HK", "Hookka ERP"], ["HR", "Houzs HRMS"], ["IT", "IT Support"]]
   .map(([code, name]) => ({ code, name, active: 1 }));
 const NAMES = {
   HK: ["HK", "hk", "Hookka", "HOOKKA", "hookka erp", "Hookka ERP", "Hookka system", "Hookka 系统"],
