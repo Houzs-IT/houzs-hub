@@ -238,8 +238,21 @@ export type Notification = {
   is_read: boolean;
 };
 
-export type NotificationsResponse = {
-  notifications: Notification[];
+// A notice about the hub itself (a late ticket, a system problem), drawn as the same card as ticket activity.
+export type HubNotification = {
+  id: number;
+  kind: "hub";
+  label: string;
+  ticket_code: string | null;
+  ticket_title: string;
+  body: string | null;
+  link: string;
+  created_at: string;
+  is_read: boolean;
+};
+
+export type NotificationsResponse<Row = Notification> = {
+  notifications: Row[];
   total: number;
   // The server stops counting at 1001; show "1000+".
   total_capped: boolean;

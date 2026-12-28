@@ -76,14 +76,10 @@ export async function countUnread(db: DB, user: DevVars["user"]) {
   return cappedCount(db, await notificationWhere(db, user, undefined, seenId), UNREAD_CAP);
 }
 
-notifications.get("/", async (c) => {
-  const db = c.get("db");
-  const me = c.get("user");
-  const query = c.req.query();
-  const page = Math.max(1, Number(query.page) || 1);
-  const pageSize = Math.min(50, Math.max(1, Number(query.page_size) || PAGE_SIZE));
+// The newest `limit` ticket notifications of this person after `offset`, with how many there are in all (counted up to TOTAL_CAP).
+export async function listTicketNotifications(db: DB, me: DevVars["user"], filter: string | undefined, isUnreadOnly: boolean, limit: number, offset = 0) {
   const seenId = await getSeenId(db, me);
-  const where = await notificationWhere(db, me, query.filter, query.unread === "1" ? seenId : undefined);
+  const where = await notificationWhere(db, me, filter, isUnreadOnly ? seenId : undefined);
 
   const [rows, total] = await Promise.all([
     db
@@ -103,13 +99,27 @@ notifications.get("/", async (c) => {
       .innerJoin(tickets, eq(tickets.id, events.ticketId))
       .where(where)
       .orderBy(desc(events.id))
-      .limit(pageSize)
-      .offset((page - 1) * pageSize),
+      .limit(limit)
+      .offset(offset),
     cappedCount(db, where, TOTAL_CAP),
   ]);
+  return { rows, total, isCapped: total >= TOTAL_CAP };
+}
+
+const MAX_PAGE = 500;
+
+// Whole numbers within limits, so nobody can ask the database for a page it cannot serve.
+export function readPaging(query: Record<string, string>) {
+  return { page: Math.min(MAX_PAGE, Math.max(1, Math.trunc(Number(query.page)) || 1)), pageSize: Math.min(50, Math.max(1, Math.trunc(Number(query.page_size)) || PAGE_SIZE)) };
+}
+
+notifications.get("/", async (c) => {
+  const query = c.req.query();
+  const { page, pageSize } = readPaging(query);
+  const { rows, total, isCapped } = await listTicketNotifications(c.get("db"), c.get("user"), query.filter, query.unread === "1", pageSize, (page - 1) * pageSize);
 
   // ponytail: OFFSET paging and a capped total; switch to "older than id" paging if people dig past ~50 pages.
-  return c.json({ notifications: rows, total, total_capped: total >= TOTAL_CAP, page, page_size: pageSize });
+  return c.json({ notifications: rows, total, total_capped: isCapped, page, page_size: pageSize });
 });
 
 notifications.post("/read", async (c) => {

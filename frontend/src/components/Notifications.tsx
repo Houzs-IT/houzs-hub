@@ -1,7 +1,7 @@
-import { Bell, Check, CheckCircle2, Inbox, MessageSquare } from "lucide-react";
+import { Bell, Check, CheckCircle2, Inbox, Info, MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, json, type Notification, type NotificationsResponse, type Status } from "../api/client";
+import { api, json, type HubNotification, type Notification, type NotificationsResponse, type Status } from "../api/client";
 import { fmtAgo } from "../lib/format";
 import { STATUS_LABEL } from "../lib/labels";
 import { useOutside } from "./FilterButton";
@@ -14,15 +14,18 @@ const KIND_STYLE = {
   created: { Icon: Inbox, label: "New ticket", color: "bg-primary-soft text-primary-ink" },
   comment: { Icon: MessageSquare, label: "Comment", color: "bg-surface-dim text-ink-subtle" },
   status: { Icon: CheckCircle2, label: "Closed", color: "bg-surface-dim text-ink-subtle" },
+  hub: { Icon: Info, label: "Hub", color: "bg-primary-soft text-primary-ink" },
 };
 
 // The "status" kind covers Done (resolved) as well as Closed, so the label follows the actual status.
-export function kindStyle(notification: Notification) {
+export function kindStyle(notification: Notification | HubNotification) {
   const style = KIND_STYLE[notification.kind];
+  if (notification.kind === "hub") return { ...style, label: notification.label };
   return notification.kind === "status" ? { ...style, label: STATUS_LABEL[notification.to_value as Status] ?? style.label } : style;
 }
 
-export function describeNotification(notification: Notification) {
+export function describeNotification(notification: Notification | HubNotification) {
+  if (notification.kind === "hub") return notification.body ?? "";
   if (notification.kind === "created") return `Submitted by ${notification.author_name}`;
   if (notification.kind === "status") {
     return `${notification.author_name} marked it ${STATUS_LABEL[notification.to_value as Status] ?? notification.to_value}`;
@@ -31,7 +34,7 @@ export function describeNotification(notification: Notification) {
   return `${notification.author_name}${note}: ${notification.body ?? ""}`;
 }
 
-export function NotificationIcon({ notification }: { notification: Notification }) {
+export function NotificationIcon({ notification }: { notification: Notification | HubNotification }) {
   const { Icon, color } = kindStyle(notification);
   return (
     <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${color}`}>
