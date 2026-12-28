@@ -106,8 +106,11 @@ export async function listTicketNotifications(db: DB, me: DevVars["user"], filte
   return { rows, total, isCapped: total >= TOTAL_CAP };
 }
 
+const MAX_PAGE = 500;
+
+// Whole numbers within limits, so nobody can ask the database for a page it cannot serve.
 export function readPaging(query: Record<string, string>) {
-  return { page: Math.max(1, Number(query.page) || 1), pageSize: Math.min(50, Math.max(1, Number(query.page_size) || PAGE_SIZE)) };
+  return { page: Math.min(MAX_PAGE, Math.max(1, Math.trunc(Number(query.page)) || 1)), pageSize: Math.min(50, Math.max(1, Math.trunc(Number(query.page_size)) || PAGE_SIZE)) };
 }
 
 notifications.get("/", async (c) => {

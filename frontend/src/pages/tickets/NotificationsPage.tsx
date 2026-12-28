@@ -55,7 +55,7 @@ export default function NotificationsPage() {
 
   function markAll() {
     if (hasTickets) markAndRefresh();
-    markHubRead().catch((error: Error) => setError(error.message));
+    markHubRead().then(load).catch((error: Error) => setError(error.message));
   }
 
   function markAndRefresh(id?: number) {
@@ -65,7 +65,7 @@ export default function NotificationsPage() {
   }
 
   function markOne(notification: FeedRow) {
-    if (notification.kind === "hub") markHubRead(notification.id).catch((error: Error) => setError(error.message));
+    if (notification.kind === "hub") markHubRead(notification.id).then(load).catch((error: Error) => setError(error.message));
     else markAndRefresh(notification.id);
   }
   const pages = notificationsPage ? Math.max(1, Math.ceil(notificationsPage.total / notificationsPage.page_size)) : 1;
@@ -127,7 +127,7 @@ export default function NotificationsPage() {
                 const { label, color } = kindStyle(notification);
                 return (
                   <div
-                    key={`${notification.kind === "hub" ? "hub" : "ticket"}-${notification.id}`}
+                    key={`${notification.kind}-${notification.id}`}
                     className={`flex items-center border-l-4 pr-2 hover:bg-surface-2 ${isUnread ? "border-l-primary" : "border-l-transparent"}`}
                   >
                     <Link
@@ -145,10 +145,10 @@ export default function NotificationsPage() {
                             {fmtAgo(notification.created_at)}
                           </span>
                         </div>
-                        <div className={`mt-1 text-sm text-ink ${notification.kind === "hub" && !notification.body ? "line-clamp-2" : "truncate"} ${isUnread ? "font-bold" : "font-medium"}`}>
+                        <div className={`mt-1 text-sm text-ink ${notification.kind === "hub" ? "" : "truncate"} ${isUnread ? "font-bold" : "font-medium"}`}>
                           {notification.ticket_title}
                         </div>
-                        <div className="mt-0.5 line-clamp-2 text-body text-ink-subtle">{describeNotification(notification)}</div>
+                        <div className={`mt-0.5 text-body text-ink-subtle ${notification.kind === "hub" ? "" : "line-clamp-2"}`}>{describeNotification(notification)}</div>
                       </div>
                       <ExternalLink className="h-4 w-4 shrink-0 self-center text-ink-subtle" aria-hidden />
                     </Link>

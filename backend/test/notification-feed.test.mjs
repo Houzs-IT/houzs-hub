@@ -67,4 +67,12 @@ test("one list by date, and the tabs and Unread only cover hub notices too", asy
   // Cara cannot open tickets: she gets her hub notices and never the desk's ticket activity.
   assert.deepEqual((await feedOf("none")).notifications.map((notification) => notification.kind), ["hub", "hub"]);
   assert.deepEqual((await feedOf("none", "?filter=tickets")).notifications, []);
+
+  // An imported note can carry an older date than the row before it: paging still shows every row once.
+  await hub.sql`INSERT INTO ticket_events (ticket_id, kind, visibility, author_kind, author_name, created_at)
+    SELECT id, 'created', 'public', 'reporter', 'ZZTEST Rita', ${at("01")} FROM tickets WHERE code = 'ZZ-0001'`;
+  const datesOf = async (page) => (await feedOf("it", `?filter=tickets&page_size=1&page=${page}`)).notifications.map((notification) => notification.created_at.slice(0, 10));
+  assert.deepEqual([await datesOf(1), await datesOf(2)], [["2026-03-01"], ["2026-03-02"]]);
+  assert.deepEqual(await datesOf("1e9"), []);
+  assert.deepEqual(await datesOf("1.5"), ["2026-03-01"]);
 });

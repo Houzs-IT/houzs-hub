@@ -19,14 +19,21 @@ notices.get("/feed", async (c) => {
   const query = c.req.query();
   const { page, pageSize } = readPaging(query);
   const isUnreadOnly = query.unread === "1";
-  // shortcut: reads every row up to this page from both tables to sort them together, switch to one UNION query if people page deep.
+  // ponytail: reads every row up to this page from both tables to sort them together, switch to one UNION query if people page deep.
   const upTo = page * pageSize;
   const [ticketPart, hubPart] = await Promise.all([
     me.perms.includes("it") && query.filter !== "hub" ? listTicketNotifications(db, me, query.filter, isUnreadOnly, upTo) : NOTHING,
     !query.filter || query.filter === "hub" ? listHubFeed(mcpDbOf(db), me.id, isUnreadOnly, upTo) : NOTHING,
   ]);
-  const newestFirst = [...ticketPart.rows, ...hubPart.rows].sort((earlier, later) => Date.parse(later.created_at) - Date.parse(earlier.created_at));
-  return c.json({ notifications: newestFirst.slice(upTo - pageSize, upTo), total: ticketPart.total + hubPart.total, total_capped: ticketPart.isCapped, page, page_size: pageSize });
+  // Each part keeps its own order (ticket activity by id, as on the bell), so a page never repeats or skips a row.
+  const tickets = [...ticketPart.rows];
+  const hubNotices = [...hubPart.rows];
+  const newestFirst: (typeof tickets[number] | typeof hubNotices[number])[] = [];
+  while (newestFirst.length < upTo && (tickets.length || hubNotices.length)) {
+    const isTicketNext = !hubNotices.length || (tickets.length > 0 && Date.parse(tickets[0]!.created_at) >= Date.parse(hubNotices[0]!.created_at));
+    newestFirst.push((isTicketNext ? tickets : hubNotices).shift()!);
+  }
+  return c.json({ notifications: newestFirst.slice(upTo - pageSize), total: ticketPart.total + hubPart.total, total_capped: ticketPart.isCapped, page, page_size: pageSize });
 });
 
 notices.post("/read", async (c) => {
