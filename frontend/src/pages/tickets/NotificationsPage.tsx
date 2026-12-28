@@ -1,9 +1,8 @@
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type Notification, type NotificationsResponse } from "../../api/client";
+import { api, type HubNotification, type Notification, type NotificationsResponse } from "../../api/client";
 import { useHub } from "../../components/hub-context";
-import HubNoticeList from "../../components/HubNoticeList";
 import { markHubRead, useHubNotices } from "../../components/use-hub-notices";
 import { MarkReadButton, NotificationIcon, describeNotification, kindStyle, markRead } from "../../components/Notifications";
 import { fmtAgo, fmtDateTime } from "../../lib/format";
@@ -14,7 +13,10 @@ const TABS = [
   { key: "tickets", label: "Tickets" },
   { key: "comments", label: "Comments" },
   { key: "closed", label: "Done / Closed" },
+  { key: "hub", label: "From the hub" },
 ];
+
+type FeedRow = Notification | HubNotification;
 
 const dayKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
 
@@ -27,29 +29,29 @@ function dayLabel(iso: string) {
 
 export default function NotificationsPage() {
   const { me, version, refresh } = useHub();
-  // Ticket activity for the IT desk; hub notices are for everyone.
+  // Ticket activity for the IT desk; hub notices are for everyone. Both come as one list, so the tabs only help the desk.
   const hasTickets = !!me.perms?.includes("it");
   const hub = useHubNotices();
   const filters = useFilters();
   const tab = filters.get("filter") ?? "all";
   const isUnreadOnly = filters.get("unread") === "1";
   const page = Number(filters.get("page") ?? 1);
-  const [notificationsPage, setNotificationsPage] = useState<NotificationsResponse | null>(null);
+  const [notificationsPage, setNotificationsPage] = useState<NotificationsResponse<FeedRow> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    if (!hasTickets) return;
     const query = new URLSearchParams({ page: String(page) });
     if (tab !== "all") query.set("filter", tab);
     if (isUnreadOnly) query.set("unread", "1");
-    api<NotificationsResponse>(`/notifications?${query}`)
+    api<NotificationsResponse<FeedRow>>(`/notices/feed?${query}`)
       .then((response) => {
         setNotificationsPage(response);
         setError(null);
       })
       .catch((error: Error) => setError(error.message));
-  }, [hasTickets, page, tab, isUnreadOnly]);
-  useEffect(load, [load, version]);
+  }, [page, tab, isUnreadOnly]);
+  // hub.unread moves when a hub notice arrives or is read, which no ticket event announces.
+  useEffect(load, [load, version, hub.unread]);
 
   function markAll() {
     if (hasTickets) markAndRefresh();
@@ -61,8 +63,13 @@ export default function NotificationsPage() {
       .then(() => refresh())
       .catch((error: Error) => setError(error.message));
   }
+
+  function markOne(notification: FeedRow) {
+    if (notification.kind === "hub") markHubRead(notification.id).catch((error: Error) => setError(error.message));
+    else markAndRefresh(notification.id);
+  }
   const pages = notificationsPage ? Math.max(1, Math.ceil(notificationsPage.total / notificationsPage.page_size)) : 1;
-  const groups: { label: string; items: Notification[] }[] = [];
+  const groups: { label: string; items: FeedRow[] }[] = [];
   for (const notification of notificationsPage?.notifications ?? []) {
     const label = dayLabel(notification.created_at);
     if (groups.at(-1)?.label !== label) groups.push({ label, items: [] });
@@ -82,18 +89,9 @@ export default function NotificationsPage() {
           </button>
         </div>
 
-        {hub.notices.length > 0 && (
-          <section className="mt-4">
-            <div className="section-title mb-2">From the hub</div>
-            <div className="card">
-              <HubNoticeList notices={hub.notices} />
-            </div>
-          </section>
-        )}
-
-        {hasTickets && (
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            {TABS.map((item) => (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {hasTickets &&
+            TABS.map((item) => (
               <button
                 key={item.key}
                 onClick={() => filters.set({ filter: item.key === "all" ? null : item.key })}
@@ -103,17 +101,16 @@ export default function NotificationsPage() {
                 {item.label}
               </button>
             ))}
-            <button
-              onClick={() => filters.set({ unread: isUnreadOnly ? null : "1" })}
-              aria-pressed={isUnreadOnly}
-              className={`tap ml-auto h-9 rounded-full border px-3 text-body font-semibold ${
-                isUnreadOnly ? "border-primary bg-primary-soft text-primary" : "border-line text-ink-subtle hover:bg-hover"
-              }`}
-            >
-              Unread only
-            </button>
-          </div>
-        )}
+          <button
+            onClick={() => filters.set({ unread: isUnreadOnly ? null : "1" })}
+            aria-pressed={isUnreadOnly}
+            className={`tap ml-auto h-9 rounded-full border px-3 text-body font-semibold ${
+              isUnreadOnly ? "border-primary bg-primary-soft text-primary" : "border-line text-ink-subtle hover:bg-hover"
+            }`}
+          >
+            Unread only
+          </button>
+        </div>
 
         {error && (
           <div role="alert" className="mt-4 rounded bg-loz-red px-3 py-2 text-sm text-loz-red-ink">
@@ -130,12 +127,12 @@ export default function NotificationsPage() {
                 const { label, color } = kindStyle(notification);
                 return (
                   <div
-                    key={notification.id}
+                    key={`${notification.kind === "hub" ? "hub" : "ticket"}-${notification.id}`}
                     className={`flex items-center border-l-4 pr-2 hover:bg-surface-2 ${isUnread ? "border-l-primary" : "border-l-transparent"}`}
                   >
                     <Link
-                      to={`/tickets/${notification.ticket_code}`}
-                      onClick={() => isUnread && markAndRefresh(notification.id)}
+                      to={notification.kind === "hub" ? notification.link : `/tickets/${notification.ticket_code}`}
+                      onClick={() => isUnread && markOne(notification)}
                       className="flex min-w-0 flex-1 gap-3 p-4"
                     >
                       {isUnread && <span className="sr-only">Unread:</span>}
@@ -143,7 +140,7 @@ export default function NotificationsPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           <span className={`rounded px-1.5 py-0.5 text-micro font-bold uppercase ${color}`}>{label}</span>
-                          <span className="font-docno font-semibold text-accent">{notification.ticket_code}</span>
+                          {notification.ticket_code && <span className="font-docno font-semibold text-accent">{notification.ticket_code}</span>}
                           <span className="text-ink-subtle" title={fmtDateTime(notification.created_at)}>
                             {fmtAgo(notification.created_at)}
                           </span>
@@ -153,7 +150,7 @@ export default function NotificationsPage() {
                       </div>
                       <ExternalLink className="h-4 w-4 shrink-0 self-center text-ink-subtle" aria-hidden />
                     </Link>
-                    {isUnread && <MarkReadButton onClick={() => markAndRefresh(notification.id)} />}
+                    {isUnread && <MarkReadButton onClick={() => markOne(notification)} />}
                   </div>
                 );
               })}
@@ -164,9 +161,7 @@ export default function NotificationsPage() {
         {notificationsPage && notificationsPage.notifications.length === 0 && (
           <div className="py-16 text-center text-sm text-ink-subtle">{isUnreadOnly ? "No unread notifications" : "No notifications yet"}</div>
         )}
-        {hasTickets && !notificationsPage && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
-
-        {!hasTickets && hub.notices.length === 0 && <div className="py-16 text-center text-sm text-ink-subtle">No notifications yet</div>}
+        {!notificationsPage && !error && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
 
         {pages > 1 && (
           <div className="flex items-center justify-end gap-1 py-4 text-sm text-ink-subtle">
