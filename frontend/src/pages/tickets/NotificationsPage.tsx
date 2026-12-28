@@ -145,7 +145,9 @@ export default function NotificationsPage() {
                             {fmtAgo(notification.created_at)}
                           </span>
                         </div>
-                        <div className={`mt-1 truncate text-sm text-ink ${isUnread ? "font-bold" : "font-medium"}`}>{notification.ticket_title}</div>
+                        <div className={`mt-1 text-sm text-ink ${notification.kind === "hub" && !notification.body ? "line-clamp-2" : "truncate"} ${isUnread ? "font-bold" : "font-medium"}`}>
+                          {notification.ticket_title}
+                        </div>
                         <div className="mt-0.5 line-clamp-2 text-body text-ink-subtle">{describeNotification(notification)}</div>
                       </div>
                       <ExternalLink className="h-4 w-4 shrink-0 self-center text-ink-subtle" aria-hidden />
