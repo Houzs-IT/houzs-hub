@@ -127,9 +127,11 @@ async function readApexes(db: DB): Promise<string[]> {
   return [...new Set(targets.flatMap((target) => findApex(target.checkUrl) ?? []))].sort();
 }
 
-export async function checkDomainExpiry(db: DB, nowMs = Date.now()) {
+// onlyFailed: ask again only for the names whose last look-up failed, so a red light does not stand until the next day.
+export async function checkDomainExpiry(db: DB, nowMs = Date.now(), onlyFailed = false) {
   const domainExpiry = schema.domainExpiry;
-  const [apexes, previousRows] = await Promise.all([readApexes(db), db.select().from(domainExpiry)]);
+  const [everyApex, previousRows] = await Promise.all([readApexes(db), db.select().from(domainExpiry)]);
+  const apexes = onlyFailed ? everyApex.filter((domain) => previousRows.some((row) => row.domain === domain && row.outcome === "failed")) : everyApex;
   const rows = await Promise.all(apexes.map(async (domain) => nextRow(domain, previousRows.find((row) => row.domain === domain), await lookUpExpiry(domain), nowMs)));
   for (const row of rows) await db.insert(domainExpiry).values(row).onConflictDoUpdate({ target: domainExpiry.domain, set: row });
 }

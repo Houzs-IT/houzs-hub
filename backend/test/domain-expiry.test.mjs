@@ -177,3 +177,39 @@ test("a registry that throws cannot stop the morning summary", async () => {
   const rows = await hub.sql`SELECT domain, outcome, failed_days FROM domain_expiry`;
   assert.deepEqual(rows.map((row) => [row.domain, row.outcome, row.failed_days]), [["zztest.com", "failed", 1]]);
 });
+
+test("a name that could not be looked up is asked for again within the hour; one that answered is not", async () => {
+  const db = getDb(hub.env);
+  await hub.sql`DELETE FROM domain_expiry`;
+  await hub.sql`UPDATE health_targets SET active = 0`;
+  for (const name of ["zzfails", "zzworks"])
+    await hub.sql`INSERT INTO health_targets (name, check_url, active, created_at, updated_at) VALUES (${name}, ${`https://shop.${name}.com/health`}, 1, '2026-03-01', '2026-03-01')`;
+  const harnessFetch = globalThis.fetch;
+  let isDown = true;
+  let asked = [];
+  globalThis.fetch = async (target) => {
+    const url = String(target);
+    if (url.startsWith("https://rdap.")) asked.push(url);
+    if (isDown && url.includes("zzfails")) throw new Error("zztest registry down");
+    return Response.json(answer(inDays(200)));
+  };
+  const hourLater = async (hours) => {
+    const pendingWork = [];
+    await worker.scheduled({ scheduledTime: NOW + hours * 3_600_000 }, hub.env, { waitUntil: (work) => pendingWork.push(work), passThroughOnException: () => {} });
+    await Promise.all(pendingWork);
+  };
+  try {
+    await checkDomainExpiry(db, NOW);
+    isDown = false;
+    asked = [];
+    await hourLater(1);
+    assert.deepEqual(asked, ["https://rdap.verisign.com/com/v1/domain/zzfails.com"]);
+    const [row] = await hub.sql`SELECT outcome, failed_days FROM domain_expiry WHERE domain = 'zzfails.com'`;
+    assert.deepEqual([row.outcome, Number(row.failed_days)], ["ok", 0]);
+    asked = [];
+    await hourLater(2);
+    assert.deepEqual(asked, []);
+  } finally {
+    globalThis.fetch = harnessFetch;
+  }
+});

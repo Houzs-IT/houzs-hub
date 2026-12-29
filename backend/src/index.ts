@@ -128,6 +128,10 @@ export default {
       ctx.waitUntil(briefsSent.then(() => systemsChecked).then(() => tick("/api/v1/group-report/tick")));
       startOtherWork(tellLateTickets(getDb(env)).catch((error) => console.error("[ticket-late]", error)));
     }
+    // The daily look-up is below; a name that could not be read then is asked for again every hour.
+    if (scheduledAt.getUTCHours() !== 2 && scheduledAt.getUTCMinutes() < 5) {
+      startOtherWork(checkDomainExpiry(db, event.scheduledTime, true).catch((error) => console.error("[domain-expiry]", error)));
+    }
     if (scheduledAt.getUTCHours() === 2 && scheduledAt.getUTCMinutes() < 5) {
       startOtherWork(autoCloseResolved(env));
       // The summary still goes out when the rollup fails: it then says it cannot tell how yesterday went.
