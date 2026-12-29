@@ -173,6 +173,15 @@ A system passes on how long its pages took to open for one signed-in person. The
 - 64 KB and 100 rows at most. A row that does not fit these rules is dropped, and so are unknown fields.
 - The hub **adds** what it gets, so **never retry** a send: it would count twice.
 - Kept for 30 days.
+- `requests` is optional: the requests behind those pages, for the lights on System health and the "Waited for" line. `rows` may then be empty.
+
+```json
+{ "requests": { "n": 240, "over_1500": 9, "over_2000": 4, "failed_n": 1,
+    "slow": [{ "page": "/orders/:id", "device": "desktop", "path": "/api/orders/:id", "slow_n": 2, "failed_n": 0, "worst_ms": 5100 }] } }
+```
+
+- `n` counts every request, `over_1500` and `over_2000` those over 1.5 and 2 seconds, `failed_n` those answered with 500 or more. `slow` lists at most 50 that took 3 seconds or more or failed; `path` is a pattern like `page`.
+- `requests` that do not fit are dropped without refusing the rows.
 
 The hub answers `201 { ok: true }`, `401` for a wrong key, or `400` without a person key and a list of rows.
 
