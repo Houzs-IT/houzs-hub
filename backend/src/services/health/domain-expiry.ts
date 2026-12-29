@@ -7,6 +7,7 @@ type HealthCheckEntry = HealthReport["checks"][number];
 import { mytNow } from "../mcp/proactive";
 
 const LOOKUP_TIMEOUT_MS = 10_000;
+const REGISTRIES: Record<string, string> = { com: "https://rdap.verisign.com/com/v1", net: "https://rdap.verisign.com/net/v1" };
 const WARNING_DAYS = 30;
 const CRITICAL_DAYS = 14;
 const FAILED_DAYS_ALARM = 3;
@@ -43,9 +44,16 @@ export function parseExpiry(body: unknown): string | null {
   return null;
 }
 
+// The registry itself first: rdap.org only forwards to it, and the hub's look-ups there failed for days (December 2026).
 export async function lookUpExpiry(domain: string): Promise<Lookup> {
+  const registry = REGISTRIES[domain.split(".").at(-1)!];
+  const direct = registry ? await askRegistry(`${registry}/domain/${encodeURIComponent(domain)}`) : null;
+  return direct && direct.outcome !== "failed" ? direct : askRegistry(`https://rdap.org/domain/${encodeURIComponent(domain)}`);
+}
+
+async function askRegistry(url: string): Promise<Lookup> {
   try {
-    const response = await fetch(`https://rdap.org/domain/${encodeURIComponent(domain)}`, {
+    const response = await fetch(url, {
       headers: { Accept: "application/rdap+json" },
       signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
     });

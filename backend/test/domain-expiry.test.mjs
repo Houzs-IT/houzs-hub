@@ -50,6 +50,26 @@ test("a date that cannot be read is its own outcome, apart from a failed look-up
   assert.deepEqual(await answerWith(() => { throw new Error("zztest network"); }), { outcome: "failed" });
 });
 
+test("a .com is asked at its registry, and rdap.org only when that fails or the ending is another one", async () => {
+  const harnessFetch = globalThis.fetch;
+  const ask = async (domain, registryStatus) => {
+    const asked = [];
+    globalThis.fetch = async (target) => {
+      const { hostname } = new URL(target);
+      asked.push(hostname);
+      return hostname === "rdap.org" ? Response.json(answer("2027-08-13T04:00:00Z")) : new Response(JSON.stringify(answer("2028-01-01T00:00:00Z")), { status: registryStatus });
+    };
+    try {
+      return [asked, (await lookUpExpiry(domain)).expiresAt?.slice(0, 4)];
+    } finally {
+      globalThis.fetch = harnessFetch;
+    }
+  };
+  assert.deepEqual(await ask("zztest.com", 200), [["rdap.verisign.com"], "2028"]);
+  assert.deepEqual(await ask("zztest.com", 503), [["rdap.verisign.com", "rdap.org"], "2027"]);
+  assert.deepEqual(await ask("zztest.shop", 200), [["rdap.org"], "2027"]);
+});
+
 test("subdomains are stripped and Cloudflare's own addresses skipped", () => {
   assert.equal(findApex("https://support.houzscentury.com/api/health"), "houzscentury.com");
   assert.equal(findApex("https://a.b.zztest.com.my/"), "zztest.com.my");
@@ -106,7 +126,7 @@ test("the daily run keeps the result, and the hub's report raises the alert", as
   } finally {
     globalThis.fetch = harnessFetch;
   }
-  assert.deepEqual(asked, ["https://rdap.org/domain/zztest.com", "https://rdap.org/domain/zztest.com"]);
+  assert.deepEqual(asked, ["https://rdap.verisign.com/com/v1/domain/zztest.com", "https://rdap.verisign.com/com/v1/domain/zztest.com"]);
 
   await hub.sql`INSERT INTO health_reports (system_code, received_at, ok, report) VALUES ('IT', ${inDays(-8)}, 1, '{}')`;
   await sendHubReport(db, NOW);
@@ -137,7 +157,7 @@ test("a registry that throws cannot stop the morning summary", async () => {
   const harnessFetch = globalThis.fetch;
   globalThis.fetch = async (target, init) => {
     const url = String(target);
-    if (url.startsWith("https://rdap.org/")) {
+    if (url.startsWith("https://rdap.")) {
       lookups += 1;
       throw new Error("zztest registry down");
     }
@@ -152,7 +172,7 @@ test("a registry that throws cannot stop the morning summary", async () => {
   } finally {
     globalThis.fetch = harnessFetch;
   }
-  assert.equal(lookups, 1);
+  assert.equal(lookups, 2);
   assert.equal(mails.length, 1);
   const rows = await hub.sql`SELECT domain, outcome, failed_days FROM domain_expiry`;
   assert.deepEqual(rows.map((row) => [row.domain, row.outcome, row.failed_days]), [["zztest.com", "failed", 1]]);
