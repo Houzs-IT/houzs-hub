@@ -44,8 +44,8 @@ export async function readJobCheck(db: DB): Promise<HealthReport["checks"][numbe
     const rows = await db.select().from(schema.jobFailures);
     const stuck = rows.filter((row) => row.job in JOBS && row.runs >= JOBS[row.job as JobName].alarmAfter);
     if (!stuck.length) return { ...base, value: "Running", status: "ok", summary: "The hub's own background work finishes." };
-    const list = stuck.map((row) => `${JOBS[row.job as JobName].words} (since ${timeFormat.format(new Date(row.since))})`).join(", ");
-    return { ...base, value: `${stuck.length} failing`, status: "warning", summary: `Does not finish: ${list}. The error is in the log of the hub's Worker.` };
+    const failingJobs = stuck.map((row) => `${JOBS[row.job as JobName].words} (since ${timeFormat.format(new Date(row.since))})`).join(", ");
+    return { ...base, value: `${stuck.length} failing`, status: "warning", summary: `Does not finish: ${failingJobs}. The error is in the log of the hub's Worker.` };
   } catch {
     return { ...base, value: "-", status: "warning", summary: "Could not be read." };
   }
