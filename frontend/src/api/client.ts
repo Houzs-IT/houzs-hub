@@ -160,7 +160,7 @@ export type HealthReport = {
 };
 export type HealthReportRow = { systemCode: string; receivedAt: string; ok: number; report: HealthReport };
 export type SignalStatus = "ok" | "warning" | "critical" | "not_watched";
-export type SystemSignals = { code: string; system: string; receivedAt: string | null; signals: Record<"speed" | "load" | "errors" | "capacity", SignalStatus> };
+export type SystemSignals = { code: string; system: string; receivedAt: string | null; signals: Record<"speed" | "load" | "errors" | "capacity", SignalStatus>; notes?: Partial<Record<"speed" | "load" | "errors" | "capacity", string[]>> };
 export type HealthCheck = {
   targetId: number;
   checkedAt: string;

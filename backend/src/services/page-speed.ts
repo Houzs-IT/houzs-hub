@@ -1,6 +1,7 @@
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { schema, type DB } from "../db/client";
 import { mytNow, plusDays } from "./mcp/proactive";
+import { deleteOldPageSpeedTimes } from "./page-speed-times";
 
 export type PageSpeedDevice = "phone" | "desktop";
 export type PageSpeedRow = { page: string; device: PageSpeedDevice; opened: number; totalMs: number; worstMs: number; slow: number; stuck: number };
@@ -146,4 +147,5 @@ export async function listPageSpeedStaff(db: DB, filter: PageSpeedFilter, page: 
 
 export async function deleteOldPageSpeed(db: DB, nowMs: number = Date.now()): Promise<void> {
   await db.delete(speed).where(lt(speed.day, firstDayOf(KEEP_DAYS, nowMs)));
+  await deleteOldPageSpeedTimes(db, KEEP_DAYS, nowMs);
 }

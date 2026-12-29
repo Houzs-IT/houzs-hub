@@ -9,6 +9,7 @@ import { readLatestReports } from "../../services/health/latest-reports";
 import { readNeedsOptimizing } from "../../services/health/optimize";
 import { readDays } from "../../services/health/rollup";
 import { listSystemSignals } from "../../services/health/signals";
+import { readStaffSignalsOrNone } from "../../services/health/staff-waits";
 import { mytNow, plusDays } from "../../services/mcp/proactive";
 import { nowIso } from "../../services/tickets";
 import type { DevApp } from "../../types";
@@ -57,7 +58,7 @@ health.get("/", need("health_view", "health_edit"), async (c) => {
   const db = c.get("db");
   const since = new Date(Date.now() - 86400_000).toISOString();
   const reportsTable = schema.healthReports;
-  const [targets, checks, systems, latest, history] = await Promise.all([
+  const [targets, checks, systems, latest, history, staff] = await Promise.all([
     db.select().from(targetsTable).orderBy(asc(targetsTable.sort), asc(targetsTable.id)),
     db
       .select({ targetId: checksTable.targetId, checkedAt: checksTable.checkedAt, ok: checksTable.ok, status: checksTable.status, ms: checksTable.ms, version: checksTable.version, error: checksTable.error, dbAsked: checksTable.dbAsked, dbFailed: checksTable.dbFailed, dbMs: checksTable.dbMs, dbError: checksTable.dbError })
@@ -67,9 +68,10 @@ health.get("/", need("health_view", "health_edit"), async (c) => {
     db.select({ code: schema.systems.code, name: schema.systems.name }).from(schema.systems).orderBy(asc(schema.systems.name)),
     readLatestReports(db),
     db.select({ systemCode: reportsTable.systemCode, receivedAt: reportsTable.receivedAt, ok: reportsTable.ok }).from(reportsTable).where(gte(reportsTable.receivedAt, since)).orderBy(desc(reportsTable.receivedAt)),
+    readStaffSignalsOrNone(db),
   ]);
   const databases = targets.filter((target) => target.active).map((target) => rateDatabase(target.id, checks, Date.now()));
-  return c.json({ targets, checks, databases, systems, reports: { latest, history }, signals: listSystemSignals(targets, latest, systems, checks) });
+  return c.json({ targets, checks, databases, systems, reports: { latest, history }, signals: listSystemSignals(targets, latest, systems, checks, staff) });
 });
 
 const DAYS_SHOWN = 30;

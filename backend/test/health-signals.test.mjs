@@ -10,7 +10,7 @@ const KNOWN = {
   CONTS: { db_size: "capacity", emails_24h: "load errors", email: "errors", problems: "errors", screens: "errors", channels: "errors", channex: "errors", hostplatform: "errors", jobs: "jobs", queue: "jobs", bookings: "other", whatsapp: "other" },
   CARRES: { email: "errors", ai: "errors", jobs: "jobs", queues: "jobs" },
   CONNECT: { database: "speed", files: "errors", messages_failed: "errors", automation_failed: "errors", erp_payments: "errors", messages_waiting: "jobs", automation_overdue: "jobs", drip_overdue: "jobs", scheduled_jobs: "jobs" },
-  HR: { database: "speed", hr_mail: "errors", sign_ins: "errors", storage: "capacity", morning_brief: "jobs", reminder_email: "jobs" },
+  HR: { database: "speed", hr_mail: "errors", sign_ins: "errors", storage: "errors", morning_brief: "jobs", reminder_email: "jobs" },
   IT: { domains: "other", db_size: "capacity", probes: "load", probe_failures: "errors" },
 };
 

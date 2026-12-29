@@ -11,7 +11,11 @@ export type PageTiming = {
   slowStaff: number;
 };
 export type PersonTiming = { key: string; name: string; opened: number; averageMs: number; worstMs: number; slow: number; stuck: number };
-export type SlowPagesSummary = { pages: PageTiming[]; total: number; slowTotal: number; systems: { code: string; name: string }[] };
+export type PartWaits = { key: string; label: string; hours: string; opened: number; slow: number };
+export type SlowPart = PartWaits & { stuck: number; pages: { system: string; page: string; device: "phone" | "desktop"; opened: number; slow: number; worstMs: number }[] };
+export type WaitedRequest = { path: string; slow: number; failed: number; worstMs: number };
+export type PageDetail = { people: PersonTiming[]; parts?: (PartWaits & { worstMs: number })[]; requests?: WaitedRequest[] };
+export type SlowPagesSummary = { pages: PageTiming[]; total: number; slowTotal: number; systems: { code: string; name: string }[]; parts?: SlowPart[] };
 
 // "/purchase-orders/:id" reads as "Purchase orders › detail".
 export function describePage(pattern: string): string {
@@ -30,3 +34,7 @@ export const formatSeconds = (milliseconds: number): string => `${(milliseconds 
 export const formatShare = (slow: number, opened: number): string => `${slow} (${opened ? Math.round((slow / opened) * 100) : 0}%)`;
 
 export const pickSpeedInk = (averageMs: number): string => (averageMs > 6000 ? "text-loz-red-ink" : averageMs > 3000 ? "text-loz-orange-ink" : "text-ink");
+
+// "/api/scm/orders/:id 12x, up to 9.1 s, 2 failed"
+export const sayRequest = ({ path, slow, failed, worstMs }: WaitedRequest): string =>
+  [slow ? `${path} ${slow}x, up to ${formatSeconds(worstMs)}` : path, failed ? `${failed} failed` : ""].filter(Boolean).join(", ");

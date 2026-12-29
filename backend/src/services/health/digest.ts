@@ -13,6 +13,7 @@ import { readLatestReports } from "./latest-reports";
 import { readNeedsOptimizing } from "./optimize";
 import { readDays } from "./rollup";
 import { listSystemSignals } from "./signals";
+import { readStaffSignalsOrNone } from "./staff-waits";
 
 const HEALTH_PAGE = "https://support.houzscentury.com/health";
 
@@ -44,8 +45,9 @@ export async function sendDailyDigest(env: Env, db: DB, nowMs = Date.now()) {
       .select({ targetId: schema.healthChecks.targetId, checkedAt: schema.healthChecks.checkedAt, ok: schema.healthChecks.ok, ms: schema.healthChecks.ms })
       .from(schema.healthChecks)
       .where(gte(schema.healthChecks.checkedAt, probesSince)),
+    readStaffSignalsOrNone(db, nowMs),
   ])
-    .then(([reports, systems, probes]) => listSystemSignals(allTargets, reports, systems, probes))
+    .then(([reports, systems, probes, staff]) => listSystemSignals(allTargets, reports, systems, probes, staff))
     .catch((error) => {
       console.error("[health-signals]", error);
       return [];

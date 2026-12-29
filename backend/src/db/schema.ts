@@ -409,6 +409,53 @@ export const pageSpeed = pgTable(
   (table) => [primaryKey({ columns: [table.day, table.systemCode, table.page, table.device, table.personKey] })],
 );
 
+export const pageSpeedSlots = pgTable(
+  "page_speed_slots",
+  {
+    day: text("day").notNull(),
+    slot: integer("slot").notNull(),
+    systemCode: text("system_code").notNull(),
+    page: text("page").notNull(),
+    device: text("device").$type<"phone" | "desktop">().notNull(),
+    personKey: text("person_key").notNull(),
+    opened: integer("opened").notNull(),
+    worstMs: integer("worst_ms").notNull(),
+    slow: integer("slow").notNull(),
+    stuck: integer("stuck").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.slot, table.systemCode, table.page, table.device, table.personKey] })],
+);
+
+export const pageSpeedRequests = pgTable(
+  "page_speed_requests",
+  {
+    day: text("day").notNull(),
+    slot: integer("slot").notNull(),
+    systemCode: text("system_code").notNull(),
+    page: text("page").notNull(),
+    device: text("device").$type<"phone" | "desktop">().notNull(),
+    path: text("path").notNull(),
+    slow: integer("slow").notNull(),
+    failed: integer("failed").notNull(),
+    worstMs: integer("worst_ms").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.slot, table.systemCode, table.page, table.device, table.path] })],
+);
+
+export const pageSpeedTotals = pgTable(
+  "page_speed_totals",
+  {
+    day: text("day").notNull(),
+    slot: integer("slot").notNull(),
+    systemCode: text("system_code").notNull(),
+    asked: integer("asked").notNull(),
+    over1500: integer("over_1500").notNull(),
+    over2000: integer("over_2000").notNull(),
+    failed: integer("failed").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.slot, table.systemCode] })],
+);
+
 export const healthAlerts = pgTable("health_alerts", {
   key: text("key").primaryKey(),
   system: text("system").notNull(),

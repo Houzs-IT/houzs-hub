@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { getDb } from "../../db/client";
 import { systemForKey } from "../../middleware/system-auth";
 import { MAX_REPORT_BYTES, readPageSpeedPerson, readPageSpeedRows, savePageSpeed } from "../../services/page-speed";
+import { readRequestCounts, savePageSpeedTimes } from "../../services/page-speed-times";
 import type { Env } from "../../types";
 
 // The system vouches for its own signed-in person in the body, so there is no X-Reporter-Id.
@@ -23,6 +24,7 @@ sysPageSpeed.post("/", async (c) => {
   const rows = readPageSpeedRows(body);
   if (!person || !rows) return c.json({ error: "Send person with a key, and rows as a list" }, 400);
   await savePageSpeed(db, system.code, person, rows);
+  await savePageSpeedTimes(db, system.code, person.key, rows, readRequestCounts(body));
   return c.json({ ok: true }, 201);
 });
 

@@ -5,7 +5,7 @@ import { api, json, type HealthCheck, type HealthDatabase, type HealthReportRow,
 import { HealthDays } from "./HealthDays";
 import { HealthOptimize } from "./HealthOptimize";
 import { HealthReportView } from "./HealthReport";
-import { HealthSignals, SignalChips } from "./HealthSignals";
+import { HealthSignals, SignalChips, SignalNotes } from "./HealthSignals";
 import SlowPages from "./SlowPages";
 import { SystemTag } from "../../components/Bits";
 import { EditDialog, Field, Select } from "../../components/EditForm";
@@ -198,6 +198,7 @@ export default function HealthPage() {
       {currentSignals && (
         <div className="mt-4" aria-label="Four golden signals">
           <SignalChips entry={currentSignals} />
+          <SignalNotes entry={currentSignals} />
         </div>
       )}
       {tab === "speed" && <SlowPages />}

@@ -32,12 +32,18 @@ export function SignalChips({ entry }: { entry: SystemSignals }) {
   );
 }
 
+// What staff really waited for, under the lights it explains.
+export function SignalNotes({ entry }: { entry: SystemSignals }) {
+  const notes = SIGNALS.flatMap(([signal]) => entry.notes?.[signal] ?? []);
+  return notes.length ? <p className="w-full text-xs text-ink-subtle">{notes.join(". ")}.</p> : null;
+}
+
 export function HealthSignals({ systems, onPick }: { systems: SystemSignals[]; onPick: (code: string) => void }) {
   return (
     <section className="card mt-4 p-4" aria-label="Four golden signals">
       <h2 className="section-title">Four golden signals</h2>
       <p className="mt-1 text-xs text-ink-subtle">
-        From each system's own report: green is OK, orange a warning, red a problem, and a dashed grey one is not watched.
+        From each system's own report and from how long staff waited in their browsers: green is OK, orange a warning, red a problem, and a dashed grey one is not watched.
       </p>
       <ul className="mt-1 divide-y divide-line">
         {systems.map((entry) => (
@@ -49,6 +55,7 @@ export function HealthSignals({ systems, onPick }: { systems: SystemSignals[]; o
             {(!entry.receivedAt || Date.now() - Date.parse(entry.receivedAt) > STALE_MS) && (
               <span className="text-xs text-ink-subtle">{entry.receivedAt ? "Old report: it stopped sending" : "No report yet"}</span>
             )}
+            <SignalNotes entry={entry} />
           </li>
         ))}
       </ul>

@@ -1,12 +1,15 @@
 // The four golden signals: which of them each system's own report checks watch. No database here.
 import type { HealthReport, HealthStatus } from "../../db/schema";
+import type { StaffSignal } from "./staff-waits.ts";
 
 export const GOLDEN_SIGNALS = ["speed", "load", "errors", "capacity"] as const;
 export type GoldenSignal = (typeof GOLDEN_SIGNALS)[number];
 export type Signal = GoldenSignal | "jobs" | "other";
 export type SignalStatus = "ok" | "warning" | "critical" | "not_watched";
 export type SignalStatuses = Record<GoldenSignal, SignalStatus>;
-export type SystemSignals = { code: string; system: string; receivedAt: string | null; signals: SignalStatuses };
+export type SignalNotes = Partial<Record<GoldenSignal, string[]>>;
+// notes: what the staff's own browsers measured, in words.
+export type SystemSignals = { code: string; system: string; receivedAt: string | null; signals: SignalStatuses; notes: SignalNotes };
 
 export const SIGNAL_NAMES: Record<GoldenSignal, string> = { speed: "Speed", load: "Load", errors: "Errors", capacity: "Capacity" };
 
@@ -71,7 +74,8 @@ const KNOWN_CHECKS: Record<string, Record<string, Signal[]>> = {
     database: ["speed"],
     hr_mail: ["errors"],
     sign_ins: ["errors"],
-    storage: ["capacity"],
+    // Says only whether the document storage answered, not how full it is.
+    storage: ["errors"],
     morning_brief: ["jobs"],
     reminder_email: ["jobs"],
   },
@@ -103,6 +107,10 @@ const RANKS: Record<SignalStatus, number> = { not_watched: 0, ok: 1, warning: 2,
 
 const SLOW_MS = 2000;
 
+// Three quarters of the 8 GB of disk in the Supabase plan, for every system. Most reports only state their size.
+const DB_SIZE_WARNING_GB = 6;
+const isDatabaseLarge = (check: { key: string; value?: string }) => check.key === "db_size" && Number(/^([\d.]+) GB$/.exec(check.value ?? "")?.[1] ?? 0) >= DB_SIZE_WARNING_GB;
+
 const timing = (ok: boolean, ms: number | null): SignalStatus => (!ok ? "critical" : (ms ?? 0) >= SLOW_MS ? "warning" : "ok");
 
 const raise = (statuses: SignalStatuses, signal: GoldenSignal, status: SignalStatus) => {
@@ -111,10 +119,12 @@ const raise = (statuses: SignalStatuses, signal: GoldenSignal, status: SignalSta
 
 // The worst check wins. A check that is switched off watches nothing. A report that carries its own
 // database answer time (db.latency_ms) watches Speed with it, by the page's rule: slow is 2000 ms.
-export function rateSignals(system: string, checks: { key: string; status: HealthStatus }[], db?: { ok: boolean; latency_ms: number | null } | null): SignalStatuses {
+export function rateSignals(system: string, checks: { key: string; status: HealthStatus; value?: string }[], db?: { ok: boolean; latency_ms: number | null } | null): SignalStatuses {
   const statuses: SignalStatuses = { speed: "not_watched", load: "not_watched", errors: "not_watched", capacity: "not_watched" };
-  for (const { key, status } of checks) {
-    if (status === "off") continue;
+  for (const check of checks) {
+    const { key } = check;
+    if (check.status === "off") continue;
+    const status = check.status === "ok" && isDatabaseLarge(check) ? "warning" : check.status;
     for (const signal of signalsFor(system, key)) {
       if (signal !== "jobs" && signal !== "other") raise(statuses, signal, status);
     }
@@ -130,7 +140,7 @@ export type ProbeSample = { targetId: number; checkedAt: string; ok: number; ms:
 // Every system the hub checks or hears from. One whose addresses are all paused is left out, as in the alerts.
 // The hub's own probe times every checked address from outside, so when probe results are passed in, Speed is
 // watched for every checked system even when its report carries no speed check of its own.
-export function listSystemSignals(targets: Target[], reports: Report[], systems: { code: string; name: string }[], probes: ProbeSample[] = []): SystemSignals[] {
+export function listSystemSignals(targets: Target[], reports: Report[], systems: { code: string; name: string }[], probes: ProbeSample[] = [], staff: Map<string, StaffSignal[]> = new Map()): SystemSignals[] {
   const names = new Map(systems.map((system) => [system.code, system.name]));
   const codes = new Set([...targets.flatMap((target) => (target.systemCode ? [target.systemCode] : [])), ...reports.map((report) => report.systemCode)]);
   return [...codes]
@@ -146,7 +156,12 @@ export function listSystemSignals(targets: Target[], reports: Report[], systems:
         const sample = [...probes].filter((probe) => probe.targetId === target.id).sort((a, b) => b.checkedAt.localeCompare(a.checkedAt))[0];
         if (sample) raise(signals, "speed", timing(!!sample.ok, sample.ms));
       }
-      return { code, system: names.get(code) ?? code, receivedAt: latest?.receivedAt ?? null, signals };
+      const notes: SignalNotes = {};
+      for (const { signal, status, note } of staff.get(code) ?? []) {
+        raise(signals, signal, status);
+        notes[signal] = [...(notes[signal] ?? []), note];
+      }
+      return { code, system: names.get(code) ?? code, receivedAt: latest?.receivedAt ?? null, signals, notes };
     })
     .sort((first, second) => first.system.localeCompare(second.system));
 }
