@@ -489,6 +489,13 @@ export const domainExpiry = pgTable("domain_expiry", {
   checkedAt: text("checked_at").notNull(),
 });
 
+export const jobFailures = pgTable("job_failures", {
+  job: text("job").primaryKey(),
+  since: text("since").notNull(),
+  runs: integer("runs").notNull(),
+  error: text("error").notNull(),
+});
+
 export type HealthStatus = "ok" | "warning" | "critical" | "off";
 export type HealthReport = {
   ok: boolean;

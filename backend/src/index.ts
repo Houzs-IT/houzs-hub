@@ -12,6 +12,7 @@ import { sendHealthAlerts } from "./services/health/alerts";
 import { checkDatabases } from "./services/health/database-check";
 import { sendDailyDigest } from "./services/health/digest";
 import { checkDomainExpiry, sendHubReport } from "./services/health/domain-expiry";
+import { watched } from "./services/health/job-failures";
 import { rollUpYesterday } from "./services/health/rollup";
 import { tellLateTickets } from "./services/ticket-late";
 import { nowIso } from "./services/tickets";
@@ -101,51 +102,52 @@ export default {
     };
     const systemsChecked = checkSystems(env, db, event.scheduledTime, otherWork).catch((error) => console.error("[health]", error));
     ctx.waitUntil(systemsChecked);
-    startOtherWork(
-      sendDueReminders(env, getDb(env))
-        .catch((error) => console.error("[meeting-mail]", error)),
-    );
+    startOtherWork(watched(db, "meetingMail", () => sendDueReminders(env, getDb(env))));
     // Start each ERP's Mail Sync workflow; GitHub's own schedule for it runs hours late (services/mail-sync-kick.ts).
     startOtherWork(
-      kickMailSyncs({ GH_DISPATCH_TOKEN_HOUZS_CENTURY: env.GH_DISPATCH_TOKEN_HOUZS_CENTURY, GH_DISPATCH_TOKEN_HOUZS_IT: env.GH_DISPATCH_TOKEN_HOUZS_IT }, MAIL_SYNC_TARGETS, fetch)
-        .then((kickResults) => kickResults.filter((kick) => kick.status !== 204 && kick.status !== "no-token").forEach((kick) => console.error("[mail-sync-kick]", kick)))
-        .catch((error) => console.error("[mail-sync-kick]", error)),
+      watched(db, "mailSync", async () => {
+        const kickResults = await kickMailSyncs({ GH_DISPATCH_TOKEN_HOUZS_CENTURY: env.GH_DISPATCH_TOKEN_HOUZS_CENTURY, GH_DISPATCH_TOKEN_HOUZS_IT: env.GH_DISPATCH_TOKEN_HOUZS_IT }, MAIL_SYNC_TARGETS, fetch);
+        const refused = kickResults.filter((kick) => kick.status !== 204 && kick.status !== "no-token");
+        if (refused.length) throw new Error(refused.map((kick) => `${kick.system}: ${kick.status} ${kick.detail ?? ""}`).join("; "));
+      }),
     );
     const scheduledAt = new Date(event.scheduledTime);
     // Twice an hour: late tickets, morning briefs and urgent alerts, then the group report (acts only on the 1st from 09:00 Malaysia).
     // In-process calls with this isolate's inner secret, so nobody outside can fire them.
     if (scheduledAt.getUTCMinutes() % 30 < 5) {
       const origin = (env.HUB_ORIGIN || "https://support.houzscentury.com").replace(/\/+$/, "");
-      const tick = (path: string) =>
-        Promise.resolve(app.fetch(new Request(`${origin}${path}`, { method: "POST", headers: { [MCP_INNER_HEADER]: mcpInnerSecret() } }), env, ctx))
-          .then(async (response) => {
-            if (!response.ok) console.error(`[tick ${path}]`, response.status, (await response.text()).slice(0, 200));
-          })
-          .catch((error) => console.error(`[tick ${path}]`, error));
-      const briefsSent = tick("/api/v1/ai-brief/tick");
+      const tick = async (path: string) => {
+        const response = await app.fetch(new Request(`${origin}${path}`, { method: "POST", headers: { [MCP_INNER_HEADER]: mcpInnerSecret() } }), env, ctx);
+        if (!response.ok) throw new Error(`${path} ${response.status} ${(await response.text()).slice(0, 200)}`);
+      };
+      const briefsSent = watched(db, "briefs", () => tick("/api/v1/ai-brief/tick"));
       startOtherWork(briefsSent);
       // Once a month the report calls every system at the same time, for minutes: it starts after the database questions, or they would stand in line behind it.
-      ctx.waitUntil(briefsSent.then(() => systemsChecked).then(() => tick("/api/v1/group-report/tick")));
-      startOtherWork(tellLateTickets(getDb(env)).catch((error) => console.error("[ticket-late]", error)));
+      ctx.waitUntil(briefsSent.then(() => systemsChecked).then(() => watched(db, "groupReport", () => tick("/api/v1/group-report/tick"))));
+      startOtherWork(watched(db, "lateTickets", () => tellLateTickets(getDb(env))));
     }
     // The daily look-up is below; a name that could not be read then is asked for again every hour.
     if (scheduledAt.getUTCHours() !== 2 && scheduledAt.getUTCMinutes() < 5) {
       startOtherWork(checkDomainExpiry(db, event.scheduledTime, true).catch((error) => console.error("[domain-expiry]", error)));
     }
     if (scheduledAt.getUTCHours() === 2 && scheduledAt.getUTCMinutes() < 5) {
-      startOtherWork(autoCloseResolved(env));
+      startOtherWork(watched(db, "autoClose", () => autoCloseResolved(env)));
       // The summary still goes out when the rollup fails: it then says it cannot tell how yesterday went.
       startOtherWork(
-        rollUpYesterday(db, event.scheduledTime)
-          .catch((error) => console.error("[health-rollup]", error))
-          .then(() => sendDailyDigest(env, db, event.scheduledTime))
-          .catch((error) => console.error("[health-digest]", error))
+        watched(db, "rollup", () => rollUpYesterday(db, event.scheduledTime))
+          .then(() => watched(db, "digest", () => sendDailyDigest(env, db, event.scheduledTime)))
           .then(() => checkDomainExpiry(db, event.scheduledTime))
           .catch((error) => console.error("[domain-expiry]", error)),
       );
-      startOtherWork(deleteOldPageSpeed(db).catch((error) => console.error("[page-speed]", error)));
-      // No admin key yet is normal until it is set up; anything else is worth a log line.
-      startOtherWork(syncAnthropicCosts(env, getDb(env)).catch((error) => error instanceof UsageSetupError || console.error("[anthropic-usage]", error)));
+      startOtherWork(watched(db, "pageSpeed", () => deleteOldPageSpeed(db)));
+      // No admin key yet is normal until it is set up; anything else is a failure.
+      startOtherWork(
+        watched(db, "aiCosts", () =>
+          syncAnthropicCosts(env, getDb(env)).catch((error) => {
+            if (!(error instanceof UsageSetupError)) throw error;
+          }),
+        ),
+      );
     }
   },
 } satisfies ExportedHandler<Env>;
