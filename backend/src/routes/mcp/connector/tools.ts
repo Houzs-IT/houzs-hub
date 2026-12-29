@@ -12,6 +12,7 @@ import { ROUND4_TOOLS, runRound4Tool, ticketPeriod, type Span } from "../../../s
 import { isBlank, readDirectQuery, readSystemFilter, readTicketFilters, readWholeNumber } from "../../../services/mcp/ticket-filters";
 import { buildXlsx, XLSX_TYPE } from "../../../services/xlsx";
 import { scrubExportRows, scrubReplyText, scrubToolResult } from "../../../services/mcp/link-scrub";
+import { noteRefusal } from "../../../services/mcp/refusal-note";
 import { HOWTO_PROMPTS, HOWTO_TOOLS, isHowtoTool, redactQuestion, runHowtoTool, NO_GUIDE_NOTE } from "../../../services/mcp/howto";
 import { annotatedHtml, mayUse, noPermissionText, resolveShot, SHOW_ME_TOOL, showMeContent, showMeText } from "../../../services/mcp/show-me";
 import { aiConnectorActor, armConfirmedAction, canActAtAll, cancelAction, confirmAction, describeActionState, listWriteActions, MCP_ACTION_HEADER, mcpActionStore, proposeChange, type ActionDeps, type ProposeOutcome } from "../../../services/mcp/write-actions";
@@ -902,7 +903,7 @@ export async function callTool(c: Context<HonoEnv>, store: McpDb, id: Identity, 
   // confirm_action words its own 5xx answers and never repeats what the route said in one.
   outcome = { ...outcome, result: markQuoted(name, publicFailure(outcome.result, outcome.status, [LIMITER_DOWN, ...(name === "confirm_action" ? [firstText(outcome.result)] : [])])) };
   outcome = { ...outcome, result: scrubToolResult(outcome.result) };
-  const done = logCall(store, { tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target: outcome.target, status: outcome.status, ok: !outcome.result.isError, note: outcome.note, ms: Date.now() - startedAtMs });
+  const done = logCall(store, { tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target: outcome.target, status: outcome.status, ok: !outcome.result.isError, note: noteRefusal(outcome.note, !outcome.result.isError, firstText(outcome.result)), ms: Date.now() - startedAtMs });
   try {
     c.executionCtx.waitUntil(done);
   } catch {

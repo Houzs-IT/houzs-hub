@@ -253,5 +253,5 @@ export function describeOutcome(isDone: boolean, note: string, status: number): 
   if (isDone) return "OK";
   if (note === "no permission") return "Refused: no permission";
   if (status >= 500) return "Failed: the hub had a problem";
-  return "Refused";
+  return /^[A-Z].* /.test(note) ? `Refused: ${note}` : "Refused";
 }
