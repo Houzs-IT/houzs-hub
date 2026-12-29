@@ -6,6 +6,8 @@
 // of the page load) until its requests are answered, drawn, and no new one has
 // started for half a second. Requests after that (badges, polls) are not counted.
 
+import { createRequestTimes, watchRequestTimes, type RequestEntry, type RequestTimes } from "./request-times.ts";
+
 export type PageSpeedRow = {
   page: string;
   device: "phone" | "desktop";
@@ -30,7 +32,7 @@ type Opening = { page: string; startedAt: number; busy: number; doneAt: number }
 
 export type PageSpeedDeps = {
   // Sends the sums. Must never throw and never touch the page. `leaving` = the tab is being hidden or closed.
-  send: (rows: PageSpeedRow[], leaving: boolean) => void;
+  send: (rows: PageSpeedRow[], leaving: boolean, requests: RequestTimes | null) => void;
   isPhone: () => boolean;
   // Milliseconds since the page load started.
   now: () => number;
@@ -38,7 +40,11 @@ export type PageSpeedDeps = {
   afterPaint: (run: () => void) => void;
   setTimer: (run: () => void, ms: number) => unknown;
   clearTimer: (timer: unknown) => void;
+  ownOrigin?: string;
 };
+
+// Enough to find the page a slow request was asked from.
+const MAX_VISITS = 20;
 
 // How long to wait for the browser to draw before going on without it.
 export const FRAME_WAIT_MS = 250;
@@ -58,6 +64,13 @@ export function createPageSpeed(deps: PageSpeedDeps) {
   let opening: Opening | null = null;
   let quietTimer: unknown = null;
   let giveUpTimer: unknown = null;
+  let visits: { at: number; page: string | null }[] = [];
+
+  const showPage = (page: string | null, at: number) => {
+    visits = [{ at, page }, ...visits].slice(0, MAX_VISITS);
+  };
+  const pageAt = (ms: number) => visits.find((visit) => visit.at <= ms)?.page ?? null;
+  const requests = createRequestTimes({ pageAt, isPhone: deps.isPhone, ownOrigin: deps.ownOrigin ?? "" });
 
   const stopTimers = () => {
     if (quietTimer !== null) deps.clearTimer(quietTimer);
@@ -105,6 +118,7 @@ export function createPageSpeed(deps: PageSpeedDeps) {
       if (opening && deps.now() - opening.startedAt > SLOW_MS) finish(deps.now());
       opening = null;
       stopTimers();
+      showPage(page, startedAt);
       if (!page) return;
       const mine: Opening = { page, startedAt, busy: 0, doneAt: startedAt };
       opening = mine;
@@ -119,9 +133,15 @@ export function createPageSpeed(deps: PageSpeedDeps) {
     // The address was replaced while the page was opening (a redirect): the same opening goes on under the new name.
     renamePage(page: string | null) {
       if (!opening) { this.openPage(page); return; }
+      showPage(page, opening.startedAt);
       if (page) opening.page = page;
       else { opening = null; stopTimers(); }
     },
+
+    // The address changed in a hidden tab: nothing is timed, but later requests belong to the new page.
+    showPage: (page: string | null) => showPage(page, deps.now()),
+
+    noteRequest: (entry: RequestEntry) => requests.note(entry),
 
     // Call before a request goes out; call the returned function when it is answered or failed.
     requestStarted(): () => void {
@@ -149,10 +169,11 @@ export function createPageSpeed(deps: PageSpeedDeps) {
     },
 
     flush(leaving: boolean) {
-      if (sums.size === 0) return;
+      const asked = requests.take();
+      if (sums.size === 0 && !asked) return;
       const rows = [...sums.values()];
       sums.clear();
-      deps.send(rows, leaving);
+      deps.send(rows, leaving, asked);
     },
   };
 }
@@ -171,12 +192,13 @@ export function startPageSpeed(wiring: {
 }) {
   const quietly = (run: () => void) => { try { run(); } catch { /* measuring must never disturb the page */ } };
   const speed = createPageSpeed({
-    send: (rows, leaving) => quietly(() => wiring.send(rows, leaving)),
+    send: (rows, leaving, requests) => quietly(() => wiring.send(rows, leaving, requests)),
     isPhone: wiring.isPhone,
     now: () => performance.now(),
     afterPaint: (run) => afterPaintOrWait((f) => requestAnimationFrame(f), (f, ms) => window.setTimeout(f, ms), run),
     setTimer: (run, ms) => window.setTimeout(run, ms),
     clearTimer: (timer) => window.clearTimeout(timer as number),
+    ownOrigin: location.origin,
   });
 
   let path = location.pathname;
@@ -184,7 +206,7 @@ export function startPageSpeed(wiring: {
     if (location.pathname === path) return;
     path = location.pathname;
     // Nothing is drawn in a hidden tab, so an opening there would look stuck.
-    if (document.hidden) return;
+    if (document.hidden) { speed.showPage(wiring.pageOf(path)); return; }
     if (how === "push") speed.openPage(wiring.pageOf(path));
     else speed.renamePage(wiring.pageOf(path));
   });
@@ -197,5 +219,7 @@ export function startPageSpeed(wiring: {
   window.addEventListener("pagehide", () => speed.tabHidden());
   window.setInterval(() => speed.flush(false), SEND_EVERY_MS);
   if (!document.hidden) quietly(() => speed.openPage(wiring.pageOf(path), 0));
+  else quietly(() => speed.showPage(wiring.pageOf(path)));
+  watchRequestTimes((entry) => quietly(() => speed.noteRequest(entry)));
   return speed;
 }

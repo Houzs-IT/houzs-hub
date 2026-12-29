@@ -2,7 +2,8 @@ import { Fragment, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { SystemTag } from "../../components/Bits";
-import { describePage, formatSeconds, formatShare, pickSpeedInk, type PageTiming, type PersonTiming, type SlowPagesSummary } from "./slow-pages";
+import { SlowParts } from "./SlowParts";
+import { describePage, formatSeconds, formatShare, pickSpeedInk, sayRequest, type PageDetail, type PageTiming, type SlowPagesSummary } from "./slow-pages";
 
 const PERIODS = [["1", "Today"], ["7", "7 days"], ["30", "30 days"]] as const;
 const DEVICES = [["", "All devices"], ["phone", "Phone"], ["desktop", "Desktop"]] as const;
@@ -108,6 +109,8 @@ export default function SlowPages() {
         </div>
       )}
 
+      {summary && !error && <SlowParts parts={summary.parts ?? []} />}
+
       {summary && !error && summary.pages.length > 0 && (
         <>
           <div data-all-facts className="card mt-4 overflow-x-auto max-md:hidden">
@@ -192,7 +195,7 @@ function Fact({ label, value, ink = "text-ink" }: { label: string; value: string
 
 function SlowPeople({ timing, days }: { timing: PageTiming; days: string }) {
   const { system, page, device } = timing;
-  const { answer, error, handleRetry } = useLoaded<{ people: PersonTiming[] }>(`/page-speed/staff?${new URLSearchParams({ system, page, device, days })}`);
+  const { answer, error, handleRetry } = useLoaded<PageDetail>(`/page-speed/staff?${new URLSearchParams({ system, page, device, days })}`);
   if (error) {
     return (
       <div role="alert" className="flex flex-wrap items-center gap-3 text-meta text-loz-red-ink">
@@ -202,7 +205,22 @@ function SlowPeople({ timing, days }: { timing: PageTiming; days: string }) {
     );
   }
   if (!answer) return <div aria-label="Loading" className="h-8 animate-pulse rounded-md bg-line" />;
+  const slowParts = (answer.parts ?? []).filter((part) => part.slow > 0);
+  const requests = answer.requests ?? [];
   return (
+    <>
+    {slowParts.length > 0 && (
+      <p className="py-1 text-meta text-ink-subtle">
+        <span className="font-semibold text-ink">When: </span>
+        {slowParts.map((part) => `${part.label} ${part.slow} of ${part.opened}, up to ${formatSeconds(part.worstMs)}`).join(". ")}
+      </p>
+    )}
+    {requests.length > 0 && (
+      <div className="break-all py-1 text-meta text-ink-subtle">
+        <span className="font-semibold text-ink">Waited for: </span>
+        {requests.map(sayRequest).join("; ")}
+      </div>
+    )}
     <ul className="divide-y divide-line">
       {answer.people.map((person) => (
         <li key={person.key} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-1.5 text-meta tabular-nums text-ink-subtle">
@@ -215,5 +233,6 @@ function SlowPeople({ timing, days }: { timing: PageTiming; days: string }) {
         </li>
       ))}
     </ul>
+    </>
   );
 }

@@ -194,6 +194,7 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRo
     return {
       system: asText(entry.system),
       ...(asRecord(entry.signals) as SignalStatuses),
+      ...(Object.keys(asRecord(entry.notes)).length ? { measuredByStaffBrowsers: asRecord(entry.notes) } : {}),
       // Old results must not read as how the system is now.
       ...(reportedMinsAgo !== null && reportedMinsAgo > STALE_REPORT_MINS ? { fromReportMinsAgo: reportedMinsAgo } : {}),
     };
@@ -218,7 +219,7 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRo
     ...(yesterdayLines.length ? { yesterday: { day: yesterday, systems: yesterdayLines } } : {}),
     // Left out when the list could not be read: a zero would claim nothing is flagged.
     ...(optimizing ? { needsOptimizing: { count: optimizing.length, ...(optimizing[0] ? { first: `${optimizing[0].system}: ${optimizing[0].line}` } : {}) } } : {}),
-    note: `Checks run every 5 minutes. Slow = answered in more than ${SLOW_MS} ms. Uptime is over the last 24 hours. stuckDatabases = the page may open, but the system's database left questions unanswered, so its screens fail now and then; it is not counted as up. signals are the four golden signals from each system's own report; not_watched means the report has no check for it.`,
+    note: `Checks run every 5 minutes. Slow = answered in more than ${SLOW_MS} ms. Uptime is over the last 24 hours. stuckDatabases = the page may open, but the system's database left questions unanswered, so its screens fail now and then; it is not counted as up. signals are the four golden signals from each system's own report and from what the staff's browsers measured (over 3 s is a wait); not_watched means the report has no check for it.`,
   };
 }
 
