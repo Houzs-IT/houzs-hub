@@ -6,6 +6,7 @@ import { startLiveHub } from "./support/mcp-live-hub.mjs";
 const hub = await startLiveHub();
 after(() => hub.stop());
 
+const { NO_SPLIT } = await import("../src/services/page-speed-split.ts");
 const { deleteOldPageSpeed, readPageSpeedPerson, readPageSpeedRows } = await import("../src/services/page-speed.ts");
 const { describePage } = await import("../../frontend/src/pages/admin/slow-pages.ts");
 const { getDb } = await import("../src/db/client.ts");
@@ -33,8 +34,8 @@ test("bad rows are dropped, unknown fields too, numbers are capped and the same 
     ],
   });
   assert.deepEqual(rows, [
-    { page: "/orders/:id", device: "desktop", opened: 4, totalMs: 6100, worstMs: 3100, slow: 1, stuck: 0 },
-    { page: "phone:orders", device: "phone", opened: 1000, totalMs: 60_000_000, worstMs: 60_000, slow: 1000, stuck: 1000 },
+    { page: "/orders/:id", device: "desktop", opened: 4, totalMs: 6100, worstMs: 3100, slow: 1, stuck: 0, split: NO_SPLIT },
+    { page: "phone:orders", device: "phone", opened: 1000, totalMs: 60_000_000, worstMs: 60_000, slow: 1000, stuck: 1000, split: NO_SPLIT },
   ]);
   assert.equal(readPageSpeedRows({}), null);
   assert.equal(readPageSpeedPerson({ person: { name: "ZZTEST" } }), null);
@@ -56,17 +57,41 @@ test("sends add up, keep the worst time and the newest name, and are summed per 
 
   const summary = await readAsAdmin("?days=1");
   assert.deepEqual(summary.pages, [
-    { system: "ZZ", page: "/orders/:id", device: "desktop", opened: 5, averageMs: 2880, worstMs: 9000, slow: 2, stuck: 1, staff: 2, slowStaff: 1 },
-    { system: "ZZ", page: "/quick", device: "desktop", opened: 1, averageMs: 100, worstMs: 100, slow: 0, stuck: 0, staff: 1, slowStaff: 0 },
+    { system: "ZZ", page: "/orders/:id", device: "desktop", opened: 5, averageMs: 2880, worstMs: 9000, slow: 2, stuck: 1, staff: 2, slowStaff: 1, split: null, slowSplit: null },
+    { system: "ZZ", page: "/quick", device: "desktop", opened: 1, averageMs: 100, worstMs: 100, slow: 0, stuck: 0, staff: 1, slowStaff: 0, split: null, slowSplit: null },
   ]);
   assert.deepEqual([summary.total, summary.slowTotal, summary.systems], [2, 0, [{ code: "ZZ", name: "ZZTEST System" }]]);
   assert.equal((await readAsAdmin("?days=7&device=phone")).total, 0);
 
   const { people } = await readAsAdmin("/staff?system=ZZ&page=%2Forders%2F%3Aid&device=desktop&days=7");
   assert.deepEqual(people, [
-    { key: "7", name: "ZZTEST Renamed", opened: 4, averageMs: 3550, worstMs: 9000, slow: 2, stuck: 1 },
-    { key: "8", name: "ZZTEST Other", opened: 1, averageMs: 200, worstMs: 200, slow: 0, stuck: 0 },
+    { key: "7", name: "ZZTEST Renamed", opened: 4, averageMs: 3550, worstMs: 9000, slow: 2, stuck: 1, split: null, slowSplit: null },
+    { key: "8", name: "ZZTEST Other", opened: 1, averageMs: 200, worstMs: 200, slow: 0, stuck: 0, split: null, slowSplit: null },
   ]);
+});
+
+const parts = (changes = {}) => ({ server_ms: 1000, network_ms: 2000, code_ms: 500, slow_ms: 3100, slow_server_ms: 600, slow_network_ms: 1800, slow_code_ms: 400, ...changes });
+
+test("parts that do not add up are dropped and the timing beside them is kept", () => {
+  const splitOf = (sentParts) => readPageSpeedRows({ rows: [timing({ parts: sentParts })] })[0].split;
+  const known = { splitOpened: 3, splitMs: 5200, serverMs: 1000, networkMs: 2000, codeMs: 500, slowSplitOpened: 1, slowMs: 3100, slowServerMs: 600, slowNetworkMs: 1800, slowCodeMs: 400 };
+  assert.deepEqual(splitOf(parts()), known);
+  for (const wrong of [undefined, null, "fast", {}, parts({ server_ms: 1.5 }), parts({ code_ms: -1 }), parts({ network_ms: 9000 }), parts({ slow_ms: 5300 }), parts({ slow_code_ms: 900 })]) assert.deepEqual(splitOf(wrong), NO_SPLIT);
+  const [merged] = readPageSpeedRows({ rows: [timing({ parts: parts() }), timing()] });
+  assert.equal(merged.opened, 6);
+  assert.deepEqual(merged.split, known);
+});
+
+test("the split is averaged over the openings that told it, beside an older version's sends", async () => {
+  await hub.sql`DELETE FROM page_speed`;
+  for (const row of [timing({ parts: parts() }), timing({ parts: parts() }), timing({ n: 4 })]) assert.equal((await sendAsSystem({ person, rows: [row] })).status, 201);
+  const split = { opened: 6, serverMs: 333, networkMs: 667, codeMs: 167, otherMs: 566 };
+  const slowSplit = { opened: 2, serverMs: 600, networkMs: 1800, codeMs: 400, otherMs: 300 };
+  const [page] = (await readAsAdmin("?days=1")).pages;
+  assert.deepEqual([page.opened, page.averageMs, page.slow, page.split, page.slowSplit], [10, 1560, 3, split, slowSplit]);
+  const { people } = await readAsAdmin("/staff?system=ZZ&page=%2Forders%2F%3Aid&device=desktop&days=7");
+  assert.deepEqual([people.length, people[0].split, people[0].slowSplit], [1, split, slowSplit]);
+  await hub.sql`DELETE FROM page_speed`;
 });
 
 test("any signed-in person sends the hub's own timings, only health access reads them, and no send is audited", async () => {
@@ -83,7 +108,7 @@ test("rows older than 30 days are deleted", async () => {
   await hub.sql`DELETE FROM page_speed`;
   const nowMs = Date.parse("2026-03-31T04:00:00Z");
   for (const day of ["2026-03-01", "2026-03-02"]) {
-    await hub.sql`INSERT INTO page_speed VALUES (${day}, 'ZZ', '/a', 'desktop', '7', 'ZZTEST Person', 1, 1, 1, 0, 0)`;
+    await hub.sql`INSERT INTO page_speed (day, system_code, page, device, person_key, person_name, opened, total_ms, worst_ms, slow, stuck) VALUES (${day}, 'ZZ', '/a', 'desktop', '7', 'ZZTEST Person', 1, 1, 1, 0, 0)`;
   }
   await deleteOldPageSpeed(getDb(hub.env), nowMs);
   const rows = await hub.sql`SELECT day FROM page_speed`;

@@ -1,10 +1,11 @@
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { schema, type DB } from "../db/client";
 import { mytNow, plusDays } from "./mcp/proactive";
+import { addSentSplit, addSplits, foldSplit, readSplit, splitAverages, type PageSpeedSplit } from "./page-speed-split";
 import { deleteOldPageSpeedTimes } from "./page-speed-times";
 
 export type PageSpeedDevice = "phone" | "desktop";
-export type PageSpeedRow = { page: string; device: PageSpeedDevice; opened: number; totalMs: number; worstMs: number; slow: number; stuck: number };
+export type PageSpeedRow = { page: string; device: PageSpeedDevice; opened: number; totalMs: number; worstMs: number; slow: number; stuck: number; split: PageSpeedSplit };
 export type PageSpeedPerson = { key: string; name: string };
 export type PageSpeedFilter = { days: number; system: string; device: PageSpeedDevice | null };
 
@@ -30,7 +31,8 @@ function readRow(raw: unknown): PageSpeedRow | null {
   if (!isPagePattern(page) || (device !== "phone" && device !== "desktop")) return null;
   if (!isCount(n) || !isCount(totalMs) || !isCount(worstMs) || !isCount(slow) || !isCount(stuck) || n === 0) return null;
   const opened = Math.min(n, MAX_OPENED);
-  return { page, device, opened, totalMs: Math.min(totalMs, opened * MAX_MS), worstMs: Math.min(worstMs, MAX_MS), slow: Math.min(slow, opened), stuck: Math.min(stuck, opened) };
+  const timing = { opened, totalMs: Math.min(totalMs, opened * MAX_MS), worstMs: Math.min(worstMs, MAX_MS), slow: Math.min(slow, opened), stuck: Math.min(stuck, opened) };
+  return { page, device, ...timing, split: readSplit(sent.parts, timing.opened, timing.totalMs, timing.slow) };
 }
 
 // One upsert cannot touch a row twice, so rows of the same page and device are added up here.
@@ -46,7 +48,7 @@ export function readPageSpeedRows(body: unknown): PageSpeedRow[] | null {
     merged.set(
       key,
       earlier
-        ? { ...row, opened: earlier.opened + row.opened, totalMs: earlier.totalMs + row.totalMs, worstMs: Math.max(earlier.worstMs, row.worstMs), slow: earlier.slow + row.slow, stuck: earlier.stuck + row.stuck }
+        ? { ...row, opened: earlier.opened + row.opened, totalMs: earlier.totalMs + row.totalMs, worstMs: Math.max(earlier.worstMs, row.worstMs), slow: earlier.slow + row.slow, stuck: earlier.stuck + row.stuck, split: addSplits(earlier.split, row.split) }
         : row,
     );
   }
@@ -67,7 +69,7 @@ export async function savePageSpeed(db: DB, systemCode: string, person: PageSpee
   const day = mytNow(nowMs).day;
   await db
     .insert(speed)
-    .values(rows.map((row) => ({ ...row, day, systemCode, personKey: person.key, personName: person.name })))
+    .values(rows.map(({ split, ...row }) => ({ ...row, ...split, day, systemCode, personKey: person.key, personName: person.name })))
     .onConflictDoUpdate({
       target: [speed.day, speed.systemCode, speed.page, speed.device, speed.personKey],
       set: {
@@ -77,6 +79,7 @@ export async function savePageSpeed(db: DB, systemCode: string, person: PageSpee
         worstMs: sql`greatest(page_speed.worst_ms, excluded.worst_ms)`,
         slow: sql`page_speed.slow + excluded.slow`,
         stuck: sql`page_speed.stuck + excluded.stuck`,
+        ...addSentSplit,
       },
     });
 }
@@ -109,6 +112,7 @@ export async function summarisePageSpeed(db: DB, filter: PageSpeedFilter, nowMs:
         page: speed.page,
         device: speed.device,
         ...sums,
+        ...splitAverages,
         staff: sql<number>`count(distinct ${speed.personKey})::int`,
         slowStaff: sql<number>`(count(distinct ${speed.personKey}) filter (where ${speed.slow} > 0))::int`,
         total: sql<number>`(count(*) over ())::int`,
@@ -128,7 +132,7 @@ export async function summarisePageSpeed(db: DB, filter: PageSpeedFilter, nowMs:
       .orderBy(speed.systemCode),
   ]);
   return {
-    pages: groups.map(({ total, slowTotal, ...group }) => group),
+    pages: groups.map(({ total, slowTotal, ...group }) => foldSplit(group)),
     total: groups[0]?.total ?? 0,
     slowTotal: groups[0]?.slowTotal ?? 0,
     systems,
@@ -136,13 +140,14 @@ export async function summarisePageSpeed(db: DB, filter: PageSpeedFilter, nowMs:
 }
 
 export async function listPageSpeedStaff(db: DB, filter: PageSpeedFilter, page: string, nowMs: number = Date.now()) {
-  return db
-    .select({ key: speed.personKey, name: sql<string>`(array_agg(${speed.personName} order by ${speed.day} desc))[1]`, ...sums })
+  const people = await db
+    .select({ key: speed.personKey, name: sql<string>`(array_agg(${speed.personName} order by ${speed.day} desc))[1]`, ...sums, ...splitAverages })
     .from(speed)
     .where(and(matching(filter, nowMs), eq(speed.page, page)))
     .groupBy(speed.personKey)
     .orderBy(...slowestFirst, speed.personKey)
     .limit(MAX_PEOPLE);
+  return people.map(foldSplit);
 }
 
 export async function deleteOldPageSpeed(db: DB, nowMs: number = Date.now()): Promise<void> {

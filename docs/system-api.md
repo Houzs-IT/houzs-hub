@@ -173,6 +173,7 @@ A system passes on how long its pages took to open for one signed-in person. The
 - 64 KB and 100 rows at most. A row that does not fit these rules is dropped, and so are unknown fields.
 - The hub **adds** what it gets, so **never retry** a send: it would count twice.
 - Kept for 30 days.
+- A row may carry `parts`, where the time went, for "Where the time went": `server_ms`, `network_ms` and `code_ms` over all openings of the row, then `slow_ms`, `slow_server_ms`, `slow_network_ms` and `slow_code_ms` over the openings above 3 seconds. All seven are whole and 0 or more. The three may not add up to more than `total_ms` (or `slow_ms`); what is missing shows as "Other". Parts that do not fit are dropped without refusing the row.
 - `requests` is optional: the requests behind those pages, for the lights on System health and the "Waited for" line. `rows` may then be empty.
 
 ```json

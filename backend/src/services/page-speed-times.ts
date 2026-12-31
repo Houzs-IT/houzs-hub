@@ -62,7 +62,7 @@ export async function savePageSpeedTimes(db: DB, systemCode: string, personKey: 
   if (rows.length) {
     await db
       .insert(slots)
-      .values(rows.map(({ totalMs: _totalMs, ...row }) => ({ ...moment, ...row, personKey })))
+      .values(rows.map(({ totalMs: _totalMs, split: _split, ...row }) => ({ ...moment, ...row, personKey })))
       .onConflictDoUpdate({
         target: [slots.day, slots.slot, slots.systemCode, slots.page, slots.device, slots.personKey],
         set: {

@@ -16,7 +16,7 @@ const db = getDb(hub.env);
 // 10:15 and 14:40 in Malaysia.
 const MORNING = Date.parse("2026-03-10T02:15:00Z");
 const AFTERNOON = Date.parse("2026-03-10T06:40:00Z");
-const opening = (changes = {}) => ({ page: "/orders", device: "desktop", opened: 4, totalMs: 9000, worstMs: 5000, slow: 1, stuck: 0, ...changes });
+const opening = (changes = {}) => ({ page: "/orders", device: "desktop", opened: 4, totalMs: 9000, worstMs: 5000, slow: 1, stuck: 0, split: {}, ...changes });
 const request = (changes = {}) => ({ page: "/orders", device: "desktop", path: "/api/orders", slow_n: 2, failed_n: 0, worst_ms: 5000, ...changes });
 const counts = (changes = {}) => ({ requests: { n: 40, over_1500: 3, over_2000: 2, failed_n: 0, slow: [request()], ...changes } });
 
