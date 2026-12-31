@@ -7,6 +7,7 @@ import { pdfText } from "./pdf-text";
 import { fmtDateTime, money } from "../../lib/format";
 import { systemLabel } from "./BillingCharge";
 import { monthName, monthOf, rm, TH } from "./BillingStatements";
+import { useHeldWork } from "../../lib/use-new-version";
 
 // Long lists scroll inside their box, about ten rows high, with the headings kept in view.
 const SCROLL = "max-h-[min(60vh,520px)] overflow-auto";
@@ -84,6 +85,7 @@ function body(form: Form, lines: { description: string; projectRef: string; amou
 
 export function Invoices({ data, setData, canEdit }: { data: Data; setData: (d: Data) => void; canEdit: boolean }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  useHeldWork(drafts.some((draft) => draft.state !== "saved"));
   const review = useRef<HTMLDialogElement>(null);
   const [show, setShow] = useState<"all" | "unpaid" | "nocharge">("all");
   const [month, setMonth] = useState("");

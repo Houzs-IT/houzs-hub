@@ -1,0 +1,257 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { addWorkProbe, AWAY_MS, CHECK_EVERY_MS, IDLE_MS, LATER_MS, RELOAD_GAP_MS, SAVE_SETTLE_MS, startVersionWatch, TRIED_KEY } from "../../frontend/src/lib/version-update.ts";
+
+const passTurn = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+function makeField(tagName, type, value = "") {
+  return { tagName, type, value, checked: false, files: [], isConnected: true };
+}
+
+// A tab that has been open for longer than the reload gap, on a release older than the live one.
+async function openTab({ path = "/tickets", search = "?system=demo", ageMs = RELOAD_GAP_MS + 1, liveBuild = "new-build", stored = new Map(), isStorageRefused = false } = {}) {
+  const tab = { clock: 1_000_000_000, liveBuild, reloads: [], isConfirmed: false, questions: [], answerSave: null, stored };
+  const listeners = new Map();
+  let tick = null;
+  const doc = {
+    visibilityState: "visible",
+    activeElement: null,
+    openDialog: null,
+    querySelector: () => doc.openDialog,
+    addEventListener: (name, listener) => listeners.set(name, listener),
+    removeEventListener: (name) => listeners.delete(name),
+  };
+  const location = { pathname: path, search, reload: () => tab.reloads.push(location.pathname + location.search) };
+  const refuse = () => {
+    throw new Error("refused");
+  };
+  const win = {
+    location,
+    performance: { timeOrigin: tab.clock - ageMs },
+    sessionStorage: isStorageRefused ? { getItem: refuse, setItem: refuse } : { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
+    setInterval: (callback) => (tick = callback),
+    clearInterval: () => {},
+    confirm: (question) => {
+      tab.questions.push(question);
+      return tab.isConfirmed;
+    },
+    fetch: (address, init) => {
+      if (address === "/version.json") {
+        if (tab.liveBuild === null) return Promise.resolve(new Response("<html>", { status: 200 }));
+        return Promise.resolve(Response.json({ build: tab.liveBuild }));
+      }
+      if (init?.method === "POST") return new Promise((resolve) => (tab.answerSave = () => resolve(new Response("{}"))));
+      return Promise.resolve(new Response("{}"));
+    },
+  };
+  tab.win = win;
+  tab.doc = doc;
+  tab.watch = startVersionWatch(win, doc, "old-build", () => tab.clock);
+  tab.fire = (name, target) => listeners.get(name)?.({ target });
+  tab.pass = async (milliseconds) => {
+    tab.clock += milliseconds;
+    tick();
+    await passTurn();
+  };
+  tab.comeBackAfter = async (milliseconds) => {
+    doc.visibilityState = "hidden";
+    tab.fire("visibilitychange");
+    tab.clock += milliseconds;
+    doc.visibilityState = "visible";
+    tab.fire("visibilitychange");
+    await passTurn();
+  };
+  tab.openPage = async (nextPath) => {
+    location.pathname = nextPath;
+    location.search = "";
+    await tab.watch.openPage(nextPath);
+  };
+  await passTurn();
+  return tab;
+}
+
+const triesEveryMoment = async (tab) => {
+  await tab.openPage("/board");
+  await tab.comeBackAfter(AWAY_MS);
+  await tab.pass(IDLE_MS);
+};
+
+test("opening another page applies the new version and stays on that screen", async () => {
+  const tab = await openTab();
+  assert.equal(tab.reloads.length, 0);
+  await tab.openPage("/reports");
+  assert.deepEqual(tab.reloads, ["/reports"]);
+});
+
+test("a tab or filter change inside a page is not another page", async () => {
+  const tab = await openTab();
+  tab.win.location.search = "?tab=accounts";
+  await tab.watch.openPage("/tickets");
+  assert.equal(tab.reloads.length, 0);
+});
+
+test("coming back after two minutes applies it on the same screen, a shorter absence does not", async () => {
+  const tab = await openTab();
+  await tab.comeBackAfter(AWAY_MS - 1000);
+  assert.equal(tab.reloads.length, 0);
+  await tab.comeBackAfter(AWAY_MS);
+  assert.deepEqual(tab.reloads, ["/tickets?system=demo"]);
+});
+
+test("ten idle minutes apply it, and touching the page starts the wait again", async () => {
+  const tab = await openTab();
+  await tab.pass(IDLE_MS - CHECK_EVERY_MS);
+  tab.fire("scroll");
+  await tab.pass(IDLE_MS - CHECK_EVERY_MS);
+  assert.equal(tab.reloads.length, 0);
+  await tab.pass(CHECK_EVERY_MS);
+  assert.equal(tab.reloads.length, 1);
+});
+
+test("nothing is checked or applied while hidden", async () => {
+  const tab = await openTab();
+  tab.doc.visibilityState = "hidden";
+  await tab.pass(IDLE_MS);
+  await tab.openPage("/reports");
+  assert.equal(tab.reloads.length, 0);
+});
+
+test("a page younger than two hours is never reloaded by itself", async () => {
+  const tab = await openTab({ ageMs: 0 });
+  await triesEveryMoment(tab);
+  assert.equal(tab.reloads.length, 0);
+  assert.equal(tab.watch.getState().isBarShown, true);
+});
+
+test("an unreadable answer means no new version", async () => {
+  const tab = await openTab({ liveBuild: null });
+  await triesEveryMoment(tab);
+  assert.equal(tab.reloads.length, 0);
+  assert.equal(tab.watch.getState().isBarShown, false);
+});
+
+test("typed text survives, and an emptied box no longer counts", async () => {
+  const tab = await openTab();
+  const reply = makeField("TEXTAREA", "textarea");
+  tab.fire("focusin", reply);
+  reply.value = "half a comment";
+  tab.fire("input", reply);
+  await triesEveryMoment(tab);
+  assert.equal(tab.reloads.length, 0);
+  reply.value = "";
+  await tab.comeBackAfter(AWAY_MS);
+  assert.equal(tab.reloads.length, 1);
+});
+
+test("a tick made without the cursor entering the box survives", async () => {
+  const tab = await openTab();
+  const box = makeField("INPUT", "checkbox");
+  box.checked = true;
+  tab.fire("change", box);
+  await triesEveryMoment(tab);
+  assert.equal(tab.reloads.length, 0);
+});
+
+test("a picked file survives, even after the file box is emptied", async () => {
+  const tab = await openTab();
+  const picker = makeField("INPUT", "file");
+  picker.files = [{ name: "sample.pdf" }];
+  tab.fire("change", picker);
+  picker.files = [];
+  await triesEveryMoment(tab);
+  assert.equal(tab.reloads.length, 0);
+});
+
+test("files or replies the screen holds survive every moment", async () => {
+  const tab = await openTab();
+  const release = addWorkProbe(() => true);
+  await triesEveryMoment(tab);
+  assert.equal(tab.reloads.length, 0);
+  release();
+  await tab.comeBackAfter(AWAY_MS);
+  assert.equal(tab.reloads.length, 1);
+});
+
+test("an open dialog and a cursor in a field wait", async () => {
+  const tab = await openTab();
+  tab.doc.openDialog = {};
+  await triesEveryMoment(tab);
+  tab.doc.openDialog = null;
+  tab.doc.activeElement = makeField("INPUT", "search");
+  await triesEveryMoment(tab);
+  assert.equal(tab.reloads.length, 0);
+});
+
+test("a save in flight is not cut, and one just finished waits ten seconds", async () => {
+  const tab = await openTab();
+  const saving = tab.win.fetch("/api/v1/dev/tickets", { method: "POST" });
+  await triesEveryMoment(tab);
+  assert.equal(tab.reloads.length, 0);
+  tab.answerSave();
+  await saving;
+  tab.clock += SAVE_SETTLE_MS - 1000;
+  await tab.openPage("/reports");
+  assert.equal(tab.reloads.length, 0);
+  tab.clock += 1000;
+  await tab.openPage("/audit");
+  assert.deepEqual(tab.reloads, ["/audit"]);
+});
+
+test("the page's own background writes do not hold it", async () => {
+  const tab = await openTab();
+  void tab.win.fetch("/api/v1/dev/presence", { method: "POST" });
+  await tab.openPage("/reports");
+  assert.equal(tab.reloads.length, 1);
+});
+
+test("a version already tried is not tried again, and the bar stays", async () => {
+  const stored = new Map();
+  const first = await openTab({ stored });
+  await first.openPage("/reports");
+  assert.equal(stored.get(TRIED_KEY), "new-build");
+  const stillOld = await openTab({ stored });
+  await triesEveryMoment(stillOld);
+  assert.equal(stillOld.reloads.length, 0);
+  assert.deepEqual(stillOld.watch.getState(), { isNewer: true, isBarShown: true, isSelfApplying: false });
+});
+
+test("no second reload within two hours of the one that just happened", async () => {
+  const stored = new Map([[TRIED_KEY, "new-build"]]);
+  const tab = await openTab({ stored, ageMs: 0, liveBuild: "newer-build" });
+  await triesEveryMoment(tab);
+  assert.equal(tab.reloads.length, 0);
+  tab.clock += RELOAD_GAP_MS;
+  await tab.openPage("/audit");
+  assert.equal(tab.reloads.length, 1);
+});
+
+test("a tab that cannot remember never reloads by itself", async () => {
+  const tab = await openTab({ isStorageRefused: true });
+  await triesEveryMoment(tab);
+  assert.equal(tab.reloads.length, 0);
+  assert.equal(tab.watch.getState().isBarShown, true);
+});
+
+test("a guest booking is not reloaded in place", async () => {
+  const tab = await openTab({ path: "/book/sample", search: "" });
+  await tab.comeBackAfter(AWAY_MS);
+  await tab.pass(IDLE_MS);
+  assert.equal(tab.reloads.length, 0);
+  assert.equal(tab.watch.getState().isSelfApplying, false);
+});
+
+test("Later hides the bar for half an hour, and Refresh now asks before leaving work", async () => {
+  const tab = await openTab({ ageMs: 0 });
+  tab.watch.postpone();
+  assert.equal(tab.watch.getState().isBarShown, false);
+  await tab.pass(LATER_MS);
+  assert.equal(tab.watch.getState().isBarShown, true);
+  const release = addWorkProbe(() => true);
+  tab.watch.refreshNow();
+  assert.deepEqual(tab.questions, ["Leave without saving?"]);
+  assert.equal(tab.reloads.length, 0);
+  tab.isConfirmed = true;
+  tab.watch.refreshNow();
+  assert.equal(tab.reloads.length, 1);
+  release();
+});

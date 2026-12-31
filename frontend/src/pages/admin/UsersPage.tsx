@@ -11,6 +11,7 @@ import RolePicker from "./users/RolePicker";
 import RowMenu from "./users/RowMenu";
 import { useBroughtIntoView } from "./users/use-brought-into-view";
 import type { UserRow } from "./users/user-types";
+import { useHeldWork } from "../../lib/use-new-version";
 
 const CONFIRM = {
   reset: {
@@ -66,6 +67,8 @@ export default function UsersPage() {
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState<{ who: string; password?: string; emailedTo?: string; isNew?: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
+  // A temporary password is shown once.
+  useHeldWork(issued !== null);
 
   const errorBox = useBroughtIntoView<HTMLDivElement>(error);
   const issuedBox = useBroughtIntoView<HTMLDivElement>(issued);

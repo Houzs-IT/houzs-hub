@@ -3,6 +3,8 @@ import { AnimatePresence } from "motion/react";
 import { useCallback, useRef, useState } from "react";
 import { api, type Status } from "../../../api/client";
 import { mergePickedFiles, takePastedFiles } from "../../../lib/attachments";
+import { useHeldWork } from "../../../lib/use-new-version";
+import { addWorkProbe } from "../../../lib/version-update";
 import { STATUSES, STATUS_DOT_STYLE, STATUS_LABEL, STATUS_STYLE } from "../../../lib/labels";
 import { useOutside } from "../../../components/FilterButton";
 import PendingFile from "../../../components/PendingFile";
@@ -14,6 +16,8 @@ const VISIBILITY_LABEL: Record<Visibility, string> = { public: "Reply to reporte
 
 // Stepping to the next ticket unmounts the reply box, so unsent text is kept per ticket until it is sent.
 const unsentReplies = new Map<string, string>();
+// A reload would empty it, also while another page is open.
+addWorkProbe(() => unsentReplies.size > 0);
 
 interface SendStatusProps {
   status: Status;
@@ -83,6 +87,7 @@ export function Composer({ code, status, onDone }: { code: string; status: Statu
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const isInternal = visibility === "internal";
+  useHeldWork(files.length > 0 || thenStatus !== null || isInternal);
 
   function write(text: string): void {
     setBody(text);

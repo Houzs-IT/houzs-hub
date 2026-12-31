@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useHeldWork } from "../../lib/use-new-version";
 import { Button, Section, TD, TH, cn, hub } from "./connector-kit";
 import type { LeakRow, Person } from "./connector-kit";
 
@@ -8,6 +9,7 @@ export default function LeakCheck({ people }: { people: Person[] }) {
   const [prog, setProg] = useState<{ done: number; total: number } | null>(null);
   const [running, setRunning] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  useHeldWork(running || rows.length > 0);
 
   const run = async () => {
     setRunning(true);
