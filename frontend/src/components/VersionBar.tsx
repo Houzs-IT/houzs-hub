@@ -21,17 +21,15 @@ export default function VersionBar() {
   );
 }
 
-// Sits after the routes, so the new page has said what it holds before the version is applied.
-export function VersionWatch() {
+// Above the routes, in the page flow, so on a phone it covers no button.
+export function OutsideLayoutVersionBar() {
   const { pathname } = useLocation();
-  useVersionOnPageChange(pathname);
-  return OUTSIDE_LAYOUT.test(pathname) ? <FloatingVersionBar /> : null;
+  return OUTSIDE_LAYOUT.test(pathname) ? <VersionBar /> : null;
 }
 
-export function FloatingVersionBar() {
-  return (
-    <div className="fixed inset-x-0 bottom-0 z-50">
-      <VersionBar />
-    </div>
-  );
+// Sits after the routes, so the new page has said what it holds before the version is applied.
+export function VersionWatch() {
+  const { pathname, search } = useLocation();
+  useVersionOnPageChange(pathname, new URLSearchParams(search).get("selected"));
+  return null;
 }

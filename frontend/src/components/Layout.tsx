@@ -20,7 +20,7 @@ import { NotificationBell } from "./Notifications";
 import { useHubNotices } from "./use-hub-notices";
 import SearchPalette from "./SearchPalette";
 import ProfileMenu from "./layout/ProfileMenu";
-import VersionBar, { FloatingVersionBar } from "./VersionBar";
+import VersionBar from "./VersionBar";
 import TeamActivity from "./layout/TeamActivity";
 
 const IT_PATH = /^\/($|tickets|board|queue|reports)/;
@@ -200,28 +200,30 @@ export default function Layout() {
   if (firstLogin)
     return (
       <>
+        <VersionBar />
         <FirstPasswordPage name={firstLogin} />
-        <FloatingVersionBar />
       </>
     );
   if (error) {
     return (
-      <div className="grid h-full place-items-center p-6 text-center">
-        <FloatingVersionBar />
-        <div>
-          <p role="alert" className="text-sm text-loz-red-ink">
-            {error}
-          </p>
-          <div className="mt-4 flex justify-center gap-2">
-            <button className="btn-primary" onClick={() => location.reload()}>
-              Try again
-            </button>
-            <button className="btn-default" onClick={leave}>
-              Sign out
-            </button>
+      <>
+        <VersionBar />
+        <div className="grid h-full place-items-center p-6 text-center">
+          <div>
+            <p role="alert" className="text-sm text-loz-red-ink">
+              {error}
+            </p>
+            <div className="mt-4 flex justify-center gap-2">
+              <button className="btn-primary" onClick={() => location.reload()}>
+                Try again
+              </button>
+              <button className="btn-default" onClick={leave}>
+                Sign out
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      </>
     );
   }
   if (!base) return <div className="p-10 text-center text-ink-subtle">Loading...</div>;

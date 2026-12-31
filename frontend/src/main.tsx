@@ -25,7 +25,7 @@ import AuditTrailPage from "./pages/admin/AuditTrailPage";
 import { LazyMotion, MotionConfig } from "motion/react";
 import "./index.css";
 import { startHubPageSpeed } from "./lib/hub-page-speed";
-import { VersionWatch } from "./components/VersionBar";
+import { OutsideLayoutVersionBar, VersionWatch } from "./components/VersionBar";
 import { watchForNewVersion } from "./lib/use-new-version";
 
 const loadMotionFeatures = () => import("./lib/motion-features").then((module) => module.default);
@@ -39,6 +39,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <LazyMotion features={loadMotionFeatures} strict>
     <MotionConfig reducedMotion="user">
     <BrowserRouter>
+      <OutsideLayoutVersionBar />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />

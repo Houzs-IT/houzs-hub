@@ -43,6 +43,7 @@ async function openTab({ path = "/tickets", search = "?system=demo", ageMs = REL
     },
     fetch: (address, init) => {
       if (address === "/version.json") {
+        if (tab.isAnswerHeld) return new Promise((resolve) => (tab.answerVersion = () => resolve(Response.json({ build: tab.liveBuild }))));
         if (tab.liveBuild === null) return Promise.resolve(new Response("<html>", { status: 200 }));
         return Promise.resolve(Response.json({ build: tab.liveBuild }));
       }
@@ -70,7 +71,12 @@ async function openTab({ path = "/tickets", search = "?system=demo", ageMs = REL
   tab.openPage = async (nextPath) => {
     location.pathname = nextPath;
     location.search = "";
-    await tab.watch.openPage(nextPath);
+    await tab.watch.openPage(nextPath, null);
+  };
+  // A ticket opens beside the list: same page, only "selected" in the address changes.
+  tab.openTicket = async (code) => {
+    location.search = `?selected=${code}`;
+    await tab.watch.openPage(location.pathname, code);
   };
   await passTurn();
   return tab;
@@ -92,7 +98,7 @@ test("opening another page applies the new version and stays on that screen", as
 test("a tab or filter change inside a page is not another page", async () => {
   const tab = await openTab();
   tab.win.location.search = "?tab=accounts";
-  await tab.watch.openPage("/tickets");
+  await tab.watch.openPage("/tickets", null);
   assert.equal(tab.reloads.length, 0);
 });
 
@@ -344,7 +350,7 @@ test("an internal note choice with nothing unsent does not hold the tab", () => 
 
 test("the first password and load error screens show the bar too", () => {
   const earlyScreens = readSource("components/Layout.tsx").split("if (!base)")[0].split("if (firstLogin)")[1];
-  assert.equal(earlyScreens.match(/<FloatingVersionBar \/>/g)?.length, 2);
+  assert.equal(earlyScreens.match(/<VersionBar \/>/g)?.length, 2);
 });
 
 test("screens whose value is saved or in the address say so", () => {
@@ -358,4 +364,46 @@ test("screens whose value is saved or in the address say so", () => {
     "pages/meetings/CalendarToolbar.tsx",
   ];
   for (const file of files) assert.match(readSource(file), /data-kept/, file);
+});
+
+test("another ticket beside the list starts untouched, without reloading at that moment", async () => {
+  const tab = await openTab();
+  tab.fire("click", makeTarget("BUTTON"));
+  await tab.openTicket("IT-0001");
+  assert.equal(tab.reloads.length, 0);
+  await tab.comeBackAfter(AWAY_MS);
+  assert.deepEqual(tab.reloads, ["/tickets?selected=IT-0001"]);
+});
+
+test("a late answer to a page change does not reload a screen already in use", async () => {
+  const tab = await openTab();
+  tab.isAnswerHeld = true;
+  const opening = tab.openPage("/board");
+  tab.fire("click", makeTarget("BUTTON"));
+  tab.answerVersion();
+  await opening;
+  assert.equal(tab.reloads.length, 0);
+  tab.isAnswerHeld = false;
+  await tab.openPage("/reports");
+  assert.deepEqual(tab.reloads, ["/reports"]);
+});
+
+test("a ticket opened while a page change is still being checked is not reloaded at once", async () => {
+  const tab = await openTab();
+  tab.isAnswerHeld = true;
+  const opening = tab.openPage("/board");
+  tab.fire("click", makeTarget("BUTTON"));
+  const switching = tab.openTicket("IT-0001");
+  tab.answerVersion();
+  await Promise.all([opening, switching]);
+  assert.equal(tab.reloads.length, 0);
+});
+
+test("pages outside the layout get the bar above them, never floating over a button", () => {
+  assert.doesNotMatch(readSource("components/VersionBar.tsx"), /\bfixed\b/);
+  assert.match(readSource("main.tsx"), /<OutsideLayoutVersionBar \/>\s*<Routes>/);
+});
+
+test("a guest's chosen day, time or head count is declared as work", () => {
+  assert.match(readSource("pages/meetings/GuestBookingForm.tsx"), /useHeldWork\(day !== null \|\| from !== null \|\| bookingForm\.people !== EMPTY_BOOKING_FORM\.people\);/);
 });

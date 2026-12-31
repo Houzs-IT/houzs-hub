@@ -16,8 +16,8 @@ export function useNewVersion() {
   return { ...state, postpone: () => versionWatch?.postpone(), refreshNow: () => versionWatch?.refreshNow() };
 }
 
-export function useVersionOnPageChange(path: string): void {
-  useEffect(() => void versionWatch?.openPage(path), [path]);
+export function useVersionOnPageChange(path: string, ticket: string | null): void {
+  useEffect(() => void versionWatch?.openPage(path, ticket), [path, ticket]);
 }
 
 export function useHeldWork(isHeld: boolean): void {

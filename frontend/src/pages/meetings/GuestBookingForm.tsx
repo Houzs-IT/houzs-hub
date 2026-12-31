@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from "react";
+import { useHeldWork } from "../../lib/use-new-version";
 import { GuestDayPicker } from "./GuestDayPicker";
 import { GuestDetailsSection } from "./GuestDetailsSection";
 import { GuestRoomRows } from "./GuestRoomRows";
@@ -23,6 +24,9 @@ export function GuestBookingForm({ code, link, companies, nowMs, onBooked }: Pro
   const selection = useRoomTimeSelection(rooms, link.maxMinutes ?? link.length, availability);
   const { room, roomId, from, to, maxMin, setFrom, setTo } = selection;
   const { isSending, formError, clearFormError, submitBooking } = useBookRoom(code, onBooked, reloadDay);
+
+  // Chosen with buttons and kept in memory only, so no changed field shows them.
+  useHeldWork(day !== null || from !== null || bookingForm.people !== EMPTY_BOOKING_FORM.people);
 
   const departments = departmentsFor(companies, bookingForm);
   const clash = findClash({ room, from, to, rooms, people: bookingForm.people, availability });

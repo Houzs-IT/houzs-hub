@@ -53,6 +53,8 @@ export function startVersionWatch(win: Window, doc: Document, ownBuild: string, 
   let hiddenAt: number | null = null;
   let postponedUntil = 0;
   let pagePath = win.location.pathname;
+  let openTicket = new URLSearchParams(win.location.search).get("selected");
+  let screenNumber = 0;
   // Set once the person does anything on this screen beyond scrolling or following a link.
   let hasTouchedScreen = false;
 
@@ -115,6 +117,7 @@ export function startVersionWatch(win: Window, doc: Document, ownBuild: string, 
   async function check(moment?: Moment): Promise<void> {
     if (!isVisible()) return;
     const askedAt = now();
+    const askedScreen = screenNumber;
     const answeredBuild = await win
       .fetch("/version.json", { cache: "no-store" })
       .then(async (response) => (response.ok ? ((await response.json()) as { build?: unknown }).build : null))
@@ -122,8 +125,8 @@ export function startVersionWatch(win: Window, doc: Document, ownBuild: string, 
     if (typeof answeredBuild !== "string" || !answeredBuild) return;
     liveBuild = answeredBuild;
     publish();
-    // Return and idle leave alone a screen the person has used, and someone who started again meanwhile.
-    if (moment && state.isNewer && (moment === "page-change" || (!hasTouchedScreen && activeAt <= askedAt))) applyIfFree();
+    // A screen the person has used, or left for another while asking, is left alone; so is someone who started again.
+    if (moment && state.isNewer && !hasTouchedScreen && screenNumber === askedScreen && (moment === "page-change" || activeAt <= askedAt)) applyIfFree();
   }
 
   const originalFetch = win.fetch;
@@ -198,12 +201,15 @@ export function startVersionWatch(win: Window, doc: Document, ownBuild: string, 
       watchers.add(watcher);
       return () => void watchers.delete(watcher);
     },
-    // Only another page counts; a tab or filter changes the address after the question mark.
-    async openPage(path: string): Promise<void> {
-      if (path === pagePath) return;
+    // Another ticket beside the list is a fresh screen; only another page is also a moment to reload.
+    async openPage(path: string, ticket: string | null): Promise<void> {
+      if (path === pagePath && ticket === openTicket) return;
+      const isOtherPage = path !== pagePath;
       pagePath = path;
+      openTicket = ticket;
       hasTouchedScreen = false;
-      await check("page-change");
+      screenNumber += 1;
+      if (isOtherPage) await check("page-change");
     },
     postpone(): void {
       postponedUntil = now() + LATER_MS;
