@@ -3,12 +3,13 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { SystemTag } from "../../components/Bits";
 import { SlowParts } from "./SlowParts";
+import { TimeSplit } from "./TimeSplit";
 import { describePage, formatSeconds, formatShare, pickSpeedInk, sayRequest, type PageDetail, type PageTiming, type SlowPagesSummary } from "./slow-pages";
 
 const PERIODS = [["1", "Today"], ["7", "7 days"], ["30", "30 days"]] as const;
 const DEVICES = [["", "All devices"], ["phone", "Phone"], ["desktop", "Desktop"]] as const;
 const DEVICE_NAMES = { phone: "Phone", desktop: "Desktop" };
-const HEADINGS = ["System", "Page", "Device", "Opened", "Average", "Slowest", "Over 3 s", "Stuck", "Staff"];
+const HEADINGS = ["System", "Page", "Device", "Opened", "Average", "Where the time went", "Slowest", "Over 3 s", "Stuck", "Staff"];
 const DEFAULT_DAYS = "7";
 
 const nameRow = (timing: PageTiming) => `${timing.system} ${timing.device} ${timing.page}`;
@@ -57,7 +58,7 @@ export default function SlowPages() {
 
   return (
     <div className="mt-3">
-      <p className="text-body text-ink-subtle">How long pages take to open for staff. Over 3 seconds is slow.</p>
+      <p className="text-body text-ink-subtle">How long pages take to open for staff. Over 3 seconds is slow. Server is our side. Network and Code both grow on a slow connection, and Code also just after a release.</p>
 
       <div className="mt-3 flex flex-wrap gap-2">
         <select data-kept="" className="input max-sm:h-10" aria-label="Period" value={days} onChange={(e) => handleFilter("days", e.target.value === DEFAULT_DAYS ? "" : e.target.value)}>
@@ -134,6 +135,7 @@ export default function SlowPages() {
                       <td className="px-3 py-2">{DEVICE_NAMES[timing.device]}</td>
                       <td className="px-3 py-2">{timing.opened}</td>
                       <td className={`px-3 py-2 font-semibold ${pickSpeedInk(timing.averageMs)}`}>{formatSeconds(timing.averageMs)}</td>
+                      <td className="min-w-56 px-3 py-2"><TimeSplit split={timing.split} /></td>
                       <td className="px-3 py-2">{formatSeconds(timing.worstMs)}</td>
                       <td className="px-3 py-2">{formatShare(timing.slow, timing.opened)}</td>
                       <td className="px-3 py-2">{timing.stuck}</td>
@@ -170,6 +172,7 @@ export default function SlowPages() {
                     <Fact label="Stuck" value={String(timing.stuck)} />
                     <Fact label="Staff slow / all" value={`${timing.slowStaff} / ${timing.staff}`} />
                   </span>
+                  <span className="mt-2 block"><TimeSplit split={timing.split} /></span>
                 </button>
                 {openRow === nameRow(timing) && <div className="border-t border-line p-3">{peopleOf(timing)}</div>}
               </section>
@@ -209,6 +212,15 @@ function SlowPeople({ timing, days }: { timing: PageTiming; days: string }) {
   const requests = answer.requests ?? [];
   return (
     <>
+    {timing.slowSplit && (
+      <div className="py-1 text-meta">
+        <span className="font-semibold text-ink">Slow openings ({timing.slowSplit.opened}): </span>
+        <span className="mt-1 block max-w-md"><TimeSplit split={timing.slowSplit} /></span>
+      </div>
+    )}
+    {timing.split && timing.split.opened < timing.opened && (
+      <p className="py-1 text-meta text-ink-subtle">Known for {timing.split.opened} of {timing.opened} openings. The others came from an older version.</p>
+    )}
     {slowParts.length > 0 && (
       <p className="py-1 text-meta text-ink-subtle">
         <span className="font-semibold text-ink">When: </span>
@@ -230,6 +242,7 @@ function SlowPeople({ timing, days }: { timing: PageTiming; days: string }) {
           <span>Slowest {formatSeconds(person.worstMs)}</span>
           <span>Over 3 s: {person.slow}</span>
           <span>Stuck {person.stuck}</span>
+          {person.split && <span className="w-full max-w-md"><TimeSplit split={person.split} /></span>}
         </li>
       ))}
     </ul>
