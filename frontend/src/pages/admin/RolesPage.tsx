@@ -13,6 +13,7 @@ function RoleName({ role, busy, onSave }: { role: RoleRow; busy: boolean; onSave
   return (
     <input
       className="input w-full font-semibold"
+      data-kept={name.trim() === role.name ? "" : undefined}
       value={name}
       maxLength={40}
       disabled={busy}
@@ -179,6 +180,7 @@ export default function RolesPage() {
                   <label className={`tap flex items-start gap-3 px-3 py-2.5 ${busy ? "cursor-wait" : "cursor-pointer hover:bg-surface-2"}`}>
                     <input
                       type="checkbox"
+                      data-kept=""
                       className="mt-0.5 h-4 w-4 shrink-0 accent-[rgb(var(--primary))]"
                       checked={role.permissions.includes(permissionDef.key)}
                       disabled={busy}

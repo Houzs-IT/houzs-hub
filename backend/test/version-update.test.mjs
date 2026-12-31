@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { addWorkProbe, AWAY_MS, CHECK_EVERY_MS, IDLE_MS, LATER_MS, RELOAD_GAP_MS, SAVE_SETTLE_MS, startVersionWatch, TRIED_KEY } from "../../frontend/src/lib/version-update.ts";
 
 const passTurn = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 function makeField(tagName, type, value = "") {
-  return { tagName, type, value, checked: false, files: [], isConnected: true };
+  return { tagName, type, value, checked: false, files: [], isConnected: true, isKept: false, closest(selector) { return selector === "[data-kept]" && this.isKept ? this : null; } };
 }
+
+// What a click lands on: inside a link or not.
+const makeTarget = (tagName, { isInLink = false } = {}) => ({ tagName, closest: (selector) => (selector === "a[href]" && isInLink ? {} : null) });
+
+const readSource = (file) => readFileSync(new URL(`../../frontend/src/${file}`, import.meta.url), "utf8");
 
 // A tab that has been open for longer than the reload gap, on a release older than the live one.
 async function openTab({ path = "/tickets", search = "?system=demo", ageMs = RELOAD_GAP_MS + 1, liveBuild = "new-build", stored = new Map(), isStorageRefused = false } = {}) {
@@ -18,7 +24,7 @@ async function openTab({ path = "/tickets", search = "?system=demo", ageMs = REL
     activeElement: null,
     openDialog: null,
     querySelector: () => doc.openDialog,
-    addEventListener: (name, listener) => listeners.set(name, listener),
+    addEventListener: (name, listener) => listeners.set(name, [...(listeners.get(name) ?? []), listener]),
     removeEventListener: (name) => listeners.delete(name),
   };
   const location = { pathname: path, search, reload: () => tab.reloads.push(location.pathname + location.search) };
@@ -47,7 +53,7 @@ async function openTab({ path = "/tickets", search = "?system=demo", ageMs = REL
   tab.win = win;
   tab.doc = doc;
   tab.watch = startVersionWatch(win, doc, "old-build", () => tab.clock);
-  tab.fire = (name, target) => listeners.get(name)?.({ target });
+  tab.fire = (name, target) => listeners.get(name)?.forEach((listener) => listener({ type: name, target }));
   tab.pass = async (milliseconds) => {
     tab.clock += milliseconds;
     tick();
@@ -139,7 +145,7 @@ test("typed text survives, and an emptied box no longer counts", async () => {
   await triesEveryMoment(tab);
   assert.equal(tab.reloads.length, 0);
   reply.value = "";
-  await tab.comeBackAfter(AWAY_MS);
+  await tab.openPage("/audit");
   assert.equal(tab.reloads.length, 1);
 });
 
@@ -254,4 +260,102 @@ test("Later hides the bar for half an hour, and Refresh now asks before leaving 
   tab.watch.refreshNow();
   assert.equal(tab.reloads.length, 1);
   release();
+});
+
+test("an opened report or preview is not reloaded away by return or idle, only on another page", async () => {
+  const tab = await openTab({ path: "/group-report", search: "" });
+  // "View" is a plain button; reading inside the frame it opens sends the hub page nothing.
+  tab.fire("click", makeTarget("BUTTON"));
+  await tab.comeBackAfter(AWAY_MS);
+  await tab.pass(IDLE_MS * 3);
+  assert.equal(tab.reloads.length, 0);
+  assert.equal(tab.watch.getState().isBarShown, true);
+  await tab.openPage("/reports");
+  assert.deepEqual(tab.reloads, ["/reports"]);
+});
+
+for (const [eventName, target] of [["click", makeTarget("SPAN")], ["input", makeTarget("DIV")], ["change", makeTarget("DIV")], ["paste", makeTarget("DIV")], ["drop", makeTarget("DIV")], ["keydown", makeField("INPUT", "search")]]) {
+  test(`after a ${eventName} on the screen, return and idle wait`, async () => {
+    const tab = await openTab();
+    tab.fire(eventName, target);
+    await tab.comeBackAfter(AWAY_MS);
+    await tab.pass(IDLE_MS);
+    assert.equal(tab.reloads.length, 0);
+  });
+}
+
+test("scrolling, following a link and keys outside a field are not doing something", async () => {
+  const tab = await openTab();
+  tab.fire("scroll", makeTarget("DIV"));
+  tab.fire("click", makeTarget("SPAN", { isInLink: true }));
+  tab.fire("keydown", makeTarget("BODY"));
+  await tab.pass(IDLE_MS);
+  assert.equal(tab.reloads.length, 1);
+});
+
+test("the next screen starts untouched", async () => {
+  const tab = await openTab({ ageMs: 0 });
+  tab.fire("click", makeTarget("BUTTON"));
+  await tab.openPage("/reports");
+  tab.clock += RELOAD_GAP_MS;
+  await tab.pass(IDLE_MS);
+  assert.deepEqual(tab.reloads, ["/reports"]);
+});
+
+test("a saved field no longer counts as work", async () => {
+  const tab = await openTab();
+  const nameBox = makeField("INPUT", "text", "Sample Name");
+  tab.fire("focusin", nameBox);
+  nameBox.value = "Sample Person";
+  tab.fire("input", nameBox);
+  nameBox.isKept = true;
+  tab.watch.refreshNow();
+  assert.deepEqual(tab.questions, []);
+  await tab.openPage("/reports");
+  assert.equal(tab.reloads.length, 2);
+});
+
+test("Refresh now does not ask when nothing could be lost", async () => {
+  const tab = await openTab();
+  tab.fire("click", makeTarget("BUTTON"));
+  tab.doc.activeElement = makeField("INPUT", "search");
+  const saving = tab.win.fetch("/api/v1/dev/tickets", { method: "POST" });
+  tab.answerSave();
+  await saving;
+  tab.watch.refreshNow();
+  assert.deepEqual(tab.questions, []);
+  assert.equal(tab.reloads.length, 1);
+});
+
+test("Refresh now asks while a save is on its way or a window is open", async () => {
+  const tab = await openTab();
+  tab.doc.openDialog = {};
+  tab.watch.refreshNow();
+  tab.doc.openDialog = null;
+  void tab.win.fetch("/api/v1/dev/tickets", { method: "POST" });
+  tab.watch.refreshNow();
+  assert.equal(tab.questions.length, 2);
+  assert.equal(tab.reloads.length, 0);
+});
+
+test("an internal note choice with nothing unsent does not hold the tab", () => {
+  assert.match(readSource("pages/tickets/issue/Composer.tsx"), /useHeldWork\(files\.length > 0 \|\| thenStatus !== null\);/);
+});
+
+test("the first password and load error screens show the bar too", () => {
+  const earlyScreens = readSource("components/Layout.tsx").split("if (!base)")[0].split("if (firstLogin)")[1];
+  assert.equal(earlyScreens.match(/<FloatingVersionBar \/>/g)?.length, 2);
+});
+
+test("screens whose value is saved or in the address say so", () => {
+  const files = [
+    "pages/account/AccountPage.tsx",
+    "pages/ai-connector/AiBriefCard.tsx",
+    "pages/admin/RolesPage.tsx",
+    "pages/billing/systems/VendorUsage.tsx",
+    "pages/tickets/reports/index.tsx",
+    "pages/tickets/ListPage.tsx",
+    "pages/meetings/CalendarToolbar.tsx",
+  ];
+  for (const file of files) assert.match(readSource(file), /data-kept/, file);
 });

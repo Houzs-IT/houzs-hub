@@ -53,6 +53,8 @@ export function startVersionWatch(win: Window, doc: Document, ownBuild: string, 
   let hiddenAt: number | null = null;
   let postponedUntil = 0;
   let pagePath = win.location.pathname;
+  // Set once the person does anything on this screen beyond scrolling or following a link.
+  let hasTouchedScreen = false;
 
   const isVisible = (): boolean => doc.visibilityState === "visible";
   const canApplyInPlace = (): boolean => !MEMORY_ONLY_PAGES.some((prefix) => win.location.pathname.startsWith(prefix));
@@ -61,20 +63,20 @@ export function startVersionWatch(win: Window, doc: Document, ownBuild: string, 
     let isChanged = false;
     touchedFields.forEach((originalValue, field) => {
       if (!field.isConnected) touchedFields.delete(field);
+      // data-kept: the value is saved, held in the address or declared elsewhere, so a reload keeps it.
+      else if (field.closest("[data-kept]")) return;
       else if (originalValue === null || readFieldValue(field) !== originalValue) isChanged = true;
     });
     return isChanged;
   }
 
+  // A window can hold choices and pasted files that no field shows.
+  function canLoseWork(): boolean {
+    return pendingSaves > 0 || [...workProbes].some((isHeld) => isHeld()) || hasChangedFields() || doc.querySelector(OPEN_DIALOG) !== null;
+  }
+
   function isBusy(): boolean {
-    return (
-      pendingSaves > 0 ||
-      now() - savedAt < SAVE_SETTLE_MS ||
-      [...workProbes].some((isHeld) => isHeld()) ||
-      hasChangedFields() ||
-      isTypingPlace(doc.activeElement) ||
-      doc.querySelector(OPEN_DIALOG) !== null
-    );
+    return canLoseWork() || now() - savedAt < SAVE_SETTLE_MS || isTypingPlace(doc.activeElement);
   }
 
   // False also when the tab cannot remember what it tried, so it can never loop.
@@ -120,8 +122,8 @@ export function startVersionWatch(win: Window, doc: Document, ownBuild: string, 
     if (typeof answeredBuild !== "string" || !answeredBuild) return;
     liveBuild = answeredBuild;
     publish();
-    // Someone who started again while the answer was on its way is left alone.
-    if (moment && state.isNewer && (moment === "page-change" || activeAt <= askedAt)) applyIfFree();
+    // Return and idle leave alone a screen the person has used, and someone who started again meanwhile.
+    if (moment && state.isNewer && (moment === "page-change" || (!hasTouchedScreen && activeAt <= askedAt))) applyIfFree();
   }
 
   const originalFetch = win.fetch;
@@ -154,6 +156,12 @@ export function startVersionWatch(win: Window, doc: Document, ownBuild: string, 
       if (field.files?.length) touchedFields.set(field, null);
     } else if (!touchedFields.has(field)) touchedFields.set(field, null);
   }
+  function handleTouch(event: Event): void {
+    const target = event.target as HTMLElement | null;
+    if (event.type === "click" && target?.closest?.("a[href]")) return;
+    if (event.type === "keydown" && !(target && (isField(target) || target.isContentEditable))) return;
+    hasTouchedScreen = true;
+  }
   function handleVisibility(): void {
     if (!isVisible()) {
       hiddenAt = now();
@@ -171,6 +179,7 @@ export function startVersionWatch(win: Window, doc: Document, ownBuild: string, 
     ["focusin", handleFocus],
     ["input", handleEdit],
     ["change", handleEdit],
+    ...["click", "input", "change", "paste", "drop", "keydown"].map((name): [string, (event: Event) => void] => [name, handleTouch]),
     ["visibilitychange", handleVisibility],
   ];
   listeners.forEach(([name, listener]) => doc.addEventListener(name, listener, { capture: true, passive: true }));
@@ -193,6 +202,7 @@ export function startVersionWatch(win: Window, doc: Document, ownBuild: string, 
     async openPage(path: string): Promise<void> {
       if (path === pagePath) return;
       pagePath = path;
+      hasTouchedScreen = false;
       await check("page-change");
     },
     postpone(): void {
@@ -200,7 +210,7 @@ export function startVersionWatch(win: Window, doc: Document, ownBuild: string, 
       publish();
     },
     refreshNow(): void {
-      if (isBusy() && !win.confirm("Leave without saving?")) return;
+      if (canLoseWork() && !win.confirm("Leave without saving?")) return;
       win.location.reload();
     },
     stop(): void {

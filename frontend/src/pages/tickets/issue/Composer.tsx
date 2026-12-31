@@ -87,7 +87,7 @@ export function Composer({ code, status, onDone }: { code: string; status: Statu
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const isInternal = visibility === "internal";
-  useHeldWork(files.length > 0 || thenStatus !== null || isInternal);
+  useHeldWork(files.length > 0 || thenStatus !== null);
 
   function write(text: string): void {
     setBody(text);
@@ -138,7 +138,9 @@ export function Composer({ code, status, onDone }: { code: string; status: Statu
           </button>
         ))}
       </div>
+      {/* Unsent text and picked files are declared above, so the boxes themselves do not count. */}
       <textarea
+        data-kept=""
         rows={1}
         aria-label={VISIBILITY_LABEL[visibility]}
         placeholder={isInternal ? "Only developers can see internal notes" : "The reporter will see this"}
@@ -165,6 +167,7 @@ export function Composer({ code, status, onDone }: { code: string; status: Statu
         <input
           ref={fileRef}
           type="file"
+          data-kept=""
           multiple
           className="hidden"
           onChange={(event) => {

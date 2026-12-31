@@ -20,7 +20,7 @@ import { NotificationBell } from "./Notifications";
 import { useHubNotices } from "./use-hub-notices";
 import SearchPalette from "./SearchPalette";
 import ProfileMenu from "./layout/ProfileMenu";
-import VersionBar from "./VersionBar";
+import VersionBar, { FloatingVersionBar } from "./VersionBar";
 import TeamActivity from "./layout/TeamActivity";
 
 const IT_PATH = /^\/($|tickets|board|queue|reports)/;
@@ -197,10 +197,17 @@ export default function Layout() {
 
   const leave = () => void signOut().then((isSignedOut) => { if (!isSignedOut) window.alert(SIGN_OUT_FAILED); });
 
-  if (firstLogin) return <FirstPasswordPage name={firstLogin} />;
+  if (firstLogin)
+    return (
+      <>
+        <FirstPasswordPage name={firstLogin} />
+        <FloatingVersionBar />
+      </>
+    );
   if (error) {
     return (
       <div className="grid h-full place-items-center p-6 text-center">
+        <FloatingVersionBar />
         <div>
           <p role="alert" className="text-sm text-loz-red-ink">
             {error}

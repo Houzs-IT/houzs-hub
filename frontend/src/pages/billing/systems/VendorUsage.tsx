@@ -139,7 +139,7 @@ export function VendorUsage({ v: usageVendor, data, setData, month, canEdit }: {
                   </td>
                   <td className="px-3 py-2">
                     {canEdit ? (
-                      <select className="input h-8" aria-label={`System for ${w.name}`} value={w.systemCode} onChange={(event) => void setSystem(w.workspaceId, event.target.value)}>
+                      <select data-kept="" className="input h-8" aria-label={`System for ${w.name}`} value={w.systemCode} onChange={(event) => void setSystem(w.workspaceId, event.target.value)}>
                         <option value="">Not set</option>
                         {data.systems.map((s) => (
                           <option key={s.code} value={s.code}>

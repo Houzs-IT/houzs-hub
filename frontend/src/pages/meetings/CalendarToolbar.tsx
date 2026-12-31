@@ -57,7 +57,7 @@ export function CalendarToolbar({ view, anchor, title, isPanelOpen, onTogglePane
             {hasActiveFilters && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-primary" aria-hidden="true" />}
           </button>
           <button type="button" aria-label="Search meetings" className="hidden min-h-11 min-w-11 items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2 sm:inline-flex sm:min-h-9 sm:min-w-9 xl:hidden" onClick={() => onSearchOpenChange(true)}><Search size={18} /></button>
-          <select aria-label="View" value={view} onChange={(event) => onViewChange(event.target.value)} className="h-11 w-[5.5rem] rounded-full border border-border bg-primary-soft pl-3 pr-1 text-body font-semibold text-primary-ink sm:hidden">
+          <select data-kept="" aria-label="View" value={view} onChange={(event) => onViewChange(event.target.value)} className="h-11 w-[5.5rem] rounded-full border border-border bg-primary-soft pl-3 pr-1 text-body font-semibold text-primary-ink sm:hidden">
             {SWITCHER_VIEWS.map((v) => <option key={v} value={v}>{VIEW_LABELS[v]}</option>)}
           </select>
           <div className="hidden overflow-hidden rounded-full border border-border sm:flex" role="group" aria-label="View">

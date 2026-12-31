@@ -111,6 +111,7 @@ export default function AccountPage() {
               <span className="text-meta font-semibold text-ink-subtle">Display name</span>
               <input
                 className="input mt-1 w-full"
+                data-kept={dirty ? undefined : ""}
                 required
                 maxLength={60}
                 value={name}
@@ -188,7 +189,7 @@ export default function AccountPage() {
               </button>
             ))}
           </div>
-          <input ref={soundFileInput} type="file" accept="audio/*" className="hidden" onChange={uploadSound} />
+          <input ref={soundFileInput} data-kept="" type="file" accept="audio/*" className="hidden" onChange={uploadSound} />
           {sound === "custom" && (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-meta">
               <button type="button" className="btn-default min-h-10" onClick={() => soundFileInput.current?.click()}>
@@ -211,6 +212,7 @@ export default function AccountPage() {
               <span className="w-14">Volume</span>
               <input
                 type="range"
+                data-kept=""
                 min={0}
                 max={100}
                 step={5}

@@ -72,7 +72,7 @@ export default function ReportsPage() {
         </details>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <select className="input" aria-label="System" value={system ?? ""} onChange={(event) => filters.set({ system: event.target.value || null })}>
+          <select data-kept="" className="input" aria-label="System" value={system ?? ""} onChange={(event) => filters.set({ system: event.target.value || null })}>
             <option value="">All systems</option>
             {systems.map((s) => (
               <option key={s.code} value={s.code}>

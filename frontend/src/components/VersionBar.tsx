@@ -25,7 +25,10 @@ export default function VersionBar() {
 export function VersionWatch() {
   const { pathname } = useLocation();
   useVersionOnPageChange(pathname);
-  if (!OUTSIDE_LAYOUT.test(pathname)) return null;
+  return OUTSIDE_LAYOUT.test(pathname) ? <FloatingVersionBar /> : null;
+}
+
+export function FloatingVersionBar() {
   return (
     <div className="fixed inset-x-0 bottom-0 z-50">
       <VersionBar />
