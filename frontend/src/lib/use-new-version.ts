@@ -1,15 +1,25 @@
-import { useCallback, useState } from "react";
-import { usePoll } from "./use-poll";
+import { useEffect, useSyncExternalStore } from "react";
+import { addWorkProbe, startVersionWatch, type VersionState } from "./version-update";
+
+const NO_NEW_VERSION: VersionState = { isNewer: false, isBarShown: false, isSelfApplying: false };
+let versionWatch: ReturnType<typeof startVersionWatch> | null = null;
+
+// Called once before the app is drawn, so the first save and the first typed letter are seen.
+export function watchForNewVersion(): void {
+  versionWatch ??= startVersionWatch(window, document, __BUILD_ID__);
+}
+
+const subscribe = (watcher: () => void): (() => void) => versionWatch?.watch(watcher) ?? (() => {});
 
 export function useNewVersion() {
-  const [isOutdated, setIsOutdated] = useState(false);
-  const check = useCallback(() => {
-    if (!import.meta.env.PROD || isOutdated) return;
-    fetch("/version.json", { cache: "no-store" })
-      .then((response) => response.json() as Promise<{ build?: string }>)
-      .then((live) => live.build && live.build !== __BUILD_ID__ && setIsOutdated(true))
-      .catch(() => {});
-  }, [isOutdated]);
-  usePoll(check, 60_000);
-  return isOutdated;
+  const state = useSyncExternalStore(subscribe, () => versionWatch?.getState() ?? NO_NEW_VERSION);
+  return { ...state, postpone: () => versionWatch?.postpone(), refreshNow: () => versionWatch?.refreshNow() };
+}
+
+export function useVersionOnPageChange(path: string, ticket: string | null): void {
+  useEffect(() => void versionWatch?.openPage(path, ticket), [path, ticket]);
+}
+
+export function useHeldWork(isHeld: boolean): void {
+  useEffect(() => (isHeld ? addWorkProbe(() => true) : undefined), [isHeld]);
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, json } from "../../api/client";
+import { useHeldWork } from "../../lib/use-new-version";
 
 type Status = { isAvailable: boolean; isEnabled: boolean; recoveryCodesLeft: number };
 type Setup = { secret: string; otpauthUri: string };
@@ -14,6 +15,8 @@ export default function TwoStepCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // The setup key and the recovery codes are shown once; reading them often means leaving for another app.
+  useHeldWork(setup !== null || recoveryCodes.length > 0);
 
   const loadStatus = useCallback(() => {
     api<Status>("/me/two-step").then(setStatus).catch((failure: Error) => setError(failure.message));

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { noteSignedIn } from "../../lib/signed-in";
 import AuthShell from "./AuthShell";
+import { useHeldWork } from "../../lib/use-new-version";
 
 // Only same-site paths, so ?next= cannot bounce a developer to another site.
 function safeNext(next: string | null) {
@@ -25,6 +26,8 @@ export default function LoginPage() {
   // Set when the password was right and 2-step sign-in wants a code as well.
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  // Fetching the code means leaving for the authenticator app, and a reload would start the sign-in over.
+  useHeldWork(challenge !== null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();

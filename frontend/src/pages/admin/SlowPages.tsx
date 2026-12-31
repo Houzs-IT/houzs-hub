@@ -60,17 +60,17 @@ export default function SlowPages() {
       <p className="text-body text-ink-subtle">How long pages take to open for staff. Over 3 seconds is slow.</p>
 
       <div className="mt-3 flex flex-wrap gap-2">
-        <select className="input max-sm:h-10" aria-label="Period" value={days} onChange={(e) => handleFilter("days", e.target.value === DEFAULT_DAYS ? "" : e.target.value)}>
+        <select data-kept="" className="input max-sm:h-10" aria-label="Period" value={days} onChange={(e) => handleFilter("days", e.target.value === DEFAULT_DAYS ? "" : e.target.value)}>
           {PERIODS.map(([value, label]) => (
             <option key={value} value={value}>{label}</option>
           ))}
         </select>
-        <select className="input max-sm:h-10" aria-label="Device" value={device} onChange={(e) => handleFilter("device", e.target.value)}>
+        <select data-kept="" className="input max-sm:h-10" aria-label="Device" value={device} onChange={(e) => handleFilter("device", e.target.value)}>
           {DEVICES.map(([value, label]) => (
             <option key={value} value={value}>{label}</option>
           ))}
         </select>
-        <select className="input max-w-full max-sm:h-10" aria-label="System" value={system} onChange={(e) => handleFilter("system", e.target.value)}>
+        <select data-kept="" className="input max-w-full max-sm:h-10" aria-label="System" value={system} onChange={(e) => handleFilter("system", e.target.value)}>
           <option value="">All systems</option>
           {system && !systems.some((known) => known.code === system) && <option value={system}>{system}</option>}
           {systems.map((known) => (

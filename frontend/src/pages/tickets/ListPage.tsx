@@ -94,7 +94,7 @@ export default function ListPage({ queue = false }: { queue?: boolean }) {
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-xs text-ink-subtle">
             Sort by
-            <select className="input" value={sort} onChange={(event) => filters.set({ sort: event.target.value, dir: "desc" })}>
+            <select data-kept="" className="input" value={sort} onChange={(event) => filters.set({ sort: event.target.value, dir: "desc" })}>
               {COLS.filter((column) => column.sort).map((column) => (
                 <option key={column.key} value={column.sort}>
                   {column.label}

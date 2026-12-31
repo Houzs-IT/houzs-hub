@@ -102,7 +102,7 @@ export default function AiBriefCard() {
           <p className="text-body text-ink-subtle">Built as you, from only what your own login can see. Shown in the hub, never emailed. Both are off until you turn them on.</p>
         </div>
       </div>
-      <div className="flex flex-col gap-4 px-4 py-4 sm:px-5">
+      <div data-kept={dirty ? undefined : ""} className="flex flex-col gap-4 px-4 py-4 sm:px-5">
         <Toggle checked={form.briefEnabled} onChange={(v) => setForm({ ...form, briefEnabled: v })} label="Morning brief" hint="Your open tickets, urgent tickets nobody has, your meetings today and unread notifications. Monday adds the data gaps." />
         {form.briefEnabled && (
           <div className="ml-7 flex flex-wrap items-center gap-2 text-sm">

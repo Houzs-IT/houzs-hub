@@ -8,7 +8,6 @@ import { useMotionValue, useTransform } from "motion/react";
 import * as m from "motion/react-m";
 import { PANEL_TRANSITION } from "../lib/motion-presets";
 import { useIsDesktop } from "../lib/use-is-desktop";
-import { useNewVersion } from "../lib/use-new-version";
 import { useSwipeMenu } from "../lib/use-swipe-menu";
 import { usePoll } from "../lib/use-poll";
 import FirstPasswordPage from "../pages/account/FirstPasswordPage";
@@ -21,6 +20,7 @@ import { NotificationBell } from "./Notifications";
 import { useHubNotices } from "./use-hub-notices";
 import SearchPalette from "./SearchPalette";
 import ProfileMenu from "./layout/ProfileMenu";
+import VersionBar from "./VersionBar";
 import TeamActivity from "./layout/TeamActivity";
 
 const IT_PATH = /^\/($|tickets|board|queue|reports)/;
@@ -100,7 +100,6 @@ export default function Layout() {
   const [firstLogin, setFirstLogin] = useState<string | null>(null);
   const [presence, setPresence] = useState<{ id: number; page: string | null; idleSeconds: number }[]>([]);
   const { pathname, search } = useLocation();
-  const isOutdated = useNewVersion();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   useEffect(() => setIsMenuOpen(false), [pathname, search]);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -198,24 +197,33 @@ export default function Layout() {
 
   const leave = () => void signOut().then((isSignedOut) => { if (!isSignedOut) window.alert(SIGN_OUT_FAILED); });
 
-  if (firstLogin) return <FirstPasswordPage name={firstLogin} />;
+  if (firstLogin)
+    return (
+      <>
+        <VersionBar />
+        <FirstPasswordPage name={firstLogin} />
+      </>
+    );
   if (error) {
     return (
-      <div className="grid h-full place-items-center p-6 text-center">
-        <div>
-          <p role="alert" className="text-sm text-loz-red-ink">
-            {error}
-          </p>
-          <div className="mt-4 flex justify-center gap-2">
-            <button className="btn-primary" onClick={() => location.reload()}>
-              Try again
-            </button>
-            <button className="btn-default" onClick={leave}>
-              Sign out
-            </button>
+      <>
+        <VersionBar />
+        <div className="grid h-full place-items-center p-6 text-center">
+          <div>
+            <p role="alert" className="text-sm text-loz-red-ink">
+              {error}
+            </p>
+            <div className="mt-4 flex justify-center gap-2">
+              <button className="btn-primary" onClick={() => location.reload()}>
+                Try again
+              </button>
+              <button className="btn-default" onClick={leave}>
+                Sign out
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      </>
     );
   }
   if (!base) return <div className="p-10 text-center text-ink-subtle">Loading...</div>;
@@ -358,14 +366,7 @@ export default function Layout() {
         </m.aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          {isOutdated && (
-            <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-primary px-4 py-1.5 text-body text-primary-on">
-              <span>A new version of Houzs Hub is available.</span>
-              <button className="tap rounded-md px-2 font-semibold underline underline-offset-2 hover:no-underline" onClick={() => location.reload()}>
-                Refresh
-              </button>
-            </div>
-          )}
+          <VersionBar />
           <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-2 md:px-6">
             <button ref={openMenuButtonRef} className="btn-subtle h-10 px-2 lg:hidden" onClick={() => setIsMenuOpen(true)} aria-label="Open menu" aria-expanded={isMenuOpen}>
               <Menu className="h-5 w-5" />

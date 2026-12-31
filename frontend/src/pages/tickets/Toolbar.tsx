@@ -44,7 +44,7 @@ export default function Toolbar({ showStatus = true, showAssignee = true }: { sh
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative min-w-0 flex-1 sm:flex-none">
         <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
-        <input className="input block w-full pl-8 sm:w-56" aria-label="Search tickets" placeholder="Search tickets" value={searchText} onChange={(event) => setSearchText(event.target.value)} />
+        <input className="input block w-full pl-8 sm:w-56" data-kept={searchText === (filters.get("q") ?? "") ? "" : undefined} aria-label="Search tickets" placeholder="Search tickets" value={searchText} onChange={(event) => setSearchText(event.target.value)} />
       </div>
       <button className="btn-default sm:hidden" onClick={() => setIsFiltersOpen((open) => !open)} aria-expanded={isFiltersOpen}>
         <SlidersHorizontal className="h-4 w-4" /> Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}
