@@ -27,6 +27,7 @@ import { deleteOldPageSpeed } from "./services/page-speed";
 import { kickMailSyncs, MAIL_SYNC_TARGETS } from "./services/mail-sync-kick";
 
 export { LiveRoom } from "./live";
+export { MaintenanceSwitch } from "./maintenance";
 
 const app = new Hono<{ Bindings: Env }>();
 

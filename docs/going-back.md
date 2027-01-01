@@ -4,6 +4,8 @@ For when a change that was just released breaks something. These steps were chec
 
 **Going back does not undo a database change.** A migration that ran stays applied, and the older code then runs against the newer database. Before going back, look at what the bad release added under `backend/src/db/migrations`. If the older code cannot work with it, do not go back: fix forward with a new change instead.
 
+**There is one release you cannot go back past:** the one that adds the store of the maintenance switch (`MaintenanceSwitch`, migration tag `v2` in `backend/wrangler.toml`). Cloudflare refuses a rollback to a version from before a new store class, and an older commit does not know the tag. If that release itself is bad, fix forward with a new change.
+
 ## Who may do it
 
 - The GitHub way needs write access to this repository.
