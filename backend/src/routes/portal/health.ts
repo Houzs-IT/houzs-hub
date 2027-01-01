@@ -4,10 +4,10 @@ import { schema } from "../../db/client";
 import { need } from "../../middleware/dev-auth";
 import { runHealthChecks } from "../../services/health";
 import { checkDatabases } from "../../services/health/database-check";
+import { readDaysWithEvents } from "../../services/health/day-events";
 import { rateDatabase } from "../../services/health/database-state";
 import { readLatestReports } from "../../services/health/latest-reports";
 import { readNeedsOptimizing } from "../../services/health/optimize";
-import { readDays } from "../../services/health/rollup";
 import { listSystemSignals } from "../../services/health/signals";
 import { readStaffSignalsOrNone } from "../../services/health/staff-waits";
 import { mytNow, plusDays } from "../../services/mcp/proactive";
@@ -80,7 +80,7 @@ health.get("/days", need("health_view", "health_edit"), async (c) => {
   const today = mytNow().day;
   const from = plusDays(today, -DAYS_SHOWN);
   const to = plusDays(today, -1);
-  return c.json({ from, to, rows: await readDays(c.get("db"), from, to) });
+  return c.json({ from, to, rows: await readDaysWithEvents(c.get("db"), from, to) });
 });
 
 health.get("/optimize", need("health_view", "health_edit"), async (c) => c.json({ entries: await readNeedsOptimizing(c.get("db")) }));

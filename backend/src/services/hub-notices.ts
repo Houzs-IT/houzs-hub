@@ -36,7 +36,7 @@ export async function markHubNoticesRead(db: McpDb, userId: number, noticeId: nu
 
 const TICKET_NOTICE = /^(\S+) (is late|is still not done after twice the time it should take|is yours now): "(.*)"\. (.*)$/;
 const TICKET_LABELS: Record<string, string> = { "is late": "Late", "is yours now": "Yours now" };
-const HEALTH_NOTICE = /^(Problem|Fixed): ([^:]+): (.*)$/;
+const HEALTH_NOTICE = /^(Problem|Fixed|Warning): ([^:]+): (.*)$/;
 
 // The stored sentence as a card: a label, the ticket it is about, a title and one line under it.
 export function describeHubNotice(text: string): { label: string; ticket_code: string | null; ticket_title: string; body: string | null } {

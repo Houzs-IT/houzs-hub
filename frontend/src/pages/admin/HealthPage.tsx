@@ -5,7 +5,7 @@ import { api, json, type HealthCheck, type HealthDatabase, type HealthReportRow,
 import { HealthDays } from "./HealthDays";
 import { HealthOptimize } from "./HealthOptimize";
 import { HealthReportView } from "./HealthReport";
-import { HealthSignals, SignalChips, SignalNotes } from "./HealthSignals";
+import { HealthSignals, STALE_MS, SignalChips, SignalNotes } from "./HealthSignals";
 import SlowPages from "./SlowPages";
 import { SystemTag } from "../../components/Bits";
 import { EditDialog, Field, Select } from "../../components/EditForm";
@@ -142,7 +142,8 @@ export default function HealthPage() {
   const tabState = (code: string): State => {
     const ids = healthData?.targets.filter((t) => t.systemCode === code && t.active).map((t) => t.id) ?? [];
     const states = ids.map(targetState);
-    const report = reportOf(code);
+    const latest = reportOf(code);
+    const report = latest && Date.now() - Date.parse(latest.receivedAt) <= STALE_MS ? latest : null;
     if (states.includes("down") || (report && !report.ok)) return "down";
     if (states.includes("stuck")) return "stuck";
     if (states.includes("slow")) return "slow";

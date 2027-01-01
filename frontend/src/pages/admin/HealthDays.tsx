@@ -31,13 +31,17 @@ function describeDay(day: string, rows: HealthDayRow[] | undefined) {
   const averages = rows.flatMap((row) => (row.avgMs === null ? [] : [row.avgMs]));
   const stuckMinutes = Math.max(...rows.map((row) => row.dbStuckMinutes ?? 0));
   const badMinutes = Math.max(downMinutes, stuckMinutes);
-  const colour = !badMinutes ? "bg-loz-green-ink" : badMinutes < RED_MINUTES ? "bg-amber-400" : "bg-loz-red-ink";
+  const events = rows.flatMap((row) => row.events ?? []);
+  const isHubFault = events.some((event) => event.kind === "hub_fault");
+  const hasStopped = events.some((event) => event.kind === "stopped");
+  const colour = isHubFault ? "bg-line" : hasStopped ? "bg-loz-red-ink" : !badMinutes ? "bg-loz-green-ink" : badMinutes < RED_MINUTES ? "bg-amber-400" : "bg-loz-red-ink";
   const facts = [
     downMinutes ? `down about ${downMinutes} min` : "no downtime",
     ...(stuckMinutes ? [`database connection stuck about ${stuckMinutes} min`] : []),
     averages.length ? `slowest average ${Math.max(...averages)} ms` : "never answered",
     `serious problems: ${Math.max(...rows.map((row) => row.criticals))}`,
     `warnings: ${Math.max(...rows.map((row) => row.warnings))}`,
+    ...new Set(events.map((event) => event.words)),
   ];
   return { colour, text: `${fmtDate(day)}: ${facts.join(", ")}` };
 }
@@ -68,7 +72,7 @@ export function HealthDays() {
       {history && systems.length === 0 && <p className="mt-2 text-body text-ink-subtle">No past days yet. Each morning adds the day before.</p>}
       {systems.length > 0 && (
         <>
-          <p className="mt-1 text-xs text-ink-subtle">Green: no downtime. Amber: under {RED_MINUTES} minutes down or with a stuck database. Red: {RED_MINUTES} minutes or more. Grey: no results. Tap a day for its numbers.</p>
+          <p className="mt-1 text-xs text-ink-subtle">Green: no downtime. Amber: under {RED_MINUTES} minutes down or with a stuck database. Red: {RED_MINUTES} minutes or more, or pages that stopped opening for several people. Grey: no results, or a fault in the checking itself. Tap a day for its numbers.</p>
           {systems.map(([key, system]) => (
             <div key={key} className="mt-3">
               <div className="truncate text-meta font-semibold text-ink">{system.name}</div>

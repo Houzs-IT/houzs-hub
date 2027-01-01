@@ -144,9 +144,10 @@ test("the daily run keeps the result, and the hub's report raises the alert", as
   assert.match(probes.summary, /checker itself is not running/);
 
   const { sendHealthAlerts } = await import("../src/services/health/alerts.ts");
-  await sendHealthAlerts(hub.env, db, NOW);
+  await sendHubReport(db, NOW + 300_000);
+  await sendHealthAlerts(hub.env, db, NOW + 300_000);
   const [alert] = await hub.sql`SELECT what FROM health_alerts WHERE key = 'report:IT:check:domains'`;
-  assert.match(alert.what, /^Domain names: zztest\.com runs out in 9 days/);
+  assert.match(alert.what, /^Domain names: zztest\.com runs out in 8 days/);
 });
 
 test("a registry that throws cannot stop the morning summary", async () => {

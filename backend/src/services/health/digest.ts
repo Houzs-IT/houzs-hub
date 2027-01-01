@@ -8,20 +8,21 @@ import { escapeHtml } from "../mcp/html";
 import { mytNow, plusDays } from "../mcp/proactive";
 import { findUsersWith } from "../users-with-perm";
 import { claimDailyMail } from "./alerts";
+import { readDaysWithEvents } from "./day-events";
 import { buildDigest } from "./digest-words";
 import { readLatestReports } from "./latest-reports";
 import { readNeedsOptimizing } from "./optimize";
-import { readDays } from "./rollup";
 import { listSystemSignals } from "./signals";
 import { readStaffSignalsOrNone } from "./staff-waits";
+import { splitOpenAlerts } from "./warnings";
 
 const HEALTH_PAGE = "https://support.houzscentury.com/health";
 
 // Yesterday's rollup and what is open right now: a hub notice to everyone who sees System health, and one email.
 export async function sendDailyDigest(env: Env, db: DB, nowMs = Date.now()) {
   const day = plusDays(mytNow(nowMs).day, -1);
-  const [rows, allTargets, openProblems] = await Promise.all([
-    readDays(db, day, day),
+  const [rows, allTargets, openAlerts] = await Promise.all([
+    readDaysWithEvents(db, day, day),
     db.select().from(schema.healthTargets).orderBy(asc(schema.healthTargets.sort)),
     db.select().from(schema.healthAlerts).orderBy(asc(schema.healthAlerts.since)),
   ]);
@@ -42,17 +43,17 @@ export async function sendDailyDigest(env: Env, db: DB, nowMs = Date.now()) {
     readLatestReports(db),
     db.select({ code: schema.systems.code, name: schema.systems.name }).from(schema.systems),
     db
-      .select({ targetId: schema.healthChecks.targetId, checkedAt: schema.healthChecks.checkedAt, ok: schema.healthChecks.ok, ms: schema.healthChecks.ms })
+      .select({ targetId: schema.healthChecks.targetId, checkedAt: schema.healthChecks.checkedAt, ok: schema.healthChecks.ok, ms: schema.healthChecks.ms, dbAsked: schema.healthChecks.dbAsked, dbFailed: schema.healthChecks.dbFailed, dbMs: schema.healthChecks.dbMs, dbError: schema.healthChecks.dbError })
       .from(schema.healthChecks)
       .where(gte(schema.healthChecks.checkedAt, probesSince)),
     readStaffSignalsOrNone(db, nowMs),
   ])
-    .then(([reports, systems, probes, staff]) => listSystemSignals(allTargets, reports, systems, probes, staff))
+    .then(([reports, systems, probes, staff]) => listSystemSignals(allTargets, reports, systems, probes, staff, nowMs))
     .catch((error) => {
       console.error("[health-signals]", error);
       return [];
     });
-  const digest = buildDigest({ day, rows, openProblems, unchecked, optimizing, coverage });
+  const digest = buildDigest({ day, rows, ...splitOpenAlerts(openAlerts), unchecked, optimizing, coverage });
 
   const store = mcpDbOf(db);
   if (await claimDailyMail(store, "daily-notice", nowMs)) {

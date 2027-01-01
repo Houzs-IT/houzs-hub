@@ -11,6 +11,7 @@ const sysHealth = new Hono<{ Bindings: Env }>();
 
 const MAX_BYTES = 64 * 1024;
 const KEEP_DAYS = 7;
+const DETAIL_CHARS = 2000;
 const STATUSES: HealthStatus[] = ["ok", "warning", "critical", "off"];
 
 const str = (value: unknown, max: number) => (typeof value === "string" ? value.slice(0, max) : value == null ? "" : String(value).slice(0, max));
@@ -29,7 +30,7 @@ function clean(raw: Record<string, unknown>): HealthReport {
     const rawCheck = asRecord(x);
     if (!rawCheck) return [];
     const status = STATUSES.includes(rawCheck.status as HealthStatus) ? (rawCheck.status as HealthStatus) : "warning";
-    const detail = str(rawCheck.detail, 400);
+    const detail = str(rawCheck.detail, DETAIL_CHARS);
     return [{ key: str(rawCheck.key, 60), label: str(rawCheck.label, 80), value: str(rawCheck.value, 40), status, summary: str(rawCheck.summary, 200), ...(detail ? { detail } : {}) }];
   });
   const problems = (Array.isArray(raw.problems) ? raw.problems : []).slice(0, 30).flatMap((x) => {

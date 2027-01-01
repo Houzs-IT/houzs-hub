@@ -1,3 +1,4 @@
+import { fmtDateTime } from "../../lib/format";
 import type { SignalStatus, SystemSignals } from "../../api/client";
 
 const SIGNALS = [
@@ -12,10 +13,11 @@ const CHIPS: Record<SignalStatus, { pill: string; label: string }> = {
   warning: { pill: "bg-loz-orange text-loz-orange-ink", label: "Warning" },
   critical: { pill: "bg-loz-red text-loz-red-ink", label: "Problem" },
   not_watched: { pill: "border border-dashed border-line-strong text-ink-subtlest", label: "not watched" },
+  not_measured: { pill: "bg-loz-grey text-loz-grey-ink", label: "not measured" },
 };
 
 // A system sends every 5 minutes; three missed reports in a row is worth saying.
-const STALE_MS = 15 * 60_000;
+export const STALE_MS = 15 * 60_000;
 
 export function SignalChips({ entry }: { entry: SystemSignals }) {
   return (
@@ -43,7 +45,7 @@ export function HealthSignals({ systems, onPick }: { systems: SystemSignals[]; o
     <section className="card mt-4 p-4" aria-label="Four golden signals">
       <h2 className="section-title">Four golden signals</h2>
       <p className="mt-1 text-xs text-ink-subtle">
-        From each system's own report and from how long staff waited in their browsers: green is OK, orange a warning, red a problem, and a dashed grey one is not watched.
+        From each system's own report and from how long staff waited in their browsers: green is OK, orange a warning, red a problem, a dashed one is not watched, and a grey one is not measured because the report stopped.
       </p>
       <ul className="mt-1 divide-y divide-line">
         {systems.map((entry) => (
@@ -53,7 +55,7 @@ export function HealthSignals({ systems, onPick }: { systems: SystemSignals[]; o
             </button>
             <SignalChips entry={entry} />
             {(!entry.receivedAt || Date.now() - Date.parse(entry.receivedAt) > STALE_MS) && (
-              <span className="text-xs text-ink-subtle">{entry.receivedAt ? "Old report: it stopped sending" : "No report yet"}</span>
+              <span className="text-xs text-ink-subtle">{entry.receivedAt ? `Not measured since ${fmtDateTime(entry.receivedAt)}: it stopped sending its report` : "No report yet"}</span>
             )}
             <SignalNotes entry={entry} />
           </li>

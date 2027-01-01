@@ -13,34 +13,36 @@ const { getDb, schema } = await import("../src/db/client.ts");
 
 const row = (day, changes) => ({ day, targetId: 1, name: "ZZTEST Shop", systemCode: "ZZ", systemName: "ZZTEST System", checks: 288, okCount: 288, avgMs: 400, maxMs: 900, downMinutes: 0, criticals: 0, warnings: 0, ...changes });
 const days = (count) => Array.from({ length: count }, (_, index) => `2026-03-0${index + 1}`);
-const reportDay = (day, changes) => ({ systemCode: "ZZ", systemName: "ZZTEST System", checkName: "queue", day, label: "Job queue", summary: `waiting on ${day}`, ...changes });
+const reportDay = (day, changes) => ({ systemCode: "ZZ", systemName: "ZZTEST System", checkName: "queue", day, label: "Job queue", summary: `waiting on ${day}`, lastAt: `${day}T12:00:00.000Z`, ...changes });
+// The morning after the last of so many days from 1 March on.
+const after1March = (dayCount) => Date.parse("2026-03-01T01:00:00Z") + dayCount * 86_400_000;
 const kinds = (entries) => entries.map((entry) => entry.kind);
 
 test("slow: 3 days over 2000 ms, not 2, and not at exactly 2000 ms", () => {
-  assert.deepEqual(computeNeedsOptimizing(days(2).map((day) => row(day, { avgMs: 2001 })), []), []);
-  assert.deepEqual(computeNeedsOptimizing(days(3).map((day) => row(day, { avgMs: 2000 })), []), []);
-  const [entry] = computeNeedsOptimizing(days(3).map((day) => row(day, { avgMs: 2001 })), []);
-  assert.deepEqual(entry, { kind: "slow", system: "ZZTEST System", line: "Slow to answer: over 2 seconds on average on 3 of the last 7 days.", evidence: "Average answer time: 1 Mar 2001 ms, 2 Mar 2001 ms, 3 Mar 2001 ms" });
+  assert.deepEqual(computeNeedsOptimizing(days(2).map((day) => row(day, { avgMs: 2001 })), [], after1March(2)), []);
+  assert.deepEqual(computeNeedsOptimizing(days(3).map((day) => row(day, { avgMs: 2000 })), [], after1March(3)), []);
+  const [entry] = computeNeedsOptimizing(days(3).map((day) => row(day, { avgMs: 2001 })), [], after1March(3));
+  assert.deepEqual(entry, { kind: "slow", system: "ZZTEST System", quietSince: null, line: "Slow to answer: over 2 seconds on average on 3 of the last 7 days.", evidence: "Average answer time: 1 Mar 2001 ms, 2 Mar 2001 ms, 3 Mar 2001 ms" });
 });
 
 test("down: 2 days with downtime, not 1; two addresses on one day are one day", () => {
   const oneDay = [row("2026-03-01", { downMinutes: 5 }), row("2026-03-01", { targetId: 2, downMinutes: 20 }), row("2026-03-02")];
-  assert.deepEqual(computeNeedsOptimizing(oneDay, []), []);
-  const [entry] = computeNeedsOptimizing([...oneDay, row("2026-03-03", { downMinutes: 10 })], []);
+  assert.deepEqual(computeNeedsOptimizing(oneDay, [], after1March(2)), []);
+  const [entry] = computeNeedsOptimizing([...oneDay, row("2026-03-03", { downMinutes: 10 })], [], after1March(3));
   assert.equal(entry.line, "Keeps going down: on 2 of the last 7 days.");
   assert.equal(entry.evidence, "About 30 min down in all: 1 Mar 20 min, 3 Mar 10 min");
 });
 
 test("recurring: the same check on 4 days, not 3, and not 4 days spread over two checks or systems", () => {
-  assert.deepEqual(computeNeedsOptimizing([], days(3).map((day) => reportDay(day))), []);
+  assert.deepEqual(computeNeedsOptimizing([], days(3).map((day) => reportDay(day)), after1March(3)), []);
   const spread = [...days(2).map((day) => reportDay(day)), reportDay("2026-03-03", { checkName: "disk" }), reportDay("2026-03-04", { systemCode: "YY" })];
-  assert.deepEqual(computeNeedsOptimizing([], spread), []);
-  const [entry] = computeNeedsOptimizing([], days(4).map((day) => reportDay(day)));
-  assert.deepEqual(entry, { kind: "recurring", system: "ZZTEST System", line: "The same problem keeps coming back: Job queue.", evidence: "Seen on 4 of the last 7 days. Latest: waiting on 2026-03-04" });
+  assert.deepEqual(computeNeedsOptimizing([], spread, after1March(4)), []);
+  const [entry] = computeNeedsOptimizing([], days(4).map((day) => reportDay(day)), after1March(4));
+  assert.deepEqual(entry, { kind: "recurring", system: "ZZTEST System", quietSince: null, line: "The same problem keeps coming back: Job queue.", evidence: "Seen on 4 of the last 7 days. Latest: waiting on 2026-03-04" });
 });
 
 test("no data gives an empty list, and the summary says nothing about optimizing", () => {
-  assert.deepEqual(computeNeedsOptimizing([], []), []);
+  assert.deepEqual(computeNeedsOptimizing([], [], after1March(3)), []);
   assert.doesNotMatch(buildDigest({ day: "2026-03-01", rows: [], openProblems: [], unchecked: [], optimizing: [] }).text, /optimizing/);
 });
 
@@ -68,7 +70,7 @@ test("the list is read from the last 7 Malaysia days, for people who see System 
   await report("2026-03-05T02:00:00.000Z", "warning", "newest");
   const entries = await readNeedsOptimizing(db, at("2026-03-07"));
   assert.deepEqual(kinds(entries), ["recurring"]);
-  assert.equal(entries[0].evidence, "Seen on 4 of the last 7 days. Latest: newest");
+  assert.deepEqual([entries[0].evidence, entries[0].quietSince], ["Seen on 4 of the 7 days up to 5 Mar. Latest: newest", "2026-03-05"]);
 
   assert.equal((await hub.byHand("none", "GET", "/api/v1/dev/health/optimize")).status, 403);
   const answer = await hub.byHand("admin", "GET", "/api/v1/dev/health/optimize");
@@ -88,7 +90,7 @@ test("the paragraph goes out on Monday only, and a list that cannot be read does
   const env = { ...hub.env, RESEND_API_KEY: "zztest-mail-key", HEALTH_ALERT_TO: "it@example.test" };
   const [{ id }] = await hub.sql`INSERT INTO health_targets (name, system_code, check_url, active, created_at, updated_at) VALUES ('ZZTEST Shop', 'ZZ', 'https://zztest.example', 1, '2026-03-01', '2026-03-01') RETURNING id`;
   // Down on two days that are inside the last 7 of Sunday, Monday and Tuesday alike.
-  for (const day of ["2026-02-24", "2026-02-25"]) await hub.sql`INSERT INTO health_days (day, target_id, checks, ok_count, down_minutes) VALUES (${day}, ${id}, 288, 287, 5)`;
+  for (const day of ["2026-02-24", "2026-02-25", "2026-02-28", "2026-03-01"]) await hub.sql`INSERT INTO health_days (day, target_id, checks, ok_count, down_minutes) VALUES (${day}, ${id}, 288, 287, 5)`;
 
   for (const day of ["2026-03-01", "2026-03-02", "2026-03-03"]) await sendDailyDigest(env, getDb(env), at(day));
   assert.deepEqual(mails.map((mail) => mail.text.includes("Needs optimizing this week:\n- ZZTEST System: Keeps going down")), [false, true, false]);

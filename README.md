@@ -6,7 +6,7 @@ In one sentence: **staff report IT problems from inside the system they already 
 
 The hub also does a few other jobs for IT:
 
-- Checks every 5 minutes that each system is up. Each problem and fix shows in the hub notifications; IT gets at most one email per system per day.
+- Checks every 5 minutes that each system is up. Each problem and fix shows in the hub notifications; IT gets one email for each new problem, and a warning that lasts a day is told once.
 - Keeps the Finance records: which outside accounts we own, what each service costs, and which card pays.
 - Runs the meeting rooms and guest booking links that every ERP shares.
 - Lets IT staff ask Claude or ChatGPT questions about the hub (the "AI Connector").
@@ -190,7 +190,8 @@ Other roles are created on the **Roles** page.
 - Nobody is told about their own action.
 - Whoever is given a ticket by someone else gets a hub notice with its code, title and priority. If it was taken from another person, they get one line saying who has it now, or that nobody has.
 - A ticket that just went past the Reports page's time target (not counting time waiting on the reporter) is told once to its assignee, or to everyone with Get notifications when nobody has it. If it is still open after twice that time, the people with Delete tickets are told once. Tickets that were already long overdue are not announced.
-- System health problems and fixes go to the people with Edit system health, or to those with See system health when nobody active has Edit.
+- System health problems and fixes go to the people with Edit system health, or to those with See system health when nobody active has Edit. So do warnings, once: when a day old, or at once when about money or lost work.
+- `GET /api/health/alarms` is for a watcher outside the hub: it answers 503 when the 5-minute checks stopped or the alarms themselves cannot be sent. No such watcher is set up yet.
 
 ### Account rules
 
@@ -251,7 +252,7 @@ cd backend && npx wrangler secret put <NAME>
 | Secret | Required? | What it is for |
 |---|---|---|
 | `SESSION_SECRET` | **Yes** | Signs sign-in cookies. Any long random string. |
-| `RESEND_API_KEY` | Optional | Sends all email: health alerts (to `HEALTH_ALERT_TO` in `wrangler.toml`, at most one per system per day), temporary passwords, password reset links, changed-email notices and meeting mails. Without it, no email is sent. |
+| `RESEND_API_KEY` | Optional | Sends all email: health alerts (to `HEALTH_ALERT_TO` in `wrangler.toml`, one for each new problem), temporary passwords, password reset links, changed-email notices and meeting mails. Without it, no email is sent. |
 | `ANTHROPIC_ADMIN_KEY` | Optional | An Anthropic Admin API key (`sk-ant-admin...`) for the company organisation. Lets System billing read Anthropic costs per workspace. |
 | `GROUP_REPORT_KEY` | Optional | Encrypts the sign-in tokens the hub holds for other systems (group monthly report). Any random string of 16+ characters, e.g. `openssl rand -base64 32`. **Changing it later means connecting every system again.** Without it, the Group report page says "not configured". |
 | `TOTP_ENCRYPTION_KEY` | Optional | Seals the authenticator keys of 2-step sign-in: base64 of 32 bytes (`openssl rand -base64 32`). Without it the keys are stored unsealed in a server-only table. **Changing it later means everybody with 2-step signs in with a recovery code, or an admin turns it off for them.** |

@@ -159,7 +159,7 @@ export type HealthReport = {
   problems: { at: string; what: string; where?: string | null; error?: string | null }[];
 };
 export type HealthReportRow = { systemCode: string; receivedAt: string; ok: number; report: HealthReport };
-export type SignalStatus = "ok" | "warning" | "critical" | "not_watched";
+export type SignalStatus = "ok" | "warning" | "critical" | "not_watched" | "not_measured";
 export type SystemSignals = { code: string; system: string; receivedAt: string | null; signals: Record<"speed" | "load" | "errors" | "capacity", SignalStatus>; notes?: Partial<Record<"speed" | "load" | "errors" | "capacity", string[]>> };
 export type HealthCheck = {
   targetId: number;
@@ -189,8 +189,9 @@ export type HealthDayRow = {
   criticals: number;
   warnings: number;
   dbStuckMinutes?: number;
+  events?: { kind: "hub_fault" | "shared" | "stopped" | "restart"; words: string }[];
 };
-export type HealthOptimizeEntry = { kind: "down" | "recurring" | "slow"; system: string; line: string; evidence: string };
+export type HealthOptimizeEntry = { kind: "down" | "recurring" | "slow"; system: string; line: string; evidence: string; quietSince?: string | null };
 // Another member of the IT staff: no address, which is for its owner and for whoever manages users.
 export type Colleague = { id: number; name: string };
 export type User = {

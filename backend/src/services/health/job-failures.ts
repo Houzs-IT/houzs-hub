@@ -4,20 +4,24 @@ import { eq, sql } from "drizzle-orm";
 import { schema, type DB } from "../../db/client";
 import type { HealthReport } from "../../db/schema";
 
+export type JobName = "alarms" | "meetingMail" | "mailSync" | "lateTickets" | "briefs" | "groupReport" | "autoClose" | "rollup" | "digest" | "pageSpeed" | "aiCosts";
+type Job = { words: string; alarmAfter: number; redAfter?: number };
+
 // words: for the health page. alarmAfter: how many failed runs in a row are no blip; a daily job has lost its day at once.
-export const JOBS = {
-  meetingMail: { words: "meeting reminders", alarmAfter: 3 },
-  mailSync: { words: "starting the mail sync", alarmAfter: 3 },
+// redAfter: for the work that tells people something, since a warning is told only after a day. The mail sync waits an hour: GitHub has short stops.
+export const JOBS: Record<JobName, Job> = {
+  alarms: { words: "sending the health alarms", alarmAfter: 2, redAfter: 2 },
+  meetingMail: { words: "meeting reminders", alarmAfter: 3, redAfter: 3 },
+  mailSync: { words: "starting the mail sync", alarmAfter: 3, redAfter: 12 },
   lateTickets: { words: "late ticket notices", alarmAfter: 2 },
-  briefs: { words: "morning briefs and urgent alerts", alarmAfter: 2 },
+  briefs: { words: "morning briefs and urgent alerts", alarmAfter: 2, redAfter: 2 },
   groupReport: { words: "group report", alarmAfter: 2 },
   autoClose: { words: "closing resolved tickets", alarmAfter: 1 },
   rollup: { words: "yesterday's health figures", alarmAfter: 1 },
-  digest: { words: "daily health summary", alarmAfter: 1 },
+  digest: { words: "daily health summary", alarmAfter: 1, redAfter: 2 },
   pageSpeed: { words: "clearing old page times", alarmAfter: 1 },
   aiCosts: { words: "reading the AI costs", alarmAfter: 1 },
-} as const;
-export type JobName = keyof typeof JOBS;
+};
 
 // Runs the work, notes how it ended, never throws.
 export async function watched(db: DB, job: JobName, work: () => Promise<unknown>, nowMs = Date.now()): Promise<void> {
@@ -45,7 +49,8 @@ export async function readJobCheck(db: DB): Promise<HealthReport["checks"][numbe
     const stuck = rows.filter((row) => row.job in JOBS && row.runs >= JOBS[row.job as JobName].alarmAfter);
     if (!stuck.length) return { ...base, value: "Running", status: "ok", summary: "The hub's own background work finishes." };
     const failingJobs = stuck.map((row) => `${JOBS[row.job as JobName].words} (since ${timeFormat.format(new Date(row.since))})`).join(", ");
-    return { ...base, value: `${stuck.length} failing`, status: "warning", summary: `Does not finish: ${failingJobs}. The error is in the log of the hub's Worker.` };
+    const isRed = stuck.some((row) => row.runs >= (JOBS[row.job as JobName].redAfter ?? Infinity));
+    return { ...base, value: `${stuck.length} failing`, status: isRed ? "critical" : "warning", summary: `Does not finish: ${failingJobs}. The error is in the log of the hub's Worker.` };
   } catch {
     return { ...base, value: "-", status: "warning", summary: "Could not be read." };
   }

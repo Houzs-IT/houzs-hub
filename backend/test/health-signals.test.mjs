@@ -38,15 +38,16 @@ test("one Hookka check lights both speed and errors", () => {
 
 const target = (systemCode, active = 1) => ({ systemCode, active });
 const report = (systemCode, checks) => ({ systemCode, receivedAt: "2026-03-01T00:00:00Z", report: { checks } });
+const NOW = Date.parse("2026-03-01T00:05:00Z");
 const SYSTEMS = [{ code: "HC", name: "ZZTEST Alpha" }, { code: "HK", name: "ZZTEST Beta" }, { code: "IT", name: "ZZTEST Hub" }, { code: "CONTS", name: "ZZTEST Paused" }];
 
 test("systems with a report or a checked address are listed; paused ones are left out", () => {
-  const listed = listSystemSignals([target("HK"), target("CONTS", 0), target(null)], [report("IT", []), report("CONTS", [])], SYSTEMS);
+  const listed = listSystemSignals([target("HK"), target("CONTS", 0), target(null)], [report("IT", []), report("CONTS", [])], SYSTEMS, [], new Map(), NOW);
   assert.deepEqual(listed.map((entry) => [entry.system, entry.receivedAt]), [["ZZTEST Beta", null], ["ZZTEST Hub", "2026-03-01T00:00:00Z"]]);
 });
 
 test("the morning summary names what is not watched, one line per signal", () => {
-  const coverage = listSystemSignals([], [report("HC", [check("db_load", "ok"), check("crashes", "ok"), check("db_size", "ok")]), report("HK", [check("apis", "ok"), check("speed_errors", "ok")])], SYSTEMS);
+  const coverage = listSystemSignals([], [report("HC", [check("db_load", "ok"), check("crashes", "ok"), check("db_size", "ok")]), report("HK", [check("apis", "ok"), check("speed_errors", "ok")])], SYSTEMS, [], new Map(), NOW);
   const expected = "Not watched yet:\n- Load: ZZTEST Alpha\n- Capacity: ZZTEST Beta";
   assert.equal(sayUnwatched(coverage), expected);
   const digest = buildDigest({ day: "2026-03-01", rows: [], openProblems: [], unchecked: [], coverage });
@@ -55,7 +56,7 @@ test("the morning summary names what is not watched, one line per signal", () =>
 });
 
 test("nothing is said when every signal is watched", () => {
-  const coverage = listSystemSignals([], [report("HC", [check("db_load", "ok"), check("crashes", "ok"), check("db_size", "ok"), check("traffic", "ok")])], SYSTEMS);
+  const coverage = listSystemSignals([], [report("HC", [check("db_load", "ok"), check("crashes", "ok"), check("db_size", "ok"), check("traffic", "ok")])], SYSTEMS, [], new Map(), NOW);
   assert.equal(sayUnwatched(coverage), "");
   assert.doesNotMatch(buildDigest({ day: "2026-03-01", rows: [], openProblems: [], unchecked: [], coverage }).text, /Not watched/);
 });
@@ -83,6 +84,8 @@ test("the hub's own probe lights Speed for a checked system, by its newest sampl
     [{ systemCode: "CARRES", receivedAt: "2026-03-01T00:00:00Z", report: { checks: [] } }],
     systems,
     [probe("2026-03-01T00:05:00Z", 0, null)],
+    new Map(),
+    NOW,
   );
   assert.equal(paused[0].signals.speed, "not_watched");
 });
