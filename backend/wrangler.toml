@@ -61,9 +61,18 @@ bucket_name = "houzs-it-hub"
 name = "LIVE"
 class_name = "LiveRoom"
 
+# The system maintenance switch (src/maintenance.ts). Kept apart from the database on purpose.
+[[durable_objects.bindings]]
+name = "MAINTENANCE"
+class_name = "MaintenanceSwitch"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["LiveRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["MaintenanceSwitch"]
 
 [triggers]
 # Every 5 minutes: system health checks. The ticket auto-close (tickets left in

@@ -1,6 +1,7 @@
 import type { DB } from "./db/client";
 import type { User } from "./db/schema";
 import type { LiveRoom } from "./live";
+import type { MaintenanceSwitch } from "./maintenance";
 import type { Perm } from "./services/perms";
 
 export interface Env {
@@ -8,6 +9,7 @@ export interface Env {
   FILES: R2Bucket;
   ASSETS: Fetcher;
   LIVE: DurableObjectNamespace<LiveRoom>;
+  MAINTENANCE: DurableObjectNamespace<MaintenanceSwitch>;
   SESSION_SECRET?: string;
   // Optional: base64 of 32 bytes. Set = authenticator keys of 2-step sign-in are stored sealed.
   TOTP_ENCRYPTION_KEY?: string;
