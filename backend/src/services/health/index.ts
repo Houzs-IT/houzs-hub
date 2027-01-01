@@ -102,7 +102,7 @@ export async function checkOne(url: string, hubDb: DB | null): Promise<Result> {
 export const hubHealthUrlOf = (hubOrigin: string | undefined) => `${(hubOrigin || "https://support.houzscentury.com").replace(/\/+$/, "")}/api/health`;
 
 const checkTarget = (env: Env, db: DB, url: string) =>
-  url === hubHealthUrlOf(env.HUB_ORIGIN) ? checkOne(url, db) : askFromAsia(env, (asker) => asker.checkPage(url), () => checkOne(url, null));
+  url === hubHealthUrlOf(env.HUB_ORIGIN) ? checkOne(url, db) : askFromAsia(env, { address: url, longestMs: TIMEOUT_MS, ask: (asker) => asker.checkPage(url), askFromHere: () => checkOne(url, null) });
 
 export async function runHealthChecks(env: Env, db: DB) {
   const healthTargets = schema.healthTargets;

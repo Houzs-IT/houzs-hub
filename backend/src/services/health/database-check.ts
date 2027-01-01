@@ -125,7 +125,12 @@ export async function checkDatabases(env: Env, db: DB, checkedRows: CheckedRow[]
         console.error("[health-database]", `Out of time: ${questions.size - askedCount} of ${questions.size} databases were not asked`);
         return;
       }
-      const outcome = await askFromAsia(env, (asker) => asker.askDatabase(address, giveUpMs), () => askDatabase(env, address, giveUpMs));
+      const outcome = await askFromAsia(env, {
+        address: address ?? "hub database",
+        longestMs: ROUNDS * giveUpMs,
+        ask: (asker) => asker.askDatabase(address, giveUpMs),
+        askFromHere: () => askDatabase(env, address, giveUpMs),
+      });
       // Saved one by one, so what is known stays known when a later one goes wrong.
       await db.update(schema.healthChecks).set(outcome).where(inArray(schema.healthChecks.id, rowIds));
       askedCount += 1;

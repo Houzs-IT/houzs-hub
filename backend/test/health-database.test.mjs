@@ -133,7 +133,7 @@ test("the questions leave from the asker in Asia, and from here when it cannot b
   assert.deepEqual(await readCheck(row), [10, 0, 3, null]);
   await runHealthChecks(inAsia, getDb(hub.env));
   assert.equal((await hub.sql`SELECT ms FROM health_checks ORDER BY id DESC LIMIT 1`)[0].ms, 31);
-  assert.deepEqual([calls, new Set(places)], [[], new Set(["health-asker apac"])]);
+  assert.deepEqual([calls, new Set(places)], [[], new Set(["health-asker:https://zztest.example/db apac", "health-asker:https://zztest-page.example apac"])]);
 
   const logged = [];
   console.error = (...words) => logged.push(words[0]);
@@ -144,6 +144,11 @@ test("the questions leave from the asker in Asia, and from here when it cannot b
   await runHealthChecks(outOfReach, getDb(hub.env));
   assert.ok(calls.includes("https://zztest-page.example"));
   assert.deepEqual(new Set(logged), new Set(["[health-asia]"]));
+
+  // An asker that never answers must not stop the run.
+  const silent = envWith({ checkPage: hang, askDatabase: hang });
+  await checkDatabases(silent, getDb(hub.env), [row], { giveUpMs: 200 });
+  assert.deepEqual(await readCheck(row), [10, 0, 12, null]);
 });
 
 test("the hub's own database that does not answer is counted, and the run still ends", async () => {
