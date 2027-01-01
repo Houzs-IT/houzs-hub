@@ -1,0 +1,156 @@
+import type { HealthReport, HealthStatus } from "../../api/client";
+import { fmtDateTime } from "../../lib/format";
+import type { Cell, Sheet } from "../billing/xlsx";
+
+export type DetailStatus = HealthStatus | "not_measured";
+type Cells = Record<string, string | number | boolean | null>;
+export type Section<Row extends Cells> = { status: DetailStatus; summary: string; read_at: string | null; total: number; rows: Row[] };
+export type JobRow = { name: string; status: DetailStatus; note: string; last_at: string | null; last_good_at: string | null };
+export type TransferRow = {
+  key: string;
+  label: string;
+  status: DetailStatus;
+  note: string;
+  handled_by: string;
+  can_close: boolean;
+  open: number | null;
+  waiting: number | null;
+  oldest_waiting_min: number | null;
+  failed: number | null;
+  refused: number | null;
+  older: number | null;
+  last_good_at: string | null;
+};
+export type TransferItem = { transfer: string; what: string; status: string; reason: string; at: string | null };
+export type ErrorRow = { kind: string; place: string; message: string; count: number | null; people: number | null; last_at: string | null };
+export type BackupRow = { name: string; status: DetailStatus; note: string; last_at: string | null };
+export type DatabaseRow = { name: string; status: DetailStatus; value: string; note: string; read_at: string | null };
+export type ServiceRow = { name: string; status: DetailStatus; value: string; note: string; last_at: string | null };
+export type SignInRow = { who: string; kind: string; count: number | null; last_at: string | null };
+export type Sections = {
+  jobs?: Section<JobRow>;
+  transfers?: Section<TransferRow>;
+  transfer_items?: Section<TransferItem>;
+  errors?: Section<ErrorRow>;
+  backups?: Section<BackupRow>;
+  database?: Section<DatabaseRow>;
+  services?: Section<ServiceRow>;
+  sign_ins?: Section<SignInRow>;
+};
+export type SectionKey = Exclude<keyof Sections, "transfer_items">;
+export type CloseRequest = { id: number; transfer: string; askedName: string; askedAt: string; state: "asked" | "done" | "failed" | "expired"; answeredAt: string | null; closed: number | null; error: string | null };
+export type DetailsAnswer = { receivedAt: string | null; sections: Sections; requests: CloseRequest[] };
+
+export const STATUS_LOOKS: Record<DetailStatus, { pill: string; label: string }> = {
+  ok: { pill: "bg-loz-green text-loz-green-ink", label: "OK" },
+  warning: { pill: "bg-loz-orange text-loz-orange-ink", label: "Warning" },
+  critical: { pill: "bg-loz-red text-loz-red-ink", label: "Problem" },
+  off: { pill: "bg-loz-grey text-loz-grey-ink", label: "Not set up" },
+  not_measured: { pill: "bg-loz-grey text-loz-grey-ink", label: "Not measured" },
+};
+export const isWrong = (status: DetailStatus): boolean => status === "warning" || status === "critical";
+
+// A figure the system could not read is not known to be wrong.
+export const isUnread = (check: { status: HealthStatus; value: string; summary: string }): boolean =>
+  check.status === "warning" && (check.value.toLowerCase() === "not measured" || /^could not (be (checked|read|measured)|read)\b/i.test(check.summary));
+
+// Where each of the report's own checks is explained further down.
+const SECTION_OF_CHECK: Record<string, SectionKey> = {
+  jobs: "jobs",
+  queues: "transfers",
+  email: "transfers",
+  crashes: "errors",
+  backup: "backups",
+  github_checks: "backups",
+  db_load: "database",
+  db_size: "database",
+  db_memory: "database",
+  services: "services",
+  logins: "sign_ins",
+};
+
+export type Trouble = { key: string; status: DetailStatus; what: string; why: string; handledBy: string; section: SectionKey | null };
+
+// What the hub itself found when it called the system from outside, whatever the system's own report says.
+export type OutsideFault = "down" | "stuck" | null;
+const OUTSIDE_FAULTS = {
+  down: { what: "The system does not answer", why: "The hub called it from outside and got no good answer." },
+  stuck: { what: "The database is stuck", why: "The system opens, but its database leaves questions unanswered, so screens fail now and then." },
+};
+
+const RANKS: Record<DetailStatus, number> = { off: 0, ok: 0, not_measured: 1, warning: 2, critical: 3 };
+
+// Worst first. The transfers are named one by one, each with the people who handle it, in place of the one check on them
+// all. That check stays when no transfer explains it.
+export function listTroubles(report: HealthReport | null, sections: Sections, outsideFault: OutsideFault): Trouble[] {
+  const outside = outsideFault ? [{ key: "outside", status: "critical", ...OUTSIDE_FAULTS[outsideFault], handledBy: "IT", section: null } satisfies Trouble] : [];
+  const hasDetails = Object.keys(sections).length > 0;
+  const fromTransfers = (sections.transfers?.rows ?? [])
+    .filter((transfer) => isWrong(transfer.status) || transfer.status === "not_measured")
+    .map((transfer): Trouble => ({ key: `transfer:${transfer.key}`, status: transfer.status, what: transfer.label, why: transfer.note, handledBy: transfer.handled_by, section: "transfers" }));
+  const fromChecks = (report?.checks ?? [])
+    .filter((check) => isWrong(check.status) && !(check.key === "queues" && fromTransfers.length))
+    .map((check): Trouble => {
+      const section = SECTION_OF_CHECK[check.key];
+      return { key: `check:${check.key}`, status: isUnread(check) ? "not_measured" : check.status, what: check.label, why: check.summary, handledBy: hasDetails ? "IT" : "", section: section && sections[section] ? section : null };
+    });
+  const database = report?.db && !report.db.ok ? [{ key: "db", status: "critical", what: "Database", why: report.db.error ?? "did not answer", handledBy: hasDetails ? "IT" : "", section: null } satisfies Trouble] : [];
+  return [...outside, ...database, ...fromChecks, ...fromTransfers].sort((first, second) => RANKS[second.status] - RANKS[first.status]);
+}
+
+export const countHidden = (transfer: TransferRow, items: TransferItem[]): number => Math.max(0, (transfer.open ?? 0) - items.filter((row) => row.transfer === transfer.key).length);
+
+export function sayRequest(request: CloseRequest, system: string): string {
+  const asker = request.askedName;
+  if (request.state === "asked") return `Asked by ${asker}, ${fmtDateTime(request.askedAt)}. Waiting for ${system} to confirm, usually within 5 minutes.`;
+  if (request.state === "done") return `${asker} marked ${request.closed ?? "them"} as dealt with. ${system} confirmed ${fmtDateTime(request.answeredAt)}.`;
+  if (request.state === "failed") return `${system} could not mark them as dealt with: ${request.error ?? "no reason given"}. Try again.`;
+  return `${system} did not answer within 30 minutes. Press again when it sends its report.`;
+}
+
+// The line at the top of a system's page. A figure nobody could read is never part of "All systems normal".
+export function sayHeadline(report: HealthReport, outsideFault: OutsideFault, isStale: boolean): { look: "good" | "warned" | "bad" | "unknown"; words: string } {
+  if (outsideFault) return { look: "bad", words: OUTSIDE_FAULTS[outsideFault].what };
+  if (isStale) return { look: "unknown", words: "Not known now" };
+  const unreadCount = report.checks.filter(isUnread).length;
+  const wrongCount = report.checks.filter((check) => isWrong(check.status)).length - unreadCount;
+  if (!report.ok) return { look: "bad", words: "Something needs attention" };
+  if (wrongCount) return { look: "warned", words: `Working, but ${wrongCount === 1 ? "1 thing needs" : `${wrongCount} things need`} attention` };
+  if (unreadCount) return { look: "unknown", words: `Nothing wrong found, but ${unreadCount === 1 ? "1 figure" : `${unreadCount} figures`} could not be read` };
+  return { look: "good", words: "All systems normal" };
+}
+
+export const sayShown = (shown: number, total: number): string => (total > shown ? `Showing ${shown} of ${total}` : `${total} in all`);
+
+const heads = (labels: string[]): Cell[] => labels.map((label) => ({ v: label, s: "head" }));
+const sayTime = (iso: string | null) => (iso ? fmtDateTime(iso) : "");
+
+const noteOf = (section: Section<Cells>): Cell[] => [{ v: section.read_at ? `Read ${sayTime(section.read_at)}. ${sayShown(section.rows.length, section.total)}.` : section.summary, s: "note" }];
+
+export function buildErrorSheets(errors: Section<ErrorRow>): Sheet[] {
+  return [{
+    name: "Errors",
+    widths: [18, 34, 70, 10, 10, 20],
+    rows: [noteOf(errors), heads(["Kind", "Where", "Error", "Times", "Staff", "Last seen"]), ...errors.rows.map((row): Cell[] => [row.kind, row.place, row.message, row.count, row.people, sayTime(row.last_at)])],
+  }];
+}
+
+export function buildTransferSheets(transfers: Section<TransferRow>, items: Section<TransferItem> | undefined): Sheet[] {
+  const labels = new Map(transfers.rows.map((row) => [row.key, row.label]));
+  return [
+    {
+      name: "Transfers",
+      widths: [32, 14, 12, 12, 12, 14, 20, 60],
+      rows: [
+        noteOf(transfers),
+        heads(["Transfer", "Status", "Not sent", "Refused", "Waiting", "Handled by", "Last arrived", "Note"]),
+        ...transfers.rows.map((row): Cell[] => [row.label, STATUS_LOOKS[row.status].label, row.open, row.refused, row.waiting, row.handled_by, sayTime(row.last_good_at), row.note]),
+      ],
+    },
+    {
+      name: "Not sent",
+      widths: [32, 34, 14, 70, 20],
+      rows: [...(items ? [noteOf(items)] : []), heads(["Transfer", "What", "Status", "Reason", "When"]), ...(items?.rows ?? []).map((row): Cell[] => [labels.get(row.transfer) ?? row.transfer, row.what, row.status, row.reason, sayTime(row.at)])],
+    },
+  ];
+}

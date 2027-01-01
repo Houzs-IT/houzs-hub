@@ -144,10 +144,11 @@ export const SCREENS: Screen[] = [
     parts: [
       { name: "All systems", what: "One card per checked system." },
       { name: "Slow pages", what: "How long pages take to open for staff, per system, page and phone or desktop, and whether the time went to our server, the network, code download or something else; press a page to see who it was slow for." },
-      { name: "System tabs", what: "The health report the system sends: problems in the last 7 days, reports in the last 24 hours, other figures." },
+      { name: "System tabs", what: "One page per system: what is wrong now and who handles it, its slow pages, its latest problems, reports in the last 24 hours and past 30 days; plus the lists behind them (errors, timed jobs, transfers, database, backup, outside services, failed sign-ins) for a system that sends its details." },
     ],
     actions: [
       { label: "Check now", what: "Run every check now.", need: perm("health_edit"), guide: "check-system-health" },
+      { label: "Mark as dealt with", what: "On a system's page, close the failed items of a transfer that IT handles; the system confirms within about 5 minutes.", need: perm("health_edit"), guide: "check-system-health" },
       { label: "Add system", what: "Add a system to check.", need: perm("health_edit"), guide: "add-health-check" },
     ],
     tabs: ["All systems", "Slow pages"],

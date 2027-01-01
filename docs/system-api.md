@@ -164,6 +164,40 @@ The hub answers `201 { ok: true }`, or `401` for a wrong key.
 - When a report is older than 15 minutes, its lights say "not measured" instead of keeping their last colour.
 - `detail` is cut at 2000 characters, `summary` at 200.
 
+## Health details: `POST /health/details`
+
+The lists behind the report, so IT reads them in the hub. Only Houzs ERP sends them so far. Send them after the report, every 5 minutes, with the same key and without `X-Reporter-Id`. A system must carry on when the hub answers `400` or `404`: that hub is older.
+
+- Only the newest message is kept. 256 KB at most, 100 rows a section (500 for `transfer_items`), 300 characters a text. Unknown sections and fields are dropped.
+- Every section has `status` (`ok`, `warning`, `critical`, `off` = not set up, `not_measured`), `summary`, `read_at`, the true `total` and its `rows`.
+- **Never** send a name, email address, phone number, amount, password or key. A person is a staff number, an address is shortened.
+
+| Section | A row |
+|---|---|
+| `jobs` | `name`, `status`, `note`, `last_at`, `last_good_at` |
+| `transfers` | `key`, `label`, `status`, `note`, `handled_by`, `can_close`, `open`, `waiting`, `oldest_waiting_min`, `failed`, `refused`, `older`, `last_good_at` |
+| `transfer_items` | `transfer` (the key above), `what`, `status`, `reason`, `at` |
+| `errors` | `kind`, `place`, `message`, `count`, `people`, `last_at` |
+| `backups` | `name`, `status`, `note`, `last_at` |
+| `database` | `name`, `status`, `value`, `note`, `read_at` |
+| `services` | `name`, `status`, `value`, `note`, `last_at` |
+| `sign_ins` | `who`, `kind`, `count`, `last_at` |
+
+**Mark as dealt with**: the hub never calls a system. What a person pressed comes back in the answer:
+
+```json
+{ "ok": true, "requests": [{ "id": 12, "transfer": "email_outbox", "through": "2026-10-21T04:00:00.000Z", "asked_by": "Demo Admin" }] }
+```
+
+Close only what failed up to `through`, keep `asked_by` beside it, and answer with `POST /health/details/results`:
+
+```json
+{ "results": [{ "id": 12, "ok": true, "closed": 143, "error": null }] }
+```
+
+- The same request comes again until it is answered, for 30 minutes. A system must recognise an `id` it has already done and repeat the same answer.
+- The hub offers only the transfers in `IT_TRANSFERS` (`backend/src/services/health/close-requests.ts`), and the system must refuse the others itself as well. Customer payments and clock records are never closed from the hub.
+
 ## Page speed: `POST /page-speed`
 
 A system passes on how long its pages took to open for one signed-in person. The System health page shows the sums under **Slow pages**. Do **not** send `X-Reporter-Id` with it.

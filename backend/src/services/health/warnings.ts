@@ -3,7 +3,7 @@
 import { and, inArray, like, sql } from "drizzle-orm";
 import { schema, type DB } from "../../db/client";
 import type { HealthReport } from "../../db/schema";
-import { GOLDEN_SIGNALS, rateCheck, SIGNAL_NAMES, STALE_REPORT_MS, type GoldenSignal, type SignalStatus } from "./signals";
+import { GOLDEN_SIGNALS, rateCheck, SIGNAL_NAMES, STALE_REPORT_MS, UNREAD, type GoldenSignal, type SignalStatus } from "./signals";
 import type { StaffSignal } from "./staff-waits";
 
 export type OpenAlert = typeof schema.healthAlerts.$inferSelect;
@@ -18,7 +18,6 @@ const STAFF_QUIET_MS = 16 * 60 * 60_000;
 // Money that did not arrive, or work that may be gone, by the words in the check's key: erp_payments. One the system
 // could not read says nothing about money yet; told at once, it would use up the word about a real one.
 const URGENT_WORDS = /payment|payout|money|lost|unsaved/;
-const UNREAD = /^could not be (checked|read|measured)/i;
 export const isUrgentCheck = (check: { key: string; summary: string }) => URGENT_WORDS.test(check.key.toLowerCase()) && !UNREAD.test(check.summary);
 
 export const isWarning = (alert: { key: string }) => alert.key.startsWith(KEY_START);
