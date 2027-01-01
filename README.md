@@ -304,5 +304,6 @@ To make the `.tsv` files, copy each spreadsheet tab (with its header row) into a
 | [docs/meeting-rooms.md](docs/meeting-rooms.md) | Work on meeting rooms, bookings, guest links or the staff directory |
 | [docs/ai-connector.md](docs/ai-connector.md) | Work on the AI Connector (Claude / ChatGPT access, briefs, alerts, group report, help guides) |
 | [docs/going-back.md](docs/going-back.md) | Undo a release that broke something |
+| [docs/db-restore-runbook.md](docs/db-restore-runbook.md) | Set up the nightly encrypted database backup, or restore one |
 | [docs/UNIFY.md](docs/UNIFY.md) | Understand the plan to merge what the group's systems each built separately |
 | [docs/code-rules.md](docs/code-rules.md) | Write or review any code: naming, comments, where files go, what CI checks |

@@ -499,6 +499,14 @@ export const domainExpiry = pgTable("domain_expiry", {
   checkedAt: text("checked_at").notNull(),
 });
 
+export const backupChecks = pgTable("backup_checks", {
+  systemCode: text("system_code").primaryKey(),
+  outcome: text("outcome").$type<"stored" | "not_set_up" | "failed" | "none" | "no_key" | "unread">().notNull(),
+  lastStoredAt: text("last_stored_at"),
+  note: text("note").notNull().default(""),
+  checkedAt: text("checked_at").notNull(),
+});
+
 export const egressDays = pgTable(
   "egress_days",
   {

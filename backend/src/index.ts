@@ -9,6 +9,7 @@ import { sendDueReminders } from "./services/meetings/meeting-mail";
 import { notifyTicketsChanged } from "./live";
 import { answerHubHealth, runHealthChecks } from "./services/health";
 import { answerAlarmHealth } from "./services/health/alarm-watch";
+import { checkBackupAge } from "./services/health/backup-age";
 import { sendHealthAlerts } from "./services/health/alerts";
 import { syncEgress } from "./services/health/cost-watch";
 import { checkDatabases } from "./services/health/database-check";
@@ -128,6 +129,9 @@ export default {
       // Once a month the report calls every system at the same time, for minutes: it starts after the database questions, or they would stand in line behind it.
       ctx.waitUntil(briefsSent.then(() => systemsChecked).then(() => watched(db, "groupReport", () => tick("/api/v1/group-report/tick"))));
       startOtherWork(watched(db, "lateTickets", () => tellLateTickets(getDb(env))));
+    }
+    if (scheduledAt.getUTCMinutes() < 5) {
+      startOtherWork(watched(db, "backupAge", () => checkBackupAge(db, { GH_DISPATCH_TOKEN_HOUZS_CENTURY: env.GH_DISPATCH_TOKEN_HOUZS_CENTURY, GH_DISPATCH_TOKEN_HOUZS_IT: env.GH_DISPATCH_TOKEN_HOUZS_IT }, fetch, event.scheduledTime)));
     }
     // The daily look-up is below; a name that could not be read then is asked for again every hour.
     if (scheduledAt.getUTCHours() !== 2 && scheduledAt.getUTCMinutes() < 5) {
