@@ -307,6 +307,7 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("roles_delete", "DELETE", "/api/v1/dev/admin/roles/:key", "roles", "Delete a role (not Admin or Developer).", NEVER_DELETE_REASON),
 
   // System health.
+  excluded("health_close_transfer", "POST", "/api/v1/dev/health/details/close-transfer", "health", "Mark a system's failed transfers as dealt with.", "Closing failed transfers is a person's press on the System health page, never the AI app's."),
   { id: "health_check_now", method: "POST", path: "/api/v1/dev/health/check-now", module: "health", tier: "normal", summary: "Call every switched-on system from outside to check it now (and drop check results older than a week, as the hub's own check does every five minutes).", needs: HEALTH_EDIT, entity: "health_target", kind: "action", verb: "check now", openWorld: true },
   { id: "health_target_create", method: "POST", path: "/api/v1/dev/health/targets", module: "health", tier: "normal", summary: "Add a system for the hub to check.", needs: HEALTH_EDIT, entity: "health_target", kind: "create", body: requireFields(HEALTH_TARGET_BODY, "name", "checkUrl") },
   { id: "health_target_update", method: "PATCH", path: "/api/v1/dev/health/targets/:id", module: "health", tier: "normal", summary: "Change a checked system's name, URLs, order or on/off.", needs: HEALTH_EDIT, entity: "health_target", kind: "update", read: listRead("/api/v1/dev/health", "targets", HEALTH_TARGET_KEYS), body: HEALTH_TARGET_BODY },
@@ -356,6 +357,8 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
 
   // System API: the ERPs' own calls, behind systemAuth or their report keys.
   excluded("sys_health_report", "POST", "/api/v1/sys/health", "sys", "A system reports its own health.", SYSTEM_REPORT),
+  excluded("sys_health_details", "POST", "/api/v1/sys/health/details", "sys", "A system sends the details behind its health report.", SYSTEM_REPORT),
+  excluded("sys_health_details_results", "POST", "/api/v1/sys/health/details/results", "sys", "A system says what it marked as dealt with.", SYSTEM_REPORT),
   excluded("sys_page_speed_report", "POST", "/api/v1/sys/page-speed", "sys", "A system reports how long its pages took to open.", SYSTEM_REPORT),
   excluded("sys_ai_usage_report", "POST", "/api/v1/sys/ai-usage", "sys", "A system reports its AI usage.", SYSTEM_REPORT),
   excluded("sys_usage_costs_report", "POST", "/api/v1/sys/usage-costs", "sys", "A system reports its usage costs.", SYSTEM_REPORT),

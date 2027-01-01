@@ -20,6 +20,7 @@ const ENTITIES = [
   ["ticket", "Ticket"],
   ["user", "User"],
   ["role", "Role"],
+  ["health_transfer", "Transfer marked as dealt with (HC:name)"],
   ["meeting", "Meeting"],
   ["account", "Account"],
   ["card", "Card"],

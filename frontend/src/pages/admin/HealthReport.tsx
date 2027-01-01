@@ -1,6 +1,8 @@
 import { ExternalLink } from "lucide-react";
+import type { ReactNode } from "react";
 import type { HealthReport, HealthReportRow, HealthStatus } from "../../api/client";
 import { toBlocks } from "./blocks";
+import { isUnread, isWrong } from "./health-details";
 import { fmtAgo, fmtDateTime } from "../../lib/format";
 
 const STATUS: Record<HealthStatus, { pill: string; label: string; edge: string }> = {
@@ -11,6 +13,13 @@ const STATUS: Record<HealthStatus, { pill: string; label: string; edge: string }
 };
 // A system sends every 5 minutes; three missed reports in a row is worth saying.
 const STALE_MS = 15 * 60_000;
+
+const LOOKS = {
+  good: { box: "border-loz-green-ink/40 bg-loz-green text-loz-green-ink", dot: "bg-loz-green-ink" },
+  warned: { box: "border-loz-orange-ink/40 bg-loz-orange text-loz-orange-ink", dot: "bg-loz-orange-ink" },
+  bad: { box: "border-loz-red-ink/40 bg-loz-red text-loz-red-ink", dot: "bg-loz-red-ink" },
+  unknown: { box: "border-line bg-loz-grey text-loz-grey-ink", dot: "bg-loz-grey-ink" },
+};
 
 const COUNT_LABELS: Record<string, string> = {
   users_active: "Active users",
@@ -31,8 +40,10 @@ export function HealthReportView(props: {
   report: HealthReportRow | null;
   history: { receivedAt: string; ok: number }[];
   pageUrl: string;
+  isClosed: boolean;
+  children: ReactNode;
 }) {
-  const { name, report: row, history, pageUrl } = props;
+  const { name, report: row, history, pageUrl, isClosed, children } = props;
   const openOwn = pageUrl && (
     <a href={pageUrl} target="_blank" rel="noopener noreferrer" className="btn-default h-8 px-3">
       Open {name}'s own page <ExternalLink className="h-3.5 w-3.5" />
@@ -54,6 +65,11 @@ export function HealthReportView(props: {
 
   const healthReport: HealthReport = row.report;
   const stale = Date.now() - Date.parse(row.receivedAt) > STALE_MS;
+  // Colours of a report that no longer comes say nothing about now.
+  const isOld = stale || isClosed;
+  const wrongCount = healthReport.checks.filter((check) => isWrong(check.status) && !isUnread(check)).length;
+  const look = stale ? LOOKS.unknown : !healthReport.ok ? LOOKS.bad : wrongCount ? LOOKS.warned : LOOKS.good;
+  const headlineWords = stale ? "Not known now" : !healthReport.ok ? "Something needs attention" : wrongCount ? `Working, but ${wrongCount === 1 ? "1 thing needs" : `${wrongCount} things need`} attention` : "All systems normal";
   const numericCount = (countKey: string) => (typeof healthReport.counts[countKey] === "number" ? (healthReport.counts[countKey] as number) : null);
   // Users and change history get their own cards, as on the systems' own pages; other counts stay listed.
   const users = numericCount("users_active");
@@ -76,27 +92,34 @@ export function HealthReportView(props: {
         </span>
         <span className="ml-auto">{openOwn}</span>
       </div>
-      <div
-        role="status"
-        className={`flex items-start gap-2.5 rounded-[10px] border px-4 py-3 ${
-          healthReport.ok ? "border-loz-green-ink/40 bg-loz-green text-loz-green-ink" : "border-loz-red-ink/40 bg-loz-red text-loz-red-ink"
-        }`}
-      >
-        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${healthReport.ok ? "bg-loz-green-ink" : "bg-loz-red-ink"}`} aria-hidden />
-        <div>
-          <div className="text-body-lg font-semibold">{healthReport.ok ? "All systems normal" : "Something needs attention"}</div>
-          {headline.length > 0 && <div className="text-meta opacity-90">{headline.join(" · ")}</div>}
+      {isClosed ? (
+        <div role="status" className="rounded-[10px] bg-loz-blue px-4 py-3 text-body-lg font-semibold text-loz-blue-ink">
+          Under maintenance, last report at {fmtDateTime(row.receivedAt)}
         </div>
-      </div>
-      {stale && (
+      ) : (
+        <div
+          role="status"
+          className={`flex items-start gap-2.5 rounded-[10px] border px-4 py-3 ${look.box}`}
+        >
+          <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${look.dot}`} aria-hidden />
+          <div>
+            <div className="text-body-lg font-semibold">{headlineWords}</div>
+            {headline.length > 0 && <div className="text-meta opacity-90">{headline.join(" · ")}</div>}
+          </div>
+        </div>
+      )}
+      {stale && !isClosed && (
         <div role="alert" className="rounded bg-loz-orange px-3 py-2 text-body text-loz-orange-ink">
           No new report for {fmtAgo(row.receivedAt).replace(" ago", "")}. {name} may have stopped sending; what follows is its last report.
         </div>
       )}
 
+      {children}
+
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {healthReport.db && (
           <Tile
+            isOld={isOld}
             label="Database answer time"
             value={healthReport.db.ok ? `${healthReport.db.latency_ms ?? "-"} ms` : "Down"}
             status={healthReport.db.ok ? ((healthReport.db.latency_ms ?? 0) > 1500 ? "warning" : "ok") : "critical"}
@@ -105,6 +128,7 @@ export function HealthReportView(props: {
         )}
         {healthReport.storage && (
           <Tile
+            isOld={isOld}
             label="File storage"
             value={!healthReport.storage.bound ? "-" : healthReport.storage.ok ? `${healthReport.storage.latency_ms ?? "-"} ms` : "Down"}
             status={!healthReport.storage.bound ? "off" : healthReport.storage.ok ? "ok" : "critical"}
@@ -113,6 +137,7 @@ export function HealthReportView(props: {
         )}
         {users != null && (
           <Tile
+            isOld={isOld}
             label="Active users"
             value={String(users)}
             status="ok"
@@ -121,6 +146,7 @@ export function HealthReportView(props: {
         )}
         {history24 != null && (
           <Tile
+            isOld={isOld}
             label="History 24h"
             value={String(history24)}
             status="ok"
@@ -128,7 +154,7 @@ export function HealthReportView(props: {
           />
         )}
         {healthReport.checks.map((check) => (
-          <Tile key={check.key || check.label} label={check.label} value={check.value} status={check.status} summary={check.summary} detail={check.detail} />
+          <Tile isOld={isOld} key={check.key || check.label} label={check.label} value={check.value} status={check.status} summary={check.summary} detail={check.detail} />
         ))}
       </div>
 
@@ -150,7 +176,7 @@ export function HealthReportView(props: {
 
       <section className="card overflow-hidden" aria-label="Recent problems">
         <div className="flex items-center justify-between px-4 pt-4">
-          <h2 className="section-title">Problems in the last 7 days</h2>
+          <h2 className="section-title">Latest problems</h2>
           <span className="text-xs text-ink-subtle">{healthReport.problems.length} in the report</span>
         </div>
         {healthReport.problems.length === 0 ? (
@@ -192,14 +218,17 @@ export function HealthReportView(props: {
   );
 }
 
-function Tile({ label, value, status, summary, detail }: { label: string; value: string; status: HealthStatus; summary: string; detail?: string }) {
+function Tile({ label, value, status, summary, detail, isOld }: { label: string; value: string; status: HealthStatus; summary: string; detail?: string; isOld: boolean }) {
+  const isGrey = isUnread({ status, value, summary }) || (status === "off" && value.toLowerCase() === "not measured");
+  const looks = isOld || isGrey ? STATUS.off : STATUS[status];
+  const word = isGrey ? "Not measured" : status === "off" && /not set up/i.test(`${value} ${summary}`) ? "Not set up" : looks.label;
   return (
-    <div className={`card border-l-4 p-4 ${STATUS[status].edge}`}>
-      <div className="flex items-start gap-2">
+    <div className={`card border-l-4 p-4 ${looks.edge}`}>
+      <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
         <span className="section-title flex-1">{label}</span>
-        <span className={`pill ${STATUS[status].pill}`}>{STATUS[status].label}</span>
+        {!isOld && <span className={`pill ${looks.pill}`}>{word}</span>}
       </div>
-      <div className="mt-2 truncate text-display-sm font-extrabold tabular-nums text-ink" title={value}>
+      <div className="mt-2 break-words text-display-sm font-extrabold tabular-nums text-ink" title={value}>
         {value}
       </div>
       <div className="text-xs text-ink-subtle">{summary}</div>

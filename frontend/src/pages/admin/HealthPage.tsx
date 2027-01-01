@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, json, type HealthCheck, type HealthDatabase, type HealthReportRow, type HealthTarget, type SystemSignals } from "../../api/client";
 import { HealthDays } from "./HealthDays";
+import { HealthDetails } from "./HealthDetails";
 import { HealthOptimize } from "./HealthOptimize";
 import { HealthReportView } from "./HealthReport";
 import { HealthSignals, STALE_MS, SignalChips, SignalNotes } from "./HealthSignals";
@@ -15,6 +16,7 @@ import { fmtAgo, fmtDateTime } from "../../lib/format";
 import { usePoll } from "../../lib/use-poll";
 
 type Data = {
+  underMaintenance?: string[];
   targets: HealthTarget[];
   checks: HealthCheck[];
   databases?: HealthDatabase[];
@@ -81,6 +83,7 @@ export default function HealthPage() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [params, setParams] = useSearchParams();
   const tabParam = params.get("tab") ?? "all";
+  const showSlowPagesOf = (system: string) => setParams({ tab: "speed", system });
   const showTab = (tab: string) => setParams(tab === "all" ? {} : { tab }, { replace: true });
 
   const load = useCallback(() => {
@@ -139,6 +142,7 @@ export default function HealthPage() {
   // The page can reach a new browser tab a moment before the new server answers.
   const signalRows = healthData?.signals ?? [];
   const currentSignals = signalRows.find((entry) => entry.code === tab);
+  const isCurrentClosed = Boolean(current && healthData?.underMaintenance?.includes(current.code));
   const tabState = (code: string): State => {
     const ids = healthData?.targets.filter((t) => t.systemCode === code && t.active).map((t) => t.id) ?? [];
     const states = ids.map(targetState);
@@ -151,6 +155,7 @@ export default function HealthPage() {
     if (latest && !report) return "none";
     return states.includes("up") || report ? "up" : "none";
   };
+  const tabs: { key: string; label: string; state: State | null }[] = [{ key: "all", label: "All systems", state: null }, { key: "speed", label: "Slow pages", state: null }, ...systemTabs.map((system) => ({ key: system.code, label: system.name, state: tabState(system.code) }))];
 
   return (
     <div className="h-full overflow-auto px-4 py-6 md:px-8">
@@ -180,8 +185,15 @@ export default function HealthPage() {
       {!healthData && !error && tab !== "speed" && <div className="py-16 text-center text-sm text-ink-subtle">Loading...</div>}
 
       {(healthData || tab === "speed") && (
-        <div role="tablist" className="phone-wrap mt-4 flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-line">
-          {[{ key: "all", label: "All systems", state: null as State | null }, { key: "speed", label: "Slow pages", state: null }, ...systemTabs.map((x) => ({ key: x.code, label: x.name, state: tabState(x.code) }))].map((x) => (
+        <select data-kept="" className="input mt-4 w-full font-semibold md:hidden" aria-label="System" value={tab} onChange={(event) => showTab(event.target.value)}>
+          {tabs.map((choice) => (
+            <option key={choice.key} value={choice.key}>{choice.state ? `${choice.label} (${STATE[choice.state].label})` : choice.label}</option>
+          ))}
+        </select>
+      )}
+      {(healthData || tab === "speed") && (
+        <div role="tablist" className="mt-4 flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-line max-md:hidden">
+          {tabs.map((x) => (
             <button
               key={x.key}
               role="tab"
@@ -198,7 +210,7 @@ export default function HealthPage() {
         </div>
       )}
 
-      {currentSignals && (
+      {currentSignals && !isCurrentClosed && (
         <div className="mt-4" aria-label="Four golden signals">
           <SignalChips entry={currentSignals} />
           <SignalNotes entry={currentSignals} />
@@ -212,8 +224,12 @@ export default function HealthPage() {
           report={reportOf(current.code)}
           history={healthData.reports.history.filter((h) => h.systemCode === current.code)}
           pageUrl={healthData.targets.find((t) => t.systemCode === current.code && t.pageUrl)?.pageUrl ?? ""}
-        />
+          isClosed={isCurrentClosed}
+        >
+          <HealthDetails key={current.code} system={current} reportRow={reportOf(current.code)} canEdit={canEdit} isClosed={isCurrentClosed} onShowSlowPages={() => showSlowPagesOf(current.code)} />
+        </HealthReportView>
       )}
+      {healthData && current && <HealthDays system={current.code} />}
 
       {healthData && tab === "all" && active.length > 0 && (
         <div
@@ -315,7 +331,7 @@ export default function HealthPage() {
       )}
 
       {healthData && tab === "all" && <HealthOptimize />}
-      {healthData && tab === "all" && <HealthDays />}
+      {healthData && tab === "all" && <HealthDays system={null} />}
 
       <EditDialog
         dialogRef={dialog}
