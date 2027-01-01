@@ -8,6 +8,7 @@ import { MCP_INNER_HEADER, mcpInnerSecret } from "./services/mcp/inner";
 import { sendDueReminders } from "./services/meetings/meeting-mail";
 import { notifyTicketsChanged } from "./live";
 import { answerHubHealth, runHealthChecks } from "./services/health";
+import { answerAlarmHealth } from "./services/health/alarm-watch";
 import { sendHealthAlerts } from "./services/health/alerts";
 import { checkDatabases } from "./services/health/database-check";
 import { sendDailyDigest } from "./services/health/digest";
@@ -30,6 +31,7 @@ const app = new Hono<{ Bindings: Env }>();
 app.use("/api/*", securityHeaders);
 app.use("/.well-known/*", securityHeaders);
 app.get("/api/health", (c) => answerHubHealth(getDb(c.env)));
+app.get("/api/health/alarms", (c) => answerAlarmHealth(getDb(c.env)));
 app.use("/api/*", auditRequests);
 app.route("/api/v1/sys", sys);
 app.route("/api/v1", portal);
@@ -87,7 +89,7 @@ async function checkSystems(env: Env, db: ReturnType<typeof getDb>, scheduledTim
   await sendHealthAlerts(env, db).catch((error) => console.error("[health]", error));
   await waitForOtherWork(otherWork);
   await checkDatabases(env, db, checkedRows).catch((error) => console.error("[health-database]", error));
-  await sendHealthAlerts(env, db);
+  await watched(db, "alarms", () => sendHealthAlerts(env, db));
 }
 
 export default {

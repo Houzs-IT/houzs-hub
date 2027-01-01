@@ -1,13 +1,17 @@
 // The four golden signals: which of them each system's own report checks watch. No database here.
 import type { HealthReport, HealthStatus } from "../../db/schema";
+import { findStuck, type DatabaseCheck } from "./database-state.ts";
 import type { StaffSignal } from "./staff-waits.ts";
 
 export const GOLDEN_SIGNALS = ["speed", "load", "errors", "capacity"] as const;
 export type GoldenSignal = (typeof GOLDEN_SIGNALS)[number];
 export type Signal = GoldenSignal | "jobs" | "other";
-export type SignalStatus = "ok" | "warning" | "critical" | "not_watched";
+export type SignalStatus = "ok" | "warning" | "critical" | "not_watched" | "not_measured";
 export type SignalStatuses = Record<GoldenSignal, SignalStatus>;
 export type SignalNotes = Partial<Record<GoldenSignal, string[]>>;
+// A system sends every 5 minutes; after three missed reports its last colours say nothing about now.
+export const STALE_REPORT_MS = 15 * 60_000;
+
 // notes: what the staff's own browsers measured, in words.
 export type SystemSignals = { code: string; system: string; receivedAt: string | null; signals: SignalStatuses; notes: SignalNotes };
 
@@ -103,13 +107,17 @@ export function signalsFor(system: string, key: string): Signal[] {
   return guessed.length ? guessed : ["other"];
 }
 
-const RANKS: Record<SignalStatus, number> = { not_watched: 0, ok: 1, warning: 2, critical: 3 };
+// Another source that is fine must not turn a signal green whose own report stopped.
+const RANKS: Record<SignalStatus, number> = { not_watched: 0, ok: 1, not_measured: 2, warning: 3, critical: 4 };
 
 const SLOW_MS = 2000;
 
 // Three quarters of the 8 GB of disk in the Supabase plan, for every system. Most reports only state their size.
 const DB_SIZE_WARNING_GB = 6;
 const isDatabaseLarge = (check: { key: string; value?: string }) => check.key === "db_size" && Number(/^([\d.]+) GB$/.exec(check.value ?? "")?.[1] ?? 0) >= DB_SIZE_WARNING_GB;
+
+// A size over the line is a warning even when the report itself calls it ok.
+export const rateCheck = (check: { key: string; status: HealthStatus; value?: string }): HealthStatus => (check.status === "ok" && isDatabaseLarge(check) ? "warning" : check.status);
 
 const timing = (ok: boolean, ms: number | null): SignalStatus => (!ok ? "critical" : (ms ?? 0) >= SLOW_MS ? "warning" : "ok");
 
@@ -123,8 +131,8 @@ export function rateSignals(system: string, checks: { key: string; status: Healt
   const statuses: SignalStatuses = { speed: "not_watched", load: "not_watched", errors: "not_watched", capacity: "not_watched" };
   for (const check of checks) {
     const { key } = check;
-    if (check.status === "off") continue;
-    const status = check.status === "ok" && isDatabaseLarge(check) ? "warning" : check.status;
+    const status = rateCheck(check);
+    if (status === "off") continue;
     for (const signal of signalsFor(system, key)) {
       if (signal !== "jobs" && signal !== "other") raise(statuses, signal, status);
     }
@@ -135,12 +143,14 @@ export function rateSignals(system: string, checks: { key: string; status: Healt
 
 type Target = { id?: number; systemCode: string | null; active: number };
 type Report = { systemCode: string; receivedAt: string; report: HealthReport };
-export type ProbeSample = { targetId: number; checkedAt: string; ok: number; ms: number | null };
+export type ProbeSample = { targetId: number; checkedAt: string; ok: number; ms: number | null } & Partial<DatabaseCheck>;
+
+const toDatabaseCheck = ({ targetId, checkedAt, dbAsked = null, dbFailed = null, dbMs = null, dbError = null }: ProbeSample): DatabaseCheck => ({ targetId, checkedAt, dbAsked, dbFailed, dbMs, dbError });
 
 // Every system the hub checks or hears from. One whose addresses are all paused is left out, as in the alerts.
 // The hub's own probe times every checked address from outside, so when probe results are passed in, Speed is
 // watched for every checked system even when its report carries no speed check of its own.
-export function listSystemSignals(targets: Target[], reports: Report[], systems: { code: string; name: string }[], probes: ProbeSample[] = [], staff: Map<string, StaffSignal[]> = new Map()): SystemSignals[] {
+export function listSystemSignals(targets: Target[], reports: Report[], systems: { code: string; name: string }[], probes: ProbeSample[] = [], staff: Map<string, StaffSignal[]> = new Map(), nowMs: number = Date.now()): SystemSignals[] {
   const names = new Map(systems.map((system) => [system.code, system.name]));
   const codes = new Set([...targets.flatMap((target) => (target.systemCode ? [target.systemCode] : [])), ...reports.map((report) => report.systemCode)]);
   return [...codes]
@@ -151,10 +161,15 @@ export function listSystemSignals(targets: Target[], reports: Report[], systems:
     .map((code) => {
       const latest = reports.find((report) => report.systemCode === code);
       const signals = rateSignals(code, latest?.report.checks ?? [], latest?.report.db);
+      const isStale = latest !== undefined && nowMs - Date.parse(latest.receivedAt) > STALE_REPORT_MS;
+      for (const signal of GOLDEN_SIGNALS) if (isStale && signals[signal] !== "not_watched") signals[signal] = "not_measured";
       for (const target of targets) {
         if (target.systemCode !== code || !target.active || target.id == null) continue;
-        const sample = [...probes].filter((probe) => probe.targetId === target.id).sort((a, b) => b.checkedAt.localeCompare(a.checkedAt))[0];
+        const samples = probes.filter((probe) => probe.targetId === target.id).sort((first, second) => second.checkedAt.localeCompare(first.checkedAt));
+        const [sample] = samples;
         if (sample) raise(signals, "speed", timing(!!sample.ok, sample.ms));
+        // The alarm's own rule, so the light and the alarm never disagree.
+        if (findStuck(target.id, samples.map(toDatabaseCheck), nowMs)) raise(signals, "speed", "critical");
       }
       const notes: SignalNotes = {};
       for (const { signal, status, note } of staff.get(code) ?? []) {

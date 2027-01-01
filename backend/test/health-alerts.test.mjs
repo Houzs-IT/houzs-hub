@@ -6,10 +6,10 @@ import { startLiveHub, PEOPLE } from "./support/mcp-live-hub.mjs";
 const hub = await startLiveHub();
 after(() => hub.stop());
 
-const { sendHealthAlerts, systemOfAlert } = await import("../src/services/health/alerts.ts");
+const { sendHealthAlerts } = await import("../src/services/health/alerts.ts");
 const { getDb } = await import("../src/db/client.ts");
 
-test("every start and fix is a hub notice; each system is emailed once a day at most", async () => {
+test("every start and fix is a hub notice; a problem that goes on and off is emailed once in 6 hours", async () => {
   const mails = [];
   const harnessFetch = globalThis.fetch;
   globalThis.fetch = async (target, init) => {
@@ -57,11 +57,4 @@ test("a problem goes to whoever can fix it, and to the watchers only when nobody
   await hub.sql`UPDATE users SET active = 0 WHERE perm_allow LIKE '%health_edit%'`;
   await report(Date.parse("2026-04-03T04:00:00Z"));
   assert.ok((await countOf("benLim")) > 0);
-});
-
-test("a system's checked addresses and its report count as one system for the daily email", () => {
-  const codes = new Map([[1, "ZZ"], [2, "ZZ"]]);
-  const keys = ["target:1", "target:2", "report:ZZ:db"].map((key) => systemOfAlert({ key, system: "ZZTEST Shop" }, codes));
-  assert.deepEqual(keys, ["ZZ", "ZZ", "ZZ"]);
-  assert.equal(systemOfAlert({ key: "target:3", system: "ZZTEST Other" }, codes), "ZZTEST Other");
 });

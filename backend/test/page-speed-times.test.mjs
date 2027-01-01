@@ -52,7 +52,7 @@ test("the waits are kept by part of the day and added up, with the pages and req
 });
 
 test("Hookka's rule: 20 waits and more than 1 opening in 20, and over once the latest part of the day is quiet", () => {
-  const speedOf = (openings) => rateOpenings(openings)[0]?.status;
+  const speedOf = (openings) => rateOpenings(openings, 1)[0]?.status;
   assert.equal(speedOf([]), undefined);
   assert.equal(speedOf([{ slot: 20, opened: 100, slow: 19 }]), "ok");
   assert.equal(speedOf([{ slot: 20, opened: 400, slow: 20 }]), "ok");
@@ -61,17 +61,22 @@ test("Hookka's rule: 20 waits and more than 1 opening in 20, and over once the l
   assert.equal(speedOf([{ slot: 2, opened: 100, slow: 0 }, { slot: 20, opened: 100, slow: 50 }]), "warning");
 });
 
-test("a server error warns, more than 10 is red, and trouble that ended is over", () => {
+test("server errors are judged by their share of all requests, and trouble that ended is over", () => {
   const hour = (hoursAgo, changes = {}) => ({ hoursAgo, asked: 1000, over1500: 0, over2000: 0, failed: 0, ...changes });
-  const errorsOf = (hours) => rateRequests(hours).find((entry) => entry.signal === "errors")?.status;
+  const errorsOf = (hours) => rateRequests(hours, []).find((entry) => entry.signal === "errors")?.status;
   assert.equal(errorsOf([]), undefined);
   assert.equal(errorsOf([hour(0)]), "ok");
-  assert.equal(errorsOf([hour(0, { failed: 1, asked: 30 })]), "warning");
-  assert.equal(errorsOf([hour(0, { failed: 11 })]), "critical");
+  assert.equal(errorsOf([hour(0, { failed: 2, asked: 30 })]), "ok", "two single errors are named, not lit");
+  assert.equal(errorsOf([hour(0, { failed: 3, asked: 30 })]), "warning");
+  assert.equal(errorsOf([hour(0, { failed: 11, asked: 5000 })]), "warning", "11 among 5000 is not red");
+  assert.equal(errorsOf([hour(0, { failed: 20 })]), "warning", "2% is not over 2%");
+  assert.equal(errorsOf([hour(0, { failed: 21 })]), "critical");
+  assert.equal(errorsOf([hour(1, { failed: 21 }), hour(0, { asked: 5 })]), "critical", "the hour that just ended counts as now");
+  assert.equal(errorsOf([hour(0, { failed: 9, asked: 100 })]), "warning", "red needs 10");
   assert.equal(errorsOf([hour(6, { failed: 40 }), hour(0)]), "ok");
-  assert.equal(errorsOf([hour(6, { failed: 40 }), hour(0, { asked: 5 })]), "critical");
-  assert.equal(errorsOf([hour(6, { failed: 9 }), hour(5, { failed: 9 }), hour(4, { failed: 9 }), hour(0)]), "critical");
-  const speedOf = (hours) => rateRequests(hours).find((entry) => entry.signal === "speed")?.status;
+  assert.equal(errorsOf([hour(6, { failed: 40 }), hour(0, { asked: 5 })]), "warning");
+  assert.equal(errorsOf([hour(6, { failed: 9 }), hour(5, { failed: 9 }), hour(4, { failed: 9 }), hour(0)]), "warning");
+  const speedOf = (hours) => rateRequests(hours, []).find((entry) => entry.signal === "speed")?.status;
   assert.equal(speedOf([hour(0, { over1500: 49 })]), "ok");
   assert.equal(speedOf([hour(0, { over1500: 50, over2000: 50 })]), "warning");
   assert.equal(speedOf([hour(9, { over1500: 900 }), hour(0)]), "ok");
@@ -80,12 +85,13 @@ test("a server error warns, more than 10 is red, and trouble that ended is over"
 test("the lights are lit from the browsers, and the 2990s pages count for the Houzs ERP they run in", async () => {
   await hub.sql`DELETE FROM page_speed_slots`;
   await hub.sql`DELETE FROM page_speed_totals`;
+  await hub.sql`DELETE FROM page_speed_requests`;
   await savePageSpeedTimes(db, "2990", "7", [opening({ opened: 60, slow: 30 })], readRequestCounts(counts({ failed_n: 12 })), AFTERNOON);
   await savePageSpeedTimes(db, "HC", "7", [opening({ opened: 40, slow: 0 })], readRequestCounts(counts()), AFTERNOON);
   const staff = await readStaffSignals(db, AFTERNOON);
   assert.deepEqual([...staff.keys()], ["HC"]);
   const report = { systemCode: "HC", receivedAt: "2026-03-10T06:40:00Z", report: { checks: [] } };
-  const [entry] = listSystemSignals([], [report], [{ code: "HC", name: "ZZTEST Alpha" }], [], staff);
+  const [entry] = listSystemSignals([], [report], [{ code: "HC", name: "ZZTEST Alpha" }], [], staff, AFTERNOON);
   assert.deepEqual(entry.signals, { speed: "warning", load: "ok", errors: "critical", capacity: "not_watched" });
   assert.equal(entry.notes.speed[0], "Staff waited over 3 s on 30 of 100 pages opened today (30%)");
   // Yesterday's requests are still inside 24 hours just after midnight, its openings are not.

@@ -123,7 +123,7 @@ export function summariseTickets(report: unknown, stats: unknown, flows: TicketF
 // Three missed reports, as on the System health page.
 const STALE_REPORT_MINS = 15;
 
-export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRows: DayRow[] = [], optimizing: { system: string; line: string }[] | null = null) {
+export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRows: DayRow[] = [], optimizing: { system: string; line: string; quietSince?: string | null }[] | null = null) {
   const healthRecord = asRecord(body);
   const targets = asRecordList(healthRecord.targets).filter((target) => num(target.active) === 1 || target.active === true);
   const checks = asRecordList(healthRecord.checks); // newest first
@@ -202,6 +202,7 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRo
   const reportsNotOk = reports.filter((report) => !report.ok || report.problems);
   const yesterday = myToday(new Date(nowMs - DAY_MS));
   const yesterdayLines = summariseDaySystems(dayRows.filter((row) => row.day === yesterday)).map(sayDaySystem);
+  const activeEntries = (optimizing ?? []).filter((entry) => !entry.quietSince);
   return {
     headline:
       down.length || slow.length || stuckDatabases.length
@@ -218,8 +219,8 @@ export function summariseHealth(body: unknown, nowMs: number = Date.now(), dayRo
     ...(signals.length ? { signals } : {}),
     ...(yesterdayLines.length ? { yesterday: { day: yesterday, systems: yesterdayLines } } : {}),
     // Left out when the list could not be read: a zero would claim nothing is flagged.
-    ...(optimizing ? { needsOptimizing: { count: optimizing.length, ...(optimizing[0] ? { first: `${optimizing[0].system}: ${optimizing[0].line}` } : {}) } } : {}),
-    note: `Checks run every 5 minutes. Slow = answered in more than ${SLOW_MS} ms. Uptime is over the last 24 hours. stuckDatabases = the page may open, but the system's database left questions unanswered, so its screens fail now and then; it is not counted as up. signals are the four golden signals from each system's own report and from what the staff's browsers measured (over 3 s is a wait); not_watched means the report has no check for it.`,
+    ...(optimizing ? { needsOptimizing: { count: activeEntries.length, quietSinceADayOrMore: optimizing.length - activeEntries.length, ...(activeEntries[0] ? { first: `${activeEntries[0].system}: ${activeEntries[0].line}` } : {}) } } : {}),
+    note: `Checks run every 5 minutes. Slow = answered in more than ${SLOW_MS} ms. Uptime is over the last 24 hours. stuckDatabases = the page may open, but the system's database left questions unanswered, so its screens fail now and then; it is not counted as up. signals are the four golden signals from each system's own report and from what the staff's browsers measured (over 3 s is a wait); not_watched means the report has no check for it, or too few pages were opened to judge; not_measured means its report stopped, so nobody knows.`,
   };
 }
 

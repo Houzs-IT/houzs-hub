@@ -10,7 +10,7 @@ const hub = await startLiveHub();
 after(() => hub.stop());
 
 const { askTenTimes, checkDatabases } = await import("../src/services/health/database-check.ts");
-const { findProblems, sendHealthAlerts, systemOfAlert } = await import("../src/services/health/alerts.ts");
+const { findProblems, sendHealthAlerts } = await import("../src/services/health/alerts.ts");
 const { rollUpDay, readDays } = await import("../src/services/health/rollup.ts");
 const { getDb } = await import("../src/db/client.ts");
 
@@ -44,7 +44,6 @@ test("the alarm names what is wrong, is not raised beside Down, and is raised on
   assert.deepEqual(problemsOf([target()], [run(0, 4, { ok: 0 }), run(5, 4, { ok: 0 })]).map((problem) => problem.key), ["target:1"]);
   assert.deepEqual(problemsOf([target(), target({ id: 2, name: "ZZTEST Till" })], [run(0, 4), run(0, 4, { targetId: 2 })]).map((problem) => problem.key), ["target:1:db"]);
   assert.deepEqual(problemsOf([target({ active: 0 }), target({ id: 2 })], [run(0, 4), run(0, 4, { targetId: 2 })]).map((problem) => problem.key), ["target:2:db"]);
-  assert.equal(systemOfAlert({ key: "target:1:db", system: "ZZTEST Shop" }, new Map([[1, "ZZ"]])), "ZZ");
 });
 
 test("what a question counts as", async () => {

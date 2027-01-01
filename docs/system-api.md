@@ -156,7 +156,13 @@ The shape is the one Theconts ERP's `GET /api/system/health` already returns (`m
 
 The hub answers `201 { ok: true }`, or `401` for a wrong key.
 
-**Alerts**: a problem is a system going down (two failed checks in a row), stopping its reports, or sending a report with a failed database, failed storage or a `critical` check. Warnings are not problems. Every problem that starts and every one that is fixed goes to the hub notifications of people with Edit system health, or of those with See system health when nobody active has Edit. When `RESEND_API_KEY` is set, `HEALTH_ALERT_TO` also gets at most one email per system per day (Malaysia time), for the first new problem of that day; a system that stays down sends no more.
+**Alerts**: a problem is a system going down (two failed checks in a row), a stuck database, a report that stopped for 15 minutes, or two reports in a row with a failed database, failed storage or the same `critical` check. A `critical` check about money or lost work (`payment`, `payout`, `money`, `lost` or `unsaved` in its `key`) or a refused key counts at its first report. So does trouble the staff's browsers measured: many server errors, or pages that stop opening for several people.
+
+- Every problem that starts and every one that is fixed goes to the hub notifications of people with Edit system health, or of those with See system health when nobody active has Edit.
+- A `warning` is told once when it is a day old, or at once when it is about money or lost work. A short quiet spell does not start its day again. It is not told as fixed while the same check is red or its report has stopped. One whose `summary` starts with "Could not be checked" (or read, or measured) waits the day, whatever its key. Every open warning is named in the daily summary.
+- When `RESEND_API_KEY` is set, `HEALTH_ALERT_TO` gets one email for each new problem, and for the same one again after 6 hours at the earliest.
+- When a report is older than 15 minutes, its lights say "not measured" instead of keeping their last colour.
+- `detail` is cut at 2000 characters, `summary` at 200.
 
 ## Page speed: `POST /page-speed`
 
