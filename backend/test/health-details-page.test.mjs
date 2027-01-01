@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 
 register(new URL("./support/app-loader.mjs", import.meta.url));
-const { buildErrorSheets, buildTransferSheets, countHidden, listTroubles, sayHeadline, sayRequest } = await import("../../frontend/src/pages/admin/health-details.ts");
+const { buildCallSheets, buildErrorSheets, buildTransferSheets, countHidden, listCallViews, listTroubles, sayHeadline, sayRequest } = await import("../../frontend/src/pages/admin/health-details.ts");
 
 const AT = "2026-03-01T00:00:00.000Z";
 const section = (rows, total = rows.length) => ({ status: "warning", summary: "", read_at: AT, total, rows });
@@ -80,4 +80,18 @@ test("a system that does not answer from outside is said first, even when its ow
   }
   assert.equal(listTroubles(null, {}, "down").length, 1);
   assert.equal(sayHeadline(good, null, true).look, "unknown");
+});
+
+test("each list of slow calls can be picked by its name and its period, and Excel holds them all", () => {
+  const call = (view, period, name) => ({ view, period, name, company: "", count: 4, usual_ms: 100, slow_ms: 900, very_slow_ms: 950, worst_ms: 1000, total_s: 2, slow_share: "0%", database_ms: 40, database_trips: "2.0", failed: null });
+  const rows = [call("Slowest", "24 hours", "GET /api/a"), call("Busiest", "24 hours", "GET /api/b"), call("Slowest", "7 days", "GET /api/c"), call("Slowest", "24 hours", "GET /api/d")];
+  assert.deepEqual(listCallViews(rows).map(({ label, rows: shown }) => [label, shown.map(({ name }) => name)]), [["Slowest, 24 hours", ["GET /api/a", "GET /api/d"]], ["Busiest, 24 hours", ["GET /api/b"]], ["Slowest, 7 days", ["GET /api/c"]]]);
+  const [sheet] = buildCallSheets(section(rows));
+  assert.equal(sheet.rows.length, 6);
+  assert.ok(sheet.rows.slice(1).every((cells) => cells.length === sheet.widths.length));
+});
+
+test("the stock check and the inside connections lead to the list that explains them", () => {
+  const troubles = listTroubles(report([check("ledger", "warning"), check("connections", "critical")]), { backups: section([]), services: section([]) }, null);
+  assert.deepEqual(troubles.map(({ what, section: place }) => [what, place]), [["connections", "services"], ["ledger", "backups"]]);
 });

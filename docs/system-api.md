@@ -168,7 +168,7 @@ The hub answers `201 { ok: true }`, or `401` for a wrong key.
 
 The lists behind the report, so IT reads them in the hub. Only Houzs ERP sends them so far. Send them after the report, every 5 minutes, with the same key and without `X-Reporter-Id`. A system must carry on when the hub answers `400` or `404`: that hub is older.
 
-- Only the newest message is kept. 256 KB at most, 100 rows a section (500 for `transfer_items`), 300 characters a text. Unknown sections and fields are dropped.
+- Only the newest message is kept. 256 KB at most, 100 rows a section (500 for `transfer_items`, 200 for `slow_server`), 300 characters a text. Unknown sections and fields are dropped.
 - Every section has `status` (`ok`, `warning`, `critical`, `off` = not set up, `not_measured`), `summary`, `read_at`, the true `total` and its `rows`.
 - **Never** send a name, email address, phone number, amount, password or key. A person is a staff number, an address is shortened.
 
@@ -182,6 +182,8 @@ The lists behind the report, so IT reads them in the hub. Only Houzs ERP sends t
 | `database` | `name`, `status`, `value`, `note`, `read_at` |
 | `services` | `name`, `status`, `value`, `note`, `last_at` |
 | `sign_ins` | `who`, `kind`, `count`, `last_at` |
+| `slow_server` | `view` (such as `Slowest`), `period`, `name`, `company`, `count`, `usual_ms`, `slow_ms` (1 in 20 is slower), `very_slow_ms` (1 in 100), `worst_ms`, `total_s`, `slow_share`, `database_ms`, `database_trips`, `failed`. The page offers each `view` and `period` as its own list |
+| `memory_hours` | `from` (the start of the hour), `status`, `free_percent` (the least), `overflow_percent`, `load`, `connections`, `note` |
 
 **Mark as dealt with**: the hub never calls a system. What a person pressed comes back in the answer:
 
