@@ -1,6 +1,7 @@
 import { and, eq, lt } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb, schema } from "./db/client";
+import maintenanceState from "./routes/maintenance";
 import mcp, { setMcpApp } from "./routes/mcp";
 import portal from "./routes/portal";
 import sys from "./routes/sys";
@@ -23,6 +24,8 @@ import { syncAnthropicCosts, UsageSetupError } from "./services/anthropic-usage"
 import { auditManyAs, auditRequests, CRON_ACTOR } from "./services/audit";
 import { deleteOldPageSpeed } from "./services/page-speed";
 import { kickMailSyncs, MAIL_SYNC_TARGETS } from "./services/mail-sync-kick";
+import { readMaintenanceCodes } from "./services/maintenance/health-codes";
+import { runMaintenanceRound } from "./services/maintenance/reminders";
 
 export { LiveRoom } from "./live";
 export { MaintenanceSwitch } from "./maintenance";
@@ -33,6 +36,7 @@ app.use("/api/*", securityHeaders);
 app.use("/.well-known/*", securityHeaders);
 app.get("/api/health", (c) => answerHubHealth(getDb(c.env)));
 app.get("/api/health/alarms", (c) => answerAlarmHealth(getDb(c.env)));
+app.route("/api/system-upgrade", maintenanceState);
 app.use("/api/*", auditRequests);
 app.route("/api/v1/sys", sys);
 app.route("/api/v1", portal);
@@ -105,11 +109,14 @@ export default {
     };
     const systemsChecked = checkSystems(env, db, event.scheduledTime, otherWork).catch((error) => console.error("[health]", error));
     ctx.waitUntil(systemsChecked);
+    startOtherWork(watched(db, "maintenance", () => runMaintenanceRound(env, getDb(env))));
     startOtherWork(watched(db, "meetingMail", () => sendDueReminders(env, getDb(env))));
     // Start each ERP's Mail Sync workflow; GitHub's own schedule for it runs hours late (services/mail-sync-kick.ts).
     startOtherWork(
       watched(db, "mailSync", async () => {
-        const kickResults = await kickMailSyncs({ GH_DISPATCH_TOKEN_HOUZS_CENTURY: env.GH_DISPATCH_TOKEN_HOUZS_CENTURY, GH_DISPATCH_TOKEN_HOUZS_IT: env.GH_DISPATCH_TOKEN_HOUZS_IT }, MAIL_SYNC_TARGETS, fetch);
+        const { closed } = await readMaintenanceCodes(env, Date.now());
+        const openTargets = MAIL_SYNC_TARGETS.filter((target) => !closed.has(target.system));
+        const kickResults = await kickMailSyncs({ GH_DISPATCH_TOKEN_HOUZS_CENTURY: env.GH_DISPATCH_TOKEN_HOUZS_CENTURY, GH_DISPATCH_TOKEN_HOUZS_IT: env.GH_DISPATCH_TOKEN_HOUZS_IT }, openTargets, fetch);
         const refused = kickResults.filter((kick) => kick.status !== 204 && kick.status !== "no-token");
         if (refused.length) throw new Error(refused.map((kick) => `${kick.system}: ${kick.status} ${kick.detail ?? ""}`).join("; "));
       }),

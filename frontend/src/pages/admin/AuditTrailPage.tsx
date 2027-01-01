@@ -29,6 +29,7 @@ const ENTITIES = [
   ["project_ref", "Project ID"],
   ["workspace", "Workspace"],
   ["health_target", "Health check"],
+  ["maintenance", "Maintenance (system code)"],
   ["request", "Other change (by path)"],
 ] as const;
 

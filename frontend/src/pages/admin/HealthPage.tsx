@@ -15,6 +15,7 @@ import { fmtAgo, fmtDateTime } from "../../lib/format";
 import { usePoll } from "../../lib/use-poll";
 
 type Data = {
+  underMaintenance?: string[];
   targets: HealthTarget[];
   checks: HealthCheck[];
   databases?: HealthDatabase[];
@@ -22,7 +23,7 @@ type Data = {
   reports: { latest: HealthReportRow[]; history: { systemCode: string; receivedAt: string; ok: number }[] };
   signals: SystemSignals[];
 };
-type State = "up" | "slow" | "stuck" | "down" | "none";
+type State = "up" | "slow" | "stuck" | "down" | "maintenance" | "none";
 
 // Slower than this counts as Slow: still answering, but staff would notice.
 const SLOW_MS = 2000;
@@ -31,9 +32,10 @@ const STATE: Record<State, { label: string; pill: string; bar: string }> = {
   slow: { label: "Slow", pill: "bg-loz-orange text-loz-orange-ink", bar: "bg-loz-orange-ink" },
   stuck: { label: "Database stuck", pill: "bg-loz-red text-loz-red-ink", bar: "bg-loz-red-ink" },
   down: { label: "Down", pill: "bg-loz-red text-loz-red-ink", bar: "bg-loz-red-ink" },
+  maintenance: { label: "Under maintenance", pill: "bg-loz-blue text-loz-blue-ink", bar: "bg-loz-blue-ink" },
   none: { label: "No data yet", pill: "bg-loz-grey text-loz-grey-ink", bar: "bg-line" },
 };
-const RANKS: Record<State, number> = { none: 0, up: 0, slow: 1, stuck: 2, down: 3 };
+const RANKS: Record<State, number> = { none: 0, maintenance: 0, up: 0, slow: 1, stuck: 2, down: 3 };
 const stateOf = (c: HealthCheck | undefined, isStuck = false): State => (c && !c.ok ? "down" : isStuck ? "stuck" : !c ? "none" : (c.ms ?? 0) > SLOW_MS ? "slow" : "up");
 
 // The hub's own rule for one run: together with the run before it, 2 questions or more got no answer. Checks come newest first.
@@ -126,11 +128,14 @@ export default function HealthPage() {
 
   const active = healthData?.targets.filter((t) => t.active) ?? [];
   const databaseOf = (targetId: number) => healthData?.databases?.find((database) => database.targetId === targetId);
-  const targetState = (targetId: number) => stateOf(healthData?.checks.find((c) => c.targetId === targetId), databaseOf(targetId)?.state === "stuck");
+  const isClosed = (code: string | null) => code !== null && Boolean(healthData?.underMaintenance?.includes(code));
+  const targetState = (targetId: number): State => isClosed(healthData?.targets.find((target) => target.id === targetId)?.systemCode ?? null) ? "maintenance" : stateOf(healthData?.checks.find((c) => c.targetId === targetId), databaseOf(targetId)?.state === "stuck");
   const states = active.map((t) => targetState(t.id));
   const down = states.filter((s) => s === "down").length;
-  const stuck = active.filter((target) => databaseOf(target.id)?.state === "stuck").length;
+  const stuck = active.filter((target) => !isClosed(target.systemCode) && databaseOf(target.id)?.state === "stuck").length;
+  const maintained = states.filter((s) => s === "maintenance").length;
   const slow = states.filter((s) => s === "slow").length;
+  const running = active.length - maintained;
   const waiting = states.filter((s) => s === "none").length;
   const reportOf = (code: string) => healthData?.reports.latest.find((r) => r.systemCode === code) ?? null;
   const systemTabs = (healthData?.systems ?? []).filter((s) => healthData?.targets.some((t) => t.systemCode === s.code) || reportOf(s.code));
@@ -140,6 +145,7 @@ export default function HealthPage() {
   const signalRows = healthData?.signals ?? [];
   const currentSignals = signalRows.find((entry) => entry.code === tab);
   const tabState = (code: string): State => {
+    if (isClosed(code)) return "maintenance";
     const ids = healthData?.targets.filter((t) => t.systemCode === code && t.active).map((t) => t.id) ?? [];
     const states = ids.map(targetState);
     const latest = reportOf(code);
@@ -219,16 +225,17 @@ export default function HealthPage() {
         <div
           role="status"
           className={`mt-4 rounded-[10px] px-4 py-3 text-body-lg font-semibold ${
-            down || stuck ? "bg-loz-red text-loz-red-ink" : slow ? "bg-loz-orange text-loz-orange-ink" : waiting === active.length ? "bg-loz-grey text-loz-grey-ink" : "bg-loz-green text-loz-green-ink"
+            down || stuck ? "bg-loz-red text-loz-red-ink" : slow ? "bg-loz-orange text-loz-orange-ink" : waiting === running ? "bg-loz-grey text-loz-grey-ink" : "bg-loz-green text-loz-green-ink"
           }`}
         >
           {down || stuck
             ? [down ? `${down} of ${active.length} systems down` : "", stuck ? `${stuck} of ${active.length} systems with a stuck database connection` : ""].filter(Boolean).join(", ")
             : slow
-              ? `All ${active.length} systems answering, ${slow} slow`
-              : waiting === active.length
-                ? "Waiting for the first check"
-                : `All ${active.length - waiting} systems up`}
+              ? `All ${running} systems answering, ${slow} slow`
+              : waiting === running
+                ? running ? "Waiting for the first check" : "No system to check"
+                : `All ${running - waiting} systems up`}
+          {maintained > 0 && `, ${maintained} under maintenance`}
         </div>
       )}
 
@@ -240,7 +247,7 @@ export default function HealthPage() {
           const checks = healthData.checks.filter((check) => check.targetId === target.id);
           const summary = summarise(checks);
           const database = target.active ? databaseOf(target.id) : undefined;
-          const state = stateOf(summary.latest, database?.state === "stuck");
+          const state = isClosed(target.systemCode) ? "maintenance" : stateOf(summary.latest, database?.state === "stuck");
           const stuckRuns = findStuckRuns(checks);
           const blocks = toBlocks(checks, (c) => c.checkedAt, (c) => RANKS[stateOf(c, stuckRuns.has(c))]);
           return (
@@ -270,7 +277,7 @@ export default function HealthPage() {
 
               {database && (
                 <div
-                  className={`mt-3 text-meta ${database.state === "stuck" ? "break-words rounded bg-loz-red px-3 py-2 text-loz-red-ink" : database.state === "ok" ? "text-ink-subtle" : "text-ink-subtlest"}`}
+                  className={`mt-3 text-meta ${database.state === "stuck" && state !== "maintenance" ? "break-words rounded bg-loz-red px-3 py-2 text-loz-red-ink" : database.state === "ok" ? "text-ink-subtle" : "text-ink-subtlest"}`}
                 >
                   {database.text}
                 </div>

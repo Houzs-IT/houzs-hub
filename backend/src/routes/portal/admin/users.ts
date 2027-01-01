@@ -29,6 +29,7 @@ import {
 import { findGroupReportSystems } from "./group-report-holders";
 import { findTwoStepUsers, removeTwoStep } from "../../../services/two-step";
 import { findUsersWith } from "../../../services/users-with-perm";
+import { isMaintenanceOwner, OWNER_PROTECTED } from "../../../services/maintenance/owners";
 
 const users = new Hono<DevApp>();
 
@@ -138,6 +139,7 @@ users.patch("/users/:id", need("users", "roles"), async (c) => {
     return c.json({ error: "You cannot change your own roles, permissions or switch yourself off" }, 400);
   }
   // An email is a sign-in name and where a new password goes, so it is guarded like the account itself.
+  if (id !== me.id && (set.active !== undefined || set.email !== undefined) && isMaintenanceOwner(c.env, id)) return c.json({ error: OWNER_PROTECTED }, 403);
   if ((set.active !== undefined || set.email !== undefined) && (await outranksCaller(db, id, me.perms))) return c.json({ error: OUTRANKED }, 403);
   const change = roles ? { id, ...set, roles } : { id, ...set };
   if ((touchesAccess || set.active !== undefined) && (await lockout(db, { user: change }))) {
@@ -209,6 +211,7 @@ users.post("/users/:id/reset-password", need("users"), async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "User not found" }, 404);
   if (id === c.get("user").id) return c.json({ error: "You cannot reset your own password here. Change it on My account." }, 400);
+  if (isMaintenanceOwner(c.env, id)) return c.json({ error: OWNER_PROTECTED }, 403);
   if (await outranksCaller(db, id, c.get("user").perms)) return c.json({ error: OUTRANKED }, 403);
   const [user] = await db.select({ email: usersTable.email, username: usersTable.username }).from(usersTable).where(eq(usersTable.id, id));
   if (!user) return c.json({ error: "User not found" }, 404);
@@ -236,6 +239,7 @@ users.post("/users/:id/two-step-off", need("users"), async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "User not found" }, 404);
   if (id === c.get("user").id) return c.json({ error: "Turn your own 2-step sign-in off on My account." }, 400);
+  if (isMaintenanceOwner(c.env, id)) return c.json({ error: OWNER_PROTECTED }, 403);
   if (await outranksCaller(db, id, c.get("user").perms)) return c.json({ error: OUTRANKED }, 403);
   if (!(await removeTwoStep(db, id))) return c.json({ error: "2-step sign-in is not on for this user" }, 404);
   await audit(c, { entity: "user", entityId: id, action: "two_step_off", note: "Turned off by an admin" });
@@ -248,6 +252,7 @@ users.delete("/users/:id", need("users"), async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "User not found" }, 404);
   if (id === c.get("user").id) return c.json({ error: "You cannot delete your own account" }, 400);
+  if (isMaintenanceOwner(c.env, id)) return c.json({ error: OWNER_PROTECTED }, 403);
   if (await outranksCaller(db, id, c.get("user").perms)) return c.json({ error: OUTRANKED }, 403);
   if (await lockout(db, { user: { id, active: 0 } })) return c.json({ error: LOCKOUT }, 400);
 

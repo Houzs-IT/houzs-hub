@@ -1,0 +1,36 @@
+export type MaintenanceSystem = {
+  code: string;
+  name: string;
+  isTest: boolean;
+  follows: string | null;
+  followsName: string | null;
+  sharesWithName: string | null;
+  affects: string;
+  uncovered: string[];
+  isJoined: boolean;
+  isOn: boolean;
+  windowId: string | null;
+  changedAt: number;
+  startsAt: string | null;
+  serverClosesAt: string | null;
+  expectedEndAt: string | null;
+  endedAt: string | null;
+  note: { en: string; zh: string };
+  closedBy: string | null;
+  endedBy: string | null;
+  waitsForName: string | null;
+  isAnswering: boolean;
+  isWarned: boolean;
+  isConfirmed: boolean;
+  isSafe: boolean;
+  openStill: string[];
+  checkedAt: string | null;
+  held: number;
+  failed: number;
+  rehearsedAt: string | null;
+};
+export type MaintenanceOverview = { now: string; isOwner: boolean; asksForCode: boolean; emergency: { madeAt: string; madeBy: string } | null; systems: MaintenanceSystem[] };
+export type HistoryEntry = { at: string; action: string; codes: string[]; by: string; byUserId: number | null; startsAt: string | null; expectedEndAt: string | null; note: string };
+
+export const SYSTEM_NAMES: Record<string, string> = { HC: "Houzs ERP", "2990": "2990 POS", CONNECT: "Houzs Connect", HK: "Hookka ERP", CONTS: "The Conts", HR: "Houzs HR", CARRES: "Carres" };
+export const nameCode = (code: string): string => (code.endsWith("-TEST") ? `${SYSTEM_NAMES[code.slice(0, -5)] ?? code} test copy` : SYSTEM_NAMES[code] ?? code);

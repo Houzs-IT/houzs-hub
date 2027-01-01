@@ -12,6 +12,7 @@ import accounts from "../../billing/accounts";
 import admin, { isUniqueViolation } from "../admin";
 import billing from "../../billing";
 import health from "../health";
+import maintenance from "./maintenance";
 import notifications from "../notifications";
 import notices from "../notices";
 import pageSpeed from "../page-speed";
@@ -35,6 +36,7 @@ dev.onError((err, c) => {
 
 dev.route("/admin", admin);
 dev.route("/health", health);
+dev.route("/maintenance", maintenance);
 dev.route("/page-speed", pageSpeed);
 dev.route("/accounts", accounts);
 dev.route("/billing", billing);

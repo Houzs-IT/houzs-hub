@@ -6,6 +6,7 @@ export const MCP_BLOCKED_PREFIXES = [
   "/api/v1/public",
   "/api/v1/ai-connector",
   "/api/v1/dev/live",
+  "/api/v1/dev/maintenance",
   "/api/v1/dev/attachments",
   "/api/mcp",
 ];
@@ -39,7 +40,7 @@ export function classifyPath(raw: string): PathDecision {
   if (endpointPath.length > 300 || BAD_PATH.test(endpointPath) || DOT_SEGMENT.test(endpointPath)) return { ok: false, reason: "Invalid path." };
   if (normalisesTo(endpointPath) !== endpointPath) return { ok: false, reason: "Invalid path." };
   if (isBlockedPath(endpointPath)) {
-    return { ok: false, reason: "That part of the hub is not available through the AI connector (sign-in, system keys, files and live streams are never shared)." };
+    return { ok: false, reason: "That part of the hub is not available through the AI connector (sign-in, system keys, files, the maintenance switch and live streams are never shared)." };
   }
   return { ok: true, path: endpointPath.replace(/\/+$/, "") || endpointPath };
 }

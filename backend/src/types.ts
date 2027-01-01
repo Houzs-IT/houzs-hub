@@ -11,6 +11,10 @@ export interface Env {
   LIVE: DurableObjectNamespace<LiveRoom>;
   MAINTENANCE: DurableObjectNamespace<MaintenanceSwitch>;
   SESSION_SECRET?: string;
+  // Account ids, comma separated: the only people who may switch a system to maintenance. Empty = nobody.
+  MAINTENANCE_OWNERS?: string;
+  // Only for local tests against a stand-in: JSON of status addresses by system code; unset in production.
+  MAINTENANCE_STATUS_URLS?: string;
   // Optional: base64 of 32 bytes. Set = authenticator keys of 2-step sign-in are stored sealed.
   TOTP_ENCRYPTION_KEY?: string;
   // sk-ant-admin... key of the company organisation; read-only use.

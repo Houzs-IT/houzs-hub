@@ -17,6 +17,7 @@ export const AUDIT_ENTITY_PERMS: Record<string, readonly Perm[]> = {
   project_ref: ["billing_view", "billing_edit"],
   workspace: ["billing_view", "billing_edit"],
   health_target: ["health_view", "health_edit"],
+  maintenance: ["health_view", "health_edit"],
   meeting: ["meeting_rooms"],
   request: ["roles"],
 };

@@ -9,6 +9,7 @@ export const PAGE_NAMES: Record<string, string> = {
   "/meetings": "Meetings",
   "/integrations": "Integrations",
   "/health": "System health",
+  "/maintenance": "Maintenance",
   "/billing": "System billing",
   "/roles": "Roles",
   "/ai-connector": "AI Connector",

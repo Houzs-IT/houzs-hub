@@ -26,7 +26,7 @@ It also prepares a **morning brief** and **urgent alerts** in the hub, builds a 
 
 **Reads only, by design.** A tool call re-enters the app in-process as a plain GET request. `backend/src/middleware/dev-auth.ts` accepts a connector token (`hbmcp_...`) **only** together with the per-isolate `x-hub-mcp-inner` header, and **only** for GET/HEAD. The route then runs as the real person, with their own roles and permissions. So the AI can never see more than the person could in the portal.
 
-**Never readable:** sign-in, the system-key API (`/api/v1/sys`), attachments and live streams. Fields that look like credentials are removed from replies.
+**Never readable:** sign-in, the system-key API (`/api/v1/sys`), attachments, the maintenance switch and live streams. Fields that look like credentials are removed from replies.
 
 **Permissions.** The connector adds no permission rules of its own. Each part reads as the person; a part they can't read answers "You do not have access to X in the hub." The tool list is also filtered per person (`TOOL_NEEDS` in `mcp/visibility.ts` mirrors the routes' guards):
 
