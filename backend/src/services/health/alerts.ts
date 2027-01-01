@@ -3,6 +3,7 @@ import { schema, type DB } from "../../db/client";
 import type { HealthReport } from "../../db/schema";
 import type { Env } from "../../types";
 import { addHubNotice } from "../hub-notices";
+import { readMaintenanceCodes } from "../maintenance/health-codes";
 import { mcpDbOf, type McpDb } from "../mcp/db";
 import { mytNow } from "../mcp/proactive";
 import { findUsersWith } from "../users-with-perm";
@@ -17,6 +18,7 @@ const CLAIM_KEPT_MS = 48 * 60 * 60_000;
 // A problem that goes on and off is emailed again after this long at the earliest; a warning after a day.
 const REPEAT_MS = 6 * 60 * 60_000;
 const WARNING_REPEAT_MS = 24 * 60 * 60_000;
+const HELD_WARNING_MS = 2 * 60 * 60_000;
 const HEALTH_PAGE = "https://support.houzscentury.com/health";
 
 export type Problem = { key: string; system: string; what: string };
@@ -30,6 +32,12 @@ type Staff = Map<string, StaffSignal[]>;
 function isPaused(systemCode: string, targets: Target[]): boolean {
   const ownTargets = targets.filter((target) => target.systemCode === systemCode);
   return ownTargets.length > 0 && !ownTargets.some((target) => target.active);
+}
+
+// The system an alert is about, by its key: target:12:db, report:HC:stale, warn:staff:HC:speed.
+function findAlertSystem(alertKey: string, targets: Target[]): string | null {
+  const [kind, subject] = alertKey.replace(/^warn:/, "").split(":");
+  return kind === "target" ? (targets.find((target) => String(target.id) === subject)?.systemCode ?? null) : (subject ?? null);
 }
 
 const REFUSED_KEY = /\bkey\b.{0,40}\b(refused|rejected|invalid|expired)\b|\b(refused|rejected|invalid|expired)\b.{0,40}\bkey\b/i;
@@ -107,7 +115,7 @@ export function alertEmail(started: OpenAlert[], warnings: OpenAlert[] = []) {
   return { subject, text };
 }
 
-async function readProblems(db: DB, nowMs: number) {
+async function readProblems(db: DB, nowMs: number, quietCodes: Set<string>) {
   const healthReports = schema.healthReports;
   const healthChecks = schema.healthChecks;
   const ranked = db
@@ -142,10 +150,15 @@ async function readProblems(db: DB, nowMs: number) {
   const isWatched = ({ systemCode }: { systemCode: string }) => !isPaused(systemCode, targets);
   const watchedReports = reports.filter(isWatched);
   const watchedStaff = staff && new Map([...staff].filter(([systemCode]) => isWatched({ systemCode })));
+  const isQuietAlert = ({ key }: { key: string }) => quietCodes.has(findAlertSystem(key, targets) ?? "");
   return {
-    problems: findProblems(targets, checks, reports, names, nowMs, staff ?? new Map()),
-    warnings: findWarnings(watchedReports, watchedStaff ?? new Map(), names, nowMs),
-    findHeld: (alerts: OpenAlert[]) => findHeldWarnings(alerts, watchedReports, watchedStaff, nowMs),
+    isQuietAlert,
+    problems: findProblems(targets, checks, reports, names, nowMs, staff ?? new Map()).filter((problem) => !isQuietAlert(problem)),
+    warnings: findWarnings(watchedReports, watchedStaff ?? new Map(), names, nowMs).filter((warning) => !isQuietAlert(warning)),
+    findHeld: (alerts: OpenAlert[]) => [
+      ...findHeldWarnings(alerts, watchedReports, watchedStaff, nowMs),
+      ...alerts.filter((alert) => isWarning(alert) && isQuietAlert(alert)).map(({ key }) => ({ key, quietMs: HELD_WARNING_MS })),
+    ],
     isStaffRead: staff !== null,
   };
 }
@@ -222,12 +235,14 @@ async function pickUnrung(db: DB, due: OpenAlert[], nowMs: number): Promise<Open
 export async function sendHealthAlerts(env: Env, db: DB, nowMs = Date.now()) {
   const healthAlerts = schema.healthAlerts;
   const at = new Date(nowMs).toISOString();
-  const { problems, warnings, findHeld, isStaffRead } = await readProblems(db, nowMs);
+  const { quiet } = await readMaintenanceCodes(env, nowMs);
+  const { problems, warnings, findHeld, isStaffRead, isQuietAlert } = await readProblems(db, nowMs, quiet);
   const stored = await db.select().from(healthAlerts);
   const open = stored.filter((alert) => !isWarning(alert));
   const { fresh, unsent, fixed: gone } = alertChanges(open, problems, at);
   // What the browsers said could not be read: that fixes nothing.
-  const fixed = gone.filter((alert) => isStaffRead || !alert.key.startsWith("staff:"));
+  // Neither is a system under maintenance fixed because nobody looks at it.
+  const fixed = gone.filter((alert) => !isQuietAlert(alert) && (isStaffRead || !alert.key.startsWith("staff:")));
   // Without mail set up nothing waits to be sent, so setting it up later starts clean.
   const isMailSetUp = Boolean(env.RESEND_API_KEY && env.HEALTH_ALERT_TO && env.HEALTH_ALERT_FROM);
   const added = fresh.length ? await db.insert(healthAlerts).values(fresh.map((alert) => ({ ...alert, emailedAt: isMailSetUp ? null : at }))).onConflictDoNothing().returning() : [];

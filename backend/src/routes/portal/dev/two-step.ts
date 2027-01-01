@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { verifyPassword } from "../../../services/crypto";
 import { returnCodeGuess, returnPasswordChangeGuess, takeCodeGuess, takePasswordChangeGuess } from "../../../services/rate-limit";
 import { audit, clientIp } from "../../../services/audit";
-import { TOO_MANY_CODES, WRONG_CODE, loadTwoStep, removeTwoStep, spendAnyCode, spendAppCode, startSetup, turnOn } from "../../../services/two-step";
+import { TOO_MANY_CODES, WRONG_CODE, loadTwoStep, removeTwoStep, spendAnyCode, spendAppCode, startSetup, turnOn, type TwoStepRow } from "../../../services/two-step";
 import type { DevApp } from "../../../types";
 
 const myTwoStep = new Hono<DevApp>();
@@ -16,16 +16,30 @@ async function readBody(c: Context<DevApp>) {
 }
 
 // The person's own password, under the same try limit as changing it. Null means it is right.
-async function refuseOwnPassword(c: Context<DevApp>, password: string) {
+export async function refuseOwnPassword(c: Context<DevApp>, password: string, action = "two_step_failed") {
   const me = c.get("user");
   const db = c.get("db");
   const nowMs = Date.now();
   if (!(await takePasswordChangeGuess(db, me.id, nowMs))) return c.json({ error: "Too many wrong passwords. Try again in 15 minutes." }, 429);
   if (!me.passwordHash || !(await verifyPassword(password, me.passwordHash))) {
-    await audit(c, { entity: "user", entityId: me.id, action: "two_step_failed", note: "Wrong password", ip: clientIp(c) });
+    await audit(c, { entity: "user", entityId: me.id, action, note: "Wrong password", ip: clientIp(c) });
     return c.json({ error: "Your password is not right" }, 400);
   }
   await returnPasswordChangeGuess(db, me.id, nowMs);
+  return null;
+}
+
+// A code from the app or a recovery code, under the same try limit as signing in. Null means it is right.
+export async function refuseOwnCode(c: Context<DevApp>, row: TwoStepRow, code: string, action = "two_step_failed") {
+  const db = c.get("db");
+  const nowMs = Date.now();
+  if (!code) return c.json({ error: "Enter the code from your authenticator app" }, 400);
+  if (!(await takeCodeGuess(db, row.userId, nowMs))) return c.json({ error: TOO_MANY_CODES }, 429);
+  if (!(await spendAnyCode(db, c.env.TOTP_ENCRYPTION_KEY, row, code))) {
+    await audit(c, { entity: "user", entityId: row.userId, action, note: "Wrong code", ip: clientIp(c) });
+    return c.json({ error: WRONG_CODE }, 400);
+  }
+  await returnCodeGuess(db, row.userId, nowMs);
   return null;
 }
 

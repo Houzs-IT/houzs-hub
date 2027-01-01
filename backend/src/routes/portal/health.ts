@@ -6,6 +6,7 @@ import { runHealthChecks } from "../../services/health";
 import { checkDatabases } from "../../services/health/database-check";
 import { readDaysWithEvents } from "../../services/health/day-events";
 import { rateDatabase } from "../../services/health/database-state";
+import { readMaintenanceCodes } from "../../services/maintenance/health-codes";
 import { readLatestReports } from "../../services/health/latest-reports";
 import { readNeedsOptimizing } from "../../services/health/optimize";
 import { listSystemSignals } from "../../services/health/signals";
@@ -14,6 +15,7 @@ import { mytNow, plusDays } from "../../services/mcp/proactive";
 import { nowIso } from "../../services/tickets";
 import type { DevApp } from "../../types";
 import { audit } from "../../services/audit";
+import { listHealthCodes } from "../../services/maintenance/systems";
 
 const health = new Hono<DevApp>();
 const targetsTable = schema.healthTargets;
@@ -71,7 +73,8 @@ health.get("/", need("health_view", "health_edit"), async (c) => {
     readStaffSignalsOrNone(db),
   ]);
   const databases = targets.filter((target) => target.active).map((target) => rateDatabase(target.id, checks, Date.now()));
-  return c.json({ targets, checks, databases, systems, reports: { latest, history }, signals: listSystemSignals(targets, latest, systems, checks, staff) });
+  const { closed } = await readMaintenanceCodes(c.env, Date.now());
+  return c.json({ underMaintenance: [...closed].flatMap(listHealthCodes), targets, checks, databases, systems, reports: { latest, history }, signals: listSystemSignals(targets, latest, systems, checks, staff) });
 });
 
 const DAYS_SHOWN = 30;

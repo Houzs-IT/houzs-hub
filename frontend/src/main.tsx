@@ -14,6 +14,8 @@ import MeetingsPage from "./pages/meetings/MeetingsPage";
 import NotificationsPage from "./pages/tickets/NotificationsPage";
 import BillingPage from "./pages/billing/BillingPage";
 import HealthPage from "./pages/admin/HealthPage";
+import EmergencyPage from "./pages/maintenance/EmergencyPage";
+import MaintenancePage from "./pages/maintenance/MaintenancePage";
 import IntegrationsPage from "./pages/admin/IntegrationsPage";
 import AiConnectorPage from "./pages/ai-connector/AiConnectorPage";
 import AiConnectPage from "./pages/ai-connector/AiConnectPage";
@@ -48,6 +50,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <Route path="/ai-connect" element={<AiConnectPage />} />
         {/* A guest of a booking link made here: no sign-in. */}
         <Route path="/book/:code" element={<MeetingBook />} />
+        {/* Opens a closed system when nobody can sign in. */}
+        <Route path="/maintenance/emergency" element={<EmergencyPage />} />
         <Route element={<Layout />}>
           <Route path="/" element={<Navigate to="/tickets" replace />} />
           <Route path="/tickets" element={<ListPage />} />
@@ -59,6 +63,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/users" element={<UsersPage />} />
           <Route path="/integrations" element={<IntegrationsPage />} />
           <Route path="/health" element={<HealthPage />} />
+          <Route path="/maintenance" element={<MaintenancePage />} />
           <Route path="/ai-connector" element={<AiConnectorPage />} />
           <Route path="/group-report" element={<GroupReportPage />} />
           <Route path="/accounts" element={<Navigate to="/billing?tab=accounts" replace />} />

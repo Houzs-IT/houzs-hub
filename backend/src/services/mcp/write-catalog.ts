@@ -260,6 +260,9 @@ export const NEVER_DELETE_REASON = "the AI app never deletes, removes, archives 
 // checkChanges then refuses at propose and again at confirm, a proposal that was already waiting included.
 export const NEVER_ROLES_REASON = "the AI app never changes roles or permissions";
 
+// The owner's rule: no AI app may close or open a system, not even through an approval in the hub.
+const NEVER_SWITCH_REASON = "the AI app never switches a system to maintenance or back";
+
 type ExcludedArgs = [id: string, method: WriteMethod, path: string, module: string, summary: string, reason: string];
 const excluded = (...[id, method, path, module, summary, reason]: ExcludedArgs): CatalogEntry => ({ id, method, path, module, tier: "excluded", summary, needs: null, entity: module, kind: "action", reason });
 
@@ -311,6 +314,15 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   { id: "health_check_now", method: "POST", path: "/api/v1/dev/health/check-now", module: "health", tier: "normal", summary: "Call every switched-on system from outside to check it now (and drop check results older than a week, as the hub's own check does every five minutes).", needs: HEALTH_EDIT, entity: "health_target", kind: "action", verb: "check now", openWorld: true },
   { id: "health_target_create", method: "POST", path: "/api/v1/dev/health/targets", module: "health", tier: "normal", summary: "Add a system for the hub to check.", needs: HEALTH_EDIT, entity: "health_target", kind: "create", body: requireFields(HEALTH_TARGET_BODY, "name", "checkUrl") },
   { id: "health_target_update", method: "PATCH", path: "/api/v1/dev/health/targets/:id", module: "health", tier: "normal", summary: "Change a checked system's name, URLs, order or on/off.", needs: HEALTH_EDIT, entity: "health_target", kind: "update", read: listRead("/api/v1/dev/health", "targets", HEALTH_TARGET_KEYS), body: HEALTH_TARGET_BODY },
+  excluded("maintenance_close", "POST", "/api/v1/dev/maintenance/close", "health", "Close a system for maintenance.", NEVER_SWITCH_REASON),
+  excluded("maintenance_reopen", "POST", "/api/v1/dev/maintenance/reopen", "health", "Open a system again after maintenance.", NEVER_SWITCH_REASON),
+  excluded("maintenance_plan", "POST", "/api/v1/dev/maintenance/plan", "health", "Plan a maintenance for a system, or change the plan.", NEVER_SWITCH_REASON),
+  excluded("maintenance_cancel_plan", "POST", "/api/v1/dev/maintenance/cancel-plan", "health", "Cancel a planned maintenance.", NEVER_SWITCH_REASON),
+  excluded("maintenance_change_end", "POST", "/api/v1/dev/maintenance/change-end", "health", "Make a running maintenance longer or shorter.", NEVER_SWITCH_REASON),
+  excluded("maintenance_ending", "POST", "/api/v1/dev/maintenance/ending", "health", "Choose whether a system opens by itself when the time is up.", NEVER_SWITCH_REASON),
+  excluded("maintenance_tester_code", "POST", "/api/v1/dev/maintenance/tester-code", "health", "Make a new tester code for a closed system.", NEVER_SWITCH_REASON),
+  excluded("maintenance_emergency_code", "POST", "/api/v1/dev/maintenance/emergency-code", "health", "Make a new emergency code.", NEVER_SWITCH_REASON),
+  excluded("maintenance_emergency", "POST", "/api/system-upgrade/emergency", "health", "Open a system again with the emergency code.", NEVER_SWITCH_REASON),
   excluded("health_target_delete", "DELETE", "/api/v1/dev/health/targets/:id", "health", "Stop checking a system and drop its results.", NEVER_DELETE_REASON),
 
   // Account ownership register (who controls each outside account): records, not access itself.
