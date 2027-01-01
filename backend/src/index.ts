@@ -10,6 +10,7 @@ import { notifyTicketsChanged } from "./live";
 import { answerHubHealth, runHealthChecks } from "./services/health";
 import { answerAlarmHealth } from "./services/health/alarm-watch";
 import { sendHealthAlerts } from "./services/health/alerts";
+import { syncEgress } from "./services/health/cost-watch";
 import { checkDatabases } from "./services/health/database-check";
 import { sendDailyDigest } from "./services/health/digest";
 import { checkDomainExpiry, sendHubReport } from "./services/health/domain-expiry";
@@ -150,6 +151,7 @@ export default {
           }),
         ),
       );
+      startOtherWork(watched(db, "egress", () => syncEgress(env, getDb(env), event.scheduledTime)));
     }
   },
 } satisfies ExportedHandler<Env>;

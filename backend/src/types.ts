@@ -13,6 +13,10 @@ export interface Env {
   TOTP_ENCRYPTION_KEY?: string;
   // sk-ant-admin... key of the company organisation; read-only use.
   ANTHROPIC_ADMIN_KEY?: string;
+  // Supabase access token, read-only on the organisations' usage. Missing = the traffic check is off.
+  SUPABASE_USAGE_TOKEN?: string;
+  // Only for local tests against a stand-in; unset in production.
+  SUPABASE_API_BASE_URL?: string;
   // No key means no alerts; nothing else depends on it.
   RESEND_API_KEY?: string;
   HEALTH_ALERT_TO?: string;
