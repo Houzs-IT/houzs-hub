@@ -38,7 +38,7 @@ const LIVE_SYSTEMS: LiveSystem[] = [
     sharesDatabaseWith: null,
     affects: "Unit owners and field staff see the notice too.",
   },
-  { code: "HR", name: "Houzs HR", statusUrls: ["https://api.hrms.houzscentury.com/api/system-upgrade"], databaseUrls: ["https://api.hrms.houzscentury.com/health/db"], follows: null, sharesDatabaseWith: null, affects: "Nobody can clock in or out in MyHouzs while it is closed." },
+  { code: "HR", name: "Houzs HR", statusUrls: ["https://api.hrms.houzscentury.com/api/system-upgrade"], databaseUrls: ["https://api.hrms.houzscentury.com/health/db"], follows: null, sharesDatabaseWith: null, affects: "Staff can still clock in and out in MyHouzs. Everything else waits." },
   {
     code: "CARRES",
     name: "Carres",
@@ -54,6 +54,11 @@ type TestAddresses = Pick<MaintenanceSystem, "statusUrls" | "databaseUrls">;
 const TEST_ADDRESSES: Record<string, TestAddresses> = {
   HC: { statusUrls: ["https://autocount-sync-api-staging.houzs-erp.workers.dev/api/system-upgrade"], databaseUrls: ["https://autocount-sync-api-staging.houzs-erp.workers.dev/health/db"] },
   CONNECT: { statusUrls: ["https://houzs-connect-staging.houzs-erp.workers.dev/api/system-upgrade"], databaseUrls: ["https://houzs-connect-staging.houzs-erp.workers.dev/api/health/db"] },
+  HK: { statusUrls: ["https://staging.hookka-erp-testing.pages.dev/api/system-upgrade"], databaseUrls: ["https://staging.hookka-erp-testing.pages.dev/api/pg-ping"] },
+  CONTS: {
+    statusUrls: ["https://staging-preview.theconts-os.pages.dev/api/system-upgrade", "https://conts-scm-engine-staging.conts-erp.workers.dev/api/system-upgrade"],
+    databaseUrls: ["https://staging-preview.theconts-os.pages.dev/api/health/db", "https://conts-scm-engine-staging.conts-erp.workers.dev/health/db"],
+  },
 };
 
 const testCodeOf = (code: string) => `${code}-TEST`;
