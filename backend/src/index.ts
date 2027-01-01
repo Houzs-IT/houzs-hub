@@ -1,6 +1,7 @@
 import { and, eq, lt } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb, schema } from "./db/client";
+import maintenanceState from "./routes/maintenance";
 import mcp, { setMcpApp } from "./routes/mcp";
 import portal from "./routes/portal";
 import sys from "./routes/sys";
@@ -9,7 +10,9 @@ import { sendDueReminders } from "./services/meetings/meeting-mail";
 import { notifyTicketsChanged } from "./live";
 import { answerHubHealth, runHealthChecks } from "./services/health";
 import { answerAlarmHealth } from "./services/health/alarm-watch";
+import { checkBackupAge } from "./services/health/backup-age";
 import { sendHealthAlerts } from "./services/health/alerts";
+import { syncEgress } from "./services/health/cost-watch";
 import { checkDatabases } from "./services/health/database-check";
 import { sendDailyDigest } from "./services/health/digest";
 import { checkDomainExpiry, sendHubReport } from "./services/health/domain-expiry";
@@ -23,8 +26,11 @@ import { syncAnthropicCosts, UsageSetupError } from "./services/anthropic-usage"
 import { auditManyAs, auditRequests, CRON_ACTOR } from "./services/audit";
 import { deleteOldPageSpeed } from "./services/page-speed";
 import { kickMailSyncs, MAIL_SYNC_TARGETS } from "./services/mail-sync-kick";
+import { readMaintenanceCodes } from "./services/maintenance/health-codes";
+import { runMaintenanceRound } from "./services/maintenance/reminders";
 
 export { LiveRoom } from "./live";
+export { MaintenanceSwitch } from "./maintenance";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -32,6 +38,7 @@ app.use("/api/*", securityHeaders);
 app.use("/.well-known/*", securityHeaders);
 app.get("/api/health", (c) => answerHubHealth(getDb(c.env)));
 app.get("/api/health/alarms", (c) => answerAlarmHealth(getDb(c.env)));
+app.route("/api/system-upgrade", maintenanceState);
 app.use("/api/*", auditRequests);
 app.route("/api/v1/sys", sys);
 app.route("/api/v1", portal);
@@ -104,11 +111,14 @@ export default {
     };
     const systemsChecked = checkSystems(env, db, event.scheduledTime, otherWork).catch((error) => console.error("[health]", error));
     ctx.waitUntil(systemsChecked);
+    startOtherWork(watched(db, "maintenance", () => runMaintenanceRound(env)));
     startOtherWork(watched(db, "meetingMail", () => sendDueReminders(env, getDb(env))));
     // Start each ERP's Mail Sync workflow; GitHub's own schedule for it runs hours late (services/mail-sync-kick.ts).
     startOtherWork(
       watched(db, "mailSync", async () => {
-        const kickResults = await kickMailSyncs({ GH_DISPATCH_TOKEN_HOUZS_CENTURY: env.GH_DISPATCH_TOKEN_HOUZS_CENTURY, GH_DISPATCH_TOKEN_HOUZS_IT: env.GH_DISPATCH_TOKEN_HOUZS_IT }, MAIL_SYNC_TARGETS, fetch);
+        const { closed } = await readMaintenanceCodes(env, Date.now());
+        const openTargets = MAIL_SYNC_TARGETS.filter((target) => !closed.has(target.system));
+        const kickResults = await kickMailSyncs({ GH_DISPATCH_TOKEN_HOUZS_CENTURY: env.GH_DISPATCH_TOKEN_HOUZS_CENTURY, GH_DISPATCH_TOKEN_HOUZS_IT: env.GH_DISPATCH_TOKEN_HOUZS_IT }, openTargets, fetch);
         const refused = kickResults.filter((kick) => kick.status !== 204 && kick.status !== "no-token");
         if (refused.length) throw new Error(refused.map((kick) => `${kick.system}: ${kick.status} ${kick.detail ?? ""}`).join("; "));
       }),
@@ -127,6 +137,9 @@ export default {
       // Once a month the report calls every system at the same time, for minutes: it starts after the database questions, or they would stand in line behind it.
       ctx.waitUntil(briefsSent.then(() => systemsChecked).then(() => watched(db, "groupReport", () => tick("/api/v1/group-report/tick"))));
       startOtherWork(watched(db, "lateTickets", () => tellLateTickets(getDb(env))));
+    }
+    if (scheduledAt.getUTCMinutes() < 5) {
+      startOtherWork(watched(db, "backupAge", () => checkBackupAge(db, { GH_DISPATCH_TOKEN_HOUZS_CENTURY: env.GH_DISPATCH_TOKEN_HOUZS_CENTURY, GH_DISPATCH_TOKEN_HOUZS_IT: env.GH_DISPATCH_TOKEN_HOUZS_IT }, fetch, event.scheduledTime)));
     }
     // The daily look-up is below; a name that could not be read then is asked for again every hour.
     if (scheduledAt.getUTCHours() !== 2 && scheduledAt.getUTCMinutes() < 5) {
@@ -150,6 +163,7 @@ export default {
           }),
         ),
       );
+      startOtherWork(watched(db, "egress", () => syncEgress(env, getDb(env), event.scheduledTime)));
     }
   },
 } satisfies ExportedHandler<Env>;

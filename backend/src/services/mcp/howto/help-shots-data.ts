@@ -232,6 +232,68 @@ export const HELP_SHOTS: Record<string, Shot> = {
    ]
   }
  },
+ "/maintenance": {
+  "file": "maintenance.webp",
+  "w": 1280,
+  "h": 800,
+  "boxes": {
+   "Maintenance": [
+    1088,
+    198,
+    143,
+    44
+   ],
+   "Plan a time": [
+    1141,
+    80,
+    107,
+    44
+   ],
+   "Open again": [
+    303,
+    320,
+    109,
+    44
+   ],
+   "30 minutes more": [
+    420,
+    320,
+    146,
+    44
+   ],
+   "Keep it closed": [
+    727,
+    320,
+    128,
+    44
+   ],
+   "Tester code": [
+    863,
+    320,
+    112,
+    44
+   ]
+  }
+ },
+ "/maintenance/emergency": {
+  "file": "maintenance-emergency.webp",
+  "w": 1280,
+  "h": 800,
+  "boxes": {
+   "Open a closed system": [
+    473,
+    253,
+    334,
+    27
+   ],
+   "Open again": [
+    473,
+    538,
+    334,
+    44
+   ]
+  }
+ },
  "/billing": {
   "file": "billing.webp",
   "w": 1280,

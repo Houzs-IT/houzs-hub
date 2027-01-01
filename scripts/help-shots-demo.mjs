@@ -209,6 +209,18 @@ const GROUP = {
   reports: [{ id: 1, month: "2026-10", kind: "manual", builtAt: iso(200), builtBy: "Demo Admin", systems: [{ key: "a", name: "Demo ERP A", status: "ok" }], emailedTo: [] }],
 };
 
+const maintained = (code, name, more = {}) => ({
+  code, name, isTest: false, follows: null, followsName: null, sharesWithName: null, affects: "", uncovered: [], isJoined: true, isOn: false, windowId: null, changedAt: 0,
+  startsAt: null, serverClosesAt: null, expectedEndAt: null, endedAt: null, note: "", closedBy: null, endedBy: null, waitsForName: null,
+  isAnswering: true, isWarned: false, isConfirmed: false, isSafe: false, openStill: [], checkedAt: iso(0), held: 0, failed: 0, rehearsedAt: iso(100), closedAlone: [], notReady: null, isForcedOpen: false, forcedOpenUntil: null,
+  opensItself: false, isOpening: false, couldNotOpen: null, hasTesterCode: false, blockedByName: null, workSince: null, hasCounts: true, ...more,
+});
+const closing = { isOn: true, windowId: "demo", changedAt: Date.parse(iso(0.2)), startsAt: iso(0.2), serverClosesAt: iso(0.17), expectedEndAt: iso(-0.3), closedBy: "Demo Admin", isWarned: true, isConfirmed: true, isSafe: true, workSince: iso(0.1), opensItself: true };
+const MAINTENANCE_PLAN = { id: "demo", version: 1, codes: ["DB"], names: ["Demo ERP B"], alsoCloses: [], startsAt: iso(-60), expectedEndAt: iso(-61), noticeDays: 1, announceFrom: iso(-36), note: "", opensItself: false, heldBackAt: null, by: "Demo Admin" };
+const MAINTENANCE = { now: iso(0), isOwner: true, asksForCode: false, emergency: { madeAt: iso(200), madeBy: "Demo Admin" }, systems: [maintained("DA", "Demo ERP A", closing), maintained("DB", "Demo ERP B")], badTimes: [], plans: [MAINTENANCE_PLAN] };
+const MAINTENANCE_HISTORY = { entries: [{ at: iso(0.2), action: "closed", codes: ["DA"], by: "Demo Admin", byUserId: 1, startsAt: iso(0.2), expectedEndAt: iso(-0.3), note: "", why: "" }], before: null };
+const MAINTENANCE_STATE = { v: 1, now: iso(0), systems: { DA: { on: true, startsAt: iso(0.2) } } };
+
 export function mockApi(method, u) {
   const pathname = u.pathname.replace(/\/+$/, "");
   if (method !== "GET") return { ok: true, online: [] };
@@ -228,6 +240,9 @@ export function mockApi(method, u) {
     if (dev.startsWith("/tickets/")) return ticketDetail(decodeURIComponent(dev.slice("/tickets/".length)));
     if (dev === "/notifications") return NOTIFICATIONS;
     if (dev === "/health") return HEALTH;
+    if (dev === "/notices") return { notices: [], unread: 0 };
+    if (dev === "/maintenance") return MAINTENANCE;
+    if (dev === "/maintenance/history") return MAINTENANCE_HISTORY;
     if (dev === "/billing") return BILLING;
     if (dev === "/accounts") return { accounts: ACCOUNTS };
     if (dev === "/admin/users") return { users: ADMIN_USERS };
@@ -235,6 +250,7 @@ export function mockApi(method, u) {
     if (dev === "/admin/systems") return { systems: SYSTEMS.map((s) => ({ ...s, hasKey: true, lastCallAt: iso(1), lastSendError: null, lastSendErrorAt: null })) };
     return undefined;
   }
+  if (pathname === "/api/system-upgrade/state") return MAINTENANCE_STATE;
   if (pathname === "/api/v1/meetings/bootstrap") return { me: "IT:1", canManage: true, rooms: ROOMS, people: PEOPLE, unread: 0, meetConnected: false };
   if (pathname === "/api/v1/meetings/calendar") return { meetings: MEETINGS };
   if (pathname === "/api/v1/meetings/mine") return { meetings: MEETINGS, notifications: [] };

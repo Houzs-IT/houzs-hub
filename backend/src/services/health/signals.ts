@@ -96,6 +96,9 @@ const KNOWN_CHECKS: Record<string, Record<string, Signal[]>> = {
     db_size: ["capacity"],
     probes: ["load"],
     probe_failures: ["errors"],
+    money_ai_cost: ["load"],
+    money_egress: ["load"],
+    egress_month: ["capacity"],
   },
 };
 

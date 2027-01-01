@@ -13,6 +13,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/roles": "Roles",
   "/integrations": "Integrations",
   "/health": "System health",
+  "/maintenance": "Maintenance",
   "/group-report": "Group report",
   "/audit": "Audit trail",
   "/ai-connector": "AI Connector",

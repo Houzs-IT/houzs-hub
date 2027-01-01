@@ -499,6 +499,25 @@ export const domainExpiry = pgTable("domain_expiry", {
   checkedAt: text("checked_at").notNull(),
 });
 
+export const backupChecks = pgTable("backup_checks", {
+  systemCode: text("system_code").primaryKey(),
+  outcome: text("outcome").$type<"stored" | "not_set_up" | "failed" | "none" | "no_key" | "unread">().notNull(),
+  lastStoredAt: text("last_stored_at"),
+  note: text("note").notNull().default(""),
+  checkedAt: text("checked_at").notNull(),
+});
+
+export const egressDays = pgTable(
+  "egress_days",
+  {
+    day: text("day").notNull(),
+    organization: text("organization").notNull(),
+    uncachedBytes: bigint("uncached_bytes", { mode: "number" }).notNull(),
+    cachedBytes: bigint("cached_bytes", { mode: "number" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.organization] })],
+);
+
 export const jobFailures = pgTable("job_failures", {
   job: text("job").primaryKey(),
   since: text("since").notNull(),
