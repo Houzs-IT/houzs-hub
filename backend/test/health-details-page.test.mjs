@@ -95,3 +95,13 @@ test("the stock check and the inside connections lead to the list that explains 
   const troubles = listTroubles(report([check("ledger", "warning"), check("connections", "critical")]), { backups: section([]), services: section([]) }, null);
   assert.deepEqual(troubles.map(({ what, section: place }) => [what, place]), [["connections", "services"], ["ledger", "backups"]]);
 });
+
+test("one email fault told by the report and by the transfers is listed once, with the people who handle it", () => {
+  const transfer = (key, status) => ({ transfers: section([{ key, label: "Outgoing email", status, note: "4 never went out", handled_by: "Office" }]) });
+  const shown = (email, sections) => listTroubles(report([email]), sections, null).map(({ key, handledBy }) => [key, handledBy]);
+  assert.deepEqual(shown(check("email", "warning"), transfer("email", "warning")), [["transfer:email", "Office"]]);
+  assert.deepEqual(shown(check("email", "warning"), transfer("email_outbox", "warning")), [["transfer:email_outbox", "Office"]]);
+  assert.deepEqual(shown(check("email", "critical"), transfer("email_outbox", "ok")), [["check:email", "IT"]]);
+  assert.deepEqual(shown(check("email", "critical"), transfer("email", "warning")).map(([key]) => key), ["check:email", "transfer:email"]);
+  assert.deepEqual(shown(check("scans", "warning"), transfer("email", "warning")).map(([key]) => key), ["check:scans", "transfer:email"]);
+});

@@ -101,16 +101,21 @@ const OUTSIDE_FAULTS = {
 
 const RANKS: Record<DetailStatus, number> = { off: 0, ok: 0, not_measured: 1, warning: 2, critical: 3 };
 
+// A check and a transfer about the same thing. Houzs ERP files its emails under another name in the transfers.
+const isSameThing = (checkKey: string, transferKey: string): boolean => transferKey === checkKey || (checkKey === "email" && transferKey === "email_outbox");
+
 // Worst first. The transfers are named one by one, each with the people who handle it, in place of the one check on them
-// all. That check stays when no transfer explains it.
+// all. That check stays when no transfer explains it. A check on one transfer is left out too, unless it says something worse.
 export function listTroubles(report: HealthReport | null, sections: Sections, outsideFault: OutsideFault): Trouble[] {
   const outside = outsideFault ? [{ key: "outside", status: "critical", ...OUTSIDE_FAULTS[outsideFault], handledBy: "IT", section: null } satisfies Trouble] : [];
   const hasDetails = Object.keys(sections).length > 0;
   const fromTransfers = (sections.transfers?.rows ?? [])
     .filter((transfer) => isWrong(transfer.status) || transfer.status === "not_measured")
     .map((transfer): Trouble => ({ key: `transfer:${transfer.key}`, status: transfer.status, what: transfer.label, why: transfer.note, handledBy: transfer.handled_by, section: "transfers" }));
+  const isToldByTransfer = (check: HealthReport["checks"][number]) =>
+    (sections.transfers?.rows ?? []).some((transfer) => isSameThing(check.key, transfer.key) && RANKS[transfer.status] >= RANKS[isUnread(check) ? "not_measured" : check.status]);
   const fromChecks = (report?.checks ?? [])
-    .filter((check) => isWrong(check.status) && !(check.key === "queues" && fromTransfers.length))
+    .filter((check) => isWrong(check.status) && !(check.key === "queues" && fromTransfers.length) && !isToldByTransfer(check))
     .map((check): Trouble => {
       const section = SECTION_OF_CHECK[check.key];
       return { key: `check:${check.key}`, status: isUnread(check) ? "not_measured" : check.status, what: check.label, why: check.summary, handledBy: hasDetails ? "IT" : "", section: section && sections[section] ? section : null };
