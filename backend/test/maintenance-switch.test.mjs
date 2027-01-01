@@ -190,6 +190,7 @@ test("the emergency code opens a system without the database, and can do nothing
   await close();
   hub.env.HYPERDRIVE = undefined;
   const send = (body) => hub.request("/api/system-upgrade/emergency", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.9" }, body: JSON.stringify(body) });
+  assert.equal((await send(null)).status, 400);
   const startedMs = Date.now();
   assert.equal((await send({ code: "WRONG", systems: "all" })).status, 400);
   const firstWaitMs = Date.now() - startedMs;

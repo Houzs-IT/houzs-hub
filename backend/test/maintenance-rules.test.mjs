@@ -91,6 +91,22 @@ test("stopping before the start opens everything at once, and so does a pair tha
   assert.equal(alone.CONNECT.on, false);
 });
 
+test("stopping an ERP press leaves Connect closed when it was closed on its own before", () => {
+  const connectAlone = closed({ codes: ["CONNECT"], isNow: true, windowId: "w0" });
+  const both = closed({}, NOW + 10 * MINUTE, connectAlone);
+  assert.equal(both.CONNECT.startsAt, connectAlone.CONNECT.startsAt);
+  const stop = (codes) => rules.planReopen(both, joined, codes, "ZZTEST", NOW + 12 * MINUTE).switches;
+  assert.deepEqual([stop(["HC"]).HC.on, stop(["HC"]).CONNECT.on], [false, true]);
+  assert.equal(stop(["HC", "CONNECT"]).CONNECT.on, false, "asked for by name");
+});
+
+test("a pair that never had the switch is not chased for an answer", () => {
+  const switches = closed({ isNow: true });
+  const serverMs = Date.parse(switches.HC.serverClosesAt);
+  const shut = askThrice(joined.HC, switches.HC, [answer("closed")], serverMs);
+  assert.deepEqual(rules.listDueNotices(switches, { HC: shut }, {}, serverMs + 6 * MINUTE), []);
+});
+
 test("closed is believed after three right answers from every address, and not before the server closes", () => {
   const entry = closed({ isNow: true }).HC;
   const after = Date.parse(entry.serverClosesAt);
@@ -104,6 +120,9 @@ test("closed is believed after three right answers from every address, and not b
   assert.equal(rules.isConfirmed(entry, quick), false, "answers of the same second count as one");
   assert.equal(rules.isConfirmed(entry, rules.noteAnswers(confirmed, entry, [answer(null)], after + MINUTE)), true, "silence takes nothing back");
   assert.equal(rules.isConfirmed(entry, rules.noteAnswers(confirmed, entry, [answer("open")], after + MINUTE)), false, "an open answer does");
+  const replaced = rules.noteAnswers(confirmed, entry, [good[0], answer(null, null, { isWrong: true })], after + MINUTE);
+  assert.equal(rules.isConfirmed(entry, replaced), false, "so does a server that lost the switch in the upgrade");
+  assert.deepEqual(rules.listDueNotices({ HC: entry }, { HC: replaced }, {}, after + 5 * MINUTE).map(({ key }) => key.split(":")[0]), ["unconfirmed"]);
 });
 
 test("a system is covered once every address answers, and no longer when one turns out to be something else", () => {
@@ -135,6 +154,8 @@ test("safe to start needs every system of the press, and two more minutes", () =
   const withoutConnect = readErp({ ...shut, CONNECT: joined.CONNECT }, serverMs + 9 * MINUTE);
   assert.equal(withoutConnect.isSafe, false);
   assert.deepEqual(withoutConnect.openStill, ["Houzs Connect"]);
+  const connect = buildOverview(switches, { ...shut, HC: joined.HC }, serverMs + 9 * MINUTE).find(({ code }) => code === "CONNECT");
+  assert.deepEqual([connect.isSafe, connect.openStill], [false, ["Houzs ERP"]], "same database, so not before the ERP");
 });
 
 test("alarms are quiet from the start until 15 minutes after the reopening", () => {

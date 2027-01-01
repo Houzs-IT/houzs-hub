@@ -12,7 +12,7 @@ Closes a system while it is being upgraded. Everyone using it or opening it, on 
 ## Closing and opening
 
 - **In 5 minutes** warns staff to save, then covers the screen. **Now** covers it at once. Either way the server takes saves for another 90 seconds, so that one already running can finish.
-- Wait for **Safe to start** before touching anything. It needs three right answers in a row from every address of every system in the press, and two minutes after the server closed.
+- Wait for **Safe to start** before touching anything. It needs three right answers in a row from every address of every system in the press, and two minutes after the server closed. If a system loses its switch in the middle of the work, the card turns red, Safe to start goes away and the owners are told.
 - **Nothing opens by itself.** At the planned end, and every 30 minutes after it, the owners get a bell notice and an email.
 - Closing Houzs ERP also closes the 2990 POS (same server) and Houzs Connect (same database). Opening goes Houzs ERP first; Houzs Connect follows once Houzs ERP says it is open. If Houzs ERP never says so, **Open it now** on the Houzs Connect card opens it.
 - Health alarms of a closed system are quiet from the start until 15 minutes after it opened. Its mail sync is not started meanwhile.

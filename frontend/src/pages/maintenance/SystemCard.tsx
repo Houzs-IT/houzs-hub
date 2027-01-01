@@ -67,7 +67,8 @@ export function SystemCard({ system, nowMs, isOwner, onAct }: { system: Maintena
         </ol>
       )}
       {isStarted && system.isConfirmed && !system.isSafe && system.openStill.length > 0 && <Alert tone="red">Not safe yet: {system.openStill.join(", ")} has not said it is closed.</Alert>}
-      {system.isOn && !system.isAnswering && system.checkedAt && <Alert tone="orange">The system gives no answer right now, last asked at {sayTime(system.checkedAt, nowMs)}.</Alert>}
+      {system.isOn && !system.isJoined && <Alert tone="red">This system does not say that it has the switch turned on. Staff may still be able to work there.</Alert>}
+      {system.isOn && system.isJoined && !system.isAnswering && system.checkedAt && <Alert tone="orange">The system gives no answer right now, last asked at {sayTime(system.checkedAt, nowMs)}.</Alert>}
 
       {system.held > 0 && <Alert tone="orange">{system.held} waiting {system.held === 1 ? "message" : "messages"} from outside. {system.isOn || !system.isConfirmed ? "They go in after it opens." : "They are being put in now."}</Alert>}
       {system.failed > 0 && <Alert tone="red">{system.failed} {system.failed === 1 ? "message" : "messages"} could not be put in. Somebody has to look at {system.failed === 1 ? "it" : "them"}.</Alert>}

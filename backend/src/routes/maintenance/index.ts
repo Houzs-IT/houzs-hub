@@ -27,7 +27,7 @@ maintenanceState.get("/state", async (c) => {
 });
 
 maintenanceState.post("/emergency", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { code?: unknown; systems?: unknown };
+  const body = ((await c.req.json().catch(() => null)) ?? {}) as { code?: unknown; systems?: unknown };
   const typed = typeof body.code === "string" ? body.code.trim() : "";
   const codes = body.systems === "all" ? "all" : Array.isArray(body.systems) ? body.systems.filter((code): code is string => typeof code === "string" && findSystem(code) !== undefined) : [];
   if (!typed || typed.length > LONGEST_CODE) return c.json({ error: "Enter the emergency code" }, 400);

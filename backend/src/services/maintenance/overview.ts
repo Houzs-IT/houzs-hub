@@ -9,7 +9,10 @@ export function buildOverview(switches: Switches, checks: Checks, nowMs: number)
     const entry = entryOf(switches, system.code);
     const check = checkOf(checks, system.code);
     const isAnswering = check.answers.length > 0 && check.answers.every((answer) => answer.state !== null);
-    const openStill = listCoveredCodes(system.code).filter((code) => !entryOf(switches, code).on || !isConfirmed(entryOf(switches, code), checkOf(checks, code)));
+    const leader = system.follows ?? system.sharesDatabaseWith;
+    // In one press with the system it depends on: neither is safe while the other still answers staff.
+    const isWithLeader = leader !== null && entry.on && entryOf(switches, leader).on && entryOf(switches, leader).windowId === entry.windowId;
+    const openStill = [...(isWithLeader ? [leader] : []), ...listCoveredCodes(system.code)].filter((code) => !entryOf(switches, code).on || !isConfirmed(entryOf(switches, code), checkOf(checks, code)));
     return {
       code: system.code,
       name: system.name,

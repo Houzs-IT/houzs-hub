@@ -135,6 +135,8 @@ export function planReopen(switches: Switches, checks: Checks, codes: string[], 
     const hasStarted = toMs(entryOf(switches, code).startsAt) <= nowMs;
     for (const coveredCode of listCoveredCodes(code)) {
       if (coveredCode === code || !entryOf(next, coveredCode).on) continue;
+      // It was closed on its own before this press, so stopping the press does not open it.
+      if (!hasStarted && !codes.includes(coveredCode) && toMs(entryOf(next, coveredCode).startsAt) <= nowMs) continue;
       const isSharing = MAINTENANCE_SYSTEMS.some((candidate) => candidate.code === coveredCode && candidate.sharesDatabaseWith === code);
       if (isSharing && hasStarted && checkOf(checks, code).isJoined && checkOf(checks, coveredCode).isJoined) {
         next[coveredCode] = { ...entryOf(next, coveredCode), waitsFor: code, endedBy: by };
@@ -179,7 +181,8 @@ export function noteAnswers(check: SystemCheck, entry: SwitchEntry, answers: Add
   const isRight = (answer: AddressAnswer) => answer.state === goal.state && (answer.changedAt === null || answer.changedAt >= goal.since);
   if (!answers.every(isRight)) {
     // No answer is not a wrong answer: what was confirmed stays, and the page says when it was last asked.
-    const isContradicted = answers.some((answer) => answer.state && !isRight(answer));
+    // Something else answering is one: the upgrade may have taken the switch away, and then staff can get in.
+    const isContradicted = answers.some((answer) => answer.isWrong || (answer.state && !isRight(answer)));
     return { ...next, rounds: 0, confirmedKey: isContradicted ? null : check.confirmedKey };
   }
   if (check.confirmedKey === goal.key) return next;
@@ -229,12 +232,14 @@ export function listDueNotices(switches: Switches, checks: Checks, told: Record<
   for (const { code, name, follows, sharesDatabaseWith } of MAINTENANCE_SYSTEMS) {
     const entry = entryOf(switches, code);
     const check = checkOf(checks, code);
+    const leader = follows ?? sharesDatabaseWith;
+    const isWithLeader = leader !== null && entryOf(switches, leader).on && entryOf(switches, leader).windowId === entry.windowId;
     if (entry.on && nowMs >= toMs(entry.expectedEndAt)) {
-      const leader = follows ?? sharesDatabaseWith;
-      const isToldWithLeader = leader !== null && entryOf(switches, leader).on && entryOf(switches, leader).windowId === entry.windowId;
-      if (!isToldWithLeader) overdueWindows.set(entry.windowId ?? code, [...(overdueWindows.get(entry.windowId ?? code) ?? []), code]);
+      if (!isWithLeader) overdueWindows.set(entry.windowId ?? code, [...(overdueWindows.get(entry.windowId ?? code) ?? []), code]);
     }
-    if (entry.on && check.isJoined && nowMs >= toMs(entry.serverClosesAt) + UNCONFIRMED_AFTER_MS && !isConfirmed(entry, check)) {
+    // Closed along with another before it ever had the switch: the page said so, and there is nothing to wait for.
+    const hadSwitch = check.isJoined || !isWithLeader || check.closedWindowId === entry.windowId;
+    if (entry.on && hadSwitch && nowMs >= toMs(entry.serverClosesAt) + UNCONFIRMED_AFTER_MS && !isConfirmed(entry, check)) {
       found.push({ notice: { key: `unconfirmed:${code}:${entry.windowId}`, system: name, what: "has not confirmed that it is closed. Do not start, or stop the upgrade work, until it has." }, repeatMs: REPEAT_MS });
     }
     if (!entry.on && entry.changedAt && check.isJoined && nowMs >= toMs(entry.endedAt) + UNCONFIRMED_AFTER_MS && !isConfirmed(entry, check)) {
