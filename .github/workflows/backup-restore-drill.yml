@@ -1,0 +1,102 @@
+name: Monthly restore drill (newest backup into a scratch Postgres)
+
+# A backup nobody has restored is a hope, not a backup. Once a month this job downloads the
+# newest nightly copy from R2, opens it with the private key, loads it into a scratch Postgres
+# of the production major version on the runner, and compares the table count and every
+# table's row count with the manifest written when the copy was taken. Any difference is a
+# red run. docs/db-restore-runbook.md.
+#
+# NO PRODUCTION ACCESS: this job is given no database URL. The scratch database lives on the
+# runner and is gone when the job ends. It prints table names and how many matched, never a
+# row and never a count.
+#
+# Secrets: the four BACKUP_R2_ ones of nightly-db-backup.yml, and
+#   BACKUP_PRIVKEY   the private key that opens the backups (its PEM, or the PEM's base64).
+#                    No other workflow may read it. Whoever can change this repository's
+#                    workflows can use it, so keep that group small.
+# Missing secrets are a red run that names them, as in the nightly job.
+
+on:
+  schedule:
+    - cron: '25 21 2 * *'   # the 3rd of each month, 05:25 Malaysia
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-restore-drill
+  cancel-in-progress: false
+
+env:
+  SYSTEM: houzs-hub
+
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check the drill is set up
+        env:
+          BACKUP_R2_ACCOUNT_ID: ${{ secrets.BACKUP_R2_ACCOUNT_ID }}
+          BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+          BACKUP_R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+          BACKUP_PRIVKEY: ${{ secrets.BACKUP_PRIVKEY }}
+        run: |
+          missing=()
+          for v in BACKUP_R2_ACCOUNT_ID BACKUP_R2_ACCESS_KEY_ID BACKUP_R2_SECRET_ACCESS_KEY BACKUP_R2_BUCKET BACKUP_PRIVKEY; do
+            if [ -z "${!v}" ]; then missing+=("$v"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::The restore drill is not set up, nothing was proven: ${missing[*]} missing. See docs/db-restore-runbook.md."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+
+      - name: Download the newest backup
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT: ${{ secrets.BACKUP_R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          bash scripts/backup/r2.sh newest "$SYSTEM" "$RUNNER_TEMP/download" | tee "$RUNNER_TEMP/newest.out"
+          grep '^BACKUP_NAME=' "$RUNNER_TEMP/newest.out" >> "$GITHUB_ENV"
+
+      - name: Decrypt it with the drill's private key
+        env:
+          BACKUP_PRIVKEY: ${{ secrets.BACKUP_PRIVKEY }}
+        run: |
+          set -euo pipefail
+          bash scripts/backup/seal.sh open "$RUNNER_TEMP/download/$BACKUP_NAME.tgz.enc" "$RUNNER_TEMP/download/$BACKUP_NAME.key.enc" "$RUNNER_TEMP/opened"
+
+      # The manifest records the server version the copy came from, so the scratch server and
+      # the client tools are always production's major version.
+      - name: Start a scratch Postgres of the production major version
+        run: |
+          set -euo pipefail
+          version_num="$(awk -F '\t' '$1 == "server_version_num" { print $2 }' "$RUNNER_TEMP/opened/backup/manifest.txt")"
+          major="$((version_num / 10000))"
+          bash scripts/backup/install-pg-client.sh "$major"
+          echo "PG_BIN=/usr/lib/postgresql/$major/bin" >> "$GITHUB_ENV"
+          docker run -d --name restore-drill -e POSTGRES_PASSWORD=drill -p 127.0.0.1:55432:5432 "postgres:$major" > /dev/null
+          for attempt in $(seq 1 30); do
+            if docker exec restore-drill pg_isready -U postgres -q; then break; fi
+            sleep 2
+          done
+          docker exec restore-drill pg_isready -U postgres
+          echo "scratch server: postgres:$major"
+
+      - name: Restore and compare with the backup's own manifest
+        env:
+          RESTORE_DB_URL: postgresql://postgres:drill@127.0.0.1:55432/postgres
+        run: bash scripts/backup/restore-check.sh "$RUNNER_TEMP/opened/backup"
+
+      - name: Remove the decrypted copy
+        if: always()
+        run: |
+          docker rm -f restore-drill > /dev/null 2>&1 || true
+          rm -rf "$RUNNER_TEMP/opened" "$RUNNER_TEMP/download"

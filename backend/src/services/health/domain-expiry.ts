@@ -3,6 +3,7 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import { schema, type DB } from "../../db/client";
 import type { HealthReport } from "../../db/schema";
 import { readCostChecks } from "./cost-watch";
+import { readBackupChecks } from "./backup-age";
 import { readJobCheck } from "./job-failures";
 
 type HealthCheckEntry = HealthReport["checks"][number];
@@ -186,11 +187,18 @@ async function hubOwnChecks(db: DB, nowMs: number): Promise<{ db: HealthReport["
 
 // The hub files its own report every 5 minutes, as other systems do: the health page draws it and the alerts read it.
 export async function sendHubReport(db: DB, nowMs = Date.now()) {
-  const [apexes, rows, own, jobs, costs] = await Promise.all([readApexes(db), db.select().from(schema.domainExpiry), hubOwnChecks(db, nowMs), readJobCheck(db), readCostChecks(db, nowMs)]);
+  const [apexes, rows, own, jobs, costs, backups] = await Promise.all([
+    readApexes(db),
+    db.select().from(schema.domainExpiry),
+    hubOwnChecks(db, nowMs),
+    readJobCheck(db),
+    readCostChecks(db, nowMs),
+    readBackupChecks(db, nowMs),
+  ]);
   const domains = apexes.map((domain) => rows.find((row) => row.domain === domain) ?? { domain, expiresAt: null, outcome: null, failedDays: 0 });
   const check = describeDomains(domains, nowMs);
   const receivedAt = new Date(nowMs).toISOString();
-  const allChecks = [check, jobs, ...own.checks, ...costs];
+  const allChecks = [check, jobs, ...own.checks, ...costs, ...backups];
   const report: HealthReport = { ok: allChecks.every((entry) => entry.status !== "critical"), time: receivedAt, published_at: null, db: own.db, storage: null, counts: {}, checks: allChecks, problems: [] };
   const healthReports = schema.healthReports;
   await db.insert(healthReports).values({ systemCode: HUB_SYSTEM_CODE, receivedAt, ok: report.ok ? 1 : 0, report });
