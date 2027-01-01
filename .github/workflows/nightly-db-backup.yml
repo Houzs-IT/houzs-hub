@@ -1,0 +1,108 @@
+name: Nightly database backup (encrypted, to private R2)
+
+# One encrypted copy of the production database per night, in the PRIVATE Cloudflare R2 bucket
+# that holds every Houzs system's backups and nothing else. Setup and restore:
+# docs/db-restore-runbook.md. The monthly proof that a copy restores: backup-restore-drill.yml.
+#
+#   - The dump is never uploaded as a workflow artifact and never printed.
+#   - It is encrypted to the owner's RSA public key (BACKUP_PUBKEY) on the runner, before
+#     anything leaves it. The R2 credentials alone cannot read a backup.
+#   - Every file is read back from R2 and compared (sha256) before the run may pass.
+#
+# NOT SET UP = A RED RUN. While any secret below is missing, the first step fails and names
+# what is missing. A green run always means a copy was stored and read back. (The first
+# version of this job, in another system, reported success for months while storing nothing.)
+#   DATABASE_URL                 existing: the production connection string the deploy uses
+#   BACKUP_R2_ACCOUNT_ID         Cloudflare account id (the R2 endpoint host)
+#   BACKUP_R2_ACCESS_KEY_ID      R2 API token, Object Read & Write, the backup bucket only
+#   BACKUP_R2_SECRET_ACCESS_KEY  its secret
+#   BACKUP_R2_BUCKET             the backup bucket's name
+#   BACKUP_PUBKEY                base64 (one line) of the owner's RSA public key PEM
+#
+# KEPT: 30 nights under houzs-hub/daily/ and 12 months under houzs-hub/monthly/ (the first
+# backup of each month). Two R2 lifecycle rules do the deleting, not this job: a CI job that
+# can delete backups is one more way to lose them. The last step warns when a rule is missing.
+#
+# SCOPE: schema public, which holds everything this application owns
+# (backend/src/db/migrations). Left out: Supabase's own schemas (auth, storage, realtime,
+# vault, extensions, graphql, pgbouncer); the hub keeps its own logins in public and uses none
+# of them. A schema that is neither is named in a warning on the run.
+# The hub's health page reads the step name "Check the backup is set up"
+# (backend/src/services/health/backup-age.ts), so change it in both places.
+# backend/test/nightly-backup.test.mjs pins the three rules above.
+
+on:
+  schedule:
+    - cron: '25 19 * * *'   # 03:25 Malaysia (UTC+8)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-db-backup
+  cancel-in-progress: false
+
+env:
+  SYSTEM: houzs-hub
+  SCHEMAS: public
+  OPTIONAL_SCHEMAS: ''
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check the backup is set up
+        id: cfg
+        env:
+          DB_URL: ${{ secrets.DATABASE_URL }}
+          DB_URL_SECRET: DATABASE_URL
+          BACKUP_R2_ACCOUNT_ID: ${{ secrets.BACKUP_R2_ACCOUNT_ID }}
+          BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+          BACKUP_R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+          BACKUP_PUBKEY: ${{ secrets.BACKUP_PUBKEY }}
+        run: |
+          missing=()
+          if [ -z "$DB_URL" ]; then missing+=("$DB_URL_SECRET"); fi
+          for v in BACKUP_R2_ACCOUNT_ID BACKUP_R2_ACCESS_KEY_ID BACKUP_R2_SECRET_ACCESS_KEY BACKUP_R2_BUCKET BACKUP_PUBKEY; do
+            if [ -z "${!v}" ]; then missing+=("$v"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::The backup is not set up, nothing stored: ${missing[*]} missing. See docs/db-restore-runbook.md."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+
+      - name: Check the owner's public key before reading the database
+        env:
+          BACKUP_PUBKEY: ${{ secrets.BACKUP_PUBKEY }}
+        run: bash scripts/backup/seal.sh check
+
+      # Read-only. Installs the pg_dump of the server's own major version first.
+      - name: Dump the database
+        env:
+          DB_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_INSTALL_PG_CLIENT: '1'
+        run: |
+          set -euo pipefail
+          bash scripts/backup/dump.sh backup | tee "$RUNNER_TEMP/dump.out"
+          grep '^BACKUP_NAME=' "$RUNNER_TEMP/dump.out" >> "$GITHUB_ENV"
+
+      - name: Encrypt the dump to the owner's key
+        env:
+          BACKUP_PUBKEY: ${{ secrets.BACKUP_PUBKEY }}
+        run: bash scripts/backup/seal.sh seal backup "$BACKUP_NAME" sealed
+
+      - name: Upload the encrypted files to R2, read them back and compare
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT: ${{ secrets.BACKUP_R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          test ! -e backup || { echo "::error::plaintext dump still on disk after sealing; refusing to upload"; exit 1; }
+          bash scripts/backup/r2.sh put sealed "$SYSTEM"

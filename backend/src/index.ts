@@ -10,7 +10,9 @@ import { sendDueReminders } from "./services/meetings/meeting-mail";
 import { notifyTicketsChanged } from "./live";
 import { answerHubHealth, runHealthChecks } from "./services/health";
 import { answerAlarmHealth } from "./services/health/alarm-watch";
+import { checkBackupAge } from "./services/health/backup-age";
 import { sendHealthAlerts } from "./services/health/alerts";
+import { syncEgress } from "./services/health/cost-watch";
 import { checkDatabases } from "./services/health/database-check";
 import { sendDailyDigest } from "./services/health/digest";
 import { checkDomainExpiry, sendHubReport } from "./services/health/domain-expiry";
@@ -136,6 +138,9 @@ export default {
       ctx.waitUntil(briefsSent.then(() => systemsChecked).then(() => watched(db, "groupReport", () => tick("/api/v1/group-report/tick"))));
       startOtherWork(watched(db, "lateTickets", () => tellLateTickets(getDb(env))));
     }
+    if (scheduledAt.getUTCMinutes() < 5) {
+      startOtherWork(watched(db, "backupAge", () => checkBackupAge(db, { GH_DISPATCH_TOKEN_HOUZS_CENTURY: env.GH_DISPATCH_TOKEN_HOUZS_CENTURY, GH_DISPATCH_TOKEN_HOUZS_IT: env.GH_DISPATCH_TOKEN_HOUZS_IT }, fetch, event.scheduledTime)));
+    }
     // The daily look-up is below; a name that could not be read then is asked for again every hour.
     if (scheduledAt.getUTCHours() !== 2 && scheduledAt.getUTCMinutes() < 5) {
       startOtherWork(checkDomainExpiry(db, event.scheduledTime, true).catch((error) => console.error("[domain-expiry]", error)));
@@ -158,6 +163,7 @@ export default {
           }),
         ),
       );
+      startOtherWork(watched(db, "egress", () => syncEgress(env, getDb(env), event.scheduledTime)));
     }
   },
 } satisfies ExportedHandler<Env>;

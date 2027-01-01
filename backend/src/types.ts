@@ -19,6 +19,10 @@ export interface Env {
   TOTP_ENCRYPTION_KEY?: string;
   // sk-ant-admin... key of the company organisation; read-only use.
   ANTHROPIC_ADMIN_KEY?: string;
+  // Supabase access token, read-only on the organisations' usage. Missing = the traffic check is off.
+  SUPABASE_USAGE_TOKEN?: string;
+  // Only for local tests against a stand-in; unset in production.
+  SUPABASE_API_BASE_URL?: string;
   // No key means no alerts; nothing else depends on it.
   RESEND_API_KEY?: string;
   HEALTH_ALERT_TO?: string;
@@ -41,7 +45,7 @@ export interface Env {
   HUB_ORIGIN?: string;
   // AES-GCM key for the systems' OAuth tokens, any long random string; missing = feature says "not configured".
   GROUP_REPORT_KEY?: string;
-  // GitHub tokens with Actions: write, per org, so the cron can start each ERP's Mail Sync.
+  // GitHub tokens with Actions: write, per org, so the cron can start each ERP's Mail Sync. The backup check reads runs with them.
   GH_DISPATCH_TOKEN_HOUZS_CENTURY?: string;
   GH_DISPATCH_TOKEN_HOUZS_IT?: string;
 }

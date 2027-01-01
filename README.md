@@ -255,6 +255,7 @@ cd backend && npx wrangler secret put <NAME>
 | `MAINTENANCE_OWNERS` | Optional | User ids, comma separated: the only people who may plan maintenance, close a system or open it ([docs/maintenance.md](docs/maintenance.md)). Nobody else can change their email, password or 2-step sign-in, or switch off or delete them. Without it nobody can switch. The id stands beside the name in the Audit trail. |
 | `RESEND_API_KEY` | Optional | Sends all email: health alerts (to `HEALTH_ALERT_TO` in `wrangler.toml`, one for each new problem), temporary passwords, password reset links, changed-email notices and meeting mails. Without it, no email is sent. |
 | `ANTHROPIC_ADMIN_KEY` | Optional | An Anthropic Admin API key (`sk-ant-admin...`) for the company organisation. Lets System billing read Anthropic costs per workspace. |
+| `SUPABASE_USAGE_TOKEN` | Optional | A read-only Supabase access token with usage analytics on each organisation. The hub reads the traffic per day once a day and warns when a day jumps or a month goes over the included amount. Without it that check is off. |
 | `GROUP_REPORT_KEY` | Optional | Encrypts the sign-in tokens the hub holds for other systems (group monthly report). Any random string of 16+ characters, e.g. `openssl rand -base64 32`. **Changing it later means connecting every system again.** Without it, the Group report page says "not configured". |
 | `TOTP_ENCRYPTION_KEY` | Optional | Seals the authenticator keys of 2-step sign-in: base64 of 32 bytes (`openssl rand -base64 32`). Without it the keys are stored unsealed in a server-only table. **Changing it later means everybody with 2-step signs in with a recovery code, or an admin turns it off for them.** |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Optional | A Google service account JSON key with domain-wide delegation, used to create Google Meet links for meetings. Meetings are created as `GOOGLE_MEET_OWNER` (set in `wrangler.toml`). Without it, people paste Meet links by hand. |
@@ -304,5 +305,6 @@ To make the `.tsv` files, copy each spreadsheet tab (with its header row) into a
 | [docs/meeting-rooms.md](docs/meeting-rooms.md) | Work on meeting rooms, bookings, guest links or the staff directory |
 | [docs/ai-connector.md](docs/ai-connector.md) | Work on the AI Connector (Claude / ChatGPT access, briefs, alerts, group report, help guides) |
 | [docs/going-back.md](docs/going-back.md) | Undo a release that broke something |
+| [docs/db-restore-runbook.md](docs/db-restore-runbook.md) | Set up the nightly encrypted database backup, or restore one |
 | [docs/UNIFY.md](docs/UNIFY.md) | Understand the plan to merge what the group's systems each built separately |
 | [docs/code-rules.md](docs/code-rules.md) | Write or review any code: naming, comments, where files go, what CI checks |

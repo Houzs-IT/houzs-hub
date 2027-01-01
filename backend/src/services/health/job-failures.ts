@@ -4,7 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { schema, type DB } from "../../db/client";
 import type { HealthReport } from "../../db/schema";
 
-export type JobName = "alarms" | "maintenance" | "meetingMail" | "mailSync" | "lateTickets" | "briefs" | "groupReport" | "autoClose" | "rollup" | "digest" | "pageSpeed" | "aiCosts";
+export type JobName = "alarms" | "maintenance" | "meetingMail" | "mailSync" | "lateTickets" | "briefs" | "groupReport" | "autoClose" | "rollup" | "digest" | "pageSpeed" | "aiCosts" | "egress" | "backupAge";
 type Job = { words: string; alarmAfter: number; redAfter?: number };
 
 // words: for the health page. alarmAfter: how many failed runs in a row are no blip; a daily job has lost its day at once.
@@ -22,6 +22,8 @@ export const JOBS: Record<JobName, Job> = {
   digest: { words: "daily health summary", alarmAfter: 1, redAfter: 2 },
   pageSpeed: { words: "clearing old page times", alarmAfter: 1 },
   aiCosts: { words: "reading the AI costs", alarmAfter: 1 },
+  egress: { words: "reading the database traffic", alarmAfter: 1 },
+  backupAge: { words: "reading the backup runs", alarmAfter: 3 },
 };
 
 // Runs the work, notes how it ended, never throws.

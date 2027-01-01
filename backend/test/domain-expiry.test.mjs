@@ -138,7 +138,7 @@ test("the daily run keeps the result, and the hub's report raises the alert", as
   assert.equal(reports[0].report.db.ok, true);
   assert.equal(typeof reports[0].report.db.latency_ms, "number");
   const ownKeys = reports[0].report.checks.map((entry) => entry.key);
-  assert.deepEqual(ownKeys, ["domains", "background", "db_size", "probes", "probe_failures"]);
+  assert.deepEqual(ownKeys, ["domains", "background", "db_size", "probes", "probe_failures", "money_ai_cost", "money_egress"]);
   const probes = reports[0].report.checks.find((entry) => entry.key === "probes");
   assert.equal(probes.status, "critical");
   assert.match(probes.summary, /checker itself is not running/);
