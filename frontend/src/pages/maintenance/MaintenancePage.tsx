@@ -23,7 +23,7 @@ type Pressed = { action: Exclude<SystemAction, "start">; system: MaintenanceSyst
 type Shown = { kind: "tester" | "emergency"; code: string };
 
 const CODE_WORDS = {
-  tester: { title: "Tester code for this maintenance", advice: "Shown only once. Somebody who has to test while it is closed presses Tester on the notice, types this code and signs in as usual." },
+  tester: { title: "Tester code for this maintenance", advice: "Shown only once. Somebody who has to test while it is closed presses Tester on the notice, types this code and signs in as usual. A new code works after about 20 seconds." },
   emergency: { title: "Emergency code", advice: "Shown only once. Keep it outside the hub, on paper or in a password manager. It opens a closed system when nobody can sign in here." },
 };
 

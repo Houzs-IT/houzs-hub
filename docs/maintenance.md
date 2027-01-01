@@ -50,7 +50,7 @@ A plan starts by itself. To start without one, turn the system's switch on and c
 
 **Do not touch the system before Safe to start.** It needs three right answers in a row from every system of the press. What was typed stays on the staff's screens behind the cover.
 
-Who has to test while it is closed needs a tester code: press **Tester code** on the running system. It is shown once and works for this maintenance only. A new one replaces it.
+Who has to test while it is closed needs a tester code: press **Tester code** on the running system. It is shown once, works after about 20 seconds, and for this maintenance only. A new one replaces it.
 
 ## 3. Work
 
@@ -87,9 +87,9 @@ Test first, with the tester code. Then press **Open again**. The page says when 
 | Your page shows something old | Nothing bad happens: the press is refused, the page reloads, press again. |
 | The press gave no answer | Look at the page. Pressing again never closes or plans twice. |
 | The tester code is lost | **New tester code**. |
-| A planned start did not happen | The owners are told why. Plan it again. Nothing starts late behind your back: if the hub was away at the start, staff first get 5 minutes, and a plan whose time is over does not start. |
+| A planned start did not happen | The owners are told why. Plan it again. Nothing starts late behind your back: if the hub was away from before the 15 minutes until after the start, staff first get 5 minutes, and a plan whose time is over does not start. |
 | Nobody can sign in to the hub | Open `/maintenance/emergency` on the hub's address, type the emergency code, press the button. It needs no sign-in and no database. It can only open. It also holds back every plan of the next 24 hours, so nothing closes again. Save such a plan again (Change, Save) to use it. |
-| The whole hub is away | The systems keep what they last heard: closed stays closed, and a plan they were told about still starts. To open one, set `SYSTEM_UPGRADE_FORCE_OPEN_UNTIL` on its own server to a time at most 24 hours ahead, for example `2027-01-09T23:30+08:00`. Houzs ERP (which also opens the 2990 POS) and Houzs Connect each have their own. |
+| The whole hub is away | The systems keep what they last heard: closed stays closed, open stays open. A start is only kept when the hub was still there about 4 minutes before it; otherwise the notice may cover the screens for a minute and a half, and then the system stays open. When the hub comes back during that maintenance, it closes the system at once, without a new warning: press **Open again** if you did not want that. To open a closed system without the hub, set `SYSTEM_UPGRADE_FORCE_OPEN_UNTIL` on its own server to a time at most 24 hours ahead, for example `2027-01-09T23:30+08:00`. Houzs ERP (which also opens the 2990 POS) and Houzs Connect each have their own. |
 | The hub is back after a forced opening | Press **Open again** in the hub **before that time ends**. Otherwise the system closes again. Then take the setting away. |
 | The emergency code may have been seen | **Make a new code**. The old one stops working. |
 

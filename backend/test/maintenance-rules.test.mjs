@@ -199,6 +199,8 @@ test("reminders: not confirmed closed, not confirmed open, stuck and failed thin
   const moving = rules.noteAnswers(waiting, opened, [answer("open", null, { held: 1 })], openMs + 10 * MINUTE);
   assert.deepEqual(say({ HK: opened }, { HK: moving }, openMs + 15 * MINUTE), [], "they are being put back");
   assert.deepEqual(say({ HK: opened }, { HK: askThrice(joined.HK, opened, [answer("open", null, { failed: 1 })], openMs) }, openMs + MINUTE), ["failed"]);
+  const words = (more) => listDueNotices({ switches: { HK: opened }, checks: { HK: askThrice(joined.HK, opened, [answer("open", null, more)], openMs) }, plans: [] }, {}, openMs + 15 * MINUTE).map(({ what }) => what.split(" from")[0]);
+  assert.deepEqual([words({ held: 1 }), words({ held: 2 }), words({ failed: 1 }), words({ failed: 2 })], [["1 message"], ["2 messages"], ["1 message"], ["2 messages"]]);
 });
 
 test("codes: long, kept only as a hash, and the emergency one forgives how it is typed", async () => {

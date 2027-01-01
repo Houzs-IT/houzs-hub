@@ -18,6 +18,8 @@ const sayMinutes = (ms: number): string => {
   return minutes < 120 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`;
 };
 
+const sayMessages = (count: number): string => `${count} ${count === 1 ? "message" : "messages"}`;
+
 // told: when each notice last went out.
 export function listDueNotices({ switches, checks, plans }: Omit<Kept, "announced">, told: Record<string, number>, nowMs: number): Notice[] {
   const found: { notice: Notice; repeatMs: number }[] = [];
@@ -49,10 +51,10 @@ export function listDueNotices({ switches, checks, plans }: Omit<Kept, "announce
       found.push({ notice: { key: `notopen:${code}:${entry.windowId}`, system: name, what: "was opened again but has not confirmed it. Open the system yourself to see whether staff can get in." }, repeatMs: REPEAT_MS });
     }
     if (!entry.on && check.held > 0 && nowMs - Math.max(toMs(entry.endedAt), check.heldFellAt) >= QUIET_AFTER_MS) {
-      found.push({ notice: { key: `held:${code}:${entry.windowId}`, system: name, what: `${check.held} waiting items are stuck. They came in during the maintenance and are not being put back.` }, repeatMs: REPEAT_MS });
+      found.push({ notice: { key: `held:${code}:${entry.windowId}`, system: name, what: `${sayMessages(check.held)} from outside still waiting. They came in during the maintenance and are not going in by themselves.` }, repeatMs: REPEAT_MS });
     }
     if (check.failed > 0) {
-      found.push({ notice: { key: `failed:${code}:${entry.windowId}`, system: name, what: `${check.failed} items could not be put back after the maintenance. A person has to look at them.` }, repeatMs: DAY_MS });
+      found.push({ notice: { key: `failed:${code}:${entry.windowId}`, system: name, what: `${sayMessages(check.failed)} from the maintenance could not be put in. Somebody has to look at it on the page of this system.` }, repeatMs: DAY_MS });
     }
   }
   for (const [windowKey, codes] of overdueWindows) {
