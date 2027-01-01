@@ -5,7 +5,7 @@ import { buildDigest } from "../src/services/health/digest-words.ts";
 import { listSystemSignals, rateSignals, sayUnwatched, signalsFor } from "../src/services/health/signals.ts";
 
 const KNOWN = {
-  HC: { email: "errors", ai: "errors", crashes: "errors", logins: "errors", db_load: "speed", db_size: "capacity", services: "speed errors", jobs: "jobs", queues: "jobs" },
+  HC: { email: "errors", ai: "errors", crashes: "errors", logins: "errors", db_load: "speed", db_size: "capacity", services: "speed errors", backup: "errors", github_checks: "errors", db_memory: "capacity", traffic: "load", jobs: "jobs", queues: "jobs" },
   HK: { database: "speed", speed_errors: "speed errors", apis: "speed load", email: "errors", history: "jobs", scans: "jobs" },
   CONTS: { db_size: "capacity", emails_24h: "load errors", email: "errors", problems: "errors", screens: "errors", channels: "errors", channex: "errors", hostplatform: "errors", jobs: "jobs", queue: "jobs", bookings: "other", whatsapp: "other" },
   CARRES: { email: "errors", ai: "errors", jobs: "jobs", queues: "jobs" },
@@ -34,6 +34,14 @@ test("a signal takes its worst check, and a check that is off watches nothing", 
 test("one Hookka check lights both speed and errors", () => {
   const signals = rateSignals("HK", [check("speed_errors", "critical")]);
   assert.deepEqual([signals.speed, signals.errors], ["critical", "critical"]);
+});
+
+test("a figure the system could not read is grey, never green, and a real warning beside it still shows", () => {
+  const unread = { key: "backup", status: "warning", value: "Not measured", summary: "Could not be read" };
+  assert.equal(rateSignals("HC", [unread]).errors, "not_measured");
+  assert.equal(rateSignals("HC", [unread, check("crashes", "ok")]).errors, "not_measured");
+  assert.equal(rateSignals("HC", [unread, check("crashes", "warning")]).errors, "warning");
+  assert.equal(rateSignals("HC", [{ key: "backup", status: "critical", value: "Failed", summary: "Could not be checked" }]).errors, "critical");
 });
 
 const target = (systemCode, active = 1) => ({ systemCode, active });

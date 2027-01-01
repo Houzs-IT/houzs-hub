@@ -29,6 +29,11 @@ const KNOWN_CHECKS: Record<string, Record<string, Signal[]>> = {
     db_size: ["capacity"],
     // Outside services that fail or hold the system up.
     services: ["speed", "errors"],
+    // The daily copy of the database and the daily checks on GitHub: red there is something that failed.
+    backup: ["errors"],
+    github_checks: ["errors"],
+    db_memory: ["capacity"],
+    traffic: ["load"],
     jobs: ["jobs"],
     queues: ["jobs"],
   },
@@ -119,6 +124,10 @@ const isDatabaseLarge = (check: { key: string; value?: string }) => check.key ==
 // A size over the line is a warning even when the report itself calls it ok.
 export const rateCheck = (check: { key: string; status: HealthStatus; value?: string }): HealthStatus => (check.status === "ok" && isDatabaseLarge(check) ? "warning" : check.status);
 
+// A system that could not read one of its own figures: the light is grey, while the alerts still tell it as a warning.
+export const UNREAD = /^could not (be (checked|read|measured)|read)\b/i;
+const isUnread = (check: { status: HealthStatus; value?: string; summary?: string }) => check.status === "warning" && (check.value?.toLowerCase() === "not measured" || UNREAD.test(check.summary ?? ""));
+
 const timing = (ok: boolean, ms: number | null): SignalStatus => (!ok ? "critical" : (ms ?? 0) >= SLOW_MS ? "warning" : "ok");
 
 const raise = (statuses: SignalStatuses, signal: GoldenSignal, status: SignalStatus) => {
@@ -127,11 +136,11 @@ const raise = (statuses: SignalStatuses, signal: GoldenSignal, status: SignalSta
 
 // The worst check wins. A check that is switched off watches nothing. A report that carries its own
 // database answer time (db.latency_ms) watches Speed with it, by the page's rule: slow is 2000 ms.
-export function rateSignals(system: string, checks: { key: string; status: HealthStatus; value?: string }[], db?: { ok: boolean; latency_ms: number | null } | null): SignalStatuses {
+export function rateSignals(system: string, checks: { key: string; status: HealthStatus; value?: string; summary?: string }[], db?: { ok: boolean; latency_ms: number | null } | null): SignalStatuses {
   const statuses: SignalStatuses = { speed: "not_watched", load: "not_watched", errors: "not_watched", capacity: "not_watched" };
   for (const check of checks) {
     const { key } = check;
-    const status = rateCheck(check);
+    const status = isUnread(check) ? "not_measured" : rateCheck(check);
     if (status === "off") continue;
     for (const signal of signalsFor(system, key)) {
       if (signal !== "jobs" && signal !== "other") raise(statuses, signal, status);

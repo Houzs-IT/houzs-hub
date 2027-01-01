@@ -45,7 +45,7 @@ export function HealthSignals({ systems, onPick }: { systems: SystemSignals[]; o
     <section className="card mt-4 p-4" aria-label="Four golden signals">
       <h2 className="section-title">Four golden signals</h2>
       <p className="mt-1 text-xs text-ink-subtle">
-        From each system's own report and from how long staff waited in their browsers: green is OK, orange a warning, red a problem, a dashed one is not watched, and a grey one is not measured because the report stopped.
+        From each system's own report and from how long staff waited in their browsers: green is OK, orange a warning, red a problem, a dashed one is not watched, and a grey one is not measured: the report stopped, or the system could not read that figure.
       </p>
       <ul className="mt-1 divide-y divide-line">
         {systems.map((entry) => (

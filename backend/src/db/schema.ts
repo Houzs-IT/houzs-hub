@@ -506,6 +506,32 @@ export const jobFailures = pgTable("job_failures", {
   error: text("error").notNull(),
 });
 
+export const healthDetails = pgTable("health_details", {
+  systemCode: text("system_code").primaryKey(),
+  receivedAt: text("received_at").notNull(),
+  details: jsonb("details").$type<HealthDetails>().notNull(),
+});
+
+export const healthCloseRequests = pgTable("health_close_requests", {
+  id: id(),
+  systemCode: text("system_code").notNull(),
+  transfer: text("transfer").notNull(),
+  label: text("label").notNull(),
+  through: text("through").notNull(),
+  askedBy: integer("asked_by").notNull(),
+  askedName: text("asked_name").notNull(),
+  askedAt: text("asked_at").notNull(),
+  state: text("state").$type<"asked" | "done" | "failed" | "expired">().notNull().default("asked"),
+  answeredAt: text("answered_at"),
+  closed: integer("closed"),
+  error: text("error"),
+});
+
+export type DetailStatus = HealthStatus | "not_measured";
+export type DetailRow = Record<string, string | number | boolean | null>;
+export type DetailSection = { status: DetailStatus; summary: string; read_at: string | null; total: number; rows: DetailRow[] };
+export type HealthDetails = { time: string | null; sections: Record<string, DetailSection> };
+
 export type HealthStatus = "ok" | "warning" | "critical" | "off";
 export type HealthReport = {
   ok: boolean;

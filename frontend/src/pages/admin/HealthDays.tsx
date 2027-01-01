@@ -46,7 +46,8 @@ function describeDay(day: string, rows: HealthDayRow[] | undefined) {
   return { colour, text: `${fmtDate(day)}: ${facts.join(", ")}` };
 }
 
-export function HealthDays() {
+// system: one system on its own page, or null for all of them.
+export function HealthDays({ system: onlySystem }: { system: string | null }) {
   const [history, setHistory] = useState<Days | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<{ system: string; day: string } | null>(null);
@@ -58,7 +59,7 @@ export function HealthDays() {
   }, []);
 
   const days = history ? listDays(history.from, history.to) : [];
-  const systems = groupBySystem(history?.rows ?? []);
+  const systems = groupBySystem((history?.rows ?? []).filter((row) => !onlySystem || row.systemCode === onlySystem));
 
   return (
     <section className="card mt-4 p-4" aria-label="Past 30 days">

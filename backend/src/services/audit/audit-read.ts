@@ -9,6 +9,7 @@ export const AUDIT_ENTITY_PERMS: Record<string, readonly Perm[]> = {
   ticket: ["it"],
   user: ["users"],
   role: ["roles"],
+  health_transfer: ["health_view", "health_edit"],
   account: ["accounts_view", "accounts_edit"],
   card: ["billing_view", "billing_edit"],
   charge: ["billing_view", "billing_edit"],
