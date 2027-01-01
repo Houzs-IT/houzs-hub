@@ -27,6 +27,23 @@ export type BackupRow = { name: string; status: DetailStatus; note: string; last
 export type DatabaseRow = { name: string; status: DetailStatus; value: string; note: string; read_at: string | null };
 export type ServiceRow = { name: string; status: DetailStatus; value: string; note: string; last_at: string | null };
 export type SignInRow = { who: string; kind: string; count: number | null; last_at: string | null };
+export type SlowCallRow = {
+  view: string;
+  period: string;
+  name: string;
+  company: string;
+  count: number | null;
+  usual_ms: number | null;
+  slow_ms: number | null;
+  very_slow_ms: number | null;
+  worst_ms: number | null;
+  total_s: number | null;
+  slow_share: string;
+  database_ms: number | null;
+  database_trips: string;
+  failed: number | null;
+};
+export type MemoryHourRow = { from: string | null; status: DetailStatus; free_percent: number | null; overflow_percent: number | null; load: string; connections: number | null; note: string };
 export type Sections = {
   jobs?: Section<JobRow>;
   transfers?: Section<TransferRow>;
@@ -36,6 +53,8 @@ export type Sections = {
   database?: Section<DatabaseRow>;
   services?: Section<ServiceRow>;
   sign_ins?: Section<SignInRow>;
+  slow_server?: Section<SlowCallRow>;
+  memory_hours?: Section<MemoryHourRow>;
 };
 export type SectionKey = Exclude<keyof Sections, "transfer_items">;
 export type CloseRequest = { id: number; transfer: string; askedName: string; askedAt: string; state: "asked" | "done" | "failed" | "expired"; answeredAt: string | null; closed: number | null; error: string | null };
@@ -62,10 +81,12 @@ const SECTION_OF_CHECK: Record<string, SectionKey> = {
   crashes: "errors",
   backup: "backups",
   github_checks: "backups",
+  ledger: "backups",
   db_load: "database",
   db_size: "database",
   db_memory: "database",
   services: "services",
+  connections: "services",
   logins: "sign_ins",
 };
 
@@ -80,16 +101,21 @@ const OUTSIDE_FAULTS = {
 
 const RANKS: Record<DetailStatus, number> = { off: 0, ok: 0, not_measured: 1, warning: 2, critical: 3 };
 
+// A check and a transfer about the same thing. Houzs ERP files its emails under another name in the transfers.
+const isSameThing = (checkKey: string, transferKey: string): boolean => transferKey === checkKey || (checkKey === "email" && transferKey === "email_outbox");
+
 // Worst first. The transfers are named one by one, each with the people who handle it, in place of the one check on them
-// all. That check stays when no transfer explains it.
+// all. That check stays when no transfer explains it. A check on one transfer is left out too, unless it says something worse.
 export function listTroubles(report: HealthReport | null, sections: Sections, outsideFault: OutsideFault): Trouble[] {
   const outside = outsideFault ? [{ key: "outside", status: "critical", ...OUTSIDE_FAULTS[outsideFault], handledBy: "IT", section: null } satisfies Trouble] : [];
   const hasDetails = Object.keys(sections).length > 0;
   const fromTransfers = (sections.transfers?.rows ?? [])
     .filter((transfer) => isWrong(transfer.status) || transfer.status === "not_measured")
     .map((transfer): Trouble => ({ key: `transfer:${transfer.key}`, status: transfer.status, what: transfer.label, why: transfer.note, handledBy: transfer.handled_by, section: "transfers" }));
+  const isToldByTransfer = (check: HealthReport["checks"][number]) =>
+    (sections.transfers?.rows ?? []).some((transfer) => isSameThing(check.key, transfer.key) && RANKS[transfer.status] >= RANKS[isUnread(check) ? "not_measured" : check.status]);
   const fromChecks = (report?.checks ?? [])
-    .filter((check) => isWrong(check.status) && !(check.key === "queues" && fromTransfers.length))
+    .filter((check) => isWrong(check.status) && !(check.key === "queues" && fromTransfers.length) && !isToldByTransfer(check))
     .map((check): Trouble => {
       const section = SECTION_OF_CHECK[check.key];
       return { key: `check:${check.key}`, status: isUnread(check) ? "not_measured" : check.status, what: check.label, why: check.summary, handledBy: hasDetails ? "IT" : "", section: section && sections[section] ? section : null };
@@ -132,6 +158,28 @@ export function buildErrorSheets(errors: Section<ErrorRow>): Sheet[] {
     name: "Errors",
     widths: [18, 34, 70, 10, 10, 20],
     rows: [noteOf(errors), heads(["Kind", "Where", "Error", "Times", "Staff", "Last seen"]), ...errors.rows.map((row): Cell[] => [row.kind, row.place, row.message, row.count, row.people, sayTime(row.last_at)])],
+  }];
+}
+
+// Each list the system sent, in its own order: one view over one period.
+export function listCallViews(rows: SlowCallRow[]): { key: string; label: string; rows: SlowCallRow[] }[] {
+  const views = new Map<string, SlowCallRow[]>();
+  for (const row of rows) {
+    const label = `${row.view}, ${row.period}`;
+    views.set(label, [...(views.get(label) ?? []), row]);
+  }
+  return [...views].map(([label, viewRows]) => ({ key: label, label, rows: viewRows }));
+}
+
+export function buildCallSheets(calls: Section<SlowCallRow>): Sheet[] {
+  return [{
+    name: "Calls",
+    widths: [26, 14, 50, 14, 10, 12, 14, 14, 12, 12, 12, 14, 14, 10],
+    rows: [
+      noteOf(calls),
+      heads(["List", "Period", "Call", "Company", "Times", "Usual ms", "Slow 1 in 20 ms", "Slow 1 in 100 ms", "Worst ms", "Total s", "Over 3 s", "Database ms", "Database trips", "Failed"]),
+      ...calls.rows.map((row): Cell[] => [row.view, row.period, row.name, row.company, row.count, row.usual_ms, row.slow_ms, row.very_slow_ms, row.worst_ms, row.total_s, row.slow_share, row.database_ms, row.database_trips, row.failed]),
+    ],
   }];
 }
 

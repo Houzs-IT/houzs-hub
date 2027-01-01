@@ -11,11 +11,13 @@ const COLUMNS: Record<string, Record<string, Kind>> = {
   database: { name: "text", status: "status", value: "text", note: "text", read_at: "time" },
   services: { name: "text", status: "status", value: "text", note: "text", last_at: "time" },
   sign_ins: { who: "text", kind: "text", count: "count", last_at: "time" },
+  slow_server: { view: "text", period: "text", name: "text", company: "text", count: "count", usual_ms: "count", slow_ms: "count", very_slow_ms: "count", worst_ms: "count", total_s: "count", slow_share: "text", database_ms: "count", database_trips: "text", failed: "count" },
+  memory_hours: { from: "time", status: "status", free_percent: "count", overflow_percent: "count", load: "text", connections: "count", note: "text" },
 };
 const STATUSES: DetailStatus[] = ["ok", "warning", "critical", "off", "not_measured"];
 const ROWS_KEPT = 100;
-// Up to 100 of each transfer, so the one pressed shows its own.
-const ITEMS_KEPT = 500;
+// Up to 100 of each transfer, so the one pressed shows its own. The slow calls hold seven lists in one section.
+const MORE_ROWS_KEPT: Record<string, number> = { transfer_items: 500, slow_server: 200 };
 const TEXT_CHARS = 300;
 
 const asRecord = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
@@ -36,7 +38,7 @@ const READERS: Record<Kind, (value: unknown) => string | number | boolean | null
 function readSection(name: string, rawSection: Record<string, unknown>): DetailSection {
   const columns = Object.entries(COLUMNS[name]);
   const sentRows = Array.isArray(rawSection.rows) ? rawSection.rows : [];
-  const rows = sentRows.slice(0, name === "transfer_items" ? ITEMS_KEPT : ROWS_KEPT).flatMap((sentRow): DetailRow[] => {
+  const rows = sentRows.slice(0, MORE_ROWS_KEPT[name] ?? ROWS_KEPT).flatMap((sentRow): DetailRow[] => {
     const rawRow = asRecord(sentRow);
     return rawRow ? [Object.fromEntries(columns.map(([column, kind]) => [column, READERS[kind](rawRow[column])]))] : [];
   });

@@ -31,6 +31,15 @@ test("unknown sections and fields are dropped, rows are capped and the true tota
   assert.equal(readDetails(null), null);
 });
 
+test("the seven lists of slow calls fit in one section, and the hours of the database memory keep their gaps", () => {
+  const call = { view: "Slowest", period: "24 hours", name: "GET /api/orders/:id", count: 40, slow_ms: 3210.4, slow_share: "2.5%", secret: "x" };
+  const hour = { from: READ_AT, status: "not_measured", note: "Nothing was recorded" };
+  const { sections } = readDetails({ sections: { slow_server: { status: "ok", total: 250, rows: Array(250).fill(call) }, memory_hours: { status: "ok", rows: [hour] } } });
+  assert.equal(sections.slow_server.rows.length, 200);
+  assert.deepEqual([sections.slow_server.rows[0].slow_ms, sections.slow_server.rows[0].usual_ms, "secret" in sections.slow_server.rows[0]], [3210, null, false]);
+  assert.deepEqual(sections.memory_hours.rows[0], { ...hour, free_percent: null, overflow_percent: null, load: "", connections: null });
+});
+
 test("a wrong key, a body that is not details and one too large are refused", async () => {
   assert.equal((await post("", message(), "zztest-wrong")).status, 401);
   assert.equal((await post("/results", { results: [] }, "zztest-wrong")).status, 401);

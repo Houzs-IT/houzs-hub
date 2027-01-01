@@ -6,11 +6,14 @@ import { buildXlsx, type Sheet } from "../billing/xlsx";
 import { DetailTable } from "./DetailTable";
 import { FoldedSection } from "./FoldedSection";
 import { STALE_MS } from "./HealthSignals";
+import { SlowCallsTable } from "./SlowCallsTable";
 import { SystemSlowPages } from "./SystemSlowPages";
 import { TransferTable } from "./TransferTable";
-import { buildErrorSheets, buildTransferSheets, isWrong, listTroubles, STATUS_LOOKS, type DetailsAnswer, type DetailStatus, type OutsideFault, type SectionKey } from "./health-details";
+import { buildCallSheets, buildErrorSheets, buildTransferSheets, isWrong, listTroubles, STATUS_LOOKS, type DetailsAnswer, type DetailStatus, type OutsideFault, type SectionKey } from "./health-details";
 
 const sayTime = (iso: string | null) => (iso ? <span title={fmtDateTime(iso)}>{fmtAgo(iso)}</span> : "-");
+
+const sayPercent = (percent: number | null) => (percent === null ? "-" : `${percent}%`);
 
 function saveWorkbook(sheets: Sheet[], name: string) {
   const url = URL.createObjectURL(buildXlsx(sheets));
@@ -79,7 +82,7 @@ export function HealthDetails({ system, reportRow, canEdit, isClosed, outsideFau
       </div>
     );
   };
-  const { transfers, errors } = sections;
+  const { transfers, errors, slow_server: slowCalls } = sections;
 
   return (
     <>
@@ -115,6 +118,8 @@ export function HealthDetails({ system, reportRow, canEdit, isClosed, outsideFau
 
       <SystemSlowPages code={system.code} isOld={isClosed} isOpen={openChoices.slow} onToggle={(isOpen) => setOpenChoices({ ...openChoices, slow: isOpen })} onShowAll={onShowSlowPages} />
 
+      {slowCalls && fold("slow_server", "Slow and busy calls to the server", <SlowCallsTable rows={slowCalls.rows} />, excelButton(buildCallSheets(slowCalls), "calls"))}
+
       {errors && fold("errors", "Errors staff met", (
         <DetailTable
           headings={["Error", "Kind", "Times", "Staff", "Last seen"]}
@@ -135,6 +140,16 @@ export function HealthDetails({ system, reportRow, canEdit, isClosed, outsideFau
 
       {fold("database", "Database", (
         <DetailTable headings={["What", "Status", "Now", "Note", "Read"]} rows={(sections.database?.rows ?? []).map((row, index) => ({ key: `${row.name}${index}`, cells: [nameOf(row.name), pillOf(row.status), row.value || "-", row.note || "-", sayTime(row.read_at)] }))} />
+      ))}
+
+      {fold("memory_hours", "Database memory, hour by hour", (
+        <DetailTable
+          headings={["Hour", "Status", "Least free", "Overflow on disk", "Load", "Connections", "Note"]}
+          rows={(sections.memory_hours?.rows ?? []).map((row, index) => ({
+            key: `${row.from}${index}`,
+            cells: [<span key="from" className="whitespace-nowrap font-semibold">{row.from ? fmtDateTime(row.from) : "-"}</span>, pillOf(row.status), sayPercent(row.free_percent), sayPercent(row.overflow_percent), row.load || "-", row.connections ?? "-", row.note || "-"],
+          }))}
+        />
       ))}
 
       {fold("backups", "Backup and daily checks", (

@@ -29,6 +29,9 @@ const KNOWN_CHECKS: Record<string, Record<string, Signal[]>> = {
     db_size: ["capacity"],
     // Outside services that fail or hold the system up.
     services: ["speed", "errors"],
+    // Whether the cache and the supply-chain connection answer, and whether posted documents moved their stock.
+    connections: ["errors"],
+    ledger: ["errors"],
     // The daily copy of the database and the daily checks on GitHub: red there is something that failed.
     backup: ["errors"],
     github_checks: ["errors"],
