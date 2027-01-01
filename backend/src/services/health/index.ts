@@ -1,6 +1,8 @@
 import { asc, eq, lt, sql } from "drizzle-orm";
 import { schema, type DB } from "../../db/client";
+import type { Env } from "../../types";
 import { nowIso } from "../tickets";
+import { askFromAsia } from "./ask-from-asia";
 
 const TIMEOUT_MS = 10_000;
 const KEEP_DAYS = 7;
@@ -8,7 +10,7 @@ const SNIPPET_CHARS = 180;
 // An error page can be large and only its start is kept.
 const ERROR_BODY_BYTES = 16_384;
 
-type Result = { ok: number; status: number | null; ms: number | null; version: string | null; error: string | null };
+export type Result = { ok: number; status: number | null; ms: number | null; version: string | null; error: string | null };
 
 async function readBodyStart(response: Response): Promise<string> {
   const reader = response.body?.getReader();
@@ -99,12 +101,14 @@ export async function checkOne(url: string, hubDb: DB | null): Promise<Result> {
 
 export const hubHealthUrlOf = (hubOrigin: string | undefined) => `${(hubOrigin || "https://support.houzscentury.com").replace(/\/+$/, "")}/api/health`;
 
-export async function runHealthChecks(db: DB, hubOrigin: string | undefined) {
-  const hubHealthUrl = hubHealthUrlOf(hubOrigin);
+const checkTarget = (env: Env, db: DB, url: string) =>
+  url === hubHealthUrlOf(env.HUB_ORIGIN) ? checkOne(url, db) : askFromAsia(env, (asker) => asker.checkPage(url), () => checkOne(url, null));
+
+export async function runHealthChecks(env: Env, db: DB) {
   const healthTargets = schema.healthTargets;
   const targets = await db.select({ id: healthTargets.id, checkUrl: healthTargets.checkUrl }).from(healthTargets).where(eq(healthTargets.active, 1)).orderBy(asc(healthTargets.sort));
   const checkedAt = nowIso();
-  const results = await Promise.all(targets.map(async (target) => ({ targetId: target.id, checkedAt, ...(await checkOne(target.checkUrl, target.checkUrl === hubHealthUrl ? db : null)) })));
+  const results = await Promise.all(targets.map(async (target) => ({ targetId: target.id, checkedAt, ...(await checkTarget(env, db, target.checkUrl)) })));
   const checkedRows = results.length ? await db.insert(schema.healthChecks).values(results).returning({ id: schema.healthChecks.id, targetId: schema.healthChecks.targetId }) : [];
   const cutoff = new Date(Date.now() - KEEP_DAYS * 86400_000).toISOString();
   await db.delete(schema.healthChecks).where(lt(schema.healthChecks.checkedAt, cutoff));

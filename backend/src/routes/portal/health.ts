@@ -92,7 +92,7 @@ health.get("/optimize", need("health_view", "health_edit"), async (c) => c.json(
 const CHECK_NOW_BUDGET_MS = 25_000;
 
 health.post("/check-now", need("health_edit"), async (c) => {
-  const checkedRows = await runHealthChecks(c.get("db"), c.env.HUB_ORIGIN);
+  const checkedRows = await runHealthChecks(c.env, c.get("db"));
   await checkDatabases(c.env, c.get("db"), checkedRows, { budgetMs: CHECK_NOW_BUDGET_MS }).catch((error) => console.error("[health-database]", error));
   return c.json({ ok: true });
 });

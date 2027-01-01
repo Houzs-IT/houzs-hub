@@ -10,6 +10,7 @@ const hub = await startLiveHub();
 after(() => hub.stop());
 
 const { askTenTimes, checkDatabases } = await import("../src/services/health/database-check.ts");
+const { runHealthChecks } = await import("../src/services/health/index.ts");
 const { findProblems, sendHealthAlerts } = await import("../src/services/health/alerts.ts");
 const { rollUpDay, readDays } = await import("../src/services/health/rollup.ts");
 const { getDb } = await import("../src/db/client.ts");
@@ -117,6 +118,32 @@ test("a stuck system does not mark the next one, a shared address is asked once,
   const [asked, failed, ms] = await readCheck(hubRow);
   assert.deepEqual([asked, failed, typeof ms], [10, 0, "number"]);
   assert.deepEqual(await readCheck(noAddress), [null, null, null, null]);
+});
+
+test("the questions leave from the asker in Asia, and from here when it cannot be reached", async () => {
+  answers = { "https://zztest-page.example": () => Response.json({ ok: true }), "https://zztest.example/db": () => Response.json({ ok: true, db_ms: 12 }) };
+  const row = await addCheck(await addTarget("ZZTEST Shop", "https://zztest-page.example", "https://zztest.example/db", 1), Date.now());
+  const places = [];
+  const envWith = (asker) => ({ ...hub.env, MAINTENANCE: { idFromName: (name) => name, get: (name, { locationHint }) => (places.push(`${name} ${locationHint}`), asker) } });
+  const inAsia = envWith({
+    checkPage: async () => ({ ok: 1, status: 200, ms: 31, version: null, error: null }),
+    askDatabase: async (address) => ({ dbAsked: 10, dbFailed: 0, dbMs: address === "https://zztest.example/db" ? 3 : 0, dbError: null }),
+  });
+  await checkDatabases(inAsia, getDb(hub.env), [row]);
+  assert.deepEqual(await readCheck(row), [10, 0, 3, null]);
+  await runHealthChecks(inAsia, getDb(hub.env));
+  assert.equal((await hub.sql`SELECT ms FROM health_checks ORDER BY id DESC LIMIT 1`)[0].ms, 31);
+  assert.deepEqual([calls, new Set(places)], [[], new Set(["health-asker apac"])]);
+
+  const logged = [];
+  console.error = (...words) => logged.push(words[0]);
+  const refuse = async () => { throw new Error("zztest unreachable"); };
+  const outOfReach = envWith({ checkPage: refuse, askDatabase: refuse });
+  await checkDatabases(outOfReach, getDb(hub.env), [row]);
+  assert.deepEqual(await readCheck(row), [10, 0, 12, null]);
+  await runHealthChecks(outOfReach, getDb(hub.env));
+  assert.ok(calls.includes("https://zztest-page.example"));
+  assert.deepEqual(new Set(logged), new Set(["[health-asia]"]));
 });
 
 test("the hub's own database that does not answer is counted, and the run still ends", async () => {

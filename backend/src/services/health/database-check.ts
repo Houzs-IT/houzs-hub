@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema, type DB } from "../../db/client";
 import type { Env } from "../../types";
+import { askFromAsia } from "./ask-from-asia";
 import { hubHealthUrlOf } from "./index";
 import { NO_ANSWER_IN_TIME } from "./database-state";
 
@@ -10,7 +11,7 @@ const QUESTIONS_PER_ROUND = 5;
 const LIMITS = { giveUpMs: 5_000, budgetMs: 115_000 };
 
 type Answer = { kind: "good"; ms: number } | { kind: "failed"; why: string } | { kind: "absent"; why: string };
-type Outcome = { dbAsked: number; dbFailed: number; dbMs: number | null; dbError: string | null };
+export type Outcome = { dbAsked: number; dbFailed: number; dbMs: number | null; dbError: string | null };
 export type CheckedRow = { id: number; targetId: number };
 
 const NOT_THERE_STATUSES = [401, 403, 404, 405];
@@ -88,6 +89,10 @@ async function askOwnTenTimes(env: Env, giveUpMs: number): Promise<Outcome> {
   }
 }
 
+// No address: the hub's own database.
+export const askDatabase = (env: Env, address: string | null, giveUpMs: number): Promise<Outcome> =>
+  address === null ? askOwnTenTimes(env, giveUpMs) : askTenTimes((signal) => askAddress(address, signal), giveUpMs);
+
 // Two systems on one database are asked once and get the same answer.
 async function readQuestions(db: DB, hubHealthUrl: string, checkedRows: CheckedRow[]) {
   const healthTargets = schema.healthTargets;
@@ -120,7 +125,7 @@ export async function checkDatabases(env: Env, db: DB, checkedRows: CheckedRow[]
         console.error("[health-database]", `Out of time: ${questions.size - askedCount} of ${questions.size} databases were not asked`);
         return;
       }
-      const outcome = address === null ? await askOwnTenTimes(env, giveUpMs) : await askTenTimes((signal) => askAddress(address, signal), giveUpMs);
+      const outcome = await askFromAsia(env, (asker) => asker.askDatabase(address, giveUpMs), () => askDatabase(env, address, giveUpMs));
       // Saved one by one, so what is known stays known when a later one goes wrong.
       await db.update(schema.healthChecks).set(outcome).where(inArray(schema.healthChecks.id, rowIds));
       askedCount += 1;

@@ -1,5 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./types";
+import { checkOne } from "./services/health";
+import { askDatabase } from "./services/health/database-check";
 import { askSystem, isDatabaseAnswering } from "./services/maintenance/ask-systems";
 import { findBadTimes } from "./services/maintenance/bad-times";
 import { listDueNotices, OPENS_SOON_MS, type Notice } from "./services/maintenance/due-notices";
@@ -343,6 +345,15 @@ export class MaintenanceSwitch extends DurableObject<Env> {
     const leaderName = entry.waitsFor ? `${nameSystem(entry.waitsFor)} is open. ` : "";
     const notice = { system: leftCodes.map(nameSystem).join(", "), what: `${leaderName}${nameSystem(code)} did not open by itself at ${sayTime(entry.expectedEndAt!, nowMs)}: ${why}. It stays closed until you open it on the Maintenance page.` };
     await this.commit({ ...kept, switches }, [{ action: "could_not_open", codes: leftCodes, why }], nowMs, [notice]);
+  }
+
+  // For the health checks (services/health/ask-from-asia.ts), which use a store of their own name.
+  checkPage(url: string) {
+    return checkOne(url, null);
+  }
+
+  askDatabase(address: string | null, giveUpMs: number) {
+    return askDatabase(this.env, address, giveUpMs);
   }
 
   async alarm() {

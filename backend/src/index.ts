@@ -90,7 +90,7 @@ async function waitForOtherWork(otherWork: Promise<unknown>[]) {
 
 // The database part comes last and catches its own errors: the page checks, the report and their alarms are done by then.
 async function checkSystems(env: Env, db: ReturnType<typeof getDb>, scheduledTime: number, otherWork: Promise<unknown>[]) {
-  const checkedRows = await runHealthChecks(db, env.HUB_ORIGIN);
+  const checkedRows = await runHealthChecks(env, db);
   // Before the alerts, so they read it; a failure here must not stop them.
   await sendHubReport(db, scheduledTime).catch((error) => console.error("[hub-report]", error));
   await sendHealthAlerts(env, db).catch((error) => console.error("[health]", error));
