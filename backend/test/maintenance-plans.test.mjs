@@ -111,7 +111,7 @@ test("a plan warns 15 minutes ahead, closes on time, and waits for a person", as
   assert.match((await press("tester-code", await shown("HC"))).body.testerCode, /^[0-9a-f]{32}$/);
   assert.deepEqual([(await cardOf("CONNECT")).blockedByName, (await cardOf("HC")).blockedByName], ["Houzs ERP", null], "what closed along is opened from the ERP's line");
   await passTime(18 * MINUTE);
-  assert.ok((await cardOf("HC")).safeSince);
+  assert.ok((await cardOf("HC")).workSince);
   assert.equal((await cardOf("HC")).isSafe, true, "2990 has no address and counts with the ERP");
   await passTime(70 * MINUTE);
   assert.equal((await readState()).HC.on, true);
@@ -346,12 +346,15 @@ test("an emergency opening holds back the plans of the next 24 hours, leaves lat
 
 test("the emergency code holds back a plan also when nothing is closed yet, and saving the plan again brings it back", async () => {
   ok(await plan(HOUR, 2 * HOUR));
+  const [first] = (await readPage()).plans;
   const use = () => hub.request("/api/system-upgrade/emergency", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: "ZZTEST", systems: "all" }) });
   assert.equal((await use()).body.heldBack, 1);
   assert.equal((await readState()).HC.cancelled.startsAt, at(HOUR));
   assert.equal((await use()).status, 409, "nothing left to do");
   const [held] = (await readPage()).plans;
   assert.ok(held.heldBackAt);
+  const old = await press("close", { pressId: crypto.randomUUID(), when: "now", planId: held.id, version: first.version });
+  assert.equal(old.status, 409, "a page from before the emergency cannot start it");
   ok(await plan(HOUR, 2 * HOUR, { planId: held.id, version: held.version }));
   await passTime(62 * MINUTE);
   assert.equal((await cardOf("HC")).isOn, true);
@@ -456,4 +459,33 @@ test("the test copies go through the whole order too: Connect waits for the ERP"
   assert.deepEqual([waiting.waitsForName, waiting.isSafe], ["Houzs ERP test copy", false], "the ERP is back on that database, so nobody may start work on it");
   await passTime(MINUTE);
   assert.equal((await readState())["CONNECT-TEST"].on, false);
+});
+
+test("when the ERP opened by itself and then says nothing, Connect stays closed, the owners hear of both, and keep it closed is kept", async () => {
+  ok(await closeNow({ opensItself: true }));
+  await passTime(30 * MINUTE + 25_000);
+  assert.deepEqual([(await readState()).HC.on, (await cardOf("CONNECT")).waitsForName], [false, "Houzs ERP"]);
+  silent.add("HC");
+  await passTime(10 * MINUTE);
+  await fake.store.sendDueNotices();
+  assert.ok(isSubjectMailed(/Houzs ERP: was opened again but has not confirmed it/));
+  assert.ok(isSubjectMailed(/Houzs Connect: still under maintenance/));
+  ok(await press("ending", { ...(await shown("CONNECT")), opensItself: false }));
+  silent.delete("HC");
+  await fake.store.askAllSystems();
+  await passTime(5 * MINUTE);
+  assert.equal((await readState()).CONNECT.on, true);
+  ok(await press("reopen", await shown("CONNECT")));
+  assert.equal((await readState()).CONNECT.on, false);
+});
+
+test("that work may have begun is still said when the upgrade takes Safe to start away", async () => {
+  ok(await closeNow());
+  await passTime(5 * MINUTE);
+  const { workSince } = await cardOf("HC");
+  assert.ok(workSince);
+  fake.more.HC = { covered: false };
+  await passTime(2 * MINUTE);
+  const card = await cardOf("HC");
+  assert.deepEqual([card.isSafe, card.workSince], [false, workSince]);
 });

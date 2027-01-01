@@ -15,6 +15,8 @@ export function buildOverview(switches: Switches, checks: Checks, nowMs: number)
     const safeFromMs = Math.max(toMs(entry.serverClosesAt) + SAFE_AFTER_MS, ...[system.code, ...(isWithLeader ? [leader] : []), ...listCoveredCodes(system.code)].map((code) => checkOf(checks, code).confirmedAt));
     // Waiting to open: the system beside it already works on the same database again.
     const isSafe = entry.on && entry.waitsFor === null && openStill.length === 0 && nowMs >= safeFromMs;
+    // Once it was found closed, work may have begun. Losing Safe to start later, as an upgrade can cause, does not change that.
+    const mayHaveBegun = entry.on && entry.waitsFor === null && check.closedWindowId === entry.windowId && nowMs >= toMs(entry.serverClosesAt) + SAFE_AFTER_MS;
     const forcedOpen = check.answers.find((answer) => answer.isForcedOpen);
     return {
       code: system.code,
@@ -53,7 +55,7 @@ export function buildOverview(switches: Switches, checks: Checks, nowMs: number)
       isWarned: entry.on && (isConfirmed(entry, check) || (check.answers.length > 0 && check.answers.every((answer) => answer.state === "soon" || answer.state === "closed"))),
       isConfirmed: entry.changedAt > 0 && isConfirmed(entry, check),
       isSafe,
-      safeSince: isSafe ? toIso(safeFromMs) : null,
+      workSince: mayHaveBegun ? toIso(safeFromMs) : null,
       openStill: entry.on ? openStill.filter((code) => code !== system.code).map(nameSystem) : [],
       checkedAt: check.checkedAt,
       held: check.held,

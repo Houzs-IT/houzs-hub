@@ -41,6 +41,8 @@ export function MaintenanceForm({ overview, plan, startCode, onSend, onBack }: P
   const first = useRef(readFirstTimes(plan)).current;
   // The same press sent twice, because an answer got lost, must not close or plan twice.
   const pressId = useRef(changed?.id ?? crypto.randomUUID()).current;
+  // The version whose times are in the boxes, not a newer one that came in while somebody was typing.
+  const shownVersion = useRef(changed?.version).current;
   const [codes, setCodes] = useState<string[]>(changed?.codes ?? (startCode ? [startCode] : []));
   const [start, setStart] = useState(first.start);
   const [end, setEnd] = useState(first.end);
@@ -87,7 +89,7 @@ export function MaintenanceForm({ overview, plan, startCode, onSend, onBack }: P
     const shared = { systems: codes, opensItself, note, isBadTimeAccepted: badWords.length > 0 && isBadTimeAccepted, ...proofOf(overview.asksForCode, proof) };
     const times = { startsAt: new Date(startMs).toISOString(), expectedEndAt: new Date(endMs).toISOString(), noticeDays: Number(noticeDays) };
     try {
-      if (isPlan) await onSend("plan", { ...shared, ...times, planId: pressId, ...(changed ? { version: changed.version } : {}) });
+      if (isPlan) await onSend("plan", { ...shared, ...times, planId: pressId, ...(changed ? { version: shownVersion } : {}) });
       else await onSend("close", { ...shared, pressId, when, expectedMinutes });
     } catch (failure) {
       setError((failure as Error).message);
@@ -114,6 +116,8 @@ export function MaintenanceForm({ overview, plan, startCode, onSend, onBack }: P
           <SystemPicks systems={overview.systems} codes={codes} isStartingNow={!isPlan} onChange={setCodes} />
           {chosen.filter((system) => system.affects).map((system) => <p key={system.code} className="text-meta text-ink-subtle">{system.affects}</p>)}
           {[...new Set(chosen.flatMap((system) => system.closedAlone))].map((name) => <Alert key={name} tone="orange">{name} is under its own maintenance now. It will open together with this one.</Alert>)}
+
+          {[...new Set(chosen.flatMap((system) => system.uncovered))].map((name) => <Alert key={name} tone="red">{name} does not have the switch yet. Staff can go on working there, and Safe to start will not appear.</Alert>)}
 
           {isPlan ? (
             <div>

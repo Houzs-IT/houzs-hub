@@ -32,7 +32,7 @@ export type MaintenanceSystem = {
   isWarned: boolean;
   isConfirmed: boolean;
   isSafe: boolean;
-  safeSince: string | null;
+  workSince: string | null;
   openStill: string[];
   checkedAt: string | null;
   held: number;

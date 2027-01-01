@@ -16,7 +16,7 @@ export function ReopenNotes({ system, nowMs }: { system: MaintenanceSystem; nowM
   return (
     <>
       <p>{hasStarted ? "Staff can work again within a minute." : "It has not closed yet. Staff go on working, and the warning goes away."}</p>
-      {system.safeSince && <Alert tone="orange">Work may have begun at {sayTime(system.safeSince, nowMs)}. Ask the person doing it before you open.</Alert>}
+      {system.workSince && <Alert tone="orange">Work may have begun at {sayTime(system.workSince, nowMs)}. Ask the person doing it before you open.</Alert>}
       {hasStarted && isDatabaseAnswering === false && <Alert tone="red">The database gives no answer. Staff will see errors.</Alert>}
       {system.code.startsWith("HC") && hasStarted && <p className="text-meta text-ink-subtle">Houzs Connect opens by itself a moment later, once Houzs ERP says it is open.</p>}
     </>

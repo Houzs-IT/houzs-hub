@@ -71,10 +71,10 @@ export function savePlan(kept: Kept, request: PlanRequest, previous: Plan | null
   return { plan, plans: sortPlans([...kept.plans.filter(({ id }) => id !== plan.id), plan]) };
 }
 
-// Nobody can sign in, so nobody could cancel what is about to begin.
+// Nobody can sign in, so nobody could cancel what is about to begin. A page loaded before this may not bring it back unseen.
 export function holdBackPlans(plans: Plan[], nowMs: number): { plans: Plan[]; heldBack: Plan[] } {
   const heldBack = plans.filter((plan) => plan.heldBackAt === null && toMs(plan.startsAt) < nowMs + HOLD_BACK_MS);
-  return { heldBack, plans: plans.map((plan) => (heldBack.includes(plan) ? { ...plan, heldBackAt: toIso(nowMs) } : plan)) };
+  return { heldBack, plans: plans.map((plan) => (heldBack.includes(plan) ? { ...plan, heldBackAt: toIso(nowMs), version: Math.max(nowMs, plan.version + 1) } : plan)) };
 }
 
 function findAnnounced(kept: Kept, code: string, nowMs: number): Plan | null {

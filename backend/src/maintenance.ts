@@ -245,7 +245,8 @@ export class MaintenanceSwitch extends DurableObject<Env> {
     const entry = this.findShown(kept, shown);
     if (!entry) return refuse(CHANGED);
     if (opensItself && toMs(entry.expectedEndAt) <= nowMs) return refuse("The expected end has passed. Give it more time first, or open it now.");
-    const changed = changeWindow(kept.switches, kept.announced, entry.windowId!, { opensItself, opening: null, couldNotOpen: null }, nowMs);
+    // Keep it closed also counts for one that was only waiting for the other system to open.
+    const changed = changeWindow(kept.switches, kept.announced, entry.windowId!, { opensItself, opening: null, couldNotOpen: null, ...(opensItself ? {} : { waitsFor: null }) }, nowMs);
     await this.commit({ ...kept, switches: changed.switches }, [{ action: opensItself ? "will_open_itself" : "will_wait", codes: changed.changedCodes, by }], nowMs);
     return { ok: true, codes: changed.changedCodes };
   }

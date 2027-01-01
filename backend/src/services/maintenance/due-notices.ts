@@ -27,7 +27,7 @@ export function listDueNotices({ switches, checks, plans }: Omit<Kept, "announce
     const entry = entryOf(switches, code);
     const check = checkOf(checks, code);
     const isWithLeader = leader !== null && entryOf(switches, leader).on && entryOf(switches, leader).windowId === entry.windowId;
-    const isOpening = entry.opensItself || (leader !== null && entry.waitsFor === leader && nowMs < toMs(entryOf(switches, leader).endedAt) + UNCONFIRMED_AFTER_MS);
+    const isOpening = (entry.opensItself && !entry.waitsFor) || (leader !== null && entry.waitsFor === leader && nowMs < toMs(entryOf(switches, leader).endedAt) + UNCONFIRMED_AFTER_MS);
     const wasToldWhy = entry.couldNotOpen !== null && nowMs - toMs(entry.couldNotOpen.at) < REPEAT_MS - TIMER_SLACK_MS;
     if (entry.on && !isWithLeader && !isOpening && !wasToldWhy && nowMs >= toMs(entry.expectedEndAt)) {
       const windowKey = `${entry.windowId}:${entry.expectedEndAt}`;

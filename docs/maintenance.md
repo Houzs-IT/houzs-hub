@@ -6,7 +6,7 @@ Contents: [Before the first time](#before-the-first-time) · [Plan](#1-plan) · 
 
 ## Before the first time
 
-1. Set the secret `MAINTENANCE_OWNERS`: the user ids, comma separated, of the people who may switch. Until it is set nobody can. Name at least two people. Everybody else who sees System health can look at the page, not press.
+1. Set the secret `MAINTENANCE_OWNERS`: the user ids, comma separated, of the people who may switch. Until it is set nobody can. For now that is only the owner's own account. A second person is added the same way, in the same setting. Everybody else who sees System health can look at the page, not press.
 2. Every system needs the switch in its own code, turned on. Until then its line says **Not covered yet** and it cannot be closed or planned.
 3. A system can also say **not ready**, with what is missing, for example the key with which it keeps messages from outside. It cannot be closed until that is put right.
 4. Press **Make the code** under Emergency code. It is shown once. Write it on the [page to print](#page-to-print). Nothing live can be closed or planned before there is a code.
@@ -60,9 +60,9 @@ Who has to test while it is closed needs a tester code: press **Tester code** on
 - Messages from outside (orders, customer answers, WhatsApp) that come in meanwhile are kept, and counted on the page where the system can count them.
 - Not kept: a service case sent through the Google Form. It is refused, but the answer stays in the form's sheet. Look there afterwards and enter what is missing.
 
-What does **not** stop during maintenance: the nightly cost run and the release watchdog of Houzs ERP, which run on GitHub, and jobs inside the database. Before you put an older version of Houzs ERP back, pause the watchdog, or it puts the newest one live again within about 15 minutes ("Going back after a bad release" in the ERP's `docs/STAGING-RELEASES.md`).
+What does **not** stop during maintenance: the release watchdog of Houzs ERP, which runs on GitHub, and jobs inside the database. Before you put an older version of Houzs ERP back, pause the watchdog, or it puts the newest one live again within about 15 minutes ("Going back after a bad release" in the ERP's `docs/STAGING-RELEASES.md`).
 
-What does **not** run and has to be started by hand afterwards, when the window covered it: the daily jobs in the table above. Jobs that run every few minutes catch up by themselves.
+What does **not** run and has to be started by hand afterwards, when the window covered it: the daily jobs in the table above. Jobs that run every few minutes catch up by themselves. The nightly cost run asks first and skips that night; the next night does it.
 
 ## 4. Open again
 
@@ -83,6 +83,7 @@ Test first, with the tester code. Then press **Open again**. The page says when 
 |---|---|
 | Pressed by mistake, not started yet | **Stop, keep it open**. |
 | A system does not say that it is closed | No Safe to start, so do not begin. The page names the system. Open again and look why. |
+| Houzs ERP is open and Houzs Connect is not | The owners are told about both. Look whether staff can get into Houzs ERP, then press **Open it now** on Houzs Connect. |
 | Your page shows something old | Nothing bad happens: the press is refused, the page reloads, press again. |
 | The press gave no answer | Look at the page. Pressing again never closes or plans twice. |
 | The tester code is lost | **New tester code**. |
@@ -101,7 +102,7 @@ Keep it where the owners are, not on a system that can be closed.
 - Emergency code: ____________________ made on: ______________
 - The hub is away: setting `SYSTEM_UPGRADE_FORCE_OPEN_UNTIL`, a time within 24 hours, on the server of Houzs ERP and on the server of Houzs Connect. Who can set it: ____________________
 - It ends by itself. Press **Open again** in the hub before then.
-- Who may switch: ____________________ and ____________________
+- Who may switch: ____________________
 - Who to call when a system does not come back: ____________________
 
 ## Rehearsal
