@@ -9,7 +9,7 @@ import { findUsersWith } from "../users-with-perm";
 import { findStuck, type DatabaseCheck } from "./database-state";
 import { STALE_REPORT_MS } from "./signals";
 import { readStaffSignals, type StaffSignal } from "./staff-waits";
-import { findWarnings, followWarnings, isUrgentCheck, isWarning, listStaffFindings, markTold, type OpenAlert } from "./warnings";
+import { findHeldWarnings, findWarnings, followWarnings, isUrgentCheck, isWarning, listStaffFindings, markTold, type OpenAlert } from "./warnings";
 
 const RECENT_CHECKS_MS = 30 * 60_000;
 const MAIL_TIMEOUT_MS = 10_000;
@@ -40,7 +40,7 @@ function listReds(report: HealthReport): { part: string; what: string; isAtOnce:
     ...(report.storage?.bound && !report.storage.ok ? [{ part: "storage", what: "File storage did not answer", isAtOnce: false }] : []),
     ...report.checks
       .filter((check) => check.status === "critical")
-      .map((check) => ({ part: `check:${check.key}`, what: `${check.label}: ${check.summary}`, isAtOnce: isUrgentCheck(check.key) || REFUSED_KEY.test(check.summary) })),
+      .map((check) => ({ part: `check:${check.key}`, what: `${check.label}: ${check.summary}`, isAtOnce: isUrgentCheck(check) || REFUSED_KEY.test(check.summary) })),
   ];
 }
 
@@ -140,8 +140,14 @@ async function readProblems(db: DB, nowMs: number) {
   });
   const names = new Map(systems.map((system) => [system.code, system.name]));
   const isWatched = ({ systemCode }: { systemCode: string }) => !isPaused(systemCode, targets);
-  const warnings = findWarnings(reports.filter(isWatched), new Map([...(staff ?? [])].filter(([systemCode]) => isWatched({ systemCode }))), names, nowMs);
-  return { problems: findProblems(targets, checks, reports, names, nowMs, staff ?? new Map()), warnings, isStaffRead: staff !== null };
+  const watchedReports = reports.filter(isWatched);
+  const watchedStaff = staff && new Map([...staff].filter(([systemCode]) => isWatched({ systemCode })));
+  return {
+    problems: findProblems(targets, checks, reports, names, nowMs, staff ?? new Map()),
+    warnings: findWarnings(watchedReports, watchedStaff ?? new Map(), names, nowMs),
+    findHeld: (alerts: OpenAlert[]) => findHeldWarnings(alerts, watchedReports, watchedStaff, nowMs),
+    isStaffRead: staff !== null,
+  };
 }
 
 const lasted = (alert: OpenAlert, nowMs: number) => {
@@ -216,8 +222,9 @@ async function pickUnrung(db: DB, due: OpenAlert[], nowMs: number): Promise<Open
 export async function sendHealthAlerts(env: Env, db: DB, nowMs = Date.now()) {
   const healthAlerts = schema.healthAlerts;
   const at = new Date(nowMs).toISOString();
-  const { problems, warnings, isStaffRead } = await readProblems(db, nowMs);
-  const open = (await db.select().from(healthAlerts)).filter((alert) => !isWarning(alert));
+  const { problems, warnings, findHeld, isStaffRead } = await readProblems(db, nowMs);
+  const stored = await db.select().from(healthAlerts);
+  const open = stored.filter((alert) => !isWarning(alert));
   const { fresh, unsent, fixed: gone } = alertChanges(open, problems, at);
   // What the browsers said could not be read: that fixes nothing.
   const fixed = gone.filter((alert) => isStaffRead || !alert.key.startsWith("staff:"));
@@ -225,7 +232,7 @@ export async function sendHealthAlerts(env: Env, db: DB, nowMs = Date.now()) {
   const isMailSetUp = Boolean(env.RESEND_API_KEY && env.HEALTH_ALERT_TO && env.HEALTH_ALERT_FROM);
   const added = fresh.length ? await db.insert(healthAlerts).values(fresh.map((alert) => ({ ...alert, emailedAt: isMailSetUp ? null : at }))).onConflictDoNothing().returning() : [];
   const cleared = fixed.length ? await db.delete(healthAlerts).where(inArray(healthAlerts.key, fixed.map((alert) => alert.key))).returning() : [];
-  const { due, over } = await followWarnings(db, warnings, nowMs);
+  const { due, over } = await followWarnings(db, warnings, findHeld(stored), nowMs);
   // A warning nobody was told about ends without a word.
   await tellHealthHandlers(db, added, [...cleared, ...over.filter((alert) => alert.emailedAt)], await pickUnrung(db, due, nowMs), nowMs);
   if (!isMailSetUp && due.length) await markTold(db, due.map((alert) => alert.key), at);

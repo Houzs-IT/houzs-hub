@@ -191,8 +191,37 @@ test("who is told, and when", async (t) => {
     assert.deepEqual((await bell()).map((text) => text.split(" (")[0]), ["Warning: ZZTEST System: erp_payments: 1 needs a person"]);
   });
 
+  await t.test("a warning that turned red, or whose report stopped, is not told as fixed", async () => {
+    const payments = (status) => [check("erp_payments", status, "1 needs a person")];
+    const fixedLines = async () => (await bell()).filter((text) => text.startsWith("Fixed"));
+    await startClean();
+    await report(NOON, payments("warning"));
+    for (const hours of [1, 2, 3, 4]) await report(NOON + hours * HOUR, payments("critical"));
+    assert.deepEqual(await fixedLines(), [], "red now");
+    await startClean();
+    await report(NOON, payments("warning"));
+    for (const hours of [1, 2, 3, 4]) await sendHealthAlerts(env, getDb(env), NOON + hours * HOUR);
+    assert.deepEqual(await fixedLines(), [], "nobody knows");
+    await report(NOON + 5 * HOUR, payments("ok"));
+    await report(NOON + 8 * HOUR, payments("ok"));
+    assert.equal((await fixedLines()).filter((text) => text.includes("erp_payments")).length, 1);
+  });
+
+  await t.test("a payment check that could not be read is no money warning, and does not use up the word about a real one", async () => {
+    await startClean();
+    await report(NOON, [check("erp_payments", "warning", "Could not be checked.")]);
+    assert.deepEqual([mails.length, (await bell()).length], [0, 0]);
+    await report(NOON + 5 * MINUTE, [check("erp_payments", "warning", "1 needs a person")]);
+    assert.equal(mails.length, 1);
+    assert.match(mails[0].text, /1 needs a person/);
+    await report(NOON + 10 * MINUTE, [check("erp_payments", "critical", "Could not be checked.")]);
+    assert.equal(mails.length, 1, "red and unread waits for a second report");
+  });
+
   await t.test("the daily summary names every open warning, and not as something broken", async () => {
     const { sendDailyDigest } = await import("../src/services/health/digest.ts");
+    await startClean();
+    await report(NOON, [check("erp_payments", "warning", "1 needs a person")]);
     mails.length = 0;
     await sendDailyDigest(env, getDb(env), NOON + 22 * HOUR);
     assert.match(mails[0].text, /Warnings:\n- ZZTEST System: erp_payments: 1 needs a person \(since 2 Mar,? 12:00\)/);

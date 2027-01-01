@@ -147,6 +147,8 @@ export default function HealthPage() {
     if (states.includes("down") || (report && !report.ok)) return "down";
     if (states.includes("stuck")) return "stuck";
     if (states.includes("slow")) return "slow";
+    // The page answers, but the system no longer says how it is.
+    if (latest && !report) return "none";
     return states.includes("up") || report ? "up" : "none";
   };
 

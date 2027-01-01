@@ -15,9 +15,11 @@ const TELL_AFTER_MS = 24 * 60 * 60_000;
 const QUIET_MS = 2 * 60 * 60_000;
 const STAFF_QUIET_MS = 16 * 60 * 60_000;
 
-// Money that did not arrive, or work that may be gone, by the words in the check's key: erp_payments.
+// Money that did not arrive, or work that may be gone, by the words in the check's key: erp_payments. One the system
+// could not read says nothing about money yet; told at once, it would use up the word about a real one.
 const URGENT_WORDS = /payment|payout|money|lost|unsaved/;
-export const isUrgentCheck = (key: string) => URGENT_WORDS.test(key.toLowerCase());
+const UNREAD = /^could not be (checked|read|measured)/i;
+export const isUrgentCheck = (check: { key: string; summary: string }) => URGENT_WORDS.test(check.key.toLowerCase()) && !UNREAD.test(check.summary);
 
 export const isWarning = (alert: { key: string }) => alert.key.startsWith(KEY_START);
 
@@ -47,23 +49,42 @@ export function findWarnings(reports: Report[], staff: Map<string, StaffSignal[]
     .flatMap(({ systemCode, report }) =>
       report.checks
         .filter((check) => rateCheck(check) === "warning")
-        .map((check) => ({ key: `${KEY_START}report:${systemCode}:check:${check.key}`, system: nameOf(systemCode), what: `${check.label}: ${check.summary}`, isUrgent: isUrgentCheck(check.key), quietMs: QUIET_MS })),
+        .map((check) => ({ key: `${KEY_START}report:${systemCode}:check:${check.key}`, system: nameOf(systemCode), what: `${check.label}: ${check.summary}`, isUrgent: isUrgentCheck(check), quietMs: QUIET_MS })),
     );
   const measured = listStaffFindings(staff, "warning").map(({ systemCode, signal, what }) => ({ key: `${KEY_START}staff:${systemCode}:${signal}`, system: nameOf(systemCode), what, isUrgent: false, quietMs: STAFF_QUIET_MS }));
   // One statement cannot write a row twice, and a report may repeat a key.
   return [...new Map([...reported, ...measured].map((warning) => [warning.key, warning])).values()];
 }
 
+// Told as over, these would be a lie: the warning has turned red, or nobody measures it now.
+export function findHeldWarnings(alerts: OpenAlert[], reports: Report[], staff: Map<string, StaffSignal[]> | null, nowMs: number): { key: string; quietMs: number }[] {
+  const reportKeys = new Set(
+    reports.flatMap(({ systemCode, receivedAt, report }) => {
+      const isStale = nowMs - Date.parse(receivedAt) > STALE_REPORT_MS;
+      return report.checks.filter((check) => check.status === "critical" || (isStale && rateCheck(check) === "warning")).map((check) => `${KEY_START}report:${systemCode}:check:${check.key}`);
+    }),
+  );
+  const staffKeys = new Set(listStaffFindings(staff ?? new Map(), "critical").map(({ systemCode, signal }) => `${KEY_START}staff:${systemCode}:${signal}`));
+  return alerts.flatMap(({ key }) => {
+    if (reportKeys.has(key)) return [{ key, quietMs: QUIET_MS }];
+    const isStaffHeld = key.startsWith(`${KEY_START}staff:`) && (!staff || staffKeys.has(key));
+    return isStaffHeld ? [{ key, quietMs: STAFF_QUIET_MS }] : [];
+  });
+}
+
 const seenKeyOf = (key: string) => `health-seen:${key}`;
 
 // Notes what is a warning now, forgets what has been quiet long enough, and hands back what is due to be told.
-export async function followWarnings(db: DB, warnings: Warning[], nowMs: number): Promise<{ due: OpenAlert[]; over: OpenAlert[] }> {
+export async function followWarnings(db: DB, warnings: Warning[], held: { key: string; quietMs: number }[], nowMs: number): Promise<{ due: OpenAlert[]; over: OpenAlert[] }> {
   const healthAlerts = schema.healthAlerts;
   const at = new Date(nowMs).toISOString();
   let current: OpenAlert[] = [];
-  if (warnings.length) {
-    const seenRows = warnings.map((warning) => sql`(${seenKeyOf(warning.key)}, 1, ${new Date(nowMs + warning.quietMs).toISOString()}::timestamptz)`);
+  const quietTimes = new Map([...held, ...warnings].map(({ key, quietMs }) => [key, quietMs]));
+  if (quietTimes.size) {
+    const seenRows = [...quietTimes].map(([key, quietMs]) => sql`(${seenKeyOf(key)}, 1, ${new Date(nowMs + quietMs).toISOString()}::timestamptz)`);
     await db.execute(sql`INSERT INTO mcp_counters (key, n, expires_at) VALUES ${sql.join(seenRows, sql`, `)} ON CONFLICT (key) DO UPDATE SET expires_at = excluded.expires_at`);
+  }
+  if (warnings.length) {
     current = await db
       .insert(healthAlerts)
       .values(warnings.map(({ key, system, what }) => ({ key, system, what, since: at, emailedAt: null })))
