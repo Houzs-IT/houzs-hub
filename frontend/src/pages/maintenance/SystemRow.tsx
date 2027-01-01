@@ -10,8 +10,8 @@ export const needsSomebody = (system: MaintenanceSystem): boolean => system.isOn
 
 function sayLine(system: MaintenanceSystem): string {
   if (system.follows) return `Closes and opens together with ${system.followsName}`;
-  if (!system.isJoined) return "Does not have the switch yet, so it cannot be closed from here";
   if (system.isOn) return system.blockedByName ? `Closed along with ${system.blockedByName}` : "";
+  if (!system.isJoined) return "Does not have the switch yet, so it cannot be closed from here";
   const rehearsed = system.rehearsedAt ? `Last closed and opened well: ${sayMoment(system.rehearsedAt)}` : "Never tried yet. Try it at a quiet time first";
   return system.sharesWithName ? `Also closes with ${system.sharesWithName}. ${rehearsed}` : rehearsed;
 }
