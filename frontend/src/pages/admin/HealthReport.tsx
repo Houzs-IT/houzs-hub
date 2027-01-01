@@ -2,7 +2,7 @@ import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import type { HealthReport, HealthReportRow, HealthStatus } from "../../api/client";
 import { toBlocks } from "./blocks";
-import { isUnread, isWrong } from "./health-details";
+import { isUnread, sayHeadline, type OutsideFault } from "./health-details";
 import { fmtAgo, fmtDateTime } from "../../lib/format";
 
 const STATUS: Record<HealthStatus, { pill: string; label: string; edge: string }> = {
@@ -41,9 +41,10 @@ export function HealthReportView(props: {
   history: { receivedAt: string; ok: number }[];
   pageUrl: string;
   isClosed: boolean;
+  outsideFault: OutsideFault;
   children: ReactNode;
 }) {
-  const { name, report: row, history, pageUrl, isClosed, children } = props;
+  const { name, report: row, history, pageUrl, isClosed, outsideFault, children } = props;
   const openOwn = pageUrl && (
     <a href={pageUrl} target="_blank" rel="noopener noreferrer" className="btn-default h-8 px-3">
       Open {name}'s own page <ExternalLink className="h-3.5 w-3.5" />
@@ -67,9 +68,8 @@ export function HealthReportView(props: {
   const stale = Date.now() - Date.parse(row.receivedAt) > STALE_MS;
   // Colours of a report that no longer comes say nothing about now.
   const isOld = stale || isClosed;
-  const wrongCount = healthReport.checks.filter((check) => isWrong(check.status) && !isUnread(check)).length;
-  const look = stale ? LOOKS.unknown : !healthReport.ok ? LOOKS.bad : wrongCount ? LOOKS.warned : LOOKS.good;
-  const headlineWords = stale ? "Not known now" : !healthReport.ok ? "Something needs attention" : wrongCount ? `Working, but ${wrongCount === 1 ? "1 thing needs" : `${wrongCount} things need`} attention` : "All systems normal";
+  const headlineNow = sayHeadline(healthReport, outsideFault, stale);
+  const look = LOOKS[headlineNow.look];
   const numericCount = (countKey: string) => (typeof healthReport.counts[countKey] === "number" ? (healthReport.counts[countKey] as number) : null);
   // Users and change history get their own cards, as on the systems' own pages; other counts stay listed.
   const users = numericCount("users_active");
@@ -103,7 +103,7 @@ export function HealthReportView(props: {
         >
           <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${look.dot}`} aria-hidden />
           <div>
-            <div className="text-body-lg font-semibold">{headlineWords}</div>
+            <div className="text-body-lg font-semibold">{headlineNow.words}</div>
             {headline.length > 0 && <div className="text-meta opacity-90">{headline.join(" · ")}</div>}
           </div>
         </div>

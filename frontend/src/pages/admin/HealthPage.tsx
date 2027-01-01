@@ -155,6 +155,8 @@ export default function HealthPage() {
     if (latest && !report) return "none";
     return states.includes("up") || report ? "up" : "none";
   };
+  const currentStates = active.filter((target) => target.systemCode === current?.code).map((target) => targetState(target.id));
+  const outsideFault = currentStates.includes("down") ? "down" : currentStates.includes("stuck") ? "stuck" : null;
   const tabs: { key: string; label: string; state: State | null }[] = [{ key: "all", label: "All systems", state: null }, { key: "speed", label: "Slow pages", state: null }, ...systemTabs.map((system) => ({ key: system.code, label: system.name, state: tabState(system.code) }))];
 
   return (
@@ -225,8 +227,9 @@ export default function HealthPage() {
           history={healthData.reports.history.filter((h) => h.systemCode === current.code)}
           pageUrl={healthData.targets.find((t) => t.systemCode === current.code && t.pageUrl)?.pageUrl ?? ""}
           isClosed={isCurrentClosed}
+          outsideFault={outsideFault}
         >
-          <HealthDetails key={current.code} system={current} reportRow={reportOf(current.code)} canEdit={canEdit} isClosed={isCurrentClosed} onShowSlowPages={() => showSlowPagesOf(current.code)} />
+          <HealthDetails key={current.code} system={current} reportRow={reportOf(current.code)} canEdit={canEdit} isClosed={isCurrentClosed} outsideFault={outsideFault} onShowSlowPages={() => showSlowPagesOf(current.code)} />
         </HealthReportView>
       )}
       {healthData && current && <HealthDays system={current.code} />}

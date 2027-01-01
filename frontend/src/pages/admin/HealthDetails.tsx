@@ -8,7 +8,7 @@ import { FoldedSection } from "./FoldedSection";
 import { STALE_MS } from "./HealthSignals";
 import { SystemSlowPages } from "./SystemSlowPages";
 import { TransferTable } from "./TransferTable";
-import { buildErrorSheets, buildTransferSheets, isWrong, listTroubles, STATUS_LOOKS, type DetailsAnswer, type DetailStatus, type SectionKey } from "./health-details";
+import { buildErrorSheets, buildTransferSheets, isWrong, listTroubles, STATUS_LOOKS, type DetailsAnswer, type DetailStatus, type OutsideFault, type SectionKey } from "./health-details";
 
 const sayTime = (iso: string | null) => (iso ? <span title={fmtDateTime(iso)}>{fmtAgo(iso)}</span> : "-");
 
@@ -28,10 +28,11 @@ type HealthDetailsProps = {
   reportRow: HealthReportRow | null;
   canEdit: boolean;
   isClosed: boolean;
+  outsideFault: OutsideFault;
   onShowSlowPages: () => void;
 };
 
-export function HealthDetails({ system, reportRow, canEdit, isClosed, onShowSlowPages }: HealthDetailsProps) {
+export function HealthDetails({ system, reportRow, canEdit, isClosed, outsideFault, onShowSlowPages }: HealthDetailsProps) {
   const [answer, setAnswer] = useState<DetailsAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openChoices, setOpenChoices] = useState<Partial<Record<SectionKey | "slow", boolean>>>({});
@@ -52,7 +53,8 @@ export function HealthDetails({ system, reportRow, canEdit, isClosed, onShowSlow
   const isStale = receivedAt !== null && Date.now() - Date.parse(receivedAt) > STALE_MS;
   const isReportStale = reportRow !== null && Date.now() - Date.parse(reportRow.receivedAt) > STALE_MS;
   const isOld = isClosed || isStale;
-  const troubles = isClosed || isReportStale || (!answer && !error) ? [] : listTroubles(reportRow?.report ?? null, isStale ? {} : sections);
+  const isReportKnown = !isReportStale && (answer !== null || error !== null);
+  const troubles = isClosed ? [] : listTroubles(isReportKnown ? reportRow?.report ?? null : null, isReportKnown && !isStale ? sections : {}, outsideFault);
 
   const handleSee = (section: SectionKey) => {
     setOpenChoices((choices) => ({ ...choices, [section]: true }));
@@ -128,7 +130,7 @@ export function HealthDetails({ system, reportRow, canEdit, isClosed, onShowSlow
       ))}
 
       {transfers && fold("transfers", "Transfers to other systems", (
-        <TransferTable system={system} transfers={transfers} items={sections.transfer_items?.rows ?? []} requests={answer?.requests ?? []} canEdit={canEdit} isOld={isOld} onAsked={load} />
+        <TransferTable system={system} transfers={transfers} items={sections.transfer_items} requests={answer?.requests ?? []} canEdit={canEdit} isOld={isOld} onAsked={load} />
       ), excelButton(buildTransferSheets(transfers, sections.transfer_items), "transfers"))}
 
       {fold("database", "Database", (

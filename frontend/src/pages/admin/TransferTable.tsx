@@ -7,7 +7,7 @@ import { countHidden, sayRequest, STATUS_LOOKS, type CloseRequest, type Section,
 type TransferTableProps = {
   system: { code: string; name: string };
   transfers: Section<TransferRow>;
-  items: TransferItem[];
+  items: Section<TransferItem> | undefined;
   requests: CloseRequest[];
   canEdit: boolean;
   isOld: boolean;
@@ -16,7 +16,9 @@ type TransferTableProps = {
 
 const HEADINGS = ["Transfer", "Status", "Not sent", "Waiting", "Last arrived", "Handled by"];
 
-export function TransferTable({ system, transfers, items, requests, canEdit, isOld, onAsked }: TransferTableProps) {
+export function TransferTable({ system, transfers, items: itemSection, requests, canEdit, isOld, onAsked }: TransferTableProps) {
+  const items = itemSection?.rows ?? [];
+  const unreadWhy = itemSection?.status === "not_measured" ? itemSection.summary : null;
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [asking, setAsking] = useState<TransferRow | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -75,7 +77,7 @@ export function TransferTable({ system, transfers, items, requests, canEdit, isO
             below:
               isOpen || canAsk || request ? (
                 <div className="space-y-2">
-                  {isOpen && <ItemList items={ownItems} transfer={transfer} />}
+                  {isOpen && <ItemList items={ownItems} transfer={transfer} unreadWhy={unreadWhy} />}
                   {request && <p role="status" className="text-meta text-ink">{sayRequest(request, system.name)}</p>}
                   {canAsk && <button type="button" className="btn-default min-h-10 px-3" onClick={() => handleAsk(transfer)}>Mark as dealt with</button>}
                 </div>
@@ -103,9 +105,12 @@ export function TransferTable({ system, transfers, items, requests, canEdit, isO
   );
 }
 
-function ItemList({ items, transfer }: { items: TransferItem[]; transfer: TransferRow }) {
+function ItemList({ items, transfer, unreadWhy }: { items: TransferItem[]; transfer: TransferRow; unreadWhy: string | null }) {
   const hiddenCount = countHidden(transfer, items);
-  if (!items.length) return <p className="text-body text-ink-subtle">{transfer.open ? "Only the number is sent for this transfer, not the list." : "Nothing is stuck here."}</p>;
+  if (!items.length) {
+    const words = transfer.open === null ? "This transfer could not be read." : !transfer.open ? "Nothing is stuck here." : unreadWhy ? `The list is missing. ${unreadWhy}.` : "Only the number is sent for this transfer, not the list.";
+    return <p className="text-body text-ink-subtle">{words}</p>;
+  }
   return (
     <>
       <ul className="divide-y divide-line">

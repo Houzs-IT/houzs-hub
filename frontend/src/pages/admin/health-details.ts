@@ -71,22 +71,31 @@ const SECTION_OF_CHECK: Record<string, SectionKey> = {
 
 export type Trouble = { key: string; status: DetailStatus; what: string; why: string; handledBy: string; section: SectionKey | null };
 
+// What the hub itself found when it called the system from outside, whatever the system's own report says.
+export type OutsideFault = "down" | "stuck" | null;
+const OUTSIDE_FAULTS = {
+  down: { what: "The system does not answer", why: "The hub called it from outside and got no good answer." },
+  stuck: { what: "The database is stuck", why: "The system opens, but its database leaves questions unanswered, so screens fail now and then." },
+};
+
 const RANKS: Record<DetailStatus, number> = { off: 0, ok: 0, not_measured: 1, warning: 2, critical: 3 };
 
-// Worst first. The transfers are named one by one, each with the people who handle it, in place of the one check on them all.
-export function listTroubles(report: HealthReport | null, sections: Sections): Trouble[] {
+// Worst first. The transfers are named one by one, each with the people who handle it, in place of the one check on them
+// all. That check stays when no transfer explains it.
+export function listTroubles(report: HealthReport | null, sections: Sections, outsideFault: OutsideFault): Trouble[] {
+  const outside = outsideFault ? [{ key: "outside", status: "critical", ...OUTSIDE_FAULTS[outsideFault], handledBy: "IT", section: null } satisfies Trouble] : [];
   const hasDetails = Object.keys(sections).length > 0;
+  const fromTransfers = (sections.transfers?.rows ?? [])
+    .filter((transfer) => isWrong(transfer.status) || transfer.status === "not_measured")
+    .map((transfer): Trouble => ({ key: `transfer:${transfer.key}`, status: transfer.status, what: transfer.label, why: transfer.note, handledBy: transfer.handled_by, section: "transfers" }));
   const fromChecks = (report?.checks ?? [])
-    .filter((check) => isWrong(check.status) && !(check.key === "queues" && sections.transfers))
+    .filter((check) => isWrong(check.status) && !(check.key === "queues" && fromTransfers.length))
     .map((check): Trouble => {
       const section = SECTION_OF_CHECK[check.key];
       return { key: `check:${check.key}`, status: isUnread(check) ? "not_measured" : check.status, what: check.label, why: check.summary, handledBy: hasDetails ? "IT" : "", section: section && sections[section] ? section : null };
     });
-  const fromTransfers = (sections.transfers?.rows ?? [])
-    .filter((transfer) => isWrong(transfer.status))
-    .map((transfer): Trouble => ({ key: `transfer:${transfer.key}`, status: transfer.status, what: transfer.label, why: transfer.note, handledBy: transfer.handled_by, section: "transfers" }));
   const database = report?.db && !report.db.ok ? [{ key: "db", status: "critical", what: "Database", why: report.db.error ?? "did not answer", handledBy: hasDetails ? "IT" : "", section: null } satisfies Trouble] : [];
-  return [...database, ...fromChecks, ...fromTransfers].sort((first, second) => RANKS[second.status] - RANKS[first.status]);
+  return [...outside, ...database, ...fromChecks, ...fromTransfers].sort((first, second) => RANKS[second.status] - RANKS[first.status]);
 }
 
 export const countHidden = (transfer: TransferRow, items: TransferItem[]): number => Math.max(0, (transfer.open ?? 0) - items.filter((row) => row.transfer === transfer.key).length);
@@ -99,12 +108,24 @@ export function sayRequest(request: CloseRequest, system: string): string {
   return `${system} did not answer within 30 minutes. Press again when it sends its report.`;
 }
 
+// The line at the top of a system's page. A figure nobody could read is never part of "All systems normal".
+export function sayHeadline(report: HealthReport, outsideFault: OutsideFault, isStale: boolean): { look: "good" | "warned" | "bad" | "unknown"; words: string } {
+  if (outsideFault) return { look: "bad", words: OUTSIDE_FAULTS[outsideFault].what };
+  if (isStale) return { look: "unknown", words: "Not known now" };
+  const unreadCount = report.checks.filter(isUnread).length;
+  const wrongCount = report.checks.filter((check) => isWrong(check.status)).length - unreadCount;
+  if (!report.ok) return { look: "bad", words: "Something needs attention" };
+  if (wrongCount) return { look: "warned", words: `Working, but ${wrongCount === 1 ? "1 thing needs" : `${wrongCount} things need`} attention` };
+  if (unreadCount) return { look: "unknown", words: `Nothing wrong found, but ${unreadCount === 1 ? "1 figure" : `${unreadCount} figures`} could not be read` };
+  return { look: "good", words: "All systems normal" };
+}
+
 export const sayShown = (shown: number, total: number): string => (total > shown ? `Showing ${shown} of ${total}` : `${total} in all`);
 
 const heads = (labels: string[]): Cell[] => labels.map((label) => ({ v: label, s: "head" }));
 const sayTime = (iso: string | null) => (iso ? fmtDateTime(iso) : "");
 
-const noteOf = (section: Section<Cells>): Cell[] => [{ v: `Read ${sayTime(section.read_at)}. ${sayShown(section.rows.length, section.total)}.`, s: "note" }];
+const noteOf = (section: Section<Cells>): Cell[] => [{ v: section.read_at ? `Read ${sayTime(section.read_at)}. ${sayShown(section.rows.length, section.total)}.` : section.summary, s: "note" }];
 
 export function buildErrorSheets(errors: Section<ErrorRow>): Sheet[] {
   return [{

@@ -10,12 +10,12 @@ const SLOW_MS = 3000;
 type SystemSlowPagesProps = { code: string; isOld: boolean; isOpen: boolean | undefined; onToggle: (isOpen: boolean) => void; onShowAll: () => void };
 
 export function SystemSlowPages({ code, isOld, isOpen, onToggle, onShowAll }: SystemSlowPagesProps) {
-  const [loaded, setLoaded] = useState<{ code: string; summary: SlowPagesSummary | null } | null>(null);
+  const [loaded, setLoaded] = useState<{ code: string; summary: SlowPagesSummary | null; readAt: string | null } | null>(null);
   useEffect(() => {
     let isStale = false;
     api<SlowPagesSummary>(`/page-speed?${new URLSearchParams({ days: "7", system: code })}`)
-      .then((summary) => !isStale && setLoaded({ code, summary }))
-      .catch(() => !isStale && setLoaded({ code, summary: null }));
+      .then((summary) => !isStale && setLoaded({ code, summary, readAt: new Date().toISOString() }))
+      .catch(() => !isStale && setLoaded({ code, summary: null, readAt: null }));
     return () => {
       isStale = true;
     };
@@ -27,7 +27,7 @@ export function SystemSlowPages({ code, isOld, isOpen, onToggle, onShowAll }: Sy
   const status = !summary?.total ? "not_measured" : summary.slowTotal ? "warning" : "ok";
   const isShown = isOpen ?? (status === "warning" && !isOld);
   return (
-    <FoldedSection title="Slow pages" section={{ status, summary: words, read_at: new Date().toISOString(), total: summary?.slowTotal ?? 0, rows: slowPages }} isOld={isOld} isOpen={isShown} onToggle={() => onToggle(!isShown)} actions={<button type="button" className="btn-default min-h-10 px-3" onClick={onShowAll}>Show all</button>}>
+    <FoldedSection title="Slow pages" section={{ status, summary: words, read_at: loaded.readAt, total: summary?.slowTotal ?? 0, rows: slowPages }} isOld={isOld} isOpen={isShown} onToggle={() => onToggle(!isShown)} actions={<button type="button" className="btn-default min-h-10 px-3" onClick={onShowAll}>Show all</button>}>
       <DetailTable
         headings={["Page", "Device", "Average", "Slowest", "Over 3 s", "Staff"]}
         rows={slowPages.map((page) => ({
