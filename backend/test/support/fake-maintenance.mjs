@@ -23,6 +23,7 @@ function makeStorage() {
     },
     setAlarm: async (atMs) => void (alarmAt = atMs),
     getAlarm: async () => alarmAt,
+    deleteAlarm: async () => void (alarmAt = null),
     takeAlarm() {
       const due = alarmAt;
       alarmAt = null;

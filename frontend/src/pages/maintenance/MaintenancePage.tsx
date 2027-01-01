@@ -1,19 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, json } from "../../api/client";
-import { fmtDateTime } from "../../lib/format";
 import { usePoll } from "../../lib/use-poll";
-import { CloseDialog } from "./CloseDialog";
-import type { MaintenanceOverview, MaintenanceSystem } from "./maintenance-api";
+import { Alert } from "./Alert";
+import { EarlyStartDialog } from "./EarlyStartDialog";
+import { EndDialog } from "./EndDialog";
+import type { MaintenanceOverview, MaintenancePlan, MaintenanceSystem } from "./maintenance-api";
+import { MaintenanceForm } from "./MaintenanceForm";
 import { MaintenanceHistory } from "./MaintenanceHistory";
+import { sayMoment, saySpan, sayTime } from "./maintenance-times";
+import { PlanList, type PlanAction } from "./PlanList";
+import { ReopenNotes } from "./ReopenNotes";
 import { ShownCode } from "./ShownCode";
 import { SwitchDialog } from "./SwitchDialog";
-import { SystemCard, type SwitchAction } from "./SystemCard";
+import { isOpeningUp, needsSomebody, SystemRow, type SystemAction } from "./SystemRow";
 
 // Somebody is watching the steps of a change for a few minutes; the rest of the time once a minute is enough.
 const WATCHING_MS = 5_000;
 const RESTING_MS = 60_000;
 
-type Pressed = { action: SwitchAction; systems: MaintenanceSystem[]; isAll: boolean } | { action: "emergency-code" };
+type Pressed = { action: Exclude<SystemAction, "start">; system: MaintenanceSystem } | { action: "start-plan" | "cancel-plan"; plan: MaintenancePlan } | { action: "emergency-code" };
 type Shown = { kind: "tester" | "emergency"; code: string };
 
 const CODE_WORDS = {
@@ -21,14 +27,13 @@ const CODE_WORDS = {
   emergency: { title: "Emergency code", advice: "Shown only once. Keep it outside the hub, on paper or in a password manager. It opens a closed system when nobody can sign in here." },
 };
 
-const isChanging = (system: MaintenanceSystem) => system.isOn || (system.changedAt > 0 && !system.isConfirmed && system.isJoined);
-
 export default function MaintenancePage() {
   const [overview, setOverview] = useState<MaintenanceOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pressed, setPressed] = useState<Pressed | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
   const [changes, setChanges] = useState(0);
+  const [params, setParams] = useSearchParams();
 
   const load = useCallback(() => {
     api<MaintenanceOverview>("/maintenance")
@@ -39,109 +44,143 @@ export default function MaintenancePage() {
       .catch((failure: Error) => setError(failure.message));
   }, []);
   useEffect(load, [load, changes]);
-  usePoll(load, overview?.systems.some(isChanging) ? WATCHING_MS : RESTING_MS);
+  usePoll(load, overview?.systems.some((system) => system.isOn || isOpeningUp(system)) ? WATCHING_MS : RESTING_MS);
 
-  const noteChange = () => setChanges((count) => count + 1);
+  const showList = () => setParams({});
   const send = async (path: string, body: object) => {
-    const answer = await api<{ testerCode?: string; emergencyCode?: string }>(`/maintenance/${path}`, json("POST", body));
+    // Also after a refusal or a lost answer: what is on the page may be out of date.
+    const answer = await api<{ testerCode?: string; emergencyCode?: string }>(`/maintenance/${path}`, json("POST", body)).finally(() => setChanges((count) => count + 1));
     if (answer.testerCode) setShown({ kind: "tester", code: answer.testerCode });
     if (answer.emergencyCode) setShown({ kind: "emergency", code: answer.emergencyCode });
-    noteChange();
   };
-  const act = (action: SwitchAction, system: MaintenanceSystem) => setPressed({ action, systems: [system], isAll: false });
+  const actOnSystem = (action: SystemAction, system: MaintenanceSystem) => (action === "start" ? setParams({ start: system.code }) : setPressed({ action, system }));
+  const actOnPlan = (action: PlanAction, plan: MaintenancePlan) => (action === "change" ? setParams({ plan: plan.id }) : setPressed({ action: action === "start" ? "start-plan" : "cancel-plan", plan }));
 
   const nowMs = overview ? Date.parse(overview.now) : 0;
   const isOwner = Boolean(overview?.isOwner);
   const live = overview?.systems.filter((system) => !system.isTest) ?? [];
   // What needs somebody comes first.
-  const liveInOrder = [...live].sort((left, right) => Number(isChanging(right) || right.failed > 0) - Number(isChanging(left) || left.failed > 0));
+  const liveInOrder = [...live].sort((left, right) => Number(needsSomebody(right)) - Number(needsSomebody(left)));
   const testCopies = overview?.systems.filter((system) => system.isTest && (system.isJoined || system.isOn)) ?? [];
-  const switchable = live.filter((system) => system.isJoined && !system.follows);
-  const unrehearsed = switchable.filter((system) => !system.rehearsedAt);
   const closed = live.filter((system) => system.isOn && !system.follows);
-  const mayCloseAll = switchable.length > 0 && unrehearsed.length === 0 && closed.length === 0;
   const dialogProps = { asksForCode: Boolean(overview?.asksForCode), onClose: () => setPressed(null) };
+  const windowOf = (system: MaintenanceSystem) => ({ system: system.code, windowId: system.windowId });
+  const listWindowCodes = (windowId: string | null) => overview?.systems.filter((system) => system.isOn && system.windowId === windowId).map((system) => system.code) ?? [];
+  const listClosingCodes = (plan: MaintenancePlan) => overview?.systems.filter((system) => plan.codes.includes(system.code) || plan.alsoCloses.includes(system.name)).map((system) => system.code) ?? [];
 
-  const drawCards = (systems: MaintenanceSystem[]) => (
-    <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
-      {systems.map((system) => (
-        <SystemCard key={system.code} system={system} nowMs={nowMs} isOwner={isOwner} onAct={act} />
-      ))}
+  // Goes up with each press here, and also when somebody else or the clock changed something.
+  const historyVersion = [changes, ...(overview?.systems.map((system) => `${system.changedAt}${system.couldNotOpen?.at ?? ""}${system.held}`) ?? []), ...(overview?.plans.map((plan) => `${plan.id}${plan.version}${plan.heldBackAt ?? ""}`) ?? [])].join();
+  const planParam = params.get("plan");
+  const changedPlan = planParam && planParam !== "new" ? overview?.plans.find((plan) => plan.id === planParam) : undefined;
+  const isFormOpen = overview !== null && isOwner && (params.has("start") || planParam === "new" || changedPlan !== undefined);
+
+  const drawRows = (systems: MaintenanceSystem[]) => (
+    <div className="card mt-2 overflow-hidden">
+      {systems.map((system) => <SystemRow key={system.code} system={system} nowMs={nowMs} isOwner={isOwner} onAct={actOnSystem} />)}
+    </div>
+  );
+
+  // What is closed now matters more than what is still to come.
+  const plannedSection = (
+    <section key="planned" className="mt-6" aria-label="Planned">
+      <h2 className="text-body-lg font-semibold text-ink">Planned</h2>
+      <PlanList plans={overview?.plans ?? []} nowMs={nowMs} isOwner={isOwner} onAct={actOnPlan} />
+    </section>
+  );
+  const systemsSection = (
+    <div key="systems">
+      <section className="mt-6" aria-label="Systems">
+        <h2 className="text-body-lg font-semibold text-ink">Systems</h2>
+        {drawRows(liveInOrder)}
+      </section>
+      {testCopies.length > 0 && (
+        <details className="mt-4" open={testCopies.some((system) => system.isOn) || undefined}>
+          <summary className="min-h-11 cursor-pointer py-2.5 text-body font-semibold text-ink">Test copies ({testCopies.length})</summary>
+          {drawRows(testCopies)}
+        </details>
+      )}
     </div>
   );
 
   return (
     <div className="h-full overflow-auto px-4 py-6 md:px-8">
-      <div className="eyebrow">Houzs Hub · Admin</div>
-      <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">Maintenance / 系统维护</h1>
-      {overview && (
-        <p role="status" className="mt-1 text-body text-ink-subtle">
-          {closed.length ? `Closed or closing now: ${closed.map((system) => system.name).join(", ")}.` : "No system is closed."}
-          {!isOwner && " You can look, but not switch."}
-        </p>
-      )}
-      {error && <div role="alert" className="mt-4 rounded bg-loz-red px-3 py-2 text-body text-loz-red-ink">{error}</div>}
-      {!overview && !error && <div className="py-16 text-center text-body text-ink-subtle">Loading...</div>}
-      {shown && <ShownCode {...CODE_WORDS[shown.kind]} code={shown.code} onDone={() => setShown(null)} />}
+      <div className="mx-auto max-w-[1080px]">
+        {error && <div role="alert" className="mb-4 rounded bg-loz-red px-3 py-2 text-body text-loz-red-ink">{error}</div>}
+        {!overview && !error && <div className="py-16 text-center text-body text-ink-subtle">Loading...</div>}
+        {shown && <ShownCode {...CODE_WORDS[shown.kind]} code={shown.code} onDone={() => setShown(null)} />}
 
-      {overview && drawCards(liveInOrder)}
-      {testCopies.length > 0 && (
-        <details className="mt-5">
-          <summary className="min-h-10 cursor-pointer py-2.5 text-body font-semibold text-ink">Test copies ({testCopies.length})</summary>
-          {drawCards(testCopies)}
-        </details>
-      )}
+        {isFormOpen && (
+          <MaintenanceForm
+            key={params.toString()}
+            overview={overview}
+            plan={params.has("start") ? null : (changedPlan ?? "new")}
+            startCode={params.get("start")}
+            onBack={showList}
+            onSend={async (path, body) => {
+              await send(path, body);
+              showList();
+            }}
+          />
+        )}
 
-      {overview && isOwner && (
-        <section className="card mt-6 p-4" aria-label="All systems">
-          <h2 className="text-body-lg font-semibold text-ink">All systems</h2>
-          <p className="mt-1 text-body text-ink-subtle">
-            {closed.length > 0
-              ? "Open what is closed first, then all systems can be closed together."
-              : mayCloseAll
-                ? "Closes every covered system in one press."
-                : switchable.length
-                  ? `Works once each system was closed and opened by itself. Still to try: ${unrehearsed.map((system) => system.name).join(", ")}.`
-                  : "Works once the systems have the switch and were each tried."}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button className="btn-default min-h-10" disabled={!mayCloseAll} onClick={() => setPressed({ action: "close", systems: switchable, isAll: true })}>Close all systems</button>
-            {closed.length > 1 && <button className="btn-primary min-h-10" onClick={() => setPressed({ action: "reopen", systems: closed, isAll: true })}>Open all again</button>}
-          </div>
-        </section>
-      )}
-      {overview && isOwner && (
-        <section className="card mt-3 p-4" aria-label="Emergency code">
-          <h2 className="text-body-lg font-semibold text-ink">Emergency code</h2>
-          <p className="mt-1 text-body text-ink-subtle">
-            {overview.emergency ? `Made ${fmtDateTime(overview.emergency.madeAt)} by ${overview.emergency.madeBy}. A new one replaces it.` : "There is none yet. Make one before you close a system for the first time."} It opens a system at{" "}
-            <a href="/maintenance/emergency" className="break-all font-semibold text-primary underline">{location.host}/maintenance/emergency</a> when nobody can sign in here.
-          </p>
-          <button className="btn-default mt-3 min-h-10" onClick={() => setPressed({ action: "emergency-code" })}>{overview.emergency ? "Make a new code" : "Make the code"}</button>
-        </section>
-      )}
-      {overview && <MaintenanceHistory version={changes} />}
+        {overview && !isFormOpen && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h1 className="text-display font-extrabold tracking-tight text-ink">Maintenance</h1>
+                <p role="status" className="mt-1 text-body text-ink-subtle">
+                  {closed.length ? `Closed or closing now: ${closed.map((system) => system.name).join(", ")}.` : "All systems are open."}
+                  {!isOwner && " You can look, but not switch."}
+                </p>
+              </div>
+              {isOwner && <button type="button" className="btn-primary min-h-11" onClick={() => setParams({ plan: "new" })}>Plan a time</button>}
+            </div>
+            {isOwner && !overview.emergency && (
+              <div className="mt-4">
+                <Alert tone="orange"><b>Make the emergency code first.</b> Nothing can be closed or planned before there is one. The button is further down.</Alert>
+              </div>
+            )}
+            {planParam && planParam !== "new" && <div className="mt-4"><Alert tone="orange">That plan has started, was changed or was cancelled.</Alert></div>}
 
-      {pressed?.action === "close" && (
-        <CloseDialog
-          {...dialogProps}
-          systems={pressed.systems}
-          isAll={pressed.isAll}
-          onClosed={(code) => {
-            setShown({ kind: "tester", code });
-            noteChange();
-          }}
-        />
-      )}
+            {closed.length ? [systemsSection, plannedSection] : [plannedSection, systemsSection]}
+            {isOwner && (
+              <section className="card mt-6 p-4" aria-label="Emergency code">
+                <h2 className="text-body-lg font-semibold text-ink">Emergency code</h2>
+                <p className="mt-1 text-body text-ink-subtle">
+                  {overview.emergency ? `Made ${sayMoment(overview.emergency.madeAt)} by ${overview.emergency.madeBy}. A new one replaces it.` : "There is none yet."} It opens a system at{" "}
+                  <a href="/maintenance/emergency" className="break-all font-semibold text-primary underline">{location.host}/maintenance/emergency</a> when nobody can sign in here.
+                </p>
+                <button type="button" className="btn-default mt-3 min-h-11" onClick={() => setPressed({ action: "emergency-code" })}>{overview.emergency ? "Make a new code" : "Make the code"}</button>
+              </section>
+            )}
+            <MaintenanceHistory version={historyVersion} />
+          </>
+        )}
+      </div>
+
       {pressed?.action === "reopen" && (
-        <SwitchDialog {...dialogProps} title={`Open ${pressed.systems.map((system) => system.name).join(", ")} again`} submitLabel="Open again" onSend={(proof) => send("reopen", { systems: pressed.systems.map((system) => system.code), ...proof })}>
-          <p>Staff can work again within a minute. Only do this when the work is done, or has not started.</p>
-          {pressed.systems.some((system) => system.code.startsWith("HC")) && <p className="text-meta text-ink-subtle">Houzs Connect opens by itself a moment later, once Houzs ERP says it is open.</p>}
+        <SwitchDialog {...dialogProps} title={Date.parse(pressed.system.startsAt!) > nowMs ? `Stop, keep ${pressed.system.name} open` : `Open ${pressed.system.name} again`} submitLabel={Date.parse(pressed.system.startsAt!) > nowMs ? "Stop" : "Open again"} onSend={(proof) => send("reopen", { ...windowOf(pressed.system), ...proof })}>
+          <ReopenNotes system={pressed.system} nowMs={nowMs} />
+        </SwitchDialog>
+      )}
+      {(pressed?.action === "more" || pressed?.action === "change-end") && (
+        <EndDialog {...dialogProps} system={pressed.system} closingCodes={listWindowCodes(pressed.system.windowId)} badTimes={overview!.badTimes} isMore={pressed.action === "more"} onSend={(body) => send("change-end", body)} />
+      )}
+      {(pressed?.action === "keep-closed" || pressed?.action === "open-itself") && (
+        <SwitchDialog {...dialogProps} title={pressed.action === "keep-closed" ? `Keep ${pressed.system.name} closed` : `Let ${pressed.system.name} open by itself`} submitLabel={pressed.action === "keep-closed" ? "Keep it closed" : "Open by itself"} onSend={(proof) => send("ending", { ...windowOf(pressed.system), opensItself: pressed.action === "open-itself", ...proof })}>
+          <p>{pressed.action === "keep-closed" ? "It no longer opens by itself. It stays closed until you press Open again." : `Opens at ${sayTime(pressed.system.expectedEndAt, nowMs)} even if the work is not finished. Choose this only for work that ends by itself.`}</p>
         </SwitchDialog>
       )}
       {pressed?.action === "tester-code" && (
-        <SwitchDialog {...dialogProps} title="New tester code" submitLabel="Make a new code" onSend={(proof) => send("tester-code", { windowId: pressed.systems[0]!.windowId, ...proof })}>
-          <p>The code made before stops working.</p>
+        <SwitchDialog {...dialogProps} title="Tester code" submitLabel="Make the code" onSend={(proof) => send("tester-code", { ...windowOf(pressed.system), ...proof })}>
+          <p>{pressed.system.hasTesterCode ? "The code made before stops working." : "With it somebody can test while the system is closed to everyone else."}</p>
+        </SwitchDialog>
+      )}
+      {pressed?.action === "start-plan" && <EarlyStartDialog {...dialogProps} plan={pressed.plan} closingCodes={listClosingCodes(pressed.plan)} badTimes={overview!.badTimes} onSend={(body) => send("close", body)} />}
+      {pressed?.action === "cancel-plan" && (
+        <SwitchDialog {...dialogProps} title="Cancel this plan" submitLabel="Cancel the plan" cancelLabel="Keep it" onSend={(proof) => send("cancel-plan", { planId: pressed.plan.id, version: pressed.plan.version, ...proof })}>
+          <p><b>{pressed.plan.names.join(", ")}</b>, {saySpan(pressed.plan.startsAt, pressed.plan.expectedEndAt)}.</p>
+          <p>{Date.parse(pressed.plan.announceFrom) <= nowMs ? "Staff who were told see that it is cancelled." : "Staff have not been told yet, so they see nothing."}</p>
         </SwitchDialog>
       )}
       {pressed?.action === "emergency-code" && (

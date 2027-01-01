@@ -19,10 +19,10 @@ export function ShownCode({ title, advice, code, onDone }: { title: string; advi
       <p className="mt-2">{advice}</p>
       <p className="mt-4 select-all break-all rounded-md bg-surface-2 px-3 py-3 text-center font-docno text-title font-semibold">{code}</p>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn-default min-h-10" onClick={copyCode}>
+        <button type="button" className="btn-default min-h-11" onClick={copyCode}>
           {isCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {isCopied ? "Copied" : "Copy"}
         </button>
-        <button type="button" className="btn-primary min-h-10" onClick={() => dialog.current?.close()}>
+        <button type="button" className="btn-primary min-h-11" onClick={() => dialog.current?.close()}>
           I have saved it
         </button>
       </div>

@@ -4,6 +4,7 @@ import { loadAppRoutes } from "./support/load-app.mjs";
 
 await loadAppRoutes();
 const rules = await import("../src/services/maintenance/switch-rules.ts");
+const { listDueNotices } = await import("../src/services/maintenance/due-notices.ts");
 const { MAINTENANCE_SYSTEMS, listCoveredCodes } = await import("../src/services/maintenance/systems.ts");
 const { buildOverview } = await import("../src/services/maintenance/overview.ts");
 const { makeEmergencyCode, makeTesterCode, hashEmergencyCode } = await import("../src/services/maintenance/codes.ts");
@@ -11,10 +12,10 @@ const { listOwnerIds } = await import("../src/services/maintenance/owners.ts");
 
 const MINUTE = 60_000;
 const NOW = Date.parse("2027-01-04T02:00:00.000Z");
-const joined = Object.fromEntries(MAINTENANCE_SYSTEMS.map(({ code }) => [code, { ...rules.EMPTY_CHECK, isJoined: true }]));
-const press = (changes = {}) => ({ codes: ["HC"], isNow: false, expectedMinutes: 30, note: { en: "Upgrade", zh: "升级" }, testerHash: "aa", windowId: "w1", by: "ZZTEST", ...changes });
-const closed = (changes, nowMs = NOW, switches = {}) => rules.planClose(switches, joined, press(changes), nowMs).switches;
-const answer = (state, changedAt = null, more = {}) => ({ url: "https://zz.example", state, changedAt, held: 0, failed: 0, isWrong: false, ...more });
+const joined = Object.fromEntries(MAINTENANCE_SYSTEMS.map(({ code }) => [code, { ...rules.EMPTY_CHECK, isJoined: true, isReady: true }]));
+const press = (changes = {}) => ({ codes: ["HC"], isNow: false, expectedMinutes: 30, note: "Upgrade", opensItself: false, testerHash: "aa", windowId: "w1", by: "ZZTEST", ...changes });
+const closed = (changes, nowMs = NOW, switches = {}) => rules.planClose(switches, joined, {}, press(changes), nowMs).switches;
+const answer = (state, changedAt = null, more = {}) => ({ url: "https://zz.example", state, changedAt, held: 0, failed: 0, isReady: true, missing: [], isForcedOpen: false, forcedOpenUntil: null, isWrong: false, ...more });
 // Three rounds of answers, ten seconds apart.
 const askThrice = (check, entry, answers, fromMs) => [0, 1, 2].reduce((current, round) => rules.noteAnswers(current, entry, answers, fromMs + round * 10_000), check);
 
@@ -38,25 +39,25 @@ test("the ERP takes the 2990 POS and Connect with it, in one window; the others 
 });
 
 test("a system that is not covered, follows another, or is closed already cannot be switched", () => {
-  assert.match(rules.planClose({}, {}, press(), NOW).refusal, /not covered yet/);
-  assert.match(rules.planClose({}, joined, press({ codes: ["2990"] }), NOW).refusal, /together with Houzs ERP/);
-  assert.match(rules.planClose(closed(), joined, press(), NOW).refusal, /already/);
-  assert.ok(rules.planClose({}, joined, press({ codes: [] }), NOW).refusal);
-  assert.ok(rules.planClose({}, joined, press({ codes: ["NOPE"] }), NOW).refusal);
+  assert.match(rules.planClose({}, {}, {}, press(), NOW).refusal, /not covered yet/);
+  assert.match(rules.planClose({}, joined, {}, press({ codes: ["2990"] }), NOW).refusal, /together with Houzs ERP/);
+  assert.match(rules.planClose(closed(), joined, {}, press(), NOW).refusal, /already/);
+  assert.ok(rules.planClose({}, joined, {}, press({ codes: [] }), NOW).refusal);
+  assert.ok(rules.planClose({}, joined, {}, press({ codes: ["NOPE"] }), NOW).refusal);
 });
 
 test("the time of a change never goes back, also when the clock does", () => {
   const first = closed({ codes: ["HK"] });
-  const second = rules.planClose(first, joined, press({ codes: ["HR"] }), NOW - 60 * MINUTE).switches;
+  const second = rules.planClose(first, joined, {}, press({ codes: ["HR"] }), NOW - 60 * MINUTE).switches;
   assert.equal(second.HR.changedAt, first.HK.changedAt + 1);
-  const opened = rules.planReopen(second, joined, ["HK"], "ZZTEST", NOW - 90 * MINUTE).switches;
+  const opened = rules.planReopen(second, joined, {}, ["HK"], "ZZTEST", NOW - 90 * MINUTE).switches;
   assert.equal(opened.HK.changedAt, second.HR.changedAt + 1);
 });
 
 test("everyone can read the state, and it holds nothing but what the systems need", () => {
-  const state = rules.listPublicState(closed());
+  const state = rules.listPublicState(closed(), {}, NOW);
   assert.deepEqual(Object.keys(state).sort(), MAINTENANCE_SYSTEMS.map(({ code }) => code).sort());
-  assert.deepEqual(Object.keys(state.HC), ["changedAt", "on", "windowId", "startsAt", "serverClosesAt", "expectedEndAt", "endedAt", "note", "testerHash"]);
+  assert.deepEqual(Object.keys(state.HC), ["changedAt", "on", "windowId", "startsAt", "serverClosesAt", "expectedEndAt", "endedAt", "note", "testerHash", "announceFrom", "cancelled"]);
   assert.equal(state.HK.on, false);
   assert.equal(state.HK.changedAt, 0);
 });
@@ -64,14 +65,14 @@ test("everyone can read the state, and it holds nothing but what the systems nee
 test("opening the ERP keeps Connect closed until the ERP says it is open", () => {
   const closedAt = closed({ isNow: true });
   const openMs = NOW + 20 * MINUTE;
-  const opened = rules.planReopen(closedAt, joined, ["HC"], "ZZTEST", openMs).switches;
+  const opened = rules.planReopen(closedAt, joined, {}, ["HC"], "ZZTEST", openMs).switches;
   assert.equal(opened.HC.on, false);
   assert.equal(opened["2990"].on, false);
   assert.equal(opened.CONNECT.on, true);
   assert.equal(opened.CONNECT.waitsFor, "HC");
-  assert.deepEqual(rules.openWaiting(opened, joined, openMs).openedCodes, []);
+  assert.deepEqual(rules.openWaiting(opened, joined, {}, openMs).openedCodes, []);
   const heard = askThrice(joined.HC, opened.HC, [answer("open", opened.HC.changedAt)], openMs);
-  const done = rules.openWaiting(opened, { ...joined, HC: heard }, openMs + 30_000);
+  const done = rules.openWaiting(opened, { ...joined, HC: heard }, {}, openMs + 30_000);
   assert.deepEqual(done.openedCodes, ["CONNECT"]);
   assert.equal(done.switches.CONNECT.on, false);
   assert.ok(done.switches.CONNECT.changedAt > opened.HC.changedAt);
@@ -79,15 +80,15 @@ test("opening the ERP keeps Connect closed until the ERP says it is open", () =>
 
 test("Connect cannot be opened while the ERP is closed, but can be when the ERP is open and silent", () => {
   const closedAt = closed({ isNow: true });
-  assert.match(rules.planReopen(closedAt, joined, ["CONNECT"], "ZZTEST", NOW).refusal, /Open Houzs ERP first/);
-  const opened = rules.planReopen(closedAt, joined, ["HC"], "ZZTEST", NOW + 20 * MINUTE).switches;
-  assert.equal(rules.planReopen(opened, joined, ["CONNECT"], "ZZTEST", NOW + 21 * MINUTE).switches.CONNECT.on, false);
+  assert.match(rules.planReopen(closedAt, joined, {}, ["CONNECT"], "ZZTEST", NOW).refusal, /Open Houzs ERP first/);
+  const opened = rules.planReopen(closedAt, joined, {}, ["HC"], "ZZTEST", NOW + 20 * MINUTE).switches;
+  assert.equal(rules.planReopen(opened, joined, {}, ["CONNECT"], "ZZTEST", NOW + 21 * MINUTE).switches.CONNECT.on, false);
 });
 
 test("stopping before the start opens everything at once, and so does a pair that is not covered", () => {
-  const cancelled = rules.planReopen(closed(), joined, ["HC"], "ZZTEST", NOW + MINUTE).switches;
+  const cancelled = rules.planReopen(closed(), joined, {}, ["HC"], "ZZTEST", NOW + MINUTE).switches;
   assert.equal(cancelled.CONNECT.on, false);
-  const alone = rules.planReopen(closed({ isNow: true }), { HC: joined.HC }, ["HC"], "ZZTEST", NOW + 20 * MINUTE).switches;
+  const alone = rules.planReopen(closed({ isNow: true }), { HC: joined.HC }, {}, ["HC"], "ZZTEST", NOW + 20 * MINUTE).switches;
   assert.equal(alone.CONNECT.on, false);
 });
 
@@ -95,7 +96,7 @@ test("stopping an ERP press leaves Connect closed when it was closed on its own 
   const connectAlone = closed({ codes: ["CONNECT"], isNow: true, windowId: "w0" });
   const both = closed({}, NOW + 10 * MINUTE, connectAlone);
   assert.equal(both.CONNECT.startsAt, connectAlone.CONNECT.startsAt);
-  const stop = (codes) => rules.planReopen(both, joined, codes, "ZZTEST", NOW + 12 * MINUTE).switches;
+  const stop = (codes) => rules.planReopen(both, joined, {}, codes, "ZZTEST", NOW + 12 * MINUTE).switches;
   assert.deepEqual([stop(["HC"]).HC.on, stop(["HC"]).CONNECT.on], [false, true]);
   assert.equal(stop(["HC", "CONNECT"]).CONNECT.on, false, "asked for by name");
 });
@@ -104,7 +105,7 @@ test("a pair that never had the switch is not chased for an answer", () => {
   const switches = closed({ isNow: true });
   const serverMs = Date.parse(switches.HC.serverClosesAt);
   const shut = askThrice(joined.HC, switches.HC, [answer("closed")], serverMs);
-  assert.deepEqual(rules.listDueNotices(switches, { HC: shut }, {}, serverMs + 6 * MINUTE), []);
+  assert.deepEqual(listDueNotices({ switches: switches, checks: { HC: shut }, plans: [] }, {}, serverMs + 6 * MINUTE), []);
 });
 
 test("closed is believed after three right answers from every address, and not before the server closes", () => {
@@ -122,7 +123,7 @@ test("closed is believed after three right answers from every address, and not b
   assert.equal(rules.isConfirmed(entry, rules.noteAnswers(confirmed, entry, [answer("open")], after + MINUTE)), false, "an open answer does");
   const replaced = rules.noteAnswers(confirmed, entry, [good[0], answer(null, null, { isWrong: true })], after + MINUTE);
   assert.equal(rules.isConfirmed(entry, replaced), false, "so does a server that lost the switch in the upgrade");
-  assert.deepEqual(rules.listDueNotices({ HC: entry }, { HC: replaced }, {}, after + 5 * MINUTE).map(({ key }) => key.split(":")[0]), ["unconfirmed"]);
+  assert.deepEqual(listDueNotices({ switches: { HC: entry }, checks: { HC: replaced }, plans: [] }, {}, after + 5 * MINUTE).map(({ key }) => key.split(":")[0]), ["unconfirmed"]);
 });
 
 test("a system is covered once every address answers, and no longer when one turns out to be something else", () => {
@@ -139,7 +140,7 @@ test("a rehearsal is recorded when a system was found closed and then found open
   const after = Date.parse(entry.serverClosesAt);
   const shut = askThrice(joined.HK, entry, [answer("closed")], after);
   assert.equal(shut.rehearsedAt, null);
-  const opened = rules.planReopen({ HK: entry }, joined, ["HK"], "ZZTEST", after + MINUTE).switches.HK;
+  const opened = rules.planReopen({ HK: entry }, joined, {}, ["HK"], "ZZTEST", after + MINUTE).switches.HK;
   assert.ok(askThrice(shut, opened, [answer("open", opened.changedAt)], after + 2 * MINUTE).rehearsedAt);
   assert.equal(askThrice(joined.HK, opened, [answer("open", opened.changedAt)], after + 2 * MINUTE).rehearsedAt, null, "never seen closed, so nothing was rehearsed");
 });
@@ -162,10 +163,10 @@ test("alarms are quiet from the start until 15 minutes after the reopening", () 
   const entry = closed({ codes: ["CARRES"] }).CARRES;
   assert.equal(rules.isQuiet(entry, NOW + 4 * MINUTE), false);
   assert.deepEqual(rules.listQuietCodes({ CARRES: entry }, NOW + 6 * MINUTE), ["CARRES", "CPOS"]);
-  const opened = rules.planReopen({ CARRES: entry }, joined, ["CARRES"], "ZZTEST", NOW + 30 * MINUTE).switches.CARRES;
+  const opened = rules.planReopen({ CARRES: entry }, joined, {}, ["CARRES"], "ZZTEST", NOW + 30 * MINUTE).switches.CARRES;
   assert.equal(rules.isQuiet(opened, NOW + 44 * MINUTE), true);
   assert.equal(rules.isQuiet(opened, NOW + 46 * MINUTE), false);
-  const cancelled = rules.planReopen({ CARRES: entry }, joined, ["CARRES"], "ZZTEST", NOW + MINUTE).switches.CARRES;
+  const cancelled = rules.planReopen({ CARRES: entry }, joined, {}, ["CARRES"], "ZZTEST", NOW + MINUTE).switches.CARRES;
   assert.equal(rules.isQuiet(cancelled, NOW + 6 * MINUTE), false, "it never started");
 });
 
@@ -173,23 +174,23 @@ test("reminders: at the expected end, then every half hour, once for the whole p
   const switches = closed({ isNow: true });
   const shut = Object.fromEntries(["HC", "CONNECT", "2990"].map((code) => [code, askThrice(joined[code], switches[code], [answer("closed")], Date.parse(switches.HC.serverClosesAt))]));
   const endMs = NOW + 30 * MINUTE;
-  assert.deepEqual(rules.listDueNotices(switches, shut, {}, endMs - MINUTE), []);
-  const [first, ...others] = rules.listDueNotices(switches, shut, {}, endMs);
+  assert.deepEqual(listDueNotices({ switches: switches, checks: shut, plans: [] }, {}, endMs - MINUTE), []);
+  const [first, ...others] = listDueNotices({ switches: switches, checks: shut, plans: [] }, {}, endMs);
   assert.equal(others.length, 0);
   assert.equal(first.system, "Houzs ERP");
-  assert.match(first.what, /does not open by itself/);
+  assert.match(first.what, /Open it on the Maintenance page/);
   const told = { [first.key]: endMs };
-  assert.equal(rules.listDueNotices(switches, shut, told, endMs + 25 * MINUTE).length, 0);
-  assert.equal(rules.listDueNotices(switches, shut, told, endMs + 30 * MINUTE - 5_000).length, 1, "the timer is never on the exact second");
+  assert.equal(listDueNotices({ switches: switches, checks: shut, plans: [] }, told, endMs + 25 * MINUTE).length, 0);
+  assert.equal(listDueNotices({ switches: switches, checks: shut, plans: [] }, told, endMs + 30 * MINUTE - 5_000).length, 1, "the timer is never on the exact second");
 });
 
 test("reminders: not confirmed closed, not confirmed open, stuck and failed things", () => {
   const entry = closed({ codes: ["HK"], isNow: true }).HK;
   const serverMs = Date.parse(entry.serverClosesAt);
-  const say = (switches, checks, nowMs) => rules.listDueNotices(switches, checks, {}, nowMs).map(({ key }) => key.split(":")[0]);
+  const say = (switches, checks, nowMs) => listDueNotices({ switches: switches, checks: checks, plans: [] }, {}, nowMs).map(({ key }) => key.split(":")[0]);
   assert.deepEqual(say({ HK: entry }, joined, serverMs + 4 * MINUTE), []);
   assert.deepEqual(say({ HK: entry }, joined, serverMs + 5 * MINUTE), ["unconfirmed"]);
-  const opened = rules.planReopen({ HK: entry }, joined, ["HK"], "ZZTEST", serverMs + 6 * MINUTE).switches.HK;
+  const opened = rules.planReopen({ HK: entry }, joined, {}, ["HK"], "ZZTEST", serverMs + 6 * MINUTE).switches.HK;
   const openMs = Date.parse(opened.endedAt);
   assert.deepEqual(say({ HK: opened }, joined, openMs + 5 * MINUTE), ["notopen"]);
   const waiting = askThrice(joined.HK, opened, [answer("open", null, { held: 3 })], openMs);

@@ -237,29 +237,41 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "w": 1280,
   "h": 800,
   "boxes": {
-   "Close for maintenance": [
-    783,
-    348,
-    448,
-    40
+   "Maintenance": [
+    1088,
+    198,
+    143,
+    44
+   ],
+   "Plan a time": [
+    1141,
+    80,
+    107,
+    44
    ],
    "Open again": [
-    289,
-    348,
-    298,
-    40
+    303,
+    320,
+    109,
+    44
    ],
-   "New tester code": [
-    595,
-    348,
-    142,
-    40
+   "30 minutes more": [
+    420,
+    320,
+    146,
+    44
    ],
-   "Close all systems": [
-    289,
-    503,
-    149,
-    40
+   "Keep it closed": [
+    727,
+    320,
+    128,
+    44
+   ],
+   "Tester code": [
+    863,
+    320,
+    112,
+    44
    ]
   }
  },
@@ -270,15 +282,15 @@ export const HELP_SHOTS: Record<string, Shot> = {
   "boxes": {
    "Open a closed system": [
     473,
-    276,
+    253,
     334,
     27
    ],
    "Open again": [
     473,
-    518,
+    538,
     334,
-    40
+    44
    ]
   }
  },

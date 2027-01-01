@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { useHeldWork } from "../../lib/use-new-version";
 import { ProveField, proofOf } from "./ProveField";
 
-type Props = { title: string; submitLabel: string; isDanger?: boolean; asksForCode: boolean; onSend: (proof: object) => Promise<void>; onClose: () => void; children: ReactNode };
+type Props = { title: string; submitLabel: string; cancelLabel?: string; isDanger?: boolean; asksForCode: boolean; onSend: (proof: object) => Promise<void>; onClose: () => void; children: ReactNode };
 
 // Every press on the switch goes through this: what it does, who you are, and one button.
-export function SwitchDialog({ title, submitLabel, isDanger, asksForCode, onSend, onClose, children }: Props) {
+export function SwitchDialog({ title, submitLabel, cancelLabel = "Cancel", isDanger, asksForCode, onSend, onClose, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [proof, setProof] = useState("");
   const [busy, setBusy] = useState(false);
@@ -40,10 +40,10 @@ export function SwitchDialog({ title, submitLabel, isDanger, asksForCode, onSend
           </div>
         )}
         <div className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">
-          <button type="button" className="btn-default min-h-10" onClick={() => dialog.current?.close()}>
-            Cancel
+          <button type="button" className="btn-default min-h-11" onClick={() => dialog.current?.close()}>
+            {cancelLabel}
           </button>
-          <button className={isDanger ? "btn min-h-10 border border-loz-red-ink bg-loz-red-ink text-surface hover:opacity-90" : "btn-primary min-h-10"} disabled={busy}>
+          <button className={isDanger ? "btn min-h-11 border border-loz-red-ink bg-loz-red-ink text-surface hover:opacity-90" : "btn-primary min-h-11"} disabled={busy}>
             {busy ? "One moment..." : submitLabel}
           </button>
         </div>

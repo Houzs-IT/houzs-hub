@@ -109,7 +109,7 @@ export default {
     };
     const systemsChecked = checkSystems(env, db, event.scheduledTime, otherWork).catch((error) => console.error("[health]", error));
     ctx.waitUntil(systemsChecked);
-    startOtherWork(watched(db, "maintenance", () => runMaintenanceRound(env, getDb(env))));
+    startOtherWork(watched(db, "maintenance", () => runMaintenanceRound(env)));
     startOtherWork(watched(db, "meetingMail", () => sendDueReminders(env, getDb(env))));
     // Start each ERP's Mail Sync workflow; GitHub's own schedule for it runs hours late (services/mail-sync-kick.ts).
     startOtherWork(

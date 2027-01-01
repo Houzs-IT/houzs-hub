@@ -56,12 +56,14 @@ beforeEach(async () => {
     mails.push(JSON.parse(init.body));
     return Response.json({ id: "zz" }, { status: isMailWorking ? 200 : 500 });
   };
-  for (const code of ["HC", "2990", "CONNECT", "HK"]) answerAs(code, { state: "open" });
+  for (const code of ["HC", "CONNECT", "HK"]) answerAs(code, { state: "open", ready: true });
   await fake.store.askAllSystems();
+  await fake.storage.put("emergency", { hash: "not used", madeAt: "", madeBy: "zz" });
 });
 
 const press = (person, action, body = {}) => hub.byHand(person, "POST", `${PAGE}/${action}`, { password: PASSWORD, ...body });
-const close = (body = {}, person = "admin") => press(person, "close", { systems: ["HC"], when: "now", expectedMinutes: 30, noteEn: "Upgrade", noteZh: "升级", ...body });
+const close = (body = {}, person = "admin") => press(person, "close", { systems: ["HC"], when: "now", expectedMinutes: 30, note: "Upgrade", pressId: crypto.randomUUID(), isBadTimeAccepted: true, ...body });
+const reopen = async (code, body = {}, person = "admin") => press(person, "reopen", { system: code, windowId: (await readState())[code].windowId, ...body });
 const readState = async () => (await hub.request(STATE)).body.systems;
 const readPage = async (person = "admin") => (await hub.byHand(person, "GET", PAGE)).body;
 const cardOf = async (code) => (await readPage()).systems.find((system) => system.code === code);
@@ -112,7 +114,7 @@ test("somebody who watches system health sees the page and cannot switch", async
   assert.equal(page.isOwner, false);
   assert.equal(page.systems.find((system) => system.code === "HC").isJoined, true);
   assert.equal(page.systems.find((system) => system.code === "HR").isJoined, false);
-  for (const action of ["reopen", "tester-code", "emergency-code"]) assert.equal((await press("other", action)).status, 403, action);
+  for (const action of ["reopen", "tester-code", "emergency-code", "plan", "cancel-plan", "change-end", "ending"]) assert.equal((await press("other", action)).status, 403, action);
 });
 
 test("closing is one write for all systems of the press, and the page shows the steps", async () => {
@@ -129,7 +131,7 @@ test("closing is one write for all systems of the press, and the page shows the 
   assert.equal(new Set([state.HC.changedAt, state.CONNECT.changedAt, state["2990"].changedAt]).size, 1);
   assert.ok(!JSON.stringify(state).includes(pressed.body.testerCode));
 
-  for (const code of ["HC", "2990", "CONNECT"]) answerAs(code, { state: "closed", changedAt: state[code].changedAt, held: 2 });
+  for (const code of ["HC", "CONNECT"]) answerAs(code, { state: "closed", ready: true, changedAt: state[code].changedAt, held: 2 });
   await passTime(MINUTE);
   assert.equal((await cardOf("HC")).isConfirmed, false, "the server has not closed yet");
   await passTime(2 * MINUTE);
@@ -146,16 +148,16 @@ test("the ERP opens first, Connect after the ERP says so, and the rehearsal is w
   ownClock();
   await close();
   const shut = await readState();
-  for (const code of ["HC", "2990", "CONNECT"]) answerAs(code, { state: "closed", changedAt: shut[code].changedAt });
+  for (const code of ["HC", "CONNECT"]) answerAs(code, { state: "closed", ready: true, changedAt: shut[code].changedAt });
   await passTime(4 * MINUTE);
-  assert.equal((await press("admin", "reopen", { systems: ["CONNECT"] })).status, 409);
-  assert.equal((await press("admin", "reopen", { systems: ["HC"], password: "no" })).status, 400);
-  assert.equal((await press("admin", "reopen", { systems: ["HC"] })).status, 200);
+  assert.equal((await reopen("CONNECT")).status, 409);
+  assert.equal((await reopen("HC", { password: "no" })).status, 400);
+  assert.equal((await reopen("HC")).status, 200);
   await passTime(MINUTE);
   let state = await readState();
   assert.deepEqual([state.HC.on, state["2990"].on, state.CONNECT.on], [false, false, true]);
   assert.equal(state.HC.testerHash, null);
-  for (const code of ["HC", "2990"]) answerAs(code, { state: "open", changedAt: state.HC.changedAt });
+  for (const code of ["HC"]) answerAs(code, { state: "open", ready: true, changedAt: state.HC.changedAt });
   await passTime(MINUTE);
   state = await readState();
   assert.equal(state.CONNECT.on, false);
@@ -167,11 +169,9 @@ test("the ERP opens first, Connect after the ERP says so, and the rehearsal is w
   assert.deepEqual(trail.map((row) => [row.action, Number(row.actor_user_id)]), [["reopen", OWNER], ["close", OWNER]]);
 });
 
-test("all systems at once waits until every covered system was rehearsed", async () => {
-  const refused = await close({ systems: "all" });
-  assert.equal(refused.status, 409);
-  assert.match(refused.body.error, /rehearsal/);
-  assert.equal((await close({ systems: ["HR"] })).status, 409, "not covered");
+test("there is no press for all systems, and one that is not covered is refused", async () => {
+  assert.equal((await close({ systems: "all" })).status, 409);
+  assert.match((await close({ systems: ["HR"] })).body.error, /not covered yet/);
 });
 
 test("with 2-step sign-in on, the code is asked for and the password is not enough", async () => {
@@ -216,13 +216,13 @@ test("a wrong emergency code waits longer each time, only for the address it cam
 test("a new tester code replaces the old one in the same window", async () => {
   await close({ systems: ["HK"] });
   const before = (await readState()).HK;
-  const made = await press("admin", "tester-code", { windowId: before.windowId });
+  const made = await press("admin", "tester-code", { system: "HK", windowId: before.windowId });
   const renewed = (await readState()).HK;
   assert.match(made.body.testerCode, /^[0-9a-f]{32}$/);
   assert.notEqual(renewed.testerHash, before.testerHash);
   assert.ok(renewed.changedAt > before.changedAt);
   assert.equal(renewed.startsAt, before.startsAt);
-  assert.equal((await press("admin", "tester-code", { windowId: "nope" })).status, 409);
+  assert.equal((await press("admin", "tester-code", { system: "HK", windowId: "nope" })).status, 409);
 });
 
 test("nobody else may take over or remove the account of an owner", async () => {
@@ -245,32 +245,32 @@ test("nobody else may take over or remove the account of an owner", async () => 
 });
 
 test("the AI connector can neither see nor press the switch", async () => {
-  for (const action of ["close", "reopen", "tester-code", "emergency-code"]) assert.equal((await hub.propose("admin", `maintenance_${action.replace("-", "_")}`, undefined, {})).ok, false, action);
+  for (const action of ["close", "reopen", "tester-code", "emergency-code", "plan", "cancel-plan", "change-end", "ending"]) assert.equal((await hub.propose("admin", `maintenance_${action.replaceAll("-", "_")}`, undefined, {})).ok, false, action);
   const read = await hub.callTool("admin", "erp_get", { path: PAGE });
   assert.equal(read.ok, false, read.text);
   assert.equal((await readState()).HC.on, false);
 });
 
-test("owners are reminded by bell and email when the time is over, and nothing opens by itself", async () => {
+test("owners are reminded by bell and email when the time is over, and one that waits for a person does not open", async () => {
   ownClock();
   await close();
   const shut = await readState();
-  for (const code of ["HC", "2990", "CONNECT"]) answerAs(code, { state: "closed", changedAt: shut[code].changedAt });
+  for (const code of ["HC", "CONNECT"]) answerAs(code, { state: "closed", ready: true, changedAt: shut[code].changedAt });
   await passTime(29 * MINUTE);
-  await runMaintenanceRound(hub.env, getDb(hub.env));
+  await runMaintenanceRound(hub.env);
   assert.equal(mails.length, 0);
   await passTime(MINUTE);
-  await runMaintenanceRound(hub.env, getDb(hub.env));
+  await runMaintenanceRound(hub.env);
   assert.deepEqual(mails.map((mail) => mail.to[0]).sort(), [`${OWNER}@example.invalid`, "alarms@example.invalid"]);
   const bells = await hub.sql`SELECT person_key, text FROM meeting_notifications`;
   assert.equal(bells.length, 1);
   assert.equal(bells[0].person_key, `hub:${OWNER}`);
   assert.match(bells[0].text, /^Maintenance: Houzs ERP: still under maintenance/);
   await passTime(5 * MINUTE);
-  await runMaintenanceRound(hub.env, getDb(hub.env));
+  await runMaintenanceRound(hub.env);
   assert.equal(mails.length, 2, "not every five minutes");
   await passTime(25 * MINUTE);
-  await runMaintenanceRound(hub.env, getDb(hub.env));
+  await runMaintenanceRound(hub.env);
   assert.equal(mails.length, 4);
   assert.equal((await readState()).HC.on, true);
 });
@@ -279,13 +279,13 @@ test("without the hub's database a reminder is still mailed, and one that reache
   ownClock();
   await close({ systems: ["HK"] });
   answerAs("HK", { state: "closed" });
-  await passTime(30 * MINUTE);
-  const away = { ...hub.env, HYPERDRIVE: { connectionString: "postgres://zz:zz@127.0.0.1:1/zz" } };
+  hub.env.HYPERDRIVE = { connectionString: "postgres://zz:zz@127.0.0.1:1/zz" };
   isMailWorking = false;
-  await assert.rejects(runMaintenanceRound(away, getDb(away)), /reached nobody/);
+  await passTime(30 * MINUTE);
+  await assert.rejects(runMaintenanceRound(hub.env), /reached nobody/);
   isMailWorking = true;
   mails.length = 0;
-  await runMaintenanceRound(away, getDb(away));
+  await runMaintenanceRound(hub.env);
   assert.deepEqual(mails.map((mail) => mail.to[0]), ["alarms@example.invalid"]);
 });
 
@@ -302,7 +302,7 @@ test("health alarms of a closed system wait, and the ones already open are not c
   await close({ systems: ["HK"] });
   await run();
   assert.deepEqual(await openKeys(), [], "closed on purpose is no alarm");
-  await fake.store.reopenSystems(["HK"], { id: null, name: "zz" });
+  await fake.store.reopenSystem({ code: "HK", windowId: (await readState()).HK.windowId }, { id: null, name: "zz" });
   const switches = await fake.storage.get("switches");
   switches.HK.startsAt = at(60);
   switches.HK.endedAt = at(16);

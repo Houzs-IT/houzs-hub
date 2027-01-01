@@ -5,7 +5,9 @@ export type MaintenanceSystem = {
   isTest: boolean;
   // Each server of the system that answers GET /api/system-upgrade for itself. All of them must agree.
   statusUrls: string[];
-  // Has no switch of its own: it is closed and opened together with this system.
+  // Each address that says whether the system's database answers, open during maintenance too.
+  databaseUrls: string[];
+  // Has no switch and no status address of its own: what this system answers counts for it too.
   follows: string | null;
   // Shares this system's database: closes with it, and opens only after it has confirmed that it is open.
   sharesDatabaseWith: string | null;
@@ -19,34 +21,39 @@ const LIVE_SYSTEMS: LiveSystem[] = [
     code: "HC",
     name: "Houzs ERP",
     statusUrls: ["https://autocount-sync-api.houzs-erp.workers.dev/api/system-upgrade"],
+    databaseUrls: ["https://autocount-sync-api.houzs-erp.workers.dev/health/db"],
     follows: null,
     sharesDatabaseWith: null,
-    affects: "The 2990 POS stops too, because it uses the same server. Houzs Connect closes too, because it uses the same database.",
+    affects: "Drivers cannot open or finish deliveries, and the 2990 POS cannot take orders. Houzs Connect closes too, because it uses the same database.",
   },
-  { code: "2990", name: "2990 POS", statusUrls: ["https://api.2990shome.com/api/system-upgrade"], follows: "HC", sharesDatabaseWith: null, affects: "" },
-  { code: "CONNECT", name: "Houzs Connect", statusUrls: ["https://chat.houzscentury.com/api/system-upgrade"], follows: null, sharesDatabaseWith: "HC", affects: "Hookka and The Conts staff who use Connect are stopped too." },
-  { code: "HK", name: "Hookka ERP", statusUrls: ["https://erp.hookka.com/api/system-upgrade"], follows: null, sharesDatabaseWith: null, affects: "Worker phones in the factory stop too." },
+  { code: "2990", name: "2990 POS", statusUrls: [], databaseUrls: [], follows: "HC", sharesDatabaseWith: null, affects: "" },
+  { code: "CONNECT", name: "Houzs Connect", statusUrls: ["https://chat.houzscentury.com/api/system-upgrade"], databaseUrls: ["https://chat.houzscentury.com/api/health/db"], follows: null, sharesDatabaseWith: "HC", affects: "Hookka and The Conts staff who use Connect are stopped too." },
+  { code: "HK", name: "Hookka ERP", statusUrls: ["https://erp.hookka.com/api/system-upgrade"], databaseUrls: ["https://erp.hookka.com/api/pg-ping"], follows: null, sharesDatabaseWith: null, affects: "Worker phones in the factory stop too." },
   {
     code: "CONTS",
     name: "The Conts",
     statusUrls: ["https://erp.theconts.com/api/system-upgrade", "https://conts-scm-engine.conts-erp.workers.dev/api/system-upgrade"],
+    databaseUrls: ["https://erp.theconts.com/api/health/db", "https://conts-scm-engine.conts-erp.workers.dev/health/db"],
     follows: null,
     sharesDatabaseWith: null,
     affects: "Unit owners and field staff see the notice too.",
   },
-  { code: "HR", name: "Houzs HR", statusUrls: ["https://api.hrms.houzscentury.com/api/system-upgrade"], follows: null, sharesDatabaseWith: null, affects: "Nobody can clock in or out in MyHouzs while it is closed." },
+  { code: "HR", name: "Houzs HR", statusUrls: ["https://api.hrms.houzscentury.com/api/system-upgrade"], databaseUrls: ["https://api.hrms.houzscentury.com/health/db"], follows: null, sharesDatabaseWith: null, affects: "Nobody can clock in or out in MyHouzs while it is closed." },
   {
     code: "CARRES",
     name: "Carres",
     statusUrls: ["https://api.carresofficial.com/api/system-upgrade", "https://carres-scm-engine.wwch.workers.dev/api/system-upgrade"],
+    databaseUrls: ["https://api.carresofficial.com/health/db", "https://carres-scm-engine.wwch.workers.dev/health/db"],
     follows: null,
     sharesDatabaseWith: null,
     affects: "The Carres POS stops too. Dealers, suppliers and customers see the notice.",
   },
 ];
 
-const TEST_STATUS_URLS: Record<string, string[]> = {
-  HC: ["https://autocount-sync-api-staging.houzs-erp.workers.dev/api/system-upgrade"],
+type TestAddresses = Pick<MaintenanceSystem, "statusUrls" | "databaseUrls">;
+const TEST_ADDRESSES: Record<string, TestAddresses> = {
+  HC: { statusUrls: ["https://autocount-sync-api-staging.houzs-erp.workers.dev/api/system-upgrade"], databaseUrls: ["https://autocount-sync-api-staging.houzs-erp.workers.dev/health/db"] },
+  CONNECT: { statusUrls: ["https://houzs-connect-staging.houzs-erp.workers.dev/api/system-upgrade"], databaseUrls: ["https://houzs-connect-staging.houzs-erp.workers.dev/api/health/db"] },
 };
 
 const testCodeOf = (code: string) => `${code}-TEST`;
@@ -55,7 +62,7 @@ const toTestCopy = (system: LiveSystem): MaintenanceSystem => ({
   code: testCodeOf(system.code),
   name: `${system.name} test copy`,
   isTest: true,
-  statusUrls: TEST_STATUS_URLS[system.code] ?? [],
+  ...(TEST_ADDRESSES[system.code] ?? { statusUrls: [], databaseUrls: [] }),
   follows: system.follows && testCodeOf(system.follows),
   sharesDatabaseWith: system.sharesDatabaseWith && testCodeOf(system.sharesDatabaseWith),
   affects: "Only the test copy. Staff do not notice.",

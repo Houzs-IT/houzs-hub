@@ -1,22 +1,34 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
-import { fmtDateTime } from "../../lib/format";
 import { nameCode, type HistoryEntry } from "./maintenance-api";
-import { sayTime } from "./maintenance-times";
+import { sayMoment, saySpan, sayTime } from "./maintenance-times";
 
 type Page = { entries: HistoryEntry[]; before: string | null };
 const ACTIONS: Record<string, string> = {
+  planned: "Planned",
+  plan_changed: "Changed the plan",
+  plan_cancelled: "Cancelled the plan",
+  plan_held_back: "Plan held back by the emergency code",
+  plan_skipped: "Plan did not start",
+  plan_begun: "Plan began",
+  plan_started_early: "Started the plan early",
   closed: "Closed",
   cancelled: "Stopped before it started",
   reopened: "Opened again",
   opened_after: "Opened after the system it waited for",
+  opened_itself: "Opened by itself",
+  could_not_open: "Did not open by itself",
+  end_changed: "Changed the end",
+  will_open_itself: "Will open by itself",
+  will_wait: "Stays closed until somebody opens it",
+  messages_in: "Waiting messages",
   emergency_reopened: "Opened with the emergency code",
   emergency_code: "Made a new emergency code",
   tester_code: "Made a new tester code",
 };
 
-// version goes up after each change on the page, so the newest line is there at once.
-export function MaintenanceHistory({ version }: { version: number }) {
+// version is another one after each change, so the newest line is there at once.
+export function MaintenanceHistory({ version }: { version: string }) {
   const [history, setHistory] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -41,14 +53,16 @@ export function MaintenanceHistory({ version }: { version: number }) {
               {entry.codes.length > 0 && `: ${entry.codes.map(nameCode).join(", ")}`}
             </div>
             <div className="text-meta text-ink-subtle">
-              {fmtDateTime(entry.at)}, {entry.by}
-              {entry.startsAt && `. From ${sayTime(entry.startsAt, Date.parse(entry.at))}, planned to ${sayTime(entry.expectedEndAt, Date.parse(entry.at))}`}
+              {sayMoment(entry.at)}, {entry.by}
+              {entry.startsAt && entry.expectedEndAt && `. ${saySpan(entry.startsAt, entry.expectedEndAt)}`}
+              {!entry.startsAt && entry.expectedEndAt && `. New end: ${sayTime(entry.expectedEndAt, Date.parse(entry.at))}`}
+              {entry.why && `. ${entry.why.replace(/^./, (letter) => letter.toUpperCase()).replace(/\.$/, "")}`}
               {entry.note && `. Note: ${entry.note}`}
             </div>
           </li>
         ))}
       </ul>
-      {history?.before && <button className="btn-default mt-2 min-h-10" onClick={loadOlder}>Show older</button>}
+      {history?.before && <button className="btn-default mt-2 min-h-11" onClick={loadOlder}>Show older</button>}
     </section>
   );
 }

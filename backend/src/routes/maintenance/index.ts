@@ -38,8 +38,8 @@ maintenanceState.post("/emergency", async (c) => {
     await new Promise((resolve) => setTimeout(resolve, waitMs));
     return c.json({ error: "That emergency code is not right. Check it and try again." }, 400);
   }
-  const opened = await maintenance.reopenSystems(codes, { id: null, name: "Emergency code" }, true);
-  return opened.ok ? c.json({ opened: opened.codes }) : c.json({ error: opened.error }, 409);
+  const opened = await maintenance.reopenInEmergency(codes);
+  return opened.ok ? c.json({ opened: opened.codes, heldBack: opened.heldBack }) : c.json({ error: opened.error }, 409);
 });
 
 export default maintenanceState;
