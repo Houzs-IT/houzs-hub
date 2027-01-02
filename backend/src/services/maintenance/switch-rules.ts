@@ -86,7 +86,7 @@ export function nextChangeTime(switches: Switches, announced: Announced, nowMs: 
   return Math.max(nowMs, ...[...Object.values(switches), ...Object.values(announced)].map((entry) => entry.changedAt + 1));
 }
 
-const closesServerAt = (startsAt: string): string => toIso(toMs(startsAt) + SERVER_CLOSES_AFTER_MS);
+export const closesServerAt = (startsAt: string): string => toIso(toMs(startsAt) + SERVER_CLOSES_AFTER_MS);
 
 export function listPublicState(switches: Switches, announced: Announced, nowMs: number) {
   return Object.fromEntries(
@@ -156,7 +156,7 @@ export function planClose(switches: Switches, checks: Checks, announced: Announc
   return switchOn(switches, announced, codes, { ...details, startsAt: toIso(startsMs), expectedEndAt: toIso(startsMs + expectedMinutes * 60_000), announceFrom: null }, nowMs);
 }
 
-const endEntry = (entry: SwitchEntry, changedAt: number, nowMs: number, by: string): SwitchEntry => ({
+export const endEntry = (entry: SwitchEntry, changedAt: number, nowMs: number, by: string): SwitchEntry => ({
   ...entry, changedAt, on: false, endedAt: toIso(nowMs), note: "", testerHash: null, endedBy: by, waitsFor: null, opensItself: false, opening: null, couldNotOpen: null,
 });
 

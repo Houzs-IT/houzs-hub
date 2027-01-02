@@ -11,6 +11,7 @@ const ACTIONS: Record<string, string> = {
   plan_held_back: "Plan held back by the emergency code",
   plan_skipped: "Plan did not start",
   plan_begun: "Plan began",
+  warned_again: "Warned staff again before closing",
   plan_started_early: "Started the plan early",
   closed: "Closed",
   cancelled: "Stopped before it started",

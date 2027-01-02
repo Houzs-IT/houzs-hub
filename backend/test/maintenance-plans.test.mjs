@@ -395,6 +395,47 @@ test("a start the hub missed still gives staff five minutes, and one that is ove
   assert.ok(isSubjectMailed(/hub was not reachable/));
 });
 
+test("a hub that was away over a start it had begun warns staff again instead of closing them at once", async () => {
+  ok(await plan(20 * MINUTE, 80 * MINUTE));
+  await passTime(10 * MINUTE);
+  const before = (await readState()).HC;
+  assert.deepEqual([before.on, before.startsAt], [true, at(20 * MINUTE)]);
+  // Away from 10 minutes before the start: the systems stay open. The first question after it may come from a system.
+  mock.timers.setTime(NOON + 40 * MINUTE);
+  const state = await readState();
+  for (const code of ["HC", "CONNECT", "2990"]) assert.deepEqual([state[code].on, state[code].startsAt, state[code].expectedEndAt], [true, at(45 * MINUTE), at(80 * MINUTE)], code);
+  assert.equal(state.HC.windowId, before.windowId);
+  assert.ok(state.HC.changedAt > before.changedAt);
+  await passTime(10 * MINUTE);
+  assert.equal((await readState()).HC.startsAt, at(45 * MINUTE), "once, not again and again");
+  assert.equal((await cardOf("HC")).isSafe, true);
+  assert.equal((await readActions()).filter((action) => action === "warned_again").length, 1);
+  assert.ok(isSubjectMailed(/Staff are warned again, and it closes at 2:45 pm/));
+});
+
+test("a hub that was away until the maintenance was over opens the system and tells the owners", async () => {
+  ok(await plan(20 * MINUTE, 80 * MINUTE));
+  await passTime(10 * MINUTE);
+  mock.timers.setTime(NOON + 78 * MINUTE);
+  await fake.store.alarm();
+  const state = await readState();
+  assert.ok(["HC", "CONNECT", "2990"].every((code) => !state[code].on));
+  assert.ok((await readActions()).includes("plan_skipped"));
+  await passTime(5 * MINUTE);
+  assert.ok(isSubjectMailed(/did not start\. The hub was not reachable/));
+});
+
+test("a hub that went away just before the start, or while closed, changes nothing: the systems closed on time", async () => {
+  ok(await plan(20 * MINUTE, 80 * MINUTE));
+  await passTime(17 * MINUTE);
+  mock.timers.setTime(NOON + 40 * MINUTE);
+  assert.equal((await readState()).HC.startsAt, at(20 * MINUTE));
+  await passTime(5 * MINUTE);
+  mock.timers.setTime(NOON + 70 * MINUTE);
+  assert.equal((await readState()).HC.startsAt, at(20 * MINUTE));
+  assert.ok(!(await readActions()).includes("warned_again"));
+});
+
 test("the owners are reminded a day and an hour before, by the new time after a change", async () => {
   ok(await plan(2 * DAY, 2 * DAY + HOUR));
   const round = () => fake.store.sendDueNotices();
