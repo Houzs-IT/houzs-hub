@@ -6,7 +6,7 @@ import { askSystem, isDatabaseAnswering } from "./services/maintenance/ask-syste
 import { findBadTimes } from "./services/maintenance/bad-times";
 import { listDueNotices, OPENS_SOON_MS, type Notice } from "./services/maintenance/due-notices";
 import {
-  advancePlans, announcePlans, announceStopped, findOverlap, holdBackPlans, listPlanTimes, LONGEST_MS, namePlan, savePlan, sayOverlap, SHORTEST_MS,
+  advancePlans, announcePlans, announceStopped, findOverlap, holdBackPlans, listPlanTimes, LONGEST_MS, namePlan, savePlan, sayOverlap, SHORTEST_MS, warnAgain,
   type Happening, type Kept, type PlanRequest,
 } from "./services/maintenance/plan-rules";
 import { sayTime } from "./services/maintenance/say-time";
@@ -51,12 +51,16 @@ export class MaintenanceSwitch extends DurableObject<Env> {
 
   // What the clock has changed since the last look is settled first, so nobody reads or changes an outdated state.
   private async readKept(nowMs: number): Promise<Kept> {
-    const kept: Kept = { switches: await this.readStored("switches", {}), checks: await this.readStored("checks", {}), plans: await this.readStored("plans", []), announced: await this.readStored("announced", {}) };
-    if (!kept.plans.length && !Object.keys(kept.announced).length) return kept;
-    const advanced = advancePlans(kept, nowMs);
+    const stored: Kept = { switches: await this.readStored("switches", {}), checks: await this.readStored("checks", {}), plans: await this.readStored("plans", []), announced: await this.readStored("announced", {}) };
+    const { kept, happenings: missed } = warnAgain(stored, nowMs);
+    if (!missed.length && !kept.plans.length && !Object.keys(kept.announced).length) return kept;
+    const begun = advancePlans(kept, nowMs);
+    const advanced = { kept: begun.kept, happenings: [...missed, ...begun.happenings] };
     if (!advanced.happenings.length && JSON.stringify(advanced.kept.announced) === JSON.stringify(kept.announced)) return kept;
     const skipped = advanced.happenings.filter(({ action }) => action === "plan_skipped");
     const notices = skipped.map((happening) => ({ system: happening.codes.map(nameSystem).join(", "), what: `the maintenance planned for ${sayTime(happening.startsAt!, nowMs)} did not start. ${happening.why} Plan it again if it is still needed.` }));
+    const warned = missed.filter(({ action }) => action === "warned_again");
+    notices.push(...warned.map((happening) => ({ system: happening.codes.map(nameSystem).join(", "), what: `could not be closed on time. ${happening.why} Staff are warned again, and it closes at ${sayTime(happening.startsAt!, nowMs)}. To stop that, press Stop, keep it open on the Maintenance page.` })));
     await this.commit(advanced.kept, advanced.happenings, nowMs, notices);
     return advanced.kept;
   }

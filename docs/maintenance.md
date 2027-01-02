@@ -30,8 +30,8 @@ Times that need an extra tick, because they hurt:
 | Time | What happens |
 |---|---|
 | 7:30 am to 9:30 am, 5:00 pm to 7:00 pm | Staff clock in and out. A press that is refused is not a clock-in. |
-| 12:00 am to 12:15 am, Houzs ERP | The daily stock close at 12:05 am does not run and does not catch up. |
-| 10:00 am to 10:30 am, Houzs ERP | The daily jobs of that time do not run and do not catch up. |
+| 12:00 am to 12:15 am, Houzs ERP | The daily stock close at 12:05 am waits. It runs by itself after the opening, the same day. |
+| 10:00 am to 10:30 am, Houzs ERP | The daily jobs of that time wait. They run by themselves after the opening, the same day; the 10:00 ones not after 8 pm. |
 
 Also not while a big import or a stock count is running. The page cannot see that, so ask.
 
@@ -62,7 +62,7 @@ Who has to test while it is closed needs a tester code: press **Tester code** on
 
 What does **not** stop during maintenance: the release watchdog of Houzs ERP, which runs on GitHub, and jobs inside the database. Before you put an older version of Houzs ERP back, pause the watchdog, or it puts the newest one live again within about 15 minutes ("Going back after a bad release" in the ERP's `docs/STAGING-RELEASES.md`).
 
-What does **not** run and has to be started by hand afterwards, when the window covered it: the daily jobs in the table above. Jobs that run every few minutes catch up by themselves. The nightly cost run asks first and skips that night; the next night does it.
+The daily jobs in the table above run by themselves after the opening, one every ten minutes. What is later than the table says is left to the next day's run. Jobs that run every few minutes catch up by themselves. The nightly cost run asks first and skips that night; the next night does it.
 
 ## 4. Open again
 
@@ -89,7 +89,7 @@ Test first, with the tester code. Then press **Open again**. The page says when 
 | The tester code is lost | **New tester code**. |
 | A planned start did not happen | The owners are told why. Plan it again. Nothing starts late behind your back: if the hub was away from before the 15 minutes until after the start, staff first get 5 minutes, and a plan whose time is over does not start. |
 | Nobody can sign in to the hub | Open `/maintenance/emergency` on the hub's address, type the emergency code, press the button. It needs no sign-in and no database. It can only open. It also holds back every plan of the next 24 hours, so nothing closes again. Save such a plan again (Change, Save) to use it. |
-| The whole hub is away | The systems keep what they last heard: closed stays closed, open stays open. A start is only kept when the hub was still there about 4 minutes before it; otherwise the notice may cover the screens for a minute and a half, and then the system stays open. When the hub comes back during that maintenance, it closes the system at once, without a new warning: press **Open again** if you did not want that. To open a closed system without the hub, set `SYSTEM_UPGRADE_FORCE_OPEN_UNTIL` on its own server to a time at most 24 hours ahead, for example `2027-01-09T23:30+08:00`. Houzs ERP (which also opens the 2990 POS) and Houzs Connect each have their own. |
+| The whole hub is away | The systems keep what they last heard: closed stays closed, open stays open. A start is only kept when the hub was still there about 4 minutes before it; otherwise the notice may cover the screens for a minute and a half, and then the system stays open. When the hub comes back during that maintenance, staff first get a new 5-minute warning, then the system closes, and the owners are told the new time: press **Stop, keep it open** if you do not want that. When the maintenance would be over by then, it is dropped and the system stays open. To open a closed system without the hub, set `SYSTEM_UPGRADE_FORCE_OPEN_UNTIL` on its own server to a time at most 24 hours ahead, for example `2027-01-09T23:30+08:00`. Houzs ERP (which also opens the 2990 POS) and Houzs Connect each have their own. |
 | The hub is back after a forced opening | Press **Open again** in the hub **before that time ends**. Otherwise the system closes again. Then take the setting away. |
 | The emergency code may have been seen | **Make a new code**. The old one stops working. |
 

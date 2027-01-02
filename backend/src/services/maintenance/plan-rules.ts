@@ -1,7 +1,7 @@
 // Dates set ahead. A plan stays in its own list until 15 minutes before its start; then it becomes an ordinary window of the switch.
 import { saySpan, sayTime } from "./say-time";
 import {
-  entryOf, nameClosed, nextChangeTime, refuseCodes, SOON_MS, switchOn, toIso, toMs,
+  checkOf, closesServerAt, endEntry, entryOf, isConfirmed, nameClosed, nextChangeTime, refuseCodes, SOON_MS, switchOn, toIso, toMs,
   type Announced, type Announcement, type Checks, type Switches,
 } from "./switch-rules";
 import { listCoveredCodes, MAINTENANCE_SYSTEMS, nameSystem } from "./systems";
@@ -13,6 +13,7 @@ export const FARTHEST_DAYS = 30;
 export const LONGEST_MS = DAY_MS;
 export const SHORTEST_MS = 5 * MINUTE_MS;
 const HOLD_BACK_MS = DAY_MS;
+const HUB_AWAY = "The hub was not reachable at the time.";
 
 export type Plan = {
   id: string;
@@ -130,7 +131,7 @@ export function advancePlans(kept: Kept, nowMs: number): { kept: Kept; happening
     // Nobody was there to begin it in time: staff still get their five minutes.
     const startsMs = Math.max(startMs, nowMs + SOON_MS);
     const isTooLate = nowMs >= startMs && startsMs >= toMs(plan.expectedEndAt);
-    const obstacle = findObstacle(next, plan) ?? (isTooLate ? "The hub was not reachable at the time." : null);
+    const obstacle = findObstacle(next, plan) ?? (isTooLate ? HUB_AWAY : null);
     if (obstacle) {
       if (nowMs < startMs) continue;
       happenings.push({ action: "plan_skipped", codes: plan.codes, ...times, why: obstacle });
@@ -142,6 +143,42 @@ export function advancePlans(kept: Kept, nowMs: number): { kept: Kept; happening
     next = { ...next, switches: begun.switches, plans: next.plans.filter(({ id }) => id !== plan.id) };
   }
   return { kept: { ...next, announced: announcePlans(next, nowMs) }, happenings };
+}
+
+// A system closes only when it heard the hub within this time before its server would close; otherwise it stays open.
+const HEARD_WITHIN_MS = 5 * MINUTE_MS;
+
+// The hub was away over the start, so the systems stayed open and staff are working. Closing them the moment the hub is back
+// would cut that work off: they get a fresh five minutes, or the maintenance is dropped when its time is over.
+export function warnAgain(kept: Kept, nowMs: number): { kept: Kept; happenings: Happening[] } {
+  const { switches, checks } = kept;
+  const missedCodes = Object.keys(switches).filter((code) => {
+    const entry = entryOf(switches, code);
+    const closesMs = toMs(entry.serverClosesAt);
+    if (!entry.on || nowMs < closesMs || isConfirmed(entry, checkOf(checks, code))) return false;
+    // The timer asks every system of a window every few seconds until its server closes, answer or not.
+    const isSameWindow = (other: string) => entryOf(switches, other).on && entryOf(switches, other).windowId === entry.windowId;
+    const askedMs = Object.keys(switches).filter(isSameWindow).map((other) => toMs(checkOf(checks, other).checkedAt));
+    return Math.max(entry.closedAt, ...askedMs) < closesMs - HEARD_WITHIN_MS;
+  });
+  if (!missedCodes.length) return { kept, happenings: [] };
+  const changedAt = nextChangeTime(switches, kept.announced, nowMs);
+  const startsAt = toIso(nowMs + SOON_MS);
+  const next = { ...switches };
+  const happenings: Happening[] = [];
+  for (const windowId of new Set(missedCodes.map((code) => entryOf(switches, code).windowId))) {
+    const codes = missedCodes.filter((code) => entryOf(switches, code).windowId === windowId);
+    const { startsAt: missedStart, expectedEndAt } = entryOf(switches, codes[0]!);
+    const isOver = toMs(startsAt) >= toMs(expectedEndAt);
+    for (const code of codes) {
+      const entry = entryOf(switches, code);
+      next[code] = isOver ? endEntry(entry, changedAt, nowMs, "IT Hub") : { ...entry, startsAt, serverClosesAt: closesServerAt(startsAt), changedAt, closedAt: changedAt };
+    }
+    happenings.push(isOver
+      ? { action: "plan_skipped", codes, startsAt: missedStart!, expectedEndAt: expectedEndAt!, why: HUB_AWAY }
+      : { action: "warned_again", codes, startsAt, expectedEndAt: expectedEndAt!, why: HUB_AWAY });
+  }
+  return { kept: { ...kept, switches: next }, happenings };
 }
 
 // When the clock next changes something about the plans.
