@@ -50,11 +50,11 @@ A plan starts by itself. To start without one, turn the system's switch on and c
 
 **Do not touch the system before Safe to start.** It needs three right answers in a row from every system of the press. What was typed stays on the staff's screens behind the cover.
 
-Who has to test while it is closed needs a tester code: press **Tester code** on the running system. It is shown once, works after about 20 seconds, and for this maintenance only. A new one replaces it.
+Who has to test while it is closed needs a tester code: press **Tester code** on the running system, under **More choices**. It is shown once, works after about 20 seconds, and for this maintenance only. A new one replaces it.
 
 ## 3. Work
 
-- **30 minutes more** adds to the expected end, or to now when that has passed. **Change end time** makes it longer or shorter. Staff see the new time within a minute.
+- **30 minutes more** adds to the expected end, or to now when that has passed. **Change end time**, under **More choices**, makes it longer or shorter. Staff see the new time within a minute.
 - If the work ends early, press **Open again**. There is no need to wait.
 - If you have to stop half-way: first bring the system back to a state that works, the old version if need be, then open. The page reminds you that work may have begun, and when.
 - Messages from outside (orders, customer answers, WhatsApp) that come in meanwhile are kept, and counted on the page where the system can count them.
@@ -75,7 +75,7 @@ Test first, with the tester code. Then press **Open again**. The page says when 
 
 **Wait for me** (the usual choice): at the expected end nothing opens. The owners get a notice, and another every 30 minutes, until somebody opens it.
 
-**Open by itself:** only for work that ends by itself. The owners are told 10 minutes before. At the end the hub asks the system and its database three times, 10 seconds apart, and then opens, **also when the work is not finished**. If either does not answer within two minutes, it stays closed, the line turns red and the owners are told at once. **Keep it closed** takes the choice back at any time before.
+**Open by itself:** only for work that ends by itself. The owners are told 10 minutes before. At the end the hub asks the system and its database three times, 10 seconds apart, and then opens, **also when the work is not finished**. If either does not answer within two minutes, it stays closed, the line turns red and the owners are told at once. **Keep it closed**, under **More choices**, takes the choice back at any time before.
 
 ## When something goes wrong
 

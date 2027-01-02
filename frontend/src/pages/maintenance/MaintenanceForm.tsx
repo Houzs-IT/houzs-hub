@@ -1,8 +1,10 @@
+import { ArrowLeft, ChevronDown } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { Field, Select } from "../../components/EditForm";
 import { useHeldWork } from "../../lib/use-new-version";
 import { Alert } from "./Alert";
 import { BadTimeTick } from "./BadTimeTick";
+import { CoverPreview } from "./CoverPreview";
 import type { MaintenanceOverview, MaintenancePlan } from "./maintenance-api";
 import { findBadTimes, joinTime, sayDay, saySpan, sayTime, splitTime } from "./maintenance-times";
 import { ProveField, proofOf } from "./ProveField";
@@ -14,10 +16,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const LENGTHS: [string, string][] = [["15", "15 minutes"], ["30", "30 minutes"], ["60", "1 hour"], ["120", "2 hours"], ["180", "3 hours"], ["other", "Another length"]];
 const NOTICES: [string, string][] = [["1", "1 day before"], ["3", "3 days before"], ["7", "7 days before"]];
-const ENDINGS = [
-  { opensItself: false, name: "Wait for me", words: "It stays closed until you press Open again." },
-  { opensItself: true, name: "Open by itself", words: "It opens at the finish time if the system is healthy, even if the work is not finished. Choose this only for work that ends by itself." },
-];
+const ENDINGS: [string, string][] = [["wait", "Wait for me"], ["itself", "Open by itself"]];
 
 type Props = {
   overview: MaintenanceOverview;
@@ -79,7 +78,17 @@ export function MaintenanceForm({ overview, plan, startCode, onSend, onBack }: P
           : endMs > startMs + DAY_MS
             ? "It can take 24 hours at most."
             : null;
-  const advice = !isPlan ? null : announceMs <= nowMs ? "Staff see the notice as soon as you save." : `Staff see the notice from ${sayDay(announceMs)}.`;
+  const advice = announceMs <= nowMs ? "They see the notice as soon as you save." : `They see the notice from ${sayDay(announceMs)}.`;
+  const untriedNames = chosen.filter((system) => !system.isTest && !system.rehearsedAt).map((system) => system.name);
+  const preview = (
+    <CoverPreview
+      systemCode={chosen[0]?.code ?? null}
+      systemName={chosen[0]?.name ?? null}
+      planned={isPlan && areTimesKnown && endMs > startMs ? saySpan(new Date(startMs).toISOString(), new Date(endMs).toISOString()) : null}
+      back={areTimesKnown ? sayTime(new Date(endMs).toISOString(), startMs) : null}
+      note={note}
+    />
+  );
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -109,12 +118,13 @@ export function MaintenanceForm({ overview, plan, startCode, onSend, onBack }: P
 
   return (
     <>
-      <button type="button" className="btn-default min-h-11" onClick={onBack}>Back</button>
-      <h1 className="mt-4 text-display font-extrabold tracking-tight text-ink">{!isPlan ? "Start maintenance now" : changed ? "Change the plan" : "Plan a time"}</h1>
+      <button type="button" className="btn-subtle -ml-3 min-h-11 !px-3" onClick={onBack}><ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back</button>
+      <h1 className="mt-1 text-display font-extrabold tracking-tight text-ink">{!isPlan ? "Start maintenance now" : changed ? "Change the plan" : "Plan a time"}</h1>
       <div className="mt-4 flex flex-wrap items-start gap-6">
-        <form onSubmit={handleSubmit} className="card min-w-0 flex-[999_1_440px] space-y-5 p-4 text-body text-ink sm:p-5">
+        <form onSubmit={handleSubmit} className="card min-w-0 [&_.input]:min-h-11 flex-[999_1_440px] space-y-5 p-4 text-body text-ink sm:p-5">
           <SystemPicks systems={overview.systems} codes={codes} isStartingNow={!isPlan} onChange={setCodes} />
-          {chosen.filter((system) => system.affects).map((system) => <p key={system.code} className="text-meta text-ink-subtle">{system.affects}</p>)}
+          {chosen.some((system) => system.affects) && <p className="!mt-2 text-meta text-ink-subtle">{chosen.map((system) => system.affects).filter(Boolean).join(" ")}</p>}
+          {untriedNames.length > 0 && <p className="!mt-2 text-meta text-ink-subtle">{untriedNames.join(", ")}: not tried yet. Choose a quiet time.</p>}
           {[...new Set(chosen.flatMap((system) => system.closedAlone))].map((name) => <Alert key={name} tone="orange">{name} is under its own maintenance now. It will open together with this one.</Alert>)}
 
           {[...new Set(chosen.flatMap((system) => system.uncovered))].map((name) => <Alert key={name} tone="red">{name} does not have the switch yet. Staff can go on working there, and Safe to start will not appear.</Alert>)}
@@ -133,48 +143,45 @@ export function MaintenanceForm({ overview, plan, startCode, onSend, onBack }: P
               <p className="mt-1.5 text-meta text-ink-subtle">Malaysia time. {areTimesKnown && endMs > startMs && `${saySpan(new Date(startMs).toISOString(), new Date(endMs).toISOString())}.`}</p>
             </div>
           ) : (
-            <>
-              <WhenChoice when={when} onChange={setWhen} />
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Select label="How long it should take" value={length} onChange={setLength} options={LENGTHS} />
-                {length === "other" && <Field label="Minutes" type="number" required value={ownMinutes} onChange={setOwnMinutes} hint="5 minutes to 24 hours" />}
-              </div>
-            </>
+            <WhenChoice when={when} onChange={setWhen} />
           )}
           <BadTimeTick words={badWords} isAccepted={isBadTimeAccepted} onChange={setIsBadTimeAccepted} />
-          {isPlan && <Select label="Tell staff" value={noticeDays} onChange={setNoticeDays} options={NOTICES} />}
-
-          <fieldset>
-            <legend className="text-meta font-semibold text-ink-subtle">When the time is up</legend>
-            <div className="mt-1 grid gap-2 sm:grid-cols-2">
-              {ENDINGS.map((ending) => (
-                <label key={ending.name} className={`flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 ${opensItself === ending.opensItself ? "border-primary bg-surface-2" : "border-line"}`}>
-                  <input type="radio" name="ending" className="mt-1 shrink-0" checked={opensItself === ending.opensItself} onChange={() => setOpensItself(ending.opensItself)} />
-                  <span><b>{ending.name}</b><span className="block text-meta text-ink-subtle">{ending.words}</span></span>
-                </label>
-              ))}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {isPlan ? (
+              <div>
+                <Select label="Tell staff" value={noticeDays} onChange={setNoticeDays} options={NOTICES} />
+                {areTimesKnown && <p className="mt-1.5 text-meta text-ink-subtle">{advice}</p>}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <Select label="How long it should take" value={length} onChange={setLength} options={LENGTHS} />
+                {length === "other" && <Field label="Minutes, 5 to 1440" type="number" required value={ownMinutes} onChange={setOwnMinutes} />}
+              </div>
+            )}
+            <div>
+              <Select label="When the time is up" value={opensItself ? "itself" : "wait"} onChange={(ending) => setOpensItself(ending === "itself")} options={ENDINGS} />
+              <p className={`mt-1.5 text-meta ${opensItself ? "text-loz-orange-ink" : "text-ink-subtle"}`}>{opensItself ? "It opens if the system is healthy, even if the work is not finished. Only for work that ends by itself." : "It stays closed until you press Open again."}</p>
             </div>
-          </fieldset>
-          <Field label="Note for staff, optional" value={note} onChange={setNote} hint="Everyone can read this, also people who are not signed in." />
+          </div>
+          <div>
+            <Field label="Note for staff, optional" value={note} onChange={setNote} />
+            <p className="mt-1.5 text-meta text-ink-subtle">Everyone can read this, also without signing in.</p>
+          </div>
+          <details className="group/seen rounded-md border border-line lg:hidden">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 font-semibold [&::-webkit-details-marker]:hidden">
+              See what staff will see <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-subtle group-open/seen:rotate-180" />
+            </summary>
+            <div className="px-3 pb-3">{preview}</div>
+          </details>
           <ProveField asksForCode={overview.asksForCode} value={proof} onChange={setProof} />
-          <p aria-live="polite" className={problem ? "font-semibold text-loz-red-ink" : "text-ink-subtle"}>{problem ?? advice}</p>
+          <p aria-live="polite" className="font-semibold text-loz-red-ink empty:hidden">{problem}</p>
           {error && <div role="alert" className="rounded bg-loz-red px-3 py-2 text-loz-red-ink">{error}</div>}
           <button className="btn-primary min-h-11 w-full sm:w-auto" disabled={busy || problem !== null}>{busy ? "One moment..." : isPlan ? "Save" : when === "now" ? "Start now" : "Start in 5 minutes"}</button>
         </form>
 
-        <aside className="min-w-0 flex-[1_1_280px]" aria-label="Staff will see">
-          <h2 className="text-body-lg font-semibold text-ink">Staff will see</h2>
-          {isPlan && areTimesKnown && endMs > startMs && (
-            <div className="card mt-2 p-4 text-body text-ink">
-              <p className="font-semibold">Maintenance on {saySpan(new Date(startMs).toISOString(), new Date(endMs).toISOString())}.</p>
-              <p className="mt-1 text-ink-subtle">The system cannot be used then. Please finish your work before it starts.</p>
-            </div>
-          )}
-          <div className="card mt-2 space-y-2 px-4 py-6 text-center text-body text-ink">
-            <p className="text-heading font-bold">Under maintenance</p>
-            {areTimesKnown && <p>Back around {sayTime(new Date(endMs).toISOString(), startMs)}</p>}
-            {note && <p className="break-words text-ink-subtle">{note}</p>}
-          </div>
+        <aside className="hidden min-w-0 flex-[0_1_320px] lg:block" aria-label="Staff will see">
+          <h2 className="mb-2 text-body-lg font-semibold text-ink">Staff will see</h2>
+          {preview}
         </aside>
       </div>
     </>
