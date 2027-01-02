@@ -1,3 +1,5 @@
+import { todayInMalaysia } from "../../lib/use-today";
+
 const MONTHS: Record<string, string> = { jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06", jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12" };
 function parseDate(text: string): string | null {
   text = text.trim();
@@ -44,7 +46,7 @@ function pdfDate(text: string): string | null {
   const month = match && MONTHS[match[2]!.toLowerCase()];
   if (!match || !month) return parseDate(text);
   const day = match[1]!.padStart(2, "0");
-  const year = new Date().getFullYear();
+  const year = Number(today().slice(0, 4));
   return `${`${year}-${month}-${day}` > today() ? year - 1 : year}-${month}-${day}`;
 }
 
@@ -111,4 +113,4 @@ export function parseStatement(text: string): { rows: Parsed[]; skipped: number 
   return { rows, skipped };
 }
 
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => todayInMalaysia();

@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { goToSignIn } from "../../api/client";
 import { NO_ANSWER_TO_READ, NO_ANSWER_TO_WRITE, sayError } from "../../lib/error-words";
 import { fetchNoted } from "../../lib/load-failures";
+import { useFollowing, useToday } from "../../lib/use-today";
 
 type SystemState = { key: string; name: string; mcpUrl: string; companies: string[]; connected: boolean; connectedBy: string | null; connectedAt: string | null; lastUsedAt: string | null; lastError: string | null; offNote?: string | null };
 type Report = { id: number; month: string; kind: string; builtAt: string; builtBy: string | null; systems: { key: string; name: string; status: string }[]; emailedTo: string | null; emailedAt: string | null; note: string | null };
@@ -53,11 +54,12 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 };
 
 export default function GroupReportPage() {
+  useToday();
   const [groupState, setGroupState] = useState<State | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
-  const [month, setMonth] = useState(lastMonth());
+  const [month, setMonth] = useFollowing(lastMonth());
   const [open, setOpen] = useState<number | null>(null);
   const [params, setParams] = useSearchParams();
 
