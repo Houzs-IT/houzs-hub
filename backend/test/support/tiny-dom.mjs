@@ -57,13 +57,13 @@ export function installTinyDom() {
   document.documentElement = document.appendChild(new TinyElement("html"));
   document.body = document.documentElement.appendChild(new TinyElement("body"));
   document.activeElement = document.body;
-  // React's act opens a channel it never closes, which would keep the test process running.
+  // React's act opens a channel for one message and never closes it, which would keep the test process running.
   const { MessageChannel: NodeMessageChannel } = globalThis;
   Object.assign(globalThis, {
     MessageChannel: class extends NodeMessageChannel {
       constructor() {
         super();
-        setImmediate(() => this.port1.unref());
+        this.port1.once("message", () => this.port1.close());
       }
     },
     window: globalThis,
