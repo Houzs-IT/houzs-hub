@@ -10,7 +10,6 @@ import { hashPassword } from "../src/services/crypto.ts";
 
 crypto.subtle.timingSafeEqual ??= timingSafeEqual;
 await loadAppRoutes();
-const { hashEmergencyCode } = await import("../src/services/maintenance/codes.ts");
 const { MAINTENANCE_SYSTEMS } = await import("../src/services/maintenance/systems.ts");
 
 const PASSWORD = "zztest only, a long one";
@@ -69,7 +68,6 @@ beforeEach(async () => {
     return Response.json({ id: "zz" });
   };
   await fake.store.askAllSystems();
-  await fake.storage.put("emergency", { hash: await hashEmergencyCode("ZZTEST"), madeAt: new Date(NOON).toISOString(), madeBy: "zz" });
 });
 
 // Only the switch's own timer runs here, so what happens on time does not lean on the five-minute round.
@@ -255,8 +253,8 @@ test("open by itself: with a silent database it stays closed and the owners hear
   assert.deepEqual([card.isOn, card.opensItself, card.couldNotOpen.why], [true, false, "the database gives no answer"]);
   assert.ok(Date.parse(card.couldNotOpen.at) <= NOON + 32 * MINUTE);
   const told = mails.filter((mail) => /did not open by itself/.test(mail.text));
-  assert.equal(told.length, 2, "the owner and the alarm address, once each");
-  assert.equal((await hub.sql`SELECT 1 FROM meeting_notifications WHERE text LIKE '%did not open by itself%'`).length, 1);
+  assert.equal(told.length, 6, "the five people in IT and the alarm address, once each");
+  assert.equal((await hub.sql`SELECT 1 FROM meeting_notifications WHERE text LIKE '%did not open by itself%'`).length, 5);
   brokenDatabases.clear();
   await passTime(HOUR);
   assert.equal((await readState()).HC.on, true, "from now on a person decides");
@@ -329,37 +327,6 @@ test("a plan whose start comes while the system is still closed is skipped and t
   assert.ok((await readActions()).includes("plan_skipped"));
 });
 
-test("an emergency opening holds back the plans of the next 24 hours, leaves later ones, and tells the owners", async () => {
-  ok(await plan(5 * HOUR + 30 * MINUTE, 6 * HOUR, { isBadTimeAccepted: true }));
-  ok(await plan(2 * DAY, 2 * DAY + HOUR));
-  ok(await closeNow());
-  const use = () => hub.request("/api/system-upgrade/emergency", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: "ZZTEST", systems: "all" }) });
-  const used = await use();
-  assert.equal(used.status, 200);
-  assert.equal(used.body.heldBack, 1);
-  await passTime(7 * HOUR);
-  assert.equal((await cardOf("HC")).isOn, false);
-  assert.ok(isSubjectMailed(/emergency code was used.*Held back/));
-  assert.deepEqual((await readPage()).plans.map((kept) => kept.startsAt), [at(2 * DAY)], "the held back one is gone after its time");
-  assert.equal((await readState()).HC.startsAt, at(2 * DAY));
-});
-
-test("the emergency code holds back a plan also when nothing is closed yet, and saving the plan again brings it back", async () => {
-  ok(await plan(HOUR, 2 * HOUR));
-  const [first] = (await readPage()).plans;
-  const use = () => hub.request("/api/system-upgrade/emergency", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: "ZZTEST", systems: "all" }) });
-  assert.equal((await use()).body.heldBack, 1);
-  assert.equal((await readState()).HC.cancelled.startsAt, at(HOUR));
-  assert.equal((await use()).status, 409, "nothing left to do");
-  const [held] = (await readPage()).plans;
-  assert.ok(held.heldBackAt);
-  const old = await press("close", { pressId: crypto.randomUUID(), when: "now", planId: held.id, version: first.version });
-  assert.equal(old.status, 409, "a page from before the emergency cannot start it");
-  ok(await plan(HOUR, 2 * HOUR, { planId: held.id, version: held.version }));
-  await passTime(62 * MINUTE);
-  assert.equal((await cardOf("HC")).isOn, true);
-});
-
 test("a system that is not ready is not closed, and a plan does not start for it", async () => {
   ok(await plan(2 * HOUR, 150 * MINUTE));
   fake.more.CONNECT = { ready: false, missing: ["The key for kept messages is not set."] };
@@ -374,13 +341,6 @@ test("a system that is not ready is not closed, and a plan does not start for it
   await passTime(20 * MINUTE);
   assert.equal((await readState()).HC.on, false);
   assert.ok(isSubjectMailed(/did not start\. Houzs Connect is not ready/));
-});
-
-test("closing and planning a live system need an emergency code first, a test copy does not", async () => {
-  await fake.storage.put("emergency", undefined);
-  assert.match((await closeNow()).body.error, /emergency code first/);
-  assert.match((await plan(DAY, DAY + HOUR)).body.error, /emergency code first/);
-  ok(await closeNow({ systems: ["HC-TEST"] }));
 });
 
 test("a start the hub missed still gives staff five minutes, and one that is over is skipped", async () => {
@@ -446,10 +406,10 @@ test("the owners are reminded a day and an hour before, by the new time after a 
   await passTime(2 * MINUTE);
   await round();
   await round();
-  assert.equal(count(), 2, "two addresses, once");
+  assert.equal(count(), 6, "the five people in IT and the alarm address, once");
   await passTime(23 * HOUR);
   await round();
-  assert.equal(count(), 4);
+  assert.equal(count(), 12);
 });
 
 test("forced open on a server shows on the card and is told, instead of a system that has not confirmed", async () => {

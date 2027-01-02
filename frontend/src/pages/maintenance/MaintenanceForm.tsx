@@ -16,7 +16,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const LENGTHS: [string, string][] = [["15", "15 minutes"], ["30", "30 minutes"], ["60", "1 hour"], ["120", "2 hours"], ["180", "3 hours"], ["other", "Another length"]];
 const NOTICES: [string, string][] = [["1", "1 day before"], ["3", "3 days before"], ["7", "7 days before"]];
-const ENDINGS: [string, string][] = [["wait", "Wait for me"], ["itself", "Open by itself"]];
+const ENDINGS: [string, string][] = [["itself", "Open by itself"], ["wait", "Stay closed until IT opens it"]];
 
 type Props = {
   overview: MaintenanceOverview;
@@ -49,7 +49,7 @@ export function MaintenanceForm({ overview, plan, startCode, onSend, onBack }: P
   const [length, setLength] = useState("30");
   const [ownMinutes, setOwnMinutes] = useState("45");
   const [noticeDays, setNoticeDays] = useState(String(changed?.noticeDays ?? 3));
-  const [opensItself, setOpensItself] = useState(changed?.opensItself ?? false);
+  const [opensItself, setOpensItself] = useState(changed?.opensItself ?? true);
   const [note, setNote] = useState(changed?.note ?? "");
   const [isBadTimeAccepted, setIsBadTimeAccepted] = useState(false);
   const [proof, setProof] = useState("");
@@ -160,11 +160,14 @@ export function MaintenanceForm({ overview, plan, startCode, onSend, onBack }: P
             )}
             <div>
               <Select label="When the time is up" value={opensItself ? "itself" : "wait"} onChange={(ending) => setOpensItself(ending === "itself")} options={ENDINGS} />
-              <p className={`mt-1.5 text-meta ${opensItself ? "text-loz-orange-ink" : "text-ink-subtle"}`}>{opensItself ? "It opens if the system is healthy, even if the work is not finished. Only for work that ends by itself." : "It stays closed until you press Open again."}</p>
+              <p className="mt-1.5 text-meta text-ink-subtle">{opensItself ? "It opens at that time if the system is healthy, also when the work is not finished. Done early: press Open again. Need longer: press 30 minutes more before then." : "It stays closed, with no end, until somebody in IT presses Open again."}</p>
             </div>
           </div>
           <div>
-            <Field label="Note for staff, optional" value={note} onChange={setNote} />
+            <label className="block text-meta font-semibold text-ink-subtle">
+              Note for staff, optional
+              <input className="input mt-1 w-full" type="text" name="maintenance-note" autoComplete="off" value={note} onChange={(event) => setNote(event.target.value)} />
+            </label>
             <p className="mt-1.5 text-meta text-ink-subtle">Everyone can read this, also without signing in.</p>
           </div>
           <details className="group/seen rounded-md border border-line lg:hidden">

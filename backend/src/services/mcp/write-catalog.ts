@@ -321,8 +321,6 @@ export const WRITE_CATALOG: readonly CatalogEntry[] = [
   excluded("maintenance_change_end", "POST", "/api/v1/dev/maintenance/change-end", "health", "Make a running maintenance longer or shorter.", NEVER_SWITCH_REASON),
   excluded("maintenance_ending", "POST", "/api/v1/dev/maintenance/ending", "health", "Choose whether a system opens by itself when the time is up.", NEVER_SWITCH_REASON),
   excluded("maintenance_tester_code", "POST", "/api/v1/dev/maintenance/tester-code", "health", "Make a new tester code for a closed system.", NEVER_SWITCH_REASON),
-  excluded("maintenance_emergency_code", "POST", "/api/v1/dev/maintenance/emergency-code", "health", "Make a new emergency code.", NEVER_SWITCH_REASON),
-  excluded("maintenance_emergency", "POST", "/api/system-upgrade/emergency", "health", "Open a system again with the emergency code.", NEVER_SWITCH_REASON),
   excluded("health_target_delete", "DELETE", "/api/v1/dev/health/targets/:id", "health", "Stop checking a system and drop its results.", NEVER_DELETE_REASON),
 
   // Account ownership register (who controls each outside account): records, not access itself.

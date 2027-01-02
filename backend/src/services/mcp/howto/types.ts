@@ -59,8 +59,7 @@ export const PAGE_GATES: Record<string, HowtoGate> = {
   "/roles": { kind: "perm", any: ["roles"] },
   "/integrations": { kind: "perm", any: ["integrations"] },
   "/health": { kind: "perm", any: ["health_view", "health_edit"] },
-  "/maintenance": { kind: "perm", any: ["health_view", "health_edit"] },
-  "/maintenance/emergency": { kind: "open" },
+  "/maintenance": { kind: "perm", any: ["it", "health_view", "health_edit"] },
   // BillingPage.tsx: the Account ownership tab needs accounts_*, every other tab billing_*.
   "/billing": { kind: "perm", any: ["billing_view", "billing_edit", "accounts_view", "accounts_edit"] },
   "/group-report": { kind: "perm", any: ["roles"] },

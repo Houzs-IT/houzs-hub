@@ -6,11 +6,10 @@ Contents: [Before the first time](#before-the-first-time) · [Plan](#1-plan) · 
 
 ## Before the first time
 
-1. Set the secret `MAINTENANCE_OWNERS`: the user ids, comma separated, of the people who may switch. Until it is set nobody can. For now that is only the owner's own account. A second person is added the same way, in the same setting. Everybody else who sees System health can look at the page, not press.
+1. Everybody with the permission **IT tickets** may switch: close a system, plan, and open it again, whoever closed it. So one person who is away or has lost the password stops nobody. Each press asks for that person's own password or sign-in code again. Who only sees System health can look at the page, not press. The secret `MAINTENANCE_OWNERS` (user ids, comma separated) is optional: those accounts may always switch, and nobody else can change or remove them.
 2. Every system needs the switch in its own code, turned on. Until then its line says **Not covered yet** and it cannot be closed or planned.
 3. A system can also say **not ready**, with what is missing, for example the key with which it keeps messages from outside. It cannot be closed until that is put right.
-4. Press **Make the code** under Emergency code. It is shown once. Write it on the [page to print](#page-to-print). Nothing live can be closed or planned before there is a code.
-5. Do the [rehearsal](#rehearsal) with the test copies, then once with each live system at a quiet time.
+4. Do the [rehearsal](#rehearsal) with the test copies, then once with each live system at a quiet time.
 
 ## 1. Plan
 
@@ -23,7 +22,7 @@ Press **Plan a time**: systems, start, finish, how many days before staff are to
 - **Change** moves a plan. Staff who were already told see the new time. **Cancel** takes it away. Staff who were told see that it is cancelled.
 - **Start now** on a plan starts it early, in 5 minutes or at once, for as long as was planned. The plan is used up.
 - Two plans of the same system cannot overlap. The page names the one in the way.
-- The owners get a bell notice and an email a day and an hour before, and earlier when the system could not be closed as it is.
+- Everybody in IT gets a bell notice and an email a day and an hour before, and earlier when the system could not be closed as it is.
 
 Times that need an extra tick, because they hurt:
 
@@ -73,9 +72,9 @@ Test first, with the tester code. Then press **Open again**. The page says when 
 - Kept messages go in by themselves. History says when all are in. A red line means some need a person.
 - Health alarms of a closed system are quiet, and stay quiet for 15 minutes after the opening.
 
-**Wait for me** (the usual choice): at the expected end nothing opens. The owners get a notice, and another every 30 minutes, until somebody opens it.
+**Open by itself** (the usual choice): IT is told 10 minutes before. Done early: press **Open again**. Need longer: press **30 minutes more** before the end. At the end the hub asks the system and its database three times, 10 seconds apart, and then opens, **also when the work is not finished**. If either does not answer within two minutes, it stays closed, the line turns red and IT is told at once. **Keep it closed**, under **More choices**, takes the choice back at any time before.
 
-**Open by itself:** only for work that ends by itself. The owners are told 10 minutes before. At the end the hub asks the system and its database three times, 10 seconds apart, and then opens, **also when the work is not finished**. If either does not answer within two minutes, it stays closed, the line turns red and the owners are told at once. **Keep it closed**, under **More choices**, takes the choice back at any time before.
+**Stay closed until IT opens it:** at the expected end nothing opens, with no limit. IT gets a notice, and another every 30 minutes, until somebody in IT opens it.
 
 ## When something goes wrong
 
@@ -83,23 +82,21 @@ Test first, with the tester code. Then press **Open again**. The page says when 
 |---|---|
 | Pressed by mistake, not started yet | **Stop, keep it open**. |
 | A system does not say that it is closed | No Safe to start, so do not begin. The page names the system. Open again and look why. |
-| Houzs ERP is open and Houzs Connect is not | The owners are told about both. Look whether staff can get into Houzs ERP, then press **Open it now** on Houzs Connect. |
+| Houzs ERP is open and Houzs Connect is not | IT is told about both. Look whether staff can get into Houzs ERP, then press **Open it now** on Houzs Connect. |
 | Your page shows something old | Nothing bad happens: the press is refused, the page reloads, press again. |
 | The press gave no answer | Look at the page. Pressing again never closes or plans twice. |
 | The tester code is lost | **New tester code**. |
-| A planned start did not happen | The owners are told why. Plan it again. Nothing starts late behind your back: if the hub was away from before the 15 minutes until after the start, staff first get 5 minutes, and a plan whose time is over does not start. |
-| Nobody can sign in to the hub | Open `/maintenance/emergency` on the hub's address, type the emergency code, press the button. It needs no sign-in and no database. It can only open. It also holds back every plan of the next 24 hours, so nothing closes again. Save such a plan again (Change, Save) to use it. |
-| The whole hub is away | The systems keep what they last heard: closed stays closed, open stays open. A start is only kept when the hub was still there about 4 minutes before it; otherwise the notice may cover the screens for a minute and a half, and then the system stays open. When the hub comes back during that maintenance, staff first get a new 5-minute warning, then the system closes, and the owners are told the new time: press **Stop, keep it open** if you do not want that. When the maintenance would be over by then, it is dropped and the system stays open. To open a closed system without the hub, set `SYSTEM_UPGRADE_FORCE_OPEN_UNTIL` on its own server to a time at most 24 hours ahead, for example `2027-01-09T23:30+08:00`. Houzs ERP (which also opens the 2990 POS) and Houzs Connect each have their own. |
+| A planned start did not happen | IT is told why. Plan it again. Nothing starts late behind your back: if the hub was away from before the 15 minutes until after the start, staff first get 5 minutes, and a plan whose time is over does not start. |
+| One person cannot sign in to the hub | Anybody else in IT opens it. A lost password is set again by an IT admin, or in the hub's database. A system that opens by itself needs nobody. |
+| Nobody at all can sign in to the hub | Set `SYSTEM_UPGRADE_FORCE_OPEN_UNTIL` on the system's own server, as in the next line. There is no emergency code any more. |
+| The whole hub is away | The systems keep what they last heard: closed stays closed, open stays open. A start is only kept when the hub was still there about 4 minutes before it; otherwise the notice may cover the screens for a minute and a half, and then the system stays open. When the hub comes back during that maintenance, staff first get a new 5-minute warning, then the system closes, and IT is told the new time: press **Stop, keep it open** if you do not want that. When the maintenance would be over by then, it is dropped and the system stays open. To open a closed system without the hub, set `SYSTEM_UPGRADE_FORCE_OPEN_UNTIL` on its own server to a time at most 24 hours ahead, for example `2027-01-09T23:30+08:00`. Houzs ERP (which also opens the 2990 POS) and Houzs Connect each have their own. |
 | The hub is back after a forced opening | Press **Open again** in the hub **before that time ends**. Otherwise the system closes again. Then take the setting away. |
-| The emergency code may have been seen | **Make a new code**. The old one stops working. |
 
 ## Page to print
 
-Keep it where the owners are, not on a system that can be closed.
+Keep it where IT is, not on a system that can be closed.
 
 - Hub: ____________________ then Maintenance
-- Nobody can sign in: ____________________`/maintenance/emergency`
-- Emergency code: ____________________ made on: ______________
 - The hub is away: setting `SYSTEM_UPGRADE_FORCE_OPEN_UNTIL`, a time within 24 hours, on the server of Houzs ERP and on the server of Houzs Connect. Who can set it: ____________________
 - It ends by itself. Press **Open again** in the hub before then.
 - Who may switch: ____________________
@@ -116,12 +113,12 @@ First with the test copies of Houzs ERP and Houzs Connect, which stand under **T
 5. Make a tester code, go in with it, and save something.
 6. Press 30 minutes more. Look that the cover says the new time.
 7. Open again. Houzs Connect follows. The order that was being typed can be saved.
-8. Close again, and open it with the emergency code from a phone that is not signed in. Make a new code afterwards.
+8. Close again, and let another person in IT open it.
 9. Once with **Open by itself**, for 5 minutes, without touching anything.
 
 ## How it is built
 
-- One Durable Object, `MaintenanceSwitch` (`backend/src/maintenance.ts`), holds the whole state: what is closed, the plans, the checks, the emergency code as a fingerprint, the history and the notices still to be sent. It does not need the hub's database. Every press is one write with its history line, and one timer wakes it for the next thing that has to happen. The five-minute round of the hub is the second chance.
+- One Durable Object, `MaintenanceSwitch` (`backend/src/maintenance.ts`), holds the whole state: what is closed, the plans, the checks, the history and the notices still to be sent. It does not need the hub's database. Every press is one write with its history line, and one timer wakes it for the next thing that has to happen. The five-minute round of the hub is the second chance.
 - Rules, without storage or network, in `backend/src/services/maintenance/`: `switch-rules.ts` (close, open, confirm, open by itself), `plan-rules.ts` (plans and what is announced), `due-notices.ts`, `bad-times.ts`, `systems.ts` (every system with its addresses, its test copy, and what closes along).
 - What the clock changed is settled whenever somebody asks, so the public answer is right even when the timer is late.
 - A press names the window or the version of the plan it was shown. If that changed, it is refused. It also carries its own id, so the same press sent twice counts once.

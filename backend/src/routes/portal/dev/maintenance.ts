@@ -2,9 +2,9 @@ import { Hono, type Context } from "hono";
 import { getMaintenance, type ShownPlan, type ShownWindow, type SwitchAnswer } from "../../../maintenance";
 import { auditMany } from "../../../services/audit";
 import { BAD_TIMES } from "../../../services/maintenance/bad-times";
-import { makeEmergencyCode, makeTesterCode } from "../../../services/maintenance/codes";
+import { makeTesterCode } from "../../../services/maintenance/codes";
 import { buildOverview, buildPlans } from "../../../services/maintenance/overview";
-import { isMaintenanceOwner } from "../../../services/maintenance/owners";
+import { maySwitchMaintenance } from "../../../services/maintenance/owners";
 import { findSystem } from "../../../services/maintenance/systems";
 import { loadTwoStep } from "../../../services/two-step";
 import type { DevApp } from "../../../types";
@@ -28,9 +28,9 @@ const actorOf = (c: Context<DevApp>) => ({ id: c.get("user").id, name: c.get("us
 
 maintenance.use("*", async (c, next) => {
   if (c.get("viaMcp") || c.get("aiApproved")) return c.json({ error: "The maintenance switch is not available through the AI connector" }, 403);
-  const isOwner = isMaintenanceOwner(c.env, c.get("user").id);
+  const isOwner = maySwitchMaintenance(c.env, c.get("user"));
   const mayLook = c.req.method === "GET" && c.get("user").perms.some((perm) => perm === "health_view" || perm === "health_edit");
-  if (!isOwner && !mayLook) return c.json({ error: "Only the people who may switch systems to maintenance can do this" }, 403);
+  if (!isOwner && !mayLook) return c.json({ error: "Only IT staff can switch systems to maintenance" }, 403);
   await next();
 });
 
@@ -44,10 +44,10 @@ const readBody = async (c: Context<DevApp>): Promise<Body> => ((await c.req.json
 
 maintenance.get("/", async (c) => {
   const nowMs = Date.now();
-  const { switches, checks, plans, emergency } = await getMaintenance(c.env).readOverview();
+  const { switches, checks, plans } = await getMaintenance(c.env).readOverview();
   const { row } = await loadTwoStep(c.get("db"), c.get("user").id);
   return c.json({
-    now: new Date(nowMs).toISOString(), isOwner: isMaintenanceOwner(c.env, c.get("user").id), asksForCode: Boolean(row?.enabledAt), emergency,
+    now: new Date(nowMs).toISOString(), isOwner: maySwitchMaintenance(c.env, c.get("user")), asksForCode: Boolean(row?.enabledAt),
     systems: buildOverview(switches, checks, nowMs), plans: buildPlans(plans), badTimes: BAD_TIMES,
   });
 });
@@ -147,14 +147,6 @@ maintenance.post("/tester-code", async (c) => {
   const tester = await makeTesterCode();
   const answer = await getMaintenance(c.env).replaceTesterCode(readWindow(body), tester.hash, actorOf(c));
   return answerSwitch(c, answer, "tester_code", {}, { testerCode: tester.code });
-});
-
-maintenance.post("/emergency-code", async (c) => {
-  const refusal = await refuseUnproven(c, await readBody(c));
-  if (refusal) return refusal;
-  const emergency = await makeEmergencyCode();
-  await getMaintenance(c.env).setEmergencyCode(emergency.hash, actorOf(c));
-  return answerSwitch(c, { ok: true, codes: ["ALL"] }, "emergency_code", {}, { emergencyCode: emergency.code });
 });
 
 export default maintenance;

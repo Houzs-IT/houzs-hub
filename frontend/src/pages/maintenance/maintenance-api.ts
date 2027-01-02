@@ -56,7 +56,7 @@ export type MaintenancePlan = {
   by: string;
 };
 export type BadTime = { from: number; to: number; code: string | null; words: string };
-export type MaintenanceOverview = { now: string; isOwner: boolean; asksForCode: boolean; emergency: { madeAt: string; madeBy: string } | null; systems: MaintenanceSystem[]; plans: MaintenancePlan[]; badTimes: BadTime[] };
+export type MaintenanceOverview = { now: string; isOwner: boolean; asksForCode: boolean; systems: MaintenanceSystem[]; plans: MaintenancePlan[]; badTimes: BadTime[] };
 export type HistoryEntry = { at: string; action: string; codes: string[]; by: string; byUserId: number | null; startsAt: string | null; expectedEndAt: string | null; note: string; why: string };
 
 export const SYSTEM_NAMES: Record<string, string> = { HC: "Houzs ERP", "2990": "2990 POS", CONNECT: "Houzs Connect", HK: "Hookka ERP", CONTS: "The Conts", HR: "Houzs HR", CARRES: "Carres" };

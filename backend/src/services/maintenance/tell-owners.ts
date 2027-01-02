@@ -5,13 +5,23 @@ import { addHubNotice } from "../hub-notices";
 import { mailConfigured, sendMail } from "../mailer";
 import { escapeHtml } from "../mcp/html";
 import { mcpDbOf } from "../mcp/db";
-import { listOwnerIds } from "./owners";
+import { findUsersWith } from "../users-with-perm";
+import { listOwnerIds, SWITCH_PERM } from "./owners";
 import type { Notice } from "./due-notices";
 
 const PAGE = "/maintenance";
 
+// Everybody who may switch. With the database away only the ones named in the setting are known.
+async function listSwitcherIds(env: Env, db: DB): Promise<number[]> {
+  const staffIds = await findUsersWith(db, SWITCH_PERM).catch((error) => {
+    console.error("[maintenance] IT staff could not be read", error);
+    return [] as number[];
+  });
+  return [...new Set([...listOwnerIds(env), ...staffIds])];
+}
+
 async function ringBell(env: Env, db: DB, notices: Notice[]): Promise<boolean> {
-  const ownerIds = listOwnerIds(env);
+  const ownerIds = await listSwitcherIds(env, db);
   if (!ownerIds.length) return false;
   try {
     for (const notice of notices) await addHubNotice(mcpDbOf(db), ownerIds, `Maintenance: ${notice.system}: ${notice.what}`, PAGE);
@@ -24,7 +34,7 @@ async function ringBell(env: Env, db: DB, notices: Notice[]): Promise<boolean> {
 
 // The alarm address is a setting, so somebody is still mailed while the hub's own database is away.
 async function findAddresses(env: Env, db: DB): Promise<string[]> {
-  const ownerIds = listOwnerIds(env);
+  const ownerIds = await listSwitcherIds(env, db);
   const owners = ownerIds.length
     ? await db.select({ email: schema.users.email }).from(schema.users).where(inArray(schema.users.id, ownerIds)).catch((error) => {
         console.error("[maintenance] owners could not be read", error);
@@ -37,7 +47,7 @@ async function findAddresses(env: Env, db: DB): Promise<string[]> {
 async function mailNotices(env: Env, db: DB, notices: Notice[]): Promise<boolean> {
   if (!mailConfigured(env)) return false;
   const origin = (env.HUB_ORIGIN || "https://support.houzscentury.com").replace(/\/+$/, "");
-  const text = [...notices.map((notice) => `${notice.system}: ${notice.what}`), `Maintenance page: ${origin}${PAGE}`, `If the hub does not let you sign in, the emergency page can open a system again: ${origin}${PAGE}/emergency`].join("\n\n");
+  const text = [...notices.map((notice) => `${notice.system}: ${notice.what}`), `Maintenance page: ${origin}${PAGE}`].join("\n\n");
   const subject = `Maintenance: ${notices[0]!.system}${notices.length > 1 ? ` and ${notices.length - 1} more` : ""}`;
   const html = `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>`;
   let isSent = false;

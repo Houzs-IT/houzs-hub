@@ -9,7 +9,7 @@ import { Fold } from "./Fold";
 import type { MaintenanceOverview, MaintenancePlan, MaintenanceSystem } from "./maintenance-api";
 import { MaintenanceForm } from "./MaintenanceForm";
 import { MaintenanceHistory } from "./MaintenanceHistory";
-import { sayMoment, saySpan, sayTime } from "./maintenance-times";
+import { saySpan, sayTime } from "./maintenance-times";
 import { PlanList, type PlanAction } from "./PlanList";
 import { ReopenNotes } from "./ReopenNotes";
 import { ShownCode } from "./ShownCode";
@@ -22,12 +22,11 @@ import { SystemRow, type SystemAction } from "./SystemRow";
 const WATCHING_MS = 5_000;
 const RESTING_MS = 60_000;
 
-type Pressed = { action: Exclude<SystemAction, "start">; system: MaintenanceSystem } | { action: "start-plan" | "cancel-plan"; plan: MaintenancePlan } | { action: "emergency-code" };
-type Shown = { kind: "tester" | "emergency"; code: string };
+type Pressed = { action: Exclude<SystemAction, "start">; system: MaintenanceSystem } | { action: "start-plan" | "cancel-plan"; plan: MaintenancePlan };
+type Shown = { kind: "tester"; code: string };
 
 const CODE_WORDS = {
   tester: { title: "Tester code for this maintenance", advice: "Shown only once. Somebody who has to test while it is closed presses Tester on the notice, types this code and signs in as usual. A new code works after about 20 seconds." },
-  emergency: { title: "Emergency code", advice: "Shown only once. Keep it outside the hub, on paper or in a password manager. It opens a closed system when nobody can sign in here." },
 };
 
 export default function MaintenancePage() {
@@ -52,9 +51,8 @@ export default function MaintenancePage() {
   const showList = () => setParams({});
   const send = async (path: string, body: object) => {
     // Also after a refusal or a lost answer: what is on the page may be out of date.
-    const answer = await api<{ testerCode?: string; emergencyCode?: string }>(`/maintenance/${path}`, json("POST", body)).finally(() => setChanges((count) => count + 1));
+    const answer = await api<{ testerCode?: string }>(`/maintenance/${path}`, json("POST", body)).finally(() => setChanges((count) => count + 1));
     if (answer.testerCode) setShown({ kind: "tester", code: answer.testerCode });
-    if (answer.emergencyCode) setShown({ kind: "emergency", code: answer.emergencyCode });
   };
   const actOnSystem = (action: SystemAction, system: MaintenanceSystem) => (action === "start" ? setParams({ start: system.code }) : setPressed({ action, system }));
   const actOnPlan = (action: PlanAction, plan: MaintenancePlan) => (action === "change" ? setParams({ plan: plan.id }) : setPressed({ action: action === "start" ? "start-plan" : "cancel-plan", plan }));
@@ -131,14 +129,6 @@ export default function MaintenancePage() {
               </div>
               {!closed.length && planButton}
             </div>
-            {isOwner && !overview.emergency && (
-              <div className="mt-4">
-                <Alert tone="orange">
-                  <p><b>Make the emergency code first.</b> Nothing can be closed or planned before there is one.</p>
-                  <button type="button" className="btn-default my-2 min-h-11" onClick={() => setPressed({ action: "emergency-code" })}>Make the code</button>
-                </Alert>
-              </div>
-            )}
             {planParam && planParam !== "new" && <div className="mt-4"><Alert tone="orange">That plan has started, was changed or was cancelled.</Alert></div>}
 
             {liveSystems.cards}
@@ -156,15 +146,6 @@ export default function MaintenancePage() {
                 <Fold title="Test copies" hint="To try the switch. Staff do not notice." isOpen={testCopies.some((system) => system.isOn)}>
                   {testSystems.cards}
                   {testSystems.rows}
-                </Fold>
-              )}
-              {isOwner && (
-                <Fold title="Emergency code" hint={overview.emergency ? `Made ${sayMoment(overview.emergency.madeAt)}` : "There is none yet"}>
-                  <p className="text-body text-ink">
-                    It opens a system at <a href="/maintenance/emergency" className="break-all font-semibold text-primary underline">{location.host}/maintenance/emergency</a> when nobody can sign in here.
-                    {overview.emergency && ` Made by ${overview.emergency.madeBy}. A new one replaces it.`}
-                  </p>
-                  {overview.emergency && <button type="button" className="btn-default mt-3 min-h-11" onClick={() => setPressed({ action: "emergency-code" })}>Make a new code</button>}
                 </Fold>
               )}
               <Fold title="History" hint="Who closed and opened what, and when">
@@ -198,11 +179,6 @@ export default function MaintenancePage() {
         <SwitchDialog {...dialogProps} title="Cancel this plan" submitLabel="Cancel the plan" cancelLabel="Keep it" onSend={(proof) => send("cancel-plan", { planId: pressed.plan.id, version: pressed.plan.version, ...proof })}>
           <p><b>{pressed.plan.names.join(", ")}</b>, {saySpan(pressed.plan.startsAt, pressed.plan.expectedEndAt)}.</p>
           <p>{Date.parse(pressed.plan.announceFrom) <= nowMs ? "Staff who were told see that it is cancelled." : "Staff have not been told yet, so they see nothing."}</p>
-        </SwitchDialog>
-      )}
-      {pressed?.action === "emergency-code" && (
-        <SwitchDialog {...dialogProps} title="Emergency code" submitLabel="Make the code" onSend={(proof) => send("emergency-code", proof)}>
-          <p>A code made before stops working. The new one is shown once, so have somewhere ready to write it down.</p>
         </SwitchDialog>
       )}
     </div>

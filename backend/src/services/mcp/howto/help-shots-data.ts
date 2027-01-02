@@ -275,25 +275,6 @@ export const HELP_SHOTS: Record<string, Shot> = {
    ]
   }
  },
- "/maintenance/emergency": {
-  "file": "maintenance-emergency.webp",
-  "w": 1280,
-  "h": 800,
-  "boxes": {
-   "Open a closed system": [
-    473,
-    253,
-    334,
-    27
-   ],
-   "Open again": [
-    473,
-    538,
-    334,
-    44
-   ]
-  }
- },
  "/billing": {
   "file": "billing.webp",
   "w": 1280,
