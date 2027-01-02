@@ -1,8 +1,7 @@
 import { useState } from "react";
 import type { BillingData as Data } from "../../api/client";
+import { hasStatement, NO_STATEMENT, thisMonth } from "./billing-months";
 import { monthName, monthOf, NOT_MATCHED, lookup, pct, rm, sum, TH } from "./BillingStatements";
-
-const thisMonth = () => new Date().toISOString().slice(0, 7);
 
 export function Monthly({ data }: { data: Data }) {
   const { companyOf, companies } = lookup(data);
@@ -129,6 +128,15 @@ export function Trend({ data }: { data: Data }) {
           </thead>
           <tbody>
             {rows.map((r, i) => {
+              if (!hasStatement(data.lines, r.m))
+                return (
+                  <tr key={r.m} className="border-b border-line-subtle last:border-0">
+                    <td className="whitespace-nowrap px-3 py-2 pl-4 text-ink">{monthName(r.m)}</td>
+                    <td colSpan={companies.length + 5} className="px-3 py-2 pr-4 text-left text-ink-subtle">
+                      {NO_STATEMENT}
+                    </td>
+                  </tr>
+                );
               const prev = rows[i - 1]?.total ?? 0;
               const change = prev && r.total ? Math.round((r.total / prev - 1) * 1000) / 10 : null;
               return (

@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { type BillingData as Data, type ChargeRow } from "../../../api/client";
 import { areaRank } from "../BillingCharge";
+import { hasStatement, NO_STATEMENT } from "../billing-months";
 import { monthName, pct, rm, TH } from "../BillingStatements";
 import { modulesOf } from "../billing-systems-data";
 import { Fixed } from "./SystemsKit";
@@ -12,6 +13,8 @@ export function ByModule({ data, code, month, total, paid }: { data: Data; code:
     (a, areaRow) => ({ paid: a.paid + areaRow.paid, usd: a.usd + areaRow.usd, myr: a.myr + areaRow.myr, useUsd: a.useUsd + areaRow.useUsd, useMyr: a.useMyr + areaRow.useMyr }),
     { paid: 0, usd: 0, myr: 0, useUsd: 0, useMyr: 0 },
   );
+  const known = hasStatement(data.lines, month);
+  const paidText = (amount: number) => (known ? rm(amount) : NO_STATEMENT);
   return (
     <section className="mt-6" aria-label="By module">
       <h2 className="section-title">By module</h2>
@@ -35,7 +38,7 @@ export function ByModule({ data, code, month, total, paid }: { data: Data; code:
               <Fragment key={areaRow.area}>
                 <tr className="border-b border-line-subtle">
                   <td className={`px-3 py-2 pl-4 font-semibold ${areaRank(areaRow.area) ? "text-ink-subtle" : "text-ink"}`}>{areaRow.area}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{rm(areaRow.paid)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{paidText(areaRow.paid)}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-ink-subtle">{pct(areaRow.paid, all.paid)}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
                     <Fixed usd={areaRow.usd} myr={areaRow.myr} />
@@ -50,7 +53,7 @@ export function ByModule({ data, code, month, total, paid }: { data: Data; code:
                       <div className="text-ink-subtle">{modulePart.label}</div>
                       <div className="text-label text-ink-subtlest">{modulePart.sub}</div>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-ink-subtle">{modulePart.paid ? rm(modulePart.paid) : "-"}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-ink-subtle">{!known ? NO_STATEMENT : modulePart.paid ? rm(modulePart.paid) : "-"}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums text-ink-subtlest">{pct(modulePart.paid, all.paid)}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-ink-subtle">
                       <Fixed usd={modulePart.usd} myr={modulePart.myr} />
@@ -64,7 +67,7 @@ export function ByModule({ data, code, month, total, paid }: { data: Data; code:
             ))}
             <tr className="bg-surface-dim font-bold">
               <td className="px-3 py-2 pl-4 text-ink">Total</td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rm(all.paid)}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{paidText(all.paid)}</td>
               <td className="px-3 py-2 text-right tabular-nums">{pct(all.paid, all.paid)}</td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
                 <Fixed usd={all.usd} myr={all.myr} />
