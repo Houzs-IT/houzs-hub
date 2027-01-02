@@ -16,12 +16,12 @@ export function PlanList({ plans, nowMs, isOwner, onAct }: Props) {
             <div className="text-body text-ink">{plan.names.join(", ")}{plan.alsoCloses.length > 0 && <span className="text-ink-subtle">, with {plan.alsoCloses.join(", ")}</span>}</div>
             {!plan.heldBackAt && (
               <div className="mt-1 text-meta text-ink-subtle">
-                {Date.parse(plan.announceFrom) <= nowMs ? "Staff have been told." : `Staff are told from ${sayDay(Date.parse(plan.announceFrom))}.`} {plan.opensItself ? "Opens by itself." : "Opens when you press."} Planned by {plan.by}.
+                {Date.parse(plan.announceFrom) <= nowMs ? "Staff have been told." : `Staff are told from ${sayDay(Date.parse(plan.announceFrom))}.`} {plan.opensItself ? "Opens by itself." : "Stays closed until IT opens it."} Planned by {plan.by}.
               </div>
             )}
             {plan.heldBackAt && (
               <div className="mt-2">
-                <Alert tone="orange"><b>Held back, it will not start.</b> The emergency code was used at {sayTime(plan.heldBackAt, nowMs)}. Press Change and save it to use it again.</Alert>
+                <Alert tone="orange"><b>Held back, it will not start.</b> It was stopped at {sayTime(plan.heldBackAt, nowMs)}. Press Change and save it to use it again.</Alert>
               </div>
             )}
           </div>

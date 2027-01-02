@@ -6,7 +6,7 @@ import { askSystem, isDatabaseAnswering } from "./services/maintenance/ask-syste
 import { findBadTimes } from "./services/maintenance/bad-times";
 import { listDueNotices, OPENS_SOON_MS, type Notice } from "./services/maintenance/due-notices";
 import {
-  advancePlans, announcePlans, announceStopped, findOverlap, holdBackPlans, listPlanTimes, LONGEST_MS, namePlan, savePlan, sayOverlap, SHORTEST_MS, warnAgain,
+  advancePlans, announcePlans, announceStopped, findOverlap, listPlanTimes, LONGEST_MS, savePlan, sayOverlap, SHORTEST_MS, warnAgain,
   type Happening, type Kept, type PlanRequest,
 } from "./services/maintenance/plan-rules";
 import { sayTime } from "./services/maintenance/say-time";
@@ -20,15 +20,11 @@ import { tellOwners } from "./services/maintenance/tell-owners";
 const AT_ONCE_MS = 1_000;
 const TELL_AGAIN_MS = 60_000;
 const HISTORY_PAGE = 30;
-const TRIES_KEPT_MS = 15 * 60_000;
-const ADDRESSES_KEPT = 1_000;
-const LONGEST_WAIT_MS = 10_000;
 const TOLD_KEPT_MS = 7 * 24 * 60 * 60_000;
 const MINUTE_MS = 60_000;
 
 export type HistoryEntry = { at: string; action: string; codes: string[]; by: string; byUserId: number | null; startsAt: string | null; expectedEndAt: string | null; note: string; why: string };
 type Actor = { id: number | null; name: string };
-type Emergency = { hash: string; madeAt: string; madeBy: string };
 type Told = Record<string, number>;
 type Waiting = { notice: Notice; atMs: number };
 type Written = Happening & { by?: Actor };
@@ -43,7 +39,6 @@ const refuse = (error: string): SwitchAnswer => ({ ok: false, error });
 
 // Everything the switch needs is kept here and not in the database, so it still works while the database is being upgraded.
 export class MaintenanceSwitch extends DurableObject<Env> {
-  private wrongTries = new Map<string, { count: number; atMs: number }>();
 
   private async readStored<Stored>(key: string, empty: Stored): Promise<Stored> {
     return (await this.ctx.storage.get<Stored>(key)) ?? empty;
@@ -102,8 +97,7 @@ export class MaintenanceSwitch extends DurableObject<Env> {
 
   async readOverview() {
     const { switches, checks, plans } = await this.readKept(Date.now());
-    const emergency = await this.ctx.storage.get<Emergency>("emergency");
-    return { switches, checks, plans, emergency: emergency ? { madeAt: emergency.madeAt, madeBy: emergency.madeBy } : null };
+    return { switches, checks, plans };
   }
 
   async readHistory(before: string | null) {
@@ -115,11 +109,6 @@ export class MaintenanceSwitch extends DurableObject<Env> {
   async readHealthCodes(nowMs: number) {
     const { switches } = await this.readKept(nowMs);
     return { quiet: listQuietCodes(switches, nowMs), closed: listClosedCodes(switches, nowMs) };
-  }
-
-  private async refuseWithoutEmergencyCode(codes: string[]): Promise<string | null> {
-    if (codes.every((code) => findSystem(code)?.isTest) || (await this.ctx.storage.get("emergency"))) return null;
-    return "Make the emergency code first, further down on this page. It is the way back in when nobody can sign in here.";
   }
 
   private refuseBadTimes(codes: string[], startMs: number, endMs: number, isAccepted: boolean): string | null {
@@ -142,7 +131,7 @@ export class MaintenanceSwitch extends DurableObject<Env> {
     if ("refusal" in closing) return refuse(closing.refusal);
     const { startsAt, expectedEndAt } = entryOf(closing.switches, wanted.codes[0]!);
     const overlap = findOverlap(kept.plans, wanted.codes, toMs(startsAt), toMs(expectedEndAt), plan?.id ?? null);
-    const refusal = (await this.refuseWithoutEmergencyCode(wanted.codes)) ?? (overlap && sayOverlap(overlap, nowMs)) ?? this.refuseBadTimes(wanted.codes, toMs(startsAt), toMs(expectedEndAt), isBadTimeAccepted);
+    const refusal = (overlap && sayOverlap(overlap, nowMs)) ?? this.refuseBadTimes(wanted.codes, toMs(startsAt), toMs(expectedEndAt), isBadTimeAccepted);
     if (refusal) return refuse(refusal);
     const next = { ...kept, switches: closing.switches, plans: kept.plans.filter(({ id }) => id !== plan?.id) };
     next.announced = announcePlans(next, nowMs);
@@ -158,7 +147,7 @@ export class MaintenanceSwitch extends DurableObject<Env> {
     if (shownVersion !== null && previous?.version !== shownVersion) return refuse(PLAN_GONE);
     const saved = savePlan(kept, { ...request, by: by.name }, previous, nowMs);
     if ("refusal" in saved) return refuse(saved.refusal);
-    const refusal = (await this.refuseWithoutEmergencyCode(request.codes)) ?? this.refuseBadTimes(request.codes, toMs(request.startsAt), toMs(request.expectedEndAt), isBadTimeAccepted);
+    const refusal = this.refuseBadTimes(request.codes, toMs(request.startsAt), toMs(request.expectedEndAt), isBadTimeAccepted);
     if (refusal) return refuse(refusal);
     const { startsAt, expectedEndAt, note, codes } = saved.plan;
     await this.commitPlans({ ...kept, plans: saved.plans }, [{ action: previous ? "plan_changed" : "planned", codes, by, startsAt, expectedEndAt, note }], nowMs);
@@ -204,27 +193,6 @@ export class MaintenanceSwitch extends DurableObject<Env> {
     return { ok: true, codes: openedCodes };
   }
 
-  // Nobody can sign in: what is closed opens, and what is planned for the next day cannot close it again behind their back.
-  async reopenInEmergency(codes: string[] | "all"): Promise<(SwitchAnswer & { ok: true; heldBack: number }) | { ok: false; error: string }> {
-    const nowMs = Date.now();
-    const by = { id: null, name: "Emergency code" };
-    const kept = await this.readKept(nowMs);
-    const { plans, heldBack } = holdBackPlans(kept.plans, nowMs);
-    const held = heldBack.length ? ` Held back, because they start within a day: ${heldBack.map((plan) => `${namePlan(plan)}, ${sayTime(plan.startsAt, nowMs)}`).join("; ")}. Save them again on the Maintenance page if they should still happen.` : "";
-    const holding = heldBack.map((plan) => ({ action: "plan_held_back", codes: plan.codes, by, startsAt: plan.startsAt, expectedEndAt: plan.expectedEndAt }));
-    const paused = { ...kept, plans };
-    paused.announced = announcePlans(paused, nowMs);
-    const closedCodes = Object.keys(paused.switches).filter((code) => entryOf(paused.switches, code).on && (codes === "all" || codes.includes(code)));
-    const notice = { system: closedCodes.map(nameSystem).join(", ") || "All systems", what: `the emergency code was used.${held}` };
-    if (heldBack.length) await this.commit(paused, holding, nowMs, [notice]);
-    if (closedCodes.length) {
-      const opened = await this.openCodes(paused, closedCodes, by, "emergency_reopened", nowMs, heldBack.length ? [] : [notice]);
-      return opened.ok ? { ...opened, heldBack: heldBack.length } : opened;
-    }
-    if (!heldBack.length) return { ok: false, error: "No system is closed, and no maintenance is planned for the next 24 hours." };
-    return { ok: true, codes: [], heldBack: heldBack.length };
-  }
-
   // minutes: that much more, from now or from the expected end, whichever is later.
   async changeEnd(shown: ShownWindow, end: { minutes: number } | { at: string }, by: Actor, isBadTimeAccepted = false): Promise<SwitchAnswer> {
     const nowMs = Date.now();
@@ -265,25 +233,6 @@ export class MaintenanceSwitch extends DurableObject<Env> {
     const changed = changeWindow(kept.switches, kept.announced, entry.windowId!, { testerHash }, nowMs);
     await this.commit({ ...kept, switches: changed.switches }, [{ action: "tester_code", codes: changed.changedCodes, by }], nowMs);
     return { ok: true, codes: changed.changedCodes };
-  }
-
-  async setEmergencyCode(hash: string, by: Actor) {
-    const nowMs = Date.now();
-    const kept = await this.readKept(nowMs);
-    await this.ctx.storage.put<Emergency>("emergency", { hash, madeAt: toIso(nowMs), madeBy: by.name });
-    await this.commit(kept, [{ action: "emergency_code", codes: [], by }], nowMs);
-  }
-
-  // The right code always works. Only a wrong one has to wait, longer each time, and only from the address it came from.
-  async tryEmergencyCode(hash: string, address: string): Promise<{ isRight: boolean; waitMs: number }> {
-    const emergency = await this.ctx.storage.get<Emergency>("emergency");
-    if (emergency && emergency.hash === hash) return { isRight: true, waitMs: 0 };
-    const nowMs = Date.now();
-    const earlier = this.wrongTries.get(address);
-    const count = earlier && nowMs - earlier.atMs < TRIES_KEPT_MS ? earlier.count + 1 : 1;
-    if (this.wrongTries.size >= ADDRESSES_KEPT) this.wrongTries.clear();
-    this.wrongTries.set(address, { count, atMs: nowMs });
-    return { isRight: false, waitMs: Math.min(LONGEST_WAIT_MS, count * 1_000) };
   }
 
   isDatabaseAnswering(code: string): Promise<boolean> {

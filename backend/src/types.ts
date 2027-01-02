@@ -11,7 +11,7 @@ export interface Env {
   LIVE: DurableObjectNamespace<LiveRoom>;
   MAINTENANCE: DurableObjectNamespace<MaintenanceSwitch>;
   SESSION_SECRET?: string;
-  // Account ids, comma separated: the only people who may switch a system to maintenance. Empty = nobody.
+  // Account ids, comma separated: people who may always switch a system to maintenance, beside everybody in IT, and whose account nobody else can change.
   MAINTENANCE_OWNERS?: string;
   // Only for local tests against a stand-in: JSON of status addresses by system code; unset in production.
   MAINTENANCE_STATUS_URLS?: string;

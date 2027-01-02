@@ -217,7 +217,7 @@ const maintained = (code, name, more = {}) => ({
 });
 const closing = { isOn: true, windowId: "demo", changedAt: Date.parse(iso(0.2)), startsAt: iso(0.2), serverClosesAt: iso(0.17), expectedEndAt: iso(-0.3), closedBy: "Demo Admin", isWarned: true, isConfirmed: true, isSafe: true, workSince: iso(0.1), opensItself: true };
 const MAINTENANCE_PLAN = { id: "demo", version: 1, codes: ["DB"], names: ["Demo ERP B"], alsoCloses: [], startsAt: iso(-60), expectedEndAt: iso(-61), noticeDays: 1, announceFrom: iso(-36), note: "", opensItself: false, heldBackAt: null, by: "Demo Admin" };
-const MAINTENANCE = { now: iso(0), isOwner: true, asksForCode: false, emergency: { madeAt: iso(200), madeBy: "Demo Admin" }, systems: [maintained("DA", "Demo ERP A", closing), maintained("DB", "Demo ERP B")], badTimes: [], plans: [MAINTENANCE_PLAN] };
+const MAINTENANCE = { now: iso(0), isOwner: true, asksForCode: false, systems: [maintained("DA", "Demo ERP A", closing), maintained("DB", "Demo ERP B")], badTimes: [], plans: [MAINTENANCE_PLAN] };
 const MAINTENANCE_HISTORY = { entries: [{ at: iso(0.2), action: "closed", codes: ["DA"], by: "Demo Admin", byUserId: 1, startsAt: iso(0.2), expectedEndAt: iso(-0.3), note: "", why: "" }], before: null };
 const MAINTENANCE_STATE = { v: 1, now: iso(0), systems: { DA: { on: true, startsAt: iso(0.2) } } };
 

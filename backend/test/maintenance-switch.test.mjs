@@ -21,6 +21,8 @@ const PAGE = "/api/v1/dev/maintenance";
 const STATE = "/api/system-upgrade/state";
 const MINUTE = 60_000;
 const OWNER = 901;
+// Everybody with the IT permission among the test people.
+const IT_STAFF = [901, 902, 903, 905, 906];
 
 let hub;
 let fake;
@@ -58,7 +60,6 @@ beforeEach(async () => {
   };
   for (const code of ["HC", "CONNECT", "HK"]) answerAs(code, { state: "open", ready: true });
   await fake.store.askAllSystems();
-  await fake.storage.put("emergency", { hash: "not used", madeAt: "", madeBy: "zz" });
 });
 
 const press = (person, action, body = {}) => hub.byHand(person, "POST", `${PAGE}/${action}`, { password: PASSWORD, ...body });
@@ -97,24 +98,32 @@ test("a store that cannot be read is no answer, never a wrong one", async () => 
   assert.equal(body.systems, undefined);
 });
 
-test("only an owner may switch, and only with their password", async () => {
-  assert.equal((await close({}, "other")).status, 403, "every permission is not enough");
-  assert.equal((await close({}, "it")).status, 403);
-  assert.equal((await hub.byHand("it", "GET", PAGE)).status, 403);
+test("everybody in IT may switch, whoever closed it, and only with their password", async () => {
+  assert.equal((await close({}, "none")).status, 403, "not in IT");
+  assert.equal((await hub.byHand("none", "GET", PAGE)).status, 403);
   const wrong = await close({ password: "zztest wrong" });
   assert.equal(wrong.status, 400);
   assert.match(wrong.body.error, /password is not right/);
   assert.equal((await readState()).HC.on, false);
+  assert.equal((await close({}, "it")).status, 200, "IT staff close");
+  assert.equal((await reopen("HC", {}, "benLim")).status, 200, "somebody else in IT opens what another closed");
+  assert.equal((await readState()).HC.on, false);
   hub.env.MAINTENANCE_OWNERS = "";
-  assert.equal((await close()).status, 403, "no setting, no owners");
+  assert.equal((await close()).status, 200, "no setting is needed");
 });
 
-test("somebody who watches system health sees the page and cannot switch", async () => {
-  const page = await readPage("other");
-  assert.equal(page.isOwner, false);
-  assert.equal(page.systems.find((system) => system.code === "HC").isJoined, true);
-  assert.equal(page.systems.find((system) => system.code === "HR").isJoined, false);
-  for (const action of ["reopen", "tester-code", "emergency-code", "plan", "cancel-plan", "change-end", "ending"]) assert.equal((await press("other", action)).status, 403, action);
+test("somebody who only watches system health sees the page and cannot switch", async () => {
+  await hub.sql`UPDATE users SET perm_allow = 'health_view' WHERE id = 904`;
+  try {
+    const page = await readPage("none");
+    assert.equal(page.isOwner, false);
+    assert.equal((await readPage("it")).isOwner, true);
+    assert.equal(page.systems.find((system) => system.code === "HC").isJoined, true);
+    assert.equal(page.systems.find((system) => system.code === "HR").isJoined, false);
+    for (const action of ["close", "reopen", "tester-code", "plan", "cancel-plan", "change-end", "ending"]) assert.equal((await press("none", action)).status, 403, action);
+  } finally {
+    await hub.sql`UPDATE users SET perm_allow = '' WHERE id = 904`;
+  }
 });
 
 test("closing is one write for all systems of the press, and the page shows the steps", async () => {
@@ -184,33 +193,9 @@ test("with 2-step sign-in on, the code is asked for and the password is not enou
   await hub.sql`DELETE FROM user_two_step`;
 });
 
-test("the emergency code opens a system without the database, and can do nothing else", async () => {
-  const made = await press("admin", "emergency-code");
-  const { emergencyCode } = made.body;
-  await close();
-  hub.env.HYPERDRIVE = undefined;
-  const send = (body) => hub.request("/api/system-upgrade/emergency", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.9" }, body: JSON.stringify(body) });
-  assert.equal((await send(null)).status, 400);
-  const startedMs = Date.now();
-  assert.equal((await send({ code: "WRONG", systems: "all" })).status, 400);
-  const firstWaitMs = Date.now() - startedMs;
-  assert.ok(firstWaitMs >= 900, `a wrong code waits, ${firstWaitMs} ms`);
-  assert.equal((await readState()).HC.on, true);
-  assert.equal((await send({ code: emergencyCode, systems: [], close: ["HK"] })).status, 400);
-  assert.equal((await send({ code: emergencyCode.toLowerCase(), systems: ["HC"] })).status, 200);
-  assert.equal((await readState()).HC.on, false);
-  assert.equal((await send({ code: emergencyCode, systems: "all" })).status, 200, "Connect, which the silent ERP held back");
-  assert.ok(Object.values(await readState()).every((system) => system.on === false));
-  assert.ok(!JSON.stringify([...fake.storage.kept]).includes(emergencyCode));
-});
-
-test("a wrong emergency code waits longer each time, only for the address it came from", async () => {
-  await press("admin", "emergency-code");
-  const waits = [];
-  for (let i = 0; i < 12; i++) waits.push((await fake.store.tryEmergencyCode("wrong", "203.0.113.1")).waitMs);
-  assert.deepEqual(waits.slice(0, 3), [1_000, 2_000, 3_000]);
-  assert.equal(waits.at(-1), 10_000);
-  assert.equal((await fake.store.tryEmergencyCode("wrong", "203.0.113.2")).waitMs, 1_000);
+test("the emergency code is gone: its addresses answer nothing", async () => {
+  assert.equal((await press("admin", "emergency-code")).status, 404);
+  assert.equal((await hub.request("/api/system-upgrade/emergency", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: "ZZTEST", systems: "all" }) })).status, 404);
 });
 
 test("a new tester code replaces the old one in the same window", async () => {
@@ -245,7 +230,7 @@ test("nobody else may take over or remove the account of an owner", async () => 
 });
 
 test("the AI connector can neither see nor press the switch", async () => {
-  for (const action of ["close", "reopen", "tester-code", "emergency-code", "plan", "cancel-plan", "change-end", "ending"]) assert.equal((await hub.propose("admin", `maintenance_${action.replaceAll("-", "_")}`, undefined, {})).ok, false, action);
+  for (const action of ["close", "reopen", "tester-code", "plan", "cancel-plan", "change-end", "ending"]) assert.equal((await hub.propose("admin", `maintenance_${action.replaceAll("-", "_")}`, undefined, {})).ok, false, action);
   const read = await hub.callTool("admin", "erp_get", { path: PAGE });
   assert.equal(read.ok, false, read.text);
   assert.equal((await readState()).HC.on, false);
@@ -261,17 +246,16 @@ test("owners are reminded by bell and email when the time is over, and one that 
   assert.equal(mails.length, 0);
   await passTime(MINUTE);
   await runMaintenanceRound(hub.env);
-  assert.deepEqual(mails.map((mail) => mail.to[0]).sort(), [`${OWNER}@example.invalid`, "alarms@example.invalid"]);
+  assert.deepEqual(mails.map((mail) => mail.to[0]).sort(), [...IT_STAFF.map((id) => `${id}@example.invalid`), "alarms@example.invalid"]);
   const bells = await hub.sql`SELECT person_key, text FROM meeting_notifications`;
-  assert.equal(bells.length, 1);
-  assert.equal(bells[0].person_key, `hub:${OWNER}`);
+  assert.deepEqual(bells.map((bell) => bell.person_key).sort(), IT_STAFF.map((id) => `hub:${id}`));
   assert.match(bells[0].text, /^Maintenance: Houzs ERP: still under maintenance/);
   await passTime(5 * MINUTE);
   await runMaintenanceRound(hub.env);
-  assert.equal(mails.length, 2, "not every five minutes");
+  assert.equal(mails.length, 6, "not every five minutes");
   await passTime(25 * MINUTE);
   await runMaintenanceRound(hub.env);
-  assert.equal(mails.length, 4);
+  assert.equal(mails.length, 12);
   assert.equal((await readState()).HC.on, true);
 });
 

@@ -7,7 +7,7 @@ const rules = await import("../src/services/maintenance/switch-rules.ts");
 const { listDueNotices } = await import("../src/services/maintenance/due-notices.ts");
 const { MAINTENANCE_SYSTEMS, listCoveredCodes } = await import("../src/services/maintenance/systems.ts");
 const { buildOverview } = await import("../src/services/maintenance/overview.ts");
-const { makeEmergencyCode, makeTesterCode, hashEmergencyCode } = await import("../src/services/maintenance/codes.ts");
+const { makeTesterCode } = await import("../src/services/maintenance/codes.ts");
 const { listOwnerIds } = await import("../src/services/maintenance/owners.ts");
 
 const MINUTE = 60_000;
@@ -203,15 +203,10 @@ test("reminders: not confirmed closed, not confirmed open, stuck and failed thin
   assert.deepEqual([words({ held: 1 }), words({ held: 2 }), words({ failed: 1 }), words({ failed: 2 })], [["1 message"], ["2 messages"], ["1 message"], ["2 messages"]]);
 });
 
-test("codes: long, kept only as a hash, and the emergency one forgives how it is typed", async () => {
+test("the tester code is long and kept only as a hash", async () => {
   const tester = await makeTesterCode();
   assert.match(tester.code, /^[0-9a-f]{32}$/);
   assert.match(tester.hash, /^[0-9a-f]{64}$/);
-  const emergency = await makeEmergencyCode();
-  assert.match(emergency.code, /^([0-9A-HJKMNP-TV-Z]{4}-){7}[0-9A-HJKMNP-TV-Z]{4}$/);
-  const sloppy = ` ${emergency.code.toLowerCase().replaceAll("-", " ").replaceAll("0", "o").replaceAll("1", "l")} `;
-  assert.equal(await hashEmergencyCode(sloppy), emergency.hash);
-  assert.notEqual(emergency.hash, (await makeEmergencyCode()).hash);
 });
 
 test("no setting means no owners", () => {

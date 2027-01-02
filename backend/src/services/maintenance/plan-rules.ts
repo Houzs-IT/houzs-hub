@@ -12,7 +12,6 @@ export const WARNING_MS = 15 * MINUTE_MS;
 export const FARTHEST_DAYS = 30;
 export const LONGEST_MS = DAY_MS;
 export const SHORTEST_MS = 5 * MINUTE_MS;
-const HOLD_BACK_MS = DAY_MS;
 const HUB_AWAY = "The hub was not reachable at the time.";
 
 export type Plan = {
@@ -27,7 +26,7 @@ export type Plan = {
   announceFrom: string;
   note: string;
   opensItself: boolean;
-  // Held back by an emergency opening until an owner saves it again.
+  // Set by the emergency code of earlier versions: such a plan waits until somebody saves it again.
   heldBackAt: string | null;
   savedAt: string;
   by: string;
@@ -72,12 +71,6 @@ export function savePlan(kept: Kept, request: PlanRequest, previous: Plan | null
   return { plan, plans: sortPlans([...kept.plans.filter(({ id }) => id !== plan.id), plan]) };
 }
 
-// Nobody can sign in, so nobody could cancel what is about to begin. A page loaded before this may not bring it back unseen.
-export function holdBackPlans(plans: Plan[], nowMs: number): { plans: Plan[]; heldBack: Plan[] } {
-  const heldBack = plans.filter((plan) => plan.heldBackAt === null && toMs(plan.startsAt) < nowMs + HOLD_BACK_MS);
-  return { heldBack, plans: plans.map((plan) => (heldBack.includes(plan) ? { ...plan, heldBackAt: toIso(nowMs), version: Math.max(nowMs, plan.version + 1) } : plan)) };
-}
-
 function findAnnounced(kept: Kept, code: string, nowMs: number): Plan | null {
   return sortPlans(kept.plans).find((plan) => plan.heldBackAt === null && listPlanCodes(plan).includes(code) && toMs(plan.announceFrom) <= nowMs && nowMs < toMs(plan.startsAt) - WARNING_MS) ?? null;
 }
@@ -114,7 +107,7 @@ export function announceStopped(kept: Kept, before: Switches, codes: string[], n
 }
 
 function findObstacle(kept: Kept, plan: Plan): string | null {
-  if (plan.heldBackAt) return "It was held back by an emergency opening and nobody saved it again.";
+  if (plan.heldBackAt) return "It was held back and nobody saved it again.";
   const closedCode = plan.codes.find((code) => entryOf(kept.switches, code).on);
   if (closedCode) return `${nameSystem(closedCode)} was still closed from the maintenance before.`;
   return refuseCodes(kept.checks, plan.codes);

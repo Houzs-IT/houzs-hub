@@ -58,7 +58,7 @@ Everything runs as **one Cloudflare Worker**.
 
 What the 5-minute cron does:
 
-- **Every run:** health checks on every system: its page, then 10 questions to its database (an alarm when 2 or more of the last two runs got no answer). It also asks each system whether it is open or closed for maintenance, starts what is planned, and reminds the owners when a closing runs over ([docs/maintenance.md](docs/maintenance.md)).
+- **Every run:** health checks on every system: its page, then 10 questions to its database (an alarm when 2 or more of the last two runs got no answer). It also asks each system whether it is open or closed for maintenance, starts what is planned, and reminds IT when a closing runs over ([docs/maintenance.md](docs/maintenance.md)).
 - **At :00 and :30:** tells people about tickets that have just become late, and puts AI Connector morning brief and urgent alert notices in the hub. On the 1st of the month, from 09:00 Malaysia time, it also builds the group monthly report and notifies the admins who connected its systems.
 - **At 10:00 Malaysia time:** closes Done tickets older than 7 days, reads Anthropic costs, and looks up when the company domain names run out (the Domain names card on the IT Support tab of System health: a warning under 30 days, a problem under 14 or after 3 days of failed look-ups).
 
@@ -252,7 +252,7 @@ cd backend && npx wrangler secret put <NAME>
 | Secret | Required? | What it is for |
 |---|---|---|
 | `SESSION_SECRET` | **Yes** | Signs sign-in cookies. Any long random string. |
-| `MAINTENANCE_OWNERS` | Optional | User ids, comma separated: the only people who may plan maintenance, close a system or open it ([docs/maintenance.md](docs/maintenance.md)). Nobody else can change their email, password or 2-step sign-in, or switch off or delete them. Without it nobody can switch. The id stands beside the name in the Audit trail. |
+| `MAINTENANCE_OWNERS` | Optional | User ids, comma separated. Everybody with the IT tickets permission may plan maintenance, close a system or open it ([docs/maintenance.md](docs/maintenance.md)); these accounts may as well, whatever their permissions, and nobody else can change their email, password or 2-step sign-in, or switch off or delete them. The id stands beside the name in the Audit trail. |
 | `RESEND_API_KEY` | Optional | Sends all email: health alerts (to `HEALTH_ALERT_TO` in `wrangler.toml`, one for each new problem), temporary passwords, password reset links, changed-email notices and meeting mails. Without it, no email is sent. |
 | `ANTHROPIC_ADMIN_KEY` | Optional | An Anthropic Admin API key (`sk-ant-admin...`) for the company organisation. Lets System billing read Anthropic costs per workspace. |
 | `SUPABASE_USAGE_TOKEN` | Optional | A read-only Supabase access token with usage analytics on each organisation. The hub reads the traffic per day once a day and warns when a day jumps or a month goes over the included amount. Without it that check is off. |

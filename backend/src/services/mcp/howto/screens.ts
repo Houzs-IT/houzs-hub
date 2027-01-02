@@ -157,8 +157,8 @@ export const SCREENS: Screen[] = [
     path: "/maintenance",
     title: "Maintenance",
     sidebar: "Admin → Maintenance",
-    keywords: ["maintenance", "upgrade", "plan", "close system", "emergency code"],
-    purpose: "Closes a system while it is being worked on, now or at a planned time, so that everyone sees \"Under maintenance\", and opens it again. Only the people named in the server setting can switch; the AI app never can. Whoever sees System health can look.",
+    keywords: ["maintenance", "upgrade", "plan", "close system"],
+    purpose: "Closes a system while it is being worked on, now or at a planned time, so that everyone sees \"Under maintenance\", and opens it again. Everybody in IT can switch, whoever closed it; the AI app never can. Whoever sees System health can look.",
     parts: [
       { name: "Planned", what: "Maintenance that starts by itself at a set time, with Start now, Change and Cancel." },
       { name: "Systems", what: "One line per system: open, closing, under maintenance or not covered yet. Under a closed one stand the steps to wait for before the work starts." },
@@ -171,16 +171,6 @@ export const SCREENS: Screen[] = [
       { label: "Keep it closed", what: "Take back the choice to open by itself." },
       { label: "Tester code", what: "A code for whoever tests while the system is closed." },
     ],
-    tabs: [],
-  },
-  {
-    path: "/maintenance/emergency",
-    title: "Open a closed system",
-    sidebar: "No menu entry: open the address",
-    keywords: ["maintenance", "emergency", "cannot sign in"],
-    purpose: "Opens a closed system with the emergency code when nobody can sign in to the hub. It can never close one, and it holds back what is planned for the next 24 hours.",
-    parts: [{ name: "Closed now", what: "The systems that are closed; untick one to leave it closed." }],
-    actions: [{ label: "Open again", what: "Open the ticked systems." }],
     tabs: [],
   },
   {

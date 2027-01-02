@@ -110,7 +110,7 @@ export function RunningCard({ system, along, nowMs, isOwner, onAct }: Props) {
               {!system.waitsForName && draw("more", "30 minutes more")}
             </div>
           )}
-          {isEndShown && !system.opensItself && <p className="mt-2 text-meta text-ink-subtle">It stays closed until {isOwner ? "you open it" : "somebody opens it"}.</p>}
+          {isEndShown && !system.opensItself && <p className="mt-2 text-meta text-ink-subtle">It stays closed until somebody in IT opens it.</p>}
         </div>
       </div>
       {mayPress && !system.waitsForName && (

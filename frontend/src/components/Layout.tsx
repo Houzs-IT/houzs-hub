@@ -356,7 +356,7 @@ export default function Layout() {
                 {can("roles") && <NavItem to="/roles" icon={<ShieldCheck className="h-4 w-4" />} label="Roles" />}
                 {can("integrations") && <NavItem to="/integrations" icon={<Plug className="h-4 w-4" />} label="Integrations" />}
                 {can("health_view", "health_edit") && <NavItem to="/health" icon={<Activity className="h-4 w-4" />} label="System health" />}
-                {can("health_view", "health_edit") && <NavItem to="/maintenance" icon={<Wrench className="h-4 w-4" />} label="Maintenance" />}
+                {can("it", "health_view", "health_edit") && <NavItem to="/maintenance" icon={<Wrench className="h-4 w-4" />} label="Maintenance" />}
                 {can("roles") && <NavItem to="/group-report" icon={<FileBarChart className="h-4 w-4" />} label="Group report" />}
                 <NavItem to="/audit" icon={<History className="h-4 w-4" />} label="Audit trail" />
               </>
