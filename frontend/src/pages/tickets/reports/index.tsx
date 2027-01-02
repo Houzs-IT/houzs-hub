@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Report, type ReportAge, type ReportRange, type TicketType } from "../../../api/client";
 import { useHub } from "../../../components/hub-context";
 import { useFilters } from "../../../lib/use-filters";
+import { useToday } from "../../../lib/use-today";
 import { WAITING, DAY, longMonth, sum, pastSla, type Mine } from "./report-math";
 import { FlowChart } from "./FlowCharts";
 import { People, Team } from "./PeopleSections";
@@ -18,6 +19,7 @@ const RANGES: { value: ReportRange; label: string }[] = [
 
 export default function ReportsPage() {
   const { systems, version } = useHub();
+  const today = useToday();
   const filters = useFilters();
   const system = filters.get("system");
   const rangeParam = filters.get("range");
@@ -43,7 +45,7 @@ export default function ReportsPage() {
     return () => {
       live = false;
     };
-  }, [range, version]);
+  }, [range, version, today]);
 
   // The old range's numbers stay up until the new one lands.
   const report = reportData;

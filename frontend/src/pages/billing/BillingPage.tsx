@@ -6,6 +6,7 @@ import { BILLED, NO_CARD, NONE, partIn, Pill, STATUS, STATUS_ORDER, systemLabel,
 import { EditDialog, Field } from "../../components/EditForm";
 import { sayError } from "../../lib/error-words";
 import { money } from "../../lib/format";
+import { useToday } from "../../lib/use-today";
 import { useHub } from "../../components/hub-context";
 import AccountsPage from "./AccountsPage";
 import { Invoices } from "./BillingInvoices";
@@ -56,6 +57,7 @@ function Amount({ usd, myr }: { usd: number; myr: number }) {
 }
 
 export default function BillingPage() {
+  useToday();
   const { me } = useHub();
   const has = (...permissions: Perm[]) => permissions.some((permission) => me.perms?.includes(permission));
   const canEdit = has("billing_edit");
