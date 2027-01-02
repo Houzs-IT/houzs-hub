@@ -2,6 +2,7 @@ import type { BillingData as Data, ChargeRow } from "../../api/client";
 import { money } from "../../lib/format";
 import { buildXlsx, type Cell, type Sheet } from "./xlsx";
 import { areaRank, BILLED, featureArea, moduleLabel, NONE, sharesOf, STATUS } from "./BillingCharge";
+import { hasStatement, NO_STATEMENT } from "./billing-months";
 import { allSystemsOf, fixedPerMonth, live, type T, type Unmatched } from "./billing-systems-data";
 import { monthName, monthOf } from "./BillingStatements";
 
@@ -16,6 +17,7 @@ export type ExportInput = {
 
 const change = (now: number, before: number) => (now && before ? now / before - 1 : null);
 const head = (labels: string[]): Cell[] => labels.map((v) => ({ v, s: "head" }));
+const paidCell = (data: Data, month: string, amount: number | null, style: "rm" | "rmBold" = "rm"): Cell => (hasStatement(data.lines, month) ? { v: amount, s: style } : NO_STATEMENT);
 
 function summary({ data, month, before, totalsFor, unmatched }: ExportInput): Sheet {
   const { rows, all, services, noSystem, notChecked, toConfirm } = allSystemsOf(data, month, totalsFor, unmatched);
@@ -27,34 +29,34 @@ function summary({ data, month, before, totalsFor, unmatched }: ExportInput): Sh
       [{ v: `System billing - ${monthLabel}`, s: "title" }],
       [{ v: `Exported ${new Date().toLocaleString("en-MY")} from the Houzs IT Hub. Amounts paid are from the card statements; fixed plans from each charge's latest bill.`, s: "note" }],
       [],
-      [{ v: `Paid in ${monthLabel}`, s: "bold" }, { v: all.paid, s: "rm" }, "on the company cards"],
+      [{ v: `Paid in ${monthLabel}`, s: "bold" }, paidCell(data, month, all.paid), "on the company cards"],
       [{ v: "Fixed plans a month", s: "bold" }, { v: all.usd, s: "usd" }, all.myr ? { v: all.myr, s: "rm" } : null, "from latest bills, yearly ones ÷ 12"],
-      [{ v: "Per credit / per use", s: "bold" }, { v: all.use, s: "rm" }, `paid in ${monthLabel}`],
-      [{ v: "Not checked", s: "bold" }, notChecked, `statement lines in ${monthLabel} with no invoice${noSystem ? ` · ${noSystem} charge(s) with no system` : ""}`],
+      [{ v: "Per credit / per use", s: "bold" }, paidCell(data, month, all.use), `paid in ${monthLabel}`],
+      [{ v: "Not checked", s: "bold" }, hasStatement(data.lines, month) ? notChecked : NO_STATEMENT, `statement lines in ${monthLabel} with no invoice${noSystem ? ` · ${noSystem} charge(s) with no system` : ""}`],
       [],
       [{ v: "By system", s: "bold" }],
       head(["System", "Services", `Paid ${monthLabel} (RM)`, `${monthName(before)} (RM)`, "Change", "Fixed a month (USD)", "Fixed a month (RM)", "Per credit / use (RM)", "To confirm"]),
       ...rows.map(({ name, t }): Cell[] => [
         name,
         t.services,
-        { v: t.paid, s: "rm" },
-        { v: t.before, s: "rm" },
+        paidCell(data, month, t.paid),
+        paidCell(data, before, t.before),
         { v: change(t.paid, t.before), s: "pct" },
         { v: t.usd, s: "usd" },
         { v: t.myr, s: "rm" },
-        { v: t.use, s: "rm" },
+        paidCell(data, month, t.use),
         t.open || null,
       ]),
-      ["Statement lines not matched", unmatched.lines || null, { v: unmatched.now, s: "rm" }, { v: unmatched.before, s: "rm" }],
+      ["Statement lines not matched", unmatched.lines || null, paidCell(data, month, unmatched.now), paidCell(data, before, unmatched.before)],
       [
         { v: "Total", s: "bold" },
         { v: services, s: "bold" },
-        { v: all.paid, s: "rmBold" },
-        { v: all.before, s: "rmBold" },
+        paidCell(data, month, all.paid, "rmBold"),
+        paidCell(data, before, all.before, "rmBold"),
         { v: change(all.paid, all.before), s: "pctBold" },
         { v: all.usd, s: "usdBold" },
         { v: all.myr, s: "rmBold" },
-        { v: all.use, s: "rmBold" },
+        paidCell(data, month, all.use, "rmBold"),
         { v: toConfirm, s: "bold" },
       ],
     ],
@@ -95,14 +97,14 @@ function vendors({ data, month, before, paid, unmatched }: ExportInput): Sheet {
     [{ v: `By vendor - ${monthName(month)}`, s: "title" }],
     [],
     head(["Vendor", `Paid ${short(month)}`, "Share", short(before), "Fixed a month"]),
-    ...vendorRows.map((v): Cell[] => [v.vendor, { v: v.now, s: "rm" }, share(v.now), { v: v.was, s: "rm" }, fixed(v.usd, v.myr)]),
+    ...vendorRows.map((v): Cell[] => [v.vendor, paidCell(data, month, v.now), share(v.now), paidCell(data, before, v.was), fixed(v.usd, v.myr)]),
   ];
-  if (unmatched.now || unmatched.before) rows.push(["Statement lines not matched", { v: unmatched.now, s: "rm" }, share(unmatched.now), { v: unmatched.before, s: "rm" }, { v: "-", s: "right" }]);
+  if (unmatched.now || unmatched.before) rows.push(["Statement lines not matched", paidCell(data, month, unmatched.now), share(unmatched.now), paidCell(data, before, unmatched.before), { v: "-", s: "right" }]);
   rows.push([
     { v: `Total, all ${vendorRows.length} vendors`, s: "bold" },
-    { v: total, s: "rmBold" },
+    paidCell(data, month, total, "rmBold"),
     null,
-    { v: totalBefore, s: "rmBold" },
+    paidCell(data, before, totalBefore, "rmBold"),
     fixed(sum(vendorRows.flatMap((v) => v.vendorCharges), (charge) => fixedPerMonth(charge).usd), sum(vendorRows.flatMap((v) => v.vendorCharges), (charge) => fixedPerMonth(charge).myr), true),
   ]);
   return { name: "By vendor", widths: [34, 16, 9, 16, 24], rows };
@@ -134,8 +136,8 @@ function charges({ data, month, before, paid }: ExportInput): Sheet {
           charge.amount === null ? null : { v: charge.amount, s: "num" },
           charge.amount === null ? "" : charge.currency,
           STATUS[charge.status].label,
-          { v: paid(charge, month) || null, s: "rm" },
-          { v: paid(charge, before) || null, s: "rm" },
+          paidCell(data, month, paid(charge, month) || null),
+          paidCell(data, before, paid(charge, before) || null),
         ];
       }),
     ],

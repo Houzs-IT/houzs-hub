@@ -3,6 +3,7 @@ import { Fragment, useState } from "react";
 import { type BillingData as Data, type ChargeRow } from "../../../api/client";
 import { money } from "../../../lib/format";
 import { BILLED, NONE, partIn, Pill, sharesOf } from "../BillingCharge";
+import { hasStatement, NO_STATEMENT } from "../billing-months";
 import { monthName, rm, TH } from "../BillingStatements";
 import { type T, detailOf, type Detail } from "../billing-systems-data";
 import { Fixed, Tile } from "./SystemsKit";
@@ -26,6 +27,8 @@ export function OneSystem(props: {
       if (!next.delete(id)) next.add(id);
       return next;
     });
+  const known = hasStatement(data.lines, month);
+  const knownBefore = hasStatement(data.lines, before);
   const rows = data.charges
     .filter((c) => partIn(c, code, data, month) > 0 || partIn(c, code, data, before) > 0)
     .sort((a, b) => paid(b, month) * partIn(b, code, data, month) - paid(a, month) * partIn(a, code, data, month) || a.vendor.localeCompare(b.vendor));
@@ -33,9 +36,9 @@ export function OneSystem(props: {
   return (
     <>
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label={`Paid in ${monthName(month)}`} value={rm(t.paid)} note={t.before ? `${rm(t.before)} the month before` : "nothing the month before"} />
+        <Tile label={`Paid in ${monthName(month)}`} value={known ? rm(t.paid) : NO_STATEMENT} note={!knownBefore ? "no statement yet for the month before" : t.before ? `${rm(t.before)} the month before` : "nothing the month before"} />
         <Tile label="Fixed plans" value={<Fixed usd={t.usd} myr={t.myr} />} note="a month, this system's share" />
-        <Tile label="Per credit / per use" value={rm(t.use)} note={`paid in ${monthName(month)}`} />
+        <Tile label="Per credit / per use" value={known ? rm(t.use) : NO_STATEMENT} note={`paid in ${monthName(month)}`} />
         <Tile label="Services" value={String(t.services)} note={t.open ? `${t.open} still to confirm` : "all confirmed or closed"} />
       </div>
 
@@ -111,8 +114,8 @@ export function OneSystem(props: {
                       {BILLED[c.billed]}
                       {shared && <div className="text-xs text-ink-subtlest">{Math.round(part * 1000) / 10}% share</div>}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums">{paid(c, month) ? rm(paid(c, month) * part) : "-"}</td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-ink-subtle">{paid(c, before) ? rm(paid(c, before) * partBefore) : "-"}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums">{!known ? NO_STATEMENT : paid(c, month) ? rm(paid(c, month) * part) : "-"}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-ink-subtle">{!knownBefore ? NO_STATEMENT : paid(c, before) ? rm(paid(c, before) * partBefore) : "-"}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
                       {c.amount === null ? "-" : money(c.amount, c.currency)}
                       {shared && c.amount !== null && <div className="text-xs text-ink-subtlest">share {money(c.amount * part, c.currency)}</div>}

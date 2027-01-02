@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { type BillingData as Data, type ChargeRow } from "../../../api/client";
 import { NONE, partIn, useChargeEditor } from "../BillingCharge";
+import { hasStatement, latestStatementMonth, listBillingMonths, NO_STATEMENT, thisMonth } from "../billing-months";
 import { monthName, monthOf, pct, rm, TH } from "../BillingStatements";
 import { allSystemsOf, fixedPerMonth, live, MIN_SHARE, type T, type Unmatched } from "../billing-systems-data";
 import { Change, Fixed, Tile } from "./SystemsKit";
@@ -23,8 +24,10 @@ export function SystemsOverview({ data, setData, canEdit }: { data: Data; setDat
   const view = views.find(([k]) => k === params.get("system"))?.[0] ?? "";
   const pick = (systemCode: string) => setParams(systemCode ? { tab: "overview", system: systemCode } : { tab: "overview" }, { replace: true });
 
-  const months = [...new Set(data.lines.map((l) => monthOf(l.txnDate)))].sort().reverse();
-  const [month, setMonth] = useState(months[0] ?? new Date().toISOString().slice(0, 7));
+  const months = listBillingMonths(data);
+  const latestStatement = latestStatementMonth(data.lines);
+  const [month, setMonth] = useState(latestStatement ?? thisMonth());
+  const missing = months.filter((monthKey) => !latestStatement || monthKey > latestStatement).reverse();
   const before = prevMonth(month);
 
   const byRegister = new Map(data.charges.filter((charge) => charge.registerId).map((charge) => [charge.registerId, charge]));
@@ -90,7 +93,6 @@ export function SystemsOverview({ data, setData, canEdit }: { data: Data; setDat
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <select className="input" value={month} onChange={(event) => setMonth(event.target.value)} aria-label="Month">
-          {months.length === 0 && <option value={month}>{monthName(month)}</option>}
           {months.map((m) => (
             <option key={m} value={m}>
               {monthName(m)}
@@ -110,6 +112,12 @@ export function SystemsOverview({ data, setData, canEdit }: { data: Data; setDat
           <Download className="h-3.5 w-3.5" /> Export to Excel
         </button>
       </div>
+
+      {missing.length > 0 && (
+        <p className="mt-2 text-meta text-loz-orange-ink">
+          {NO_STATEMENT} for {missing.map(monthName).join(", ")}. Add card statements on the Statements tab.
+        </p>
+      )}
 
       {view === "" ? (
         <>
@@ -144,16 +152,19 @@ function AllSystems(props: {
 }) {
   const { data, month, totalsFor, unmatched, pick } = props;
   const { rows, all, services, noSystem, notChecked, toConfirm } = allSystemsOf(data, month, totalsFor, unmatched);
+  const known = hasStatement(data.lines, month);
+  const paidText = (amount: number) => (known ? rm(amount) : NO_STATEMENT);
+  const beforeText = (amount: number) => (hasStatement(data.lines, prevMonth(month)) ? rm(amount) : NO_STATEMENT);
 
   return (
     <>
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label={`Paid in ${monthName(month)}`} value={rm(all.paid)} note="on the company cards" />
+        <Tile label={`Paid in ${monthName(month)}`} value={paidText(all.paid)} note="on the company cards" />
         <Tile label="Fixed plans" value={<Fixed usd={all.usd} myr={all.myr} />} note="a month, from latest bills" />
-        <Tile label="Per credit / per use" value={rm(all.use)} note={`paid in ${monthName(month)}, ${pct(all.use, all.paid)} of the month`} />
+        <Tile label="Per credit / per use" value={paidText(all.use)} note={known ? `paid in ${monthName(month)}, ${pct(all.use, all.paid)} of the month` : `paid in ${monthName(month)}`} />
         <Tile
           label="Not checked"
-          value={String(notChecked)}
+          value={known ? String(notChecked) : NO_STATEMENT}
           note={`statement lines in ${monthName(month)} with no invoice${noSystem ? ` · ${noSystem} charge(s) with no system` : ""}`}
         />
       </div>
@@ -180,23 +191,23 @@ function AllSystems(props: {
                     </button>
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">{t.services}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{rm(t.paid)}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-ink-subtle">{rm(t.before)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{paidText(t.paid)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-ink-subtle">{beforeText(t.before)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">
                     <Change now={t.paid} before={t.before} />
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
                     <Fixed usd={t.usd} myr={t.myr} />
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rm(t.use)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{paidText(t.use)}</td>
                   <td className="px-3 py-2 pr-4 text-right tabular-nums">{t.open || "-"}</td>
                 </tr>
               ))}
               <tr className="border-b border-line-subtle">
                 <td className="px-3 py-2 pl-4 text-loz-orange-ink">Statement lines not matched</td>
                 <td className="px-3 py-2 text-right tabular-nums text-ink-subtle">{unmatched.lines || "-"}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{rm(unmatched.now)}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-ink-subtle">{rm(unmatched.before)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{paidText(unmatched.now)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-ink-subtle">{beforeText(unmatched.before)}</td>
                 <td colSpan={4} className="px-3 py-2 pr-4 text-right text-xs text-ink-subtle">
                   Match them on the Statements tab
                 </td>
@@ -204,15 +215,15 @@ function AllSystems(props: {
               <tr className="bg-surface-dim font-bold">
                 <td className="px-3 py-2 pl-4 text-ink">Total</td>
                 <td className="px-3 py-2 text-right tabular-nums">{services}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rm(all.paid)}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rm(all.before)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{paidText(all.paid)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{beforeText(all.before)}</td>
                 <td className="px-3 py-2 text-right tabular-nums">
                   <Change now={all.paid} before={all.before} />
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
                   <Fixed usd={all.usd} myr={all.myr} />
                 </td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rm(all.use)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{paidText(all.use)}</td>
                 <td className="px-3 py-2 pr-4 text-right tabular-nums">{toConfirm}</td>
               </tr>
             </tbody>
