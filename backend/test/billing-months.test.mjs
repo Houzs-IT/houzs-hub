@@ -82,9 +82,9 @@ describe("billing months with no card statement", () => {
   });
 
   test("the Excel file says so too", () => {
-    const data = billing([october]);
+    const octoberBilling = billing([october]);
     const sheets = screens.billingWorkbook({
-      data, month: "2026-11", before: "2026-10",
+      data: octoberBilling, month: "2026-11", before: "2026-10",
       paid: (charge, month) => (month === "2026-10" ? 45 : 0),
       totalsFor: (code) => ({ services: 0, open: 0, paid: 0, before: code === "ZZ" ? 45 : 0, use: 0, usd: 0, myr: 0 }),
       unmatched: { now: 0, before: 0, lines: 0 },

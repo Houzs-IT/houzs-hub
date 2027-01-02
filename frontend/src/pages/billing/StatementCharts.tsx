@@ -132,7 +132,7 @@ export function Trend({ data }: { data: Data }) {
                 return (
                   <tr key={r.m} className="border-b border-line-subtle last:border-0">
                     <td className="whitespace-nowrap px-3 py-2 pl-4 text-ink">{monthName(r.m)}</td>
-                    <td colSpan={companies.length + 5} className="px-3 py-2 pr-4 text-right text-ink-subtle">
+                    <td colSpan={companies.length + 5} className="px-3 py-2 pr-4 text-left text-ink-subtle">
                       {NO_STATEMENT}
                     </td>
                   </tr>
