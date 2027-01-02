@@ -124,9 +124,9 @@ export default function MaintenancePage() {
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
               <div>
                 <h1 className="text-display font-extrabold tracking-tight text-ink">Maintenance</h1>
-                <p role="status" className="mt-1 flex items-center gap-2 text-body text-ink">
-                  <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${closed.length ? "bg-loz-orange-ink" : "bg-loz-green-ink"}`} />
-                  <span>{closed.length ? `Closed or closing: ${closed.map((system) => system.name).join(", ")}.` : "All systems are open."}{!isOwner && " You can look, but not switch."}</span>
+                <p role="status" className="mt-1 flex items-start gap-2 text-body text-ink">
+                  <span aria-hidden="true" className={`mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full ${closed.length ? "bg-loz-orange-ink" : "bg-loz-green-ink"}`} />
+                  <span>{closed.length ? `Closed or closing: ${live.filter((system) => system.isOn).map((system) => system.name).join(", ")}.` : "All systems are open."}{!isOwner && " You can look, but not switch."}</span>
                 </p>
               </div>
               {!closed.length && planButton}

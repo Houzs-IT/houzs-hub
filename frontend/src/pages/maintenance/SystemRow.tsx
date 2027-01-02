@@ -31,7 +31,7 @@ export function SystemRow({ system, nowMs, isOwner, onAct }: Props) {
           <button type="button" role="switch" aria-checked={false} aria-label={`${system.name} maintenance`} className={`flex min-h-11 shrink-0 items-center gap-2.5 text-right text-body ${tone}`} onClick={() => onAct("start", system)}>
             {word}
             <span aria-hidden="true" className="flex h-[30px] w-[52px] shrink-0 items-center rounded-full bg-ink-subtlest p-[3px]">
-              <span className="h-6 w-6 rounded-full bg-surface" />
+              <span className="h-[24px] w-[24px] rounded-full bg-surface" />
             </span>
           </button>
         ) : (

@@ -20,7 +20,7 @@ export function CoverPreview({ systemCode, systemName, planned, back, note }: Pr
           {LOGO_CODES.includes(logoCode) && <img src={`/system-logos/${logoCode}.png`} alt="" width={32} height={32} className="h-8 w-8 rounded-[7px]" />}
           {systemName ?? "Name of the system"}
         </p>
-        <p className="mt-4 text-[28px] font-bold leading-tight text-white">Under maintenance</p>
+        <p className="mt-4 text-[clamp(18px,6vw,28px)] font-bold leading-tight text-white">Under maintenance</p>
         {back && (
           <div className="border-y border-[#40504a] py-3.5 text-[#c4ccc1]">
             Back around
