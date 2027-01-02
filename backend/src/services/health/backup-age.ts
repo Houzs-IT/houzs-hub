@@ -10,7 +10,7 @@ export type BackupTarget = {
   name: string;
   repo: string;
   tokenSecret: string | null;
-  /** Anyone may read the runs of a public repository, so any GitHub key the hub holds will do. */
+  // Anyone may read the runs of a public repository, so any GitHub key the hub holds will do.
   isPublic: boolean;
   workflow: string;
 };
@@ -36,7 +36,7 @@ export const BACKUP_TARGETS: BackupTarget[] = [
   { system: "HR", name: "Houzs HRMS", repo: "hello-houzs/Houzs-HRMS", tokenSecret: null, isPublic: false, workflow: BACKUP_WORKFLOW },
 ];
 
-/** The repository's own key, or for a public one any key the hub holds. None: nothing is asked and the check says so. */
+// None: nothing is asked and the check says so.
 export function keyFor(target: BackupTarget, secrets: Record<string, string | undefined>): string | undefined {
   const own = target.tokenSecret ? secrets[target.tokenSecret] : undefined;
   return own || (target.isPublic ? Object.values(secrets).find(Boolean) : undefined);
