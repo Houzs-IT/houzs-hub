@@ -6,14 +6,14 @@ import { startLiveHub } from "./support/mcp-live-hub.mjs";
 const hub = await startLiveHub();
 after(() => hub.stop());
 
-const { BACKUP_TARGETS, checkBackupAge, describeBackup, hasNotSetUpStep, lookAtBackup, readBackupChecks, readRuns } = await import("../src/services/health/backup-age.ts");
+const { BACKUP_TARGETS, checkBackupAge, describeBackup, hasNotSetUpStep, keyFor, lookAtBackup, readBackupChecks, readRuns } = await import("../src/services/health/backup-age.ts");
 const { sendHubReport } = await import("../src/services/health/domain-expiry.ts");
 const { getDb } = await import("../src/db/client.ts");
 
 const HOUR_MS = 3_600_000;
 const NOW = Date.parse("2026-03-02T02:00:00Z");
 const hoursAgo = (hours) => new Date(NOW - hours * HOUR_MS).toISOString();
-const target = { system: "ZZ", name: "ZZTEST System", repo: "zztest/zztest-repo", tokenSecret: "ZZTEST_TOKEN" };
+const target = { system: "ZZ", name: "ZZTEST System", repo: "zztest/zztest-repo", tokenSecret: "ZZTEST_TOKEN", isPublic: false, workflow: "nightly-db-backup.yml" };
 const run = (id, conclusion, hours) => ({ id, conclusion, status: "completed", updated_at: hoursAgo(hours), name: "ignored" });
 const jobsWith = (stepName, conclusion) => ({ jobs: [{ name: "backup", steps: [{ name: "Set up job", conclusion: "success" }, { name: stepName, conclusion }] }] });
 
@@ -91,6 +91,31 @@ test("no key asks nothing and is shown as not connected; an answer that cannot b
   assert.match(check.summary, /^Could not read the runs of nightly-db-backup\.yml in zztest\/zztest-repo \(HTTP 403\)\.$/);
   const strangeLook = await lookAtBackup(target, "zztest-key", answerGitHub({ "status=success": { ok: true } }).fetcher);
   assert.deepEqual([strangeLook.outcome, strangeLook.note], ["unread", "the answer has no runs in it"]);
+});
+
+test("a public repository is read with any key the hub holds, a private one only with its own", () => {
+  const open = { ...target, isPublic: true };
+  const held = { ZZTEST_TOKEN: undefined, ZZTEST_OTHER: "zztest-other" };
+  assert.equal(keyFor(open, held), "zztest-other");
+  assert.equal(keyFor(open, { ...held, ZZTEST_TOKEN: "zztest-own" }), "zztest-own");
+  assert.equal(keyFor(target, held), undefined);
+  assert.equal(keyFor({ ...target, tokenSecret: null }, held), undefined);
+  assert.equal(keyFor(open, {}), undefined);
+});
+
+test("a public repository with no backup workflow is a warning; the same answer for a private one is not measured", async () => {
+  const open = { ...target, isPublic: true, workflow: "backup.yml" };
+  const { asked, fetcher } = answerGitHub({});
+  const look = await lookAtBackup(open, "zztest-key", fetcher);
+  assert.match(asked[0].url, /workflows\/backup\.yml\/runs/);
+  const check = describeBackup(open, look, NOW);
+  assert.deepEqual([check.value, check.status], ["None", "warning"]);
+  assert.match(check.summary, /^No nightly backup of our own is made/);
+  assert.equal((await lookAtBackup(target, "zztest-key", fetcher)).outcome, "unread");
+});
+
+test("the set-up step of The Conts is known too", () => {
+  assert.equal(hasNotSetUpStep(jobsWith("Check the secrets are there", "failure")), true);
 });
 
 test("only the id, the conclusion and a real time are taken from GitHub's answer", () => {

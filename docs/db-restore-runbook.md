@@ -87,14 +87,16 @@ If the bucket and key pair already exist for another system, skip to step 4.
 
 ## The health page watches every system's backup
 
-Every hour the hub asks GitHub for the runs of `nightly-db-backup.yml` in each repository listed
+Every hour the hub asks GitHub for the runs of the nightly backup workflow of each repository listed
 in `backend/src/services/health/backup-age.ts`, and its own health report gets one line per
 system: fine while the last good run is 36 hours old or less, a warning when it is older or when
 the run fails at the step "Check the backup is set up" (secrets missing).
 
 It reads with the GitHub keys the hub already holds for starting the mail sync
-(`GH_DISPATCH_TOKEN_HOUZS_IT`). A repository whose owner the hub holds no key for is shown as
-"Not connected" and is not watched. To watch one, give the hub a fine-grained GitHub token with
+(`GH_DISPATCH_TOKEN_HOUZS_IT`). The runs of a public repository can be read with any GitHub key, so
+for those the hub falls back to the other key it holds (`GH_DISPATCH_TOKEN_HOUZS_CENTURY`). A public
+repository without the workflow shows "None", a warning: no backup of our own is made. A private
+repository whose owner the hub holds no key for is shown as "Not connected" and is not watched. To watch one, give the hub a fine-grained GitHub token with
 **Actions: Read-only** on that repository as a Worker secret, and name that secret in the
 repository's line in `backup-age.ts`.
 
