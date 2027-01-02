@@ -46,17 +46,17 @@ export default function EmergencyPage() {
 
   return (
     <AuthShell>
-      <form onSubmit={handleSubmit} className="rounded-xl border border-line bg-surface p-6 shadow-stone">
+      <form onSubmit={handleSubmit} className="[&_.input]:min-h-11 rounded-xl border border-line bg-surface p-6 shadow-stone">
         <h1 className="text-heading font-bold text-ink">Open a closed system</h1>
         <p className="mt-1 text-body text-ink-subtle">For when nobody can sign in to the hub. This page can only open a system, never close one. It also holds back what is planned for the next 24 hours, so nothing closes again behind you.</p>
         {opened && (
-          <p role="status" className="mt-4 rounded-md bg-loz-green px-3 py-2 text-body text-loz-green-ink">
+          <p role="status" className="mt-4 rounded-md bg-loz-green px-3 py-2 text-body text-ink">
             {opened.codes.length > 0 && `Done: ${opened.codes.map(nameCode).join(", ")}. `}
             {opened.heldBack > 0 && `${opened.heldBack} planned ${opened.heldBack === 1 ? "maintenance" : "maintenances"} of the next 24 hours will not start. `}
             {closed.length > 0 && `Still waiting: ${closed.map(([systemCode]) => nameCode(systemCode)).join(", ")}. If it does not open in two minutes, press the button once more.`}
           </p>
         )}
-        {state && !closed.length && !opened && <p role="status" className="mt-4 rounded-md bg-loz-green px-3 py-2 text-body text-loz-green-ink">No system is closed.{on.length > 0 && " Some maintenance is planned. The button below holds back what starts within 24 hours."}</p>}
+        {state && !closed.length && !opened && <p role="status" className="mt-4 rounded-md bg-loz-green px-3 py-2 text-body text-ink">No system is closed.{on.length > 0 && " Some maintenance is planned. The button below holds back what starts within 24 hours."}</p>}
         {!state && <p className="mt-4 rounded-md bg-loz-orange px-3 py-2 text-body text-loz-orange-ink">The hub did not say which systems are closed. The button below opens all of them.</p>}
         {closed.length > 0 && (
           <fieldset className="mt-4">
@@ -77,7 +77,7 @@ export default function EmergencyPage() {
         <button className="btn-primary mt-5 min-h-11 w-full" disabled={busy || (closed.length > 0 && !chosen.length)}>
           {busy ? "One moment..." : state && !closed.length ? "Hold back what is planned" : "Open again"}
         </button>
-        <Link to="/maintenance" className="tap mt-3 block text-center text-meta text-ink-subtle underline hover:text-ink">Sign in and use the Maintenance page</Link>
+        <Link to="/maintenance" className="mt-3 flex min-h-11 items-center justify-center text-center text-meta text-ink-subtle underline hover:text-ink">Sign in and use the Maintenance page</Link>
       </form>
     </AuthShell>
   );

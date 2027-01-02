@@ -5,6 +5,7 @@ import { usePoll } from "../../lib/use-poll";
 import { Alert } from "./Alert";
 import { EarlyStartDialog } from "./EarlyStartDialog";
 import { EndDialog } from "./EndDialog";
+import { Fold } from "./Fold";
 import type { MaintenanceOverview, MaintenancePlan, MaintenanceSystem } from "./maintenance-api";
 import { MaintenanceForm } from "./MaintenanceForm";
 import { MaintenanceHistory } from "./MaintenanceHistory";
@@ -12,8 +13,10 @@ import { sayMoment, saySpan, sayTime } from "./maintenance-times";
 import { PlanList, type PlanAction } from "./PlanList";
 import { ReopenNotes } from "./ReopenNotes";
 import { ShownCode } from "./ShownCode";
+import { RunningCard } from "./RunningCard";
 import { SwitchDialog } from "./SwitchDialog";
-import { isOpeningUp, needsSomebody, SystemRow, type SystemAction } from "./SystemRow";
+import { isOpeningUp, needsSomebody } from "./SystemNotes";
+import { SystemRow, type SystemAction } from "./SystemRow";
 
 // Somebody is watching the steps of a change for a few minutes; the rest of the time once a minute is enough.
 const WATCHING_MS = 5_000;
@@ -74,37 +77,30 @@ export default function MaintenancePage() {
   const changedPlan = planParam && planParam !== "new" ? overview?.plans.find((plan) => plan.id === planParam) : undefined;
   const isFormOpen = overview !== null && isOwner && (params.has("start") || planParam === "new" || changedPlan !== undefined);
 
-  const drawRows = (systems: MaintenanceSystem[]) => (
-    <div className="card mt-2 overflow-hidden">
-      {systems.map((system) => <SystemRow key={system.code} system={system} nowMs={nowMs} isOwner={isOwner} onAct={actOnSystem} />)}
-    </div>
-  );
-
-  // What is closed now matters more than what is still to come.
-  const plannedSection = (
-    <section key="planned" className="mt-6" aria-label="Planned">
-      <h2 className="text-body-lg font-semibold text-ink">Planned</h2>
-      <PlanList plans={overview?.plans ?? []} nowMs={nowMs} isOwner={isOwner} onAct={actOnPlan} />
-    </section>
-  );
-  const systemsSection = (
-    <div key="systems">
-      <section className="mt-6" aria-label="Systems">
-        <h2 className="text-body-lg font-semibold text-ink">Systems</h2>
-        {drawRows(liveInOrder)}
-      </section>
-      {testCopies.length > 0 && (
-        <details className="mt-4" open={testCopies.some((system) => system.isOn) || undefined}>
-          <summary className="min-h-11 cursor-pointer py-2.5 text-body font-semibold text-ink">Test copies ({testCopies.length})</summary>
-          {drawRows(testCopies)}
-        </details>
-      )}
-    </div>
-  );
+  const drawSystems = (systems: MaintenanceSystem[], title: string | null) => {
+    const running = systems.filter((system) => system.isOn);
+    const leading = running.filter((system) => !running.some(({ name }) => name === system.blockedByName));
+    const openSystems = systems.filter((system) => !system.isOn);
+    return {
+      cards: leading.map((system) => <RunningCard key={system.code} system={system} along={running.filter((other) => other.blockedByName === system.name)} nowMs={nowMs} isOwner={isOwner} onAct={actOnSystem} />),
+      rows: openSystems.length > 0 && (
+        <section className={title ? "mt-6" : "mt-2"} aria-label={title ?? "Test copies"}>
+          {title && <h2 className="text-body-lg font-semibold text-ink">{title}</h2>}
+          <div className="card mt-2 overflow-hidden">
+            {openSystems.map((system) => <SystemRow key={system.code} system={system} nowMs={nowMs} isOwner={isOwner} onAct={actOnSystem} />)}
+          </div>
+        </section>
+      ),
+    };
+  };
+  const liveSystems = drawSystems(liveInOrder, closed.length ? "Other systems" : "Systems");
+  const testSystems = drawSystems(testCopies, null);
+  // While something is closed, opening it again is the main button, and this one stands beside what is planned.
+  const planButton = isOwner && <button type="button" className={`${closed.length ? "btn-default" : "btn-primary"} min-h-11`} onClick={() => setParams({ plan: "new" })}>Plan a time</button>;
 
   return (
     <div className="h-full overflow-auto px-4 py-6 md:px-8">
-      <div className="mx-auto max-w-[1080px]">
+      <div className="mx-auto max-w-[920px]">
         {error && <div role="alert" className="mb-4 rounded bg-loz-red px-3 py-2 text-body text-loz-red-ink">{error}</div>}
         {!overview && !error && <div className="py-16 text-center text-body text-ink-subtle">Loading...</div>}
         {shown && <ShownCode {...CODE_WORDS[shown.kind]} code={shown.code} onDone={() => setShown(null)} />}
@@ -125,35 +121,56 @@ export default function MaintenancePage() {
 
         {overview && !isFormOpen && (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
               <div>
                 <h1 className="text-display font-extrabold tracking-tight text-ink">Maintenance</h1>
-                <p role="status" className="mt-1 text-body text-ink-subtle">
-                  {closed.length ? `Closed or closing now: ${closed.map((system) => system.name).join(", ")}.` : "All systems are open."}
-                  {!isOwner && " You can look, but not switch."}
+                <p role="status" className="mt-1 flex items-start gap-2 text-body text-ink">
+                  <span aria-hidden="true" className={`mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full ${closed.length ? "bg-loz-orange-ink" : "bg-loz-green-ink"}`} />
+                  <span>{closed.length ? `Closed or closing: ${live.filter((system) => system.isOn).map((system) => system.name).join(", ")}.` : "All systems are open."}{!isOwner && " You can look, but not switch."}</span>
                 </p>
               </div>
-              {isOwner && <button type="button" className="btn-primary min-h-11" onClick={() => setParams({ plan: "new" })}>Plan a time</button>}
+              {!closed.length && planButton}
             </div>
             {isOwner && !overview.emergency && (
               <div className="mt-4">
-                <Alert tone="orange"><b>Make the emergency code first.</b> Nothing can be closed or planned before there is one. The button is further down.</Alert>
+                <Alert tone="orange">
+                  <p><b>Make the emergency code first.</b> Nothing can be closed or planned before there is one.</p>
+                  <button type="button" className="btn-default my-2 min-h-11" onClick={() => setPressed({ action: "emergency-code" })}>Make the code</button>
+                </Alert>
               </div>
             )}
             {planParam && planParam !== "new" && <div className="mt-4"><Alert tone="orange">That plan has started, was changed or was cancelled.</Alert></div>}
 
-            {closed.length ? [systemsSection, plannedSection] : [plannedSection, systemsSection]}
-            {isOwner && (
-              <section className="card mt-6 p-4" aria-label="Emergency code">
-                <h2 className="text-body-lg font-semibold text-ink">Emergency code</h2>
-                <p className="mt-1 text-body text-ink-subtle">
-                  {overview.emergency ? `Made ${sayMoment(overview.emergency.madeAt)} by ${overview.emergency.madeBy}. A new one replaces it.` : "There is none yet."} It opens a system at{" "}
-                  <a href="/maintenance/emergency" className="break-all font-semibold text-primary underline">{location.host}/maintenance/emergency</a> when nobody can sign in here.
-                </p>
-                <button type="button" className="btn-default mt-3 min-h-11" onClick={() => setPressed({ action: "emergency-code" })}>{overview.emergency ? "Make a new code" : "Make the code"}</button>
-              </section>
-            )}
-            <MaintenanceHistory version={historyVersion} />
+            {liveSystems.cards}
+            <section className="mt-6" aria-label="Planned">
+              <div className="flex items-center justify-between gap-4">
+                <h2 className="text-body-lg font-semibold text-ink">Planned</h2>
+                {closed.length > 0 && planButton}
+              </div>
+              <PlanList plans={overview.plans} nowMs={nowMs} isOwner={isOwner} onAct={actOnPlan} />
+            </section>
+            {liveSystems.rows}
+
+            <div className="card mt-6 divide-y divide-line overflow-hidden">
+              {testCopies.length > 0 && (
+                <Fold title="Test copies" hint="To try the switch. Staff do not notice." isOpen={testCopies.some((system) => system.isOn)}>
+                  {testSystems.cards}
+                  {testSystems.rows}
+                </Fold>
+              )}
+              {isOwner && (
+                <Fold title="Emergency code" hint={overview.emergency ? `Made ${sayMoment(overview.emergency.madeAt)}` : "There is none yet"}>
+                  <p className="text-body text-ink">
+                    It opens a system at <a href="/maintenance/emergency" className="break-all font-semibold text-primary underline">{location.host}/maintenance/emergency</a> when nobody can sign in here.
+                    {overview.emergency && ` Made by ${overview.emergency.madeBy}. A new one replaces it.`}
+                  </p>
+                  {overview.emergency && <button type="button" className="btn-default mt-3 min-h-11" onClick={() => setPressed({ action: "emergency-code" })}>Make a new code</button>}
+                </Fold>
+              )}
+              <Fold title="History" hint="Who closed and opened what, and when">
+                <MaintenanceHistory version={historyVersion} />
+              </Fold>
+            </div>
           </>
         )}
       </div>

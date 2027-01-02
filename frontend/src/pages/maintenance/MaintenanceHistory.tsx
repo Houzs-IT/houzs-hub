@@ -42,11 +42,10 @@ export function MaintenanceHistory({ version }: { version: string }) {
       .catch((failure: Error) => setError(failure.message));
   };
   return (
-    <section className="card mt-6 p-4" aria-label="History">
-      <h2 className="text-body-lg font-semibold text-ink">History</h2>
+    <section aria-label="History">
       {error && <p role="alert" className="mt-2 text-meta text-loz-red-ink">{error}</p>}
-      {history && !history.entries.length && <p className="mt-2 text-body text-ink-subtle">Nobody has used the switch yet.</p>}
-      <ul className="mt-1 divide-y divide-line">
+      {history && !history.entries.length && <p className="text-body text-ink-subtle">Nobody has used the switch yet.</p>}
+      <ul className="divide-y divide-line">
         {history?.entries.map((entry, i) => (
           <li key={`${entry.at}-${i}`} className="py-2.5 text-body">
             <div className="text-ink">

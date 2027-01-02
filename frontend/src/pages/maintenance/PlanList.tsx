@@ -12,11 +12,11 @@ export function PlanList({ plans, nowMs, isOwner, onAct }: Props) {
       {plans.map((plan) => (
         <li key={plan.id} className="card flex flex-wrap items-center gap-x-6 gap-y-3 p-4">
           <div className="min-w-0 flex-[1_1_260px]">
-            <div className="text-body-lg font-semibold text-ink">{saySpan(plan.startsAt, plan.expectedEndAt)}</div>
+            <div className="text-title-lg font-semibold text-ink">{saySpan(plan.startsAt, plan.expectedEndAt)}</div>
             <div className="text-body text-ink">{plan.names.join(", ")}{plan.alsoCloses.length > 0 && <span className="text-ink-subtle">, with {plan.alsoCloses.join(", ")}</span>}</div>
             {!plan.heldBackAt && (
               <div className="mt-1 text-meta text-ink-subtle">
-                Starts by itself. {plan.opensItself ? "Opens by itself." : "Opens when you press."} {Date.parse(plan.announceFrom) <= nowMs ? "Staff have been told." : `Staff are told from ${sayDay(Date.parse(plan.announceFrom))}.`} Planned by {plan.by}.
+                {Date.parse(plan.announceFrom) <= nowMs ? "Staff have been told." : `Staff are told from ${sayDay(Date.parse(plan.announceFrom))}.`} {plan.opensItself ? "Opens by itself." : "Opens when you press."} Planned by {plan.by}.
               </div>
             )}
             {plan.heldBackAt && (
@@ -27,9 +27,9 @@ export function PlanList({ plans, nowMs, isOwner, onAct }: Props) {
           </div>
           {isOwner && (
             <div className="flex flex-wrap gap-2">
-              {!plan.heldBackAt && <button type="button" className="btn-default min-h-11" onClick={() => onAct("start", plan)}>Start now</button>}
               <button type="button" className="btn-default min-h-11" onClick={() => onAct("change", plan)}>Change</button>
-              <button type="button" className="btn-default min-h-11" onClick={() => onAct("cancel", plan)}>Cancel</button>
+              {!plan.heldBackAt && <button type="button" className="btn-subtle min-h-11 !px-3" onClick={() => onAct("start", plan)}>Start now</button>}
+              <button type="button" className="btn-subtle min-h-11 !px-3" onClick={() => onAct("cancel", plan)}>Cancel</button>
             </div>
           )}
         </li>

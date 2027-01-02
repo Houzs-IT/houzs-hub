@@ -28,7 +28,7 @@ export function SwitchDialog({ title, submitLabel, cancelLabel = "Cancel", isDan
 
   return (
     <dialog ref={dialog} onClose={onClose} aria-label={title} className="card w-[560px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-black/40">
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} className="[&_.input]:min-h-11">
         <h2 className="border-b border-line px-5 py-3 text-title font-bold">{title}</h2>
         <div className="max-h-[65vh] space-y-4 overflow-y-auto px-5 py-4 text-body">
           {children}

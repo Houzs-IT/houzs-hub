@@ -20,7 +20,7 @@ export function WhenChoice({ when, onChange }: { when: When; onChange: (when: Wh
         ))}
       </div>
       <p className="mt-1.5 text-meta text-ink-subtle">
-        {when === "now" ? "The notice covers the screen at once." : `Staff are asked to save now, and the notice covers the screen at ${sayMs(startMs)}.`} Nothing more is accepted from {sayMs(startMs + SERVER_CLOSES_AFTER_MS)}.
+        {when === "now" ? "The notice covers the screens at once." : `Staff are asked to save now. The notice covers the screens at ${sayMs(startMs)}.`} Nothing more is accepted from {sayMs(startMs + SERVER_CLOSES_AFTER_MS)}.
       </p>
     </fieldset>
   );
